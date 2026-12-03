@@ -185,10 +185,24 @@ $$('#vbtns .btn').forEach(b => b.addEventListener('click', async () => {
 }));
 
 /* ---------- démarrage ---------- */
+function ecranCle(msg) {
+  $$('.view').forEach(s => s.classList.toggle('hide', s.id !== 'v-cle')); $('#sousTitre').textContent = ''; document.querySelector('nav').classList.add('hide');
+  if (msg) $('#cleMsg').innerHTML = `<div class="alert b">${esc(msg)}</div>`;
+}
+/* lien collé à la main (iPhone : l'appli installée ne garde pas toujours le lien ouvert dans Safari) */
+$('#cleOk').addEventListener('click', () => {
+  const v = $('#cleIn').value.trim(), m = v.match(/[?&]cle=([A-Za-z0-9]+)/) || v.match(/^([A-Za-z0-9]{12,40})$/);
+  if (!m) { $('#cleMsg').innerHTML = '<div class="alert b">Ce n\'est pas un lien personnel Arvorik. Copie tout le lien reçu de Kevin.</div>'; return; }
+  store.set('arvorik_cle', m[1]); location.replace(location.pathname);
+});
 async function demarrer() {
   bandeau();
-  if (!CLE) { $$('.view').forEach(s => s.classList.toggle('hide', s.id !== 'v-cle')); $('#sousTitre').textContent = ''; document.querySelector('nav').classList.add('hide'); return; }
-  try { J = await api('jour'); } catch (e) { bandeau(e.message); if (!J) return; }
+  if (!CLE) { ecranCle(); return; }
+  try { J = await api('jour'); }
+  catch (e) {
+    if (/Lien personnel/.test(e.message)) { try { localStorage.removeItem('arvorik_cle'); } catch (x) {} ecranCle(e.message); return; }
+    bandeau(e.message); if (!J) return;
+  }
   const u = J.utilisateur || {}, h = location.hash.slice(1);
   const defaut = u.role === 'admin' ? 'accueil' : (new Date().getHours() < 8 ? 'question' : 'pesee');
   show(['accueil', 'pesee', 'question', 'valid'].includes(h) ? h : defaut);
