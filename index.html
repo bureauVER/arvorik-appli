@@ -22,6 +22,7 @@
   <small id="sousTitre">Chargement…</small>
 </header>
 <div id="bandeau"></div>
+<div id="sousNav" class="subnav hide" role="navigation" aria-label="Onglets"></div>
 <main>
 
 <section class="view hide" id="v-cle">
@@ -34,7 +35,9 @@
 </section>
 
 <section class="view hide" id="v-accueil">
-  <h2>Aujourd'hui</h2>
+  <h2 id="bonjour">Aujourd'hui</h2>
+  <div id="actions" class="actions"></div>
+  <div class="card" style="margin-bottom:12px"><h3>Mes tâches du jour</h3><div id="taches"></div></div>
   <div class="tiles" id="tuiles"></div>
   <div class="card" style="margin-top:12px"><h3>À regarder</h3><div id="alertes"></div></div>
   <p class="mut" id="sources"></p>
@@ -85,12 +88,43 @@
   <div class="btns" id="vbtns"><button class="btn ok" data-a="Validée">Valider</button><button class="btn" data-a="À modifier">Modifier</button><button class="btn bad" data-a="Refusée">Refuser</button></div>
   <div id="vmsg"></div>
 </section>
+<section class="view hide" id="v-refus">
+  <h2>Refus à l'auge</h2>
+  <p class="mut" style="margin:0 2px 8px">En kg, estimés à l'œil, avant de charger la mélangeuse.</p>
+  <div class="card" id="refusLots"></div>
+  <div class="card"><label for="porcherie">Porcherie (veaux sevrés) : la ration restante tient encore combien d'heures ?</label>
+    <input id="porcherie" inputmode="decimal" placeholder="heures" style="width:140px">
+    <p class="mut">Alerte sous 3 jours (72 h).</p></div>
+  <div class="btns"><button class="btn p" id="bRefus">Enregistrer les refus</button></div>
+  <div id="rmsg"></div>
+</section>
+
+<section class="view hide" id="v-sante">
+  <h2>Santé troupeau</h2>
+  <p class="mut" id="santeSource" style="margin:0 2px 8px"></p>
+  <div id="santeLait"></div>
+  <div id="santeListe"></div>
+  <div class="card" id="santeRappels"></div>
+</section>
+
+<section class="view hide" id="v-veaux">
+  <h2>Veaux</h2>
+  <div class="card"><p>Buvée du jour, naissances, fiches et veaux malades : en préparation, prévu pour fin décembre et début janvier.</p>
+  <p class="mut">Les écrans sont dessinés ; Kevin les valide avant la construction.</p></div>
+</section>
+
+<section class="view hide" id="v-plus">
+  <h2>Plus</h2>
+  <div class="card"><h3>À venir</h3><p>Stock (aliments, silos, poudre, pharmacie) et silos d'ensilage : prévus à partir du 14/12.</p></div>
+  <div class="card"><h3>Cette appli</h3><div class="kv" id="infoAppli"></div></div>
+</section>
 </main>
 <nav><div class="in">
   <button data-v="accueil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9H3z"/></svg>Accueil</button>
-  <button data-v="pesee"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="12" width="18" height="8" rx="2"/><path d="M7 12V8h10v4M12 8V4"/></svg>Pesée</button>
-  <button data-v="question"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>6 h</button>
-  <button data-v="valid" id="navValid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12l5 5L20 7"/></svg>Validation</button>
+  <button data-v="alim"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="12" width="18" height="8" rx="2"/><path d="M7 12V8h10v4M12 8V4"/></svg>Alimentation</button>
+  <button data-v="veaux"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3h8M9 3v4l-2 3v10h10V10l-2-3V3"/></svg>Veaux</button>
+  <button data-v="sante"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/><path d="M12 9v5M9.5 11.5h5"/></svg>Santé</button>
+  <button data-v="plus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Plus</button>
 </div></nav>
 </div>
 <script src="config.js"></script>

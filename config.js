@@ -3,5 +3,5 @@
    L'adresse seule ne donne accès à rien : il faut un lien personnel (?cle=...). */
 window.ARVORIK_CONFIG = {
   apiUrl: "https://script.google.com/macros/s/AKfycbwcGqu-NXALIEXoYdJeH5pTJIUE61h7eWxQOiZTm03KcSsUcgS7yisf5xCc_CCcnt9Rcw/exec",
-  version: "0.1"
+  version: "0.2"
 };

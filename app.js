@@ -48,6 +48,8 @@ function demo(action, d) {
     m.temps[d.quoi] = heure();
   }
   if (action === 'question6h') J2.reglage.bouses = d.bouses;
+  if (action === 'refus') J2.refus = {par: 'démo', a: heure(), lots: d.lots, porcherie: d.porcherie};
+  if (action === 'tache') { const t = (J2.taches || []).find(x => x.id === d.id); if (t) t.fait = {par: 'démo', a: heure()}; }
   return J2;
 }
 const heure = () => new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
@@ -75,37 +77,108 @@ function bandeau(msg) {
     + (!navigator.onLine || f ? `<div class="off">${!navigator.onLine ? 'Pas de réseau. ' : ''}${f ? f + ' saisie(s) en attente d\'envoi.' : ''}</div>` : '')
     + (msg ? `<div class="err">${esc(msg)}</div>` : '');
 }
+const VUES = ['accueil', 'pesee', 'refus', 'question', 'valid', 'sante', 'veaux', 'plus'];
+const ALIM = [['pesee', 'Pesée'], ['refus', 'Refus'], ['question', '6 h'], ['valid', 'Valider']];
+const groupe = v => ALIM.some(a => a[0] === v) ? 'alim' : v;
+let derniereAlim = 'pesee';
 function show(v) {
-  vue = v;
+  if (v === 'alim') v = derniereAlim;
+  if (v === 'valid' && J && (J.utilisateur || {}).role !== 'admin') v = 'pesee';
+  vue = v; if (groupe(v) === 'alim') derniereAlim = v;
   $$('.view').forEach(s => s.classList.toggle('hide', s.id !== 'v-' + v));
-  $$('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === v));
+  $$('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === groupe(v)));
+  const admin = J && (J.utilisateur || {}).role === 'admin';
+  $('#sousNav').classList.toggle('hide', groupe(v) !== 'alim');
+  $('#sousNav').innerHTML = ALIM.filter(a => a[0] !== 'valid' || admin).map(a => `<button data-v="${a[0]}" aria-current="${a[0] === v}">${a[1]}</button>`).join('');
   if (location.hash.slice(1) !== v) history.replaceState(null, '', '#' + v);
   rendre(); scrollTo(0, 0);
 }
 $$('nav button').forEach(b => b.addEventListener('click', () => show(b.dataset.v)));
+$('#sousNav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); });
 
 function rendre() {
   if (!J) return;
   const R = J.reglage || {}, u = J.utilisateur || {};
   $('#qui').textContent = u.prenom || '';
   $('#sousTitre').textContent = `${R.date || ''} · VL à la traite : ${R.vaches || '—'} · mis à jour ${(J.maj || '').slice(-5)}`;
-  $('#navValid').classList.toggle('hide', u.role !== 'admin');
   if (vue === 'accueil') rendreAccueil(R);
+  if (vue === 'refus') rendreRefus();
+  if (vue === 'sante') rendreSante();
+  if (vue === 'plus') rendrePlus();
   if (vue === 'pesee') rendrePesee();
   if (vue === 'valid') rendreValidation(R);
 }
 function tuile(t, v, s) { return `<div class="tile"><span>${esc(t)}</span><b>${esc(v)}</b><span>${esc(s)}</span></div>`; }
+function action(cls, vers, titre, sous) { return `<button class="action ${cls}" data-vers="${vers}"><b>${esc(titre)}</b><span>${esc(sous)}</span></button>`; }
+function rendreTaches() {
+  const T = J.taches || [];
+  $('#taches').innerHTML = T.length ? T.map(t => `<label class="tache ${t.fait ? 'ok' : ''}"><input type="checkbox" data-t="${esc(t.id)}" ${t.fait ? 'checked disabled' : ''}>
+    <span class="t"><b>${esc(t.libelle)}</b><small>${t.fait ? 'fait par ' + esc(t.fait.par) + ' à ' + esc(t.fait.a) : esc(t.detail)}</small></span>
+    ${t.vue && !t.fait ? `<button class="btn" data-vers="${esc(t.vue)}" style="min-height:40px">Ouvrir</button>` : ''}</label>`).join('') : '<p class="mut">Aucune tâche aujourd\'hui.</p>';
+}
 function rendreAccueil(R) {
+  const u = J.utilisateur || {}, S = J.sante || {}, admin = u.role === 'admin';
+  const nVaches = (S.vaches || []).length, h = new Date().getHours();
+  $('#bonjour').textContent = 'Bonjour ' + (u.prenom || '');
+  $('#actions').innerHTML = (h < 9 && !R.bouses ? action('p', 'question', 'Question de 6 h', 'bouses, auge, restes') : action('', 'question', 'Question de 6 h', R.bouses ? 'faite · bouses ' + R.bouses : 'pas encore faite'))
+    + action(nVaches ? 'b' : '', 'sante', 'Vaches à voir', nVaches ? nVaches + ' sur la liste de 5 h 30' : 'liste du matin')
+    + action(J.refus ? '' : 'w', 'refus', 'Refus des lots', J.refus ? 'faits par ' + J.refus.par + ' à ' + J.refus.a : 'à faire avant la mélangeuse')
+    + (u.melangeuse ? action('', 'pesee', 'Pesée mélangeuse', 'cibles du jour') : '')
+    + (admin ? action('w', 'valid', 'Valider la ration', 'avant 8 h 00') : '');
+  rendreTaches();
+  $('#tuiles').classList.toggle('hide', !admin);
+  if (!admin) { $('#alertes').closest('.card').classList.add('hide'); $('#sources').textContent = ''; return; }
+  $('#alertes').closest('.card').classList.remove('hide');
   $('#tuiles').innerHTML = tuile('Ration du jour', R.pctRetenu || '—', 'calculé ' + (R.pctCalcule || '—'))
     + tuile('Rumination VL', (R.rumination || '—') + ' min', 'repère 560-580')
     + tuile('Lait 50-200 j', (R.lait50200 || '—') + ' kg', 'par VL')
     + tuile('Concentré robot', (R.concentreRobot || '—') + ' kg', 'par VL')
     + tuile('Distribution', R.distribAujourdhui || '—', 'auge vide vers ' + (R.augeVide || '—'))
     + tuile('Bouses', R.bouses || '—', 'question de 6 h');
-  const al = (J.alertes || []).map(a => `<div class="alert ${esc(a.niveau || 'w')}">${esc(a.texte)}</div>`).join('');
+  const P = J.refus && J.refus.porcherie, alertes = (J.alertes || []).slice();
+  if (P !== undefined && P !== null && P !== '' && Number(P) < 72) alertes.unshift({niveau: 'b', texte: `Porcherie : la ration ne tient plus que ${P} h (sous 3 jours).`});
+  const al = alertes.map(a => `<div class="alert ${esc(a.niveau || 'w')}">${esc(a.texte)}</div>`).join('');
   $('#alertes').innerHTML = al || '<div class="alert o">Rien à signaler.</div>';
   $('#sources').textContent = 'Source : base Arvorik (mélangeuse), ' + (J.maj || '');
 }
+const LOTS = [['VL', ''], ['Maguelo', 'taries'], ['Prépavélage', 'box 2 + box 3 + box vêlage'], ['Génisses Bréhand', 'hangar'], ['Génisses Plémy', '']];
+function rendreRefus() {
+  const fait = J.refus || {lots: {}};
+  $('#refusLots').innerHTML = LOTS.map(([n, s2]) => `<label class="lot"><span><b>${esc(n)}</b><small>${esc(s2)}</small></span><input inputmode="decimal" placeholder="kg" data-lot="${esc(n)}" value="${esc(fait.lots[n] ?? '')}"></label>`).join('');
+  if (fait.porcherie !== undefined && $('#porcherie').value === '') $('#porcherie').value = fait.porcherie;
+  if (J.refus) $('#rmsg').innerHTML = `<div class="alert o">Refus du jour enregistrés par ${esc(J.refus.par)} à ${esc(J.refus.a)}. Tu peux corriger et renvoyer.</div>`;
+}
+$('#bRefus').addEventListener('click', async () => {
+  const lots = {}; let err = '';
+  $$('#refusLots input').forEach(i => { const v = i.value.trim(); if (v === '') return; const n = num(v); if (n === null || n < 0 || n > 5000) err = 'Refus ' + i.dataset.lot + ' : un nombre de kg entre 0 et 5000.'; else lots[i.dataset.lot] = n; });
+  const ph = $('#porcherie').value.trim(), p = ph === '' ? '' : num(ph);
+  if (ph !== '' && (p === null || p < 0 || p > 500)) err = 'Porcherie : un nombre d\'heures.';
+  if (!err && !Object.keys(lots).length && p === '') err = 'Encode au moins un refus.';
+  if (err) { $('#rmsg').innerHTML = `<div class="alert b">${esc(err)}</div>`; return; }
+  const r = await envoyer('refus', {lots, porcherie: p}, '#rmsg');
+  if (r) $('#rmsg').innerHTML = `<div class="alert o">Refus enregistrés à ${heure()}. Merci.</div>`;
+});
+function rendreSante() {
+  const S = J.sante;
+  if (!S || S.erreur) { $('#santeListe').innerHTML = `<div class="alert w">${esc((S && S.erreur) || 'Liste santé pas encore disponible.')}</div>`; return; }
+  const g = S.genere ? new Date(S.genere) : null;
+  $('#santeSource').textContent = 'Liste du passage santé' + (g ? ' du ' + g.toLocaleDateString('fr-FR') + ' à ' + g.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}) : '') + ' (Lely Horizon). Lecture seule.';
+  $('#santeLait').innerHTML = (S.laitSepare || []).length ? `<div class="card"><h3>Lait séparé (vaches de la liste)</h3>${S.laitSepare.map(l => `<div class="kv"><span>${esc(l.numero)}</span><b>jusqu'au ${esc(new Date(l.jusquau).toLocaleDateString('fr-FR'))}</b></div>`).join('')}<p class="mut">Ce lait ne part ni au tank ni aux veaux.</p></div>` : '';
+  $('#santeListe').innerHTML = (S.vaches || []).map(v => `<div class="vache"><div class="h"><span class="n">${esc(v.numero)}</span><span class="badge ${v.niveau >= 40 ? 'b' : v.niveau >= 15 ? 'w' : ''}">attention ${esc(v.niveau)}${v.changement ? ' · ' + esc(v.changement.toLowerCase()) : ''}</span></div>
+    <div class="mut" style="font-size:13px">${esc([v.nom, v.lactation ? v.lactation + 'e lactation' : '', v.jours !== undefined ? v.jours + ' j' : '', v.robot ? 'robot ' + v.robot : ''].filter(Boolean).join(' · '))}</div>
+    <ul>${(v.pourquoi || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('') || '<div class="alert o">Aucune vache sur la liste.</div>';
+  $('#santeRappels').innerHTML = (S.rappels || []).length ? `<h3>Rappels des robots</h3>${S.rappels.map(r => `<div>${esc(r)}</div>`).join('')}` : '';
+  $('#santeRappels').classList.toggle('hide', !(S.rappels || []).length);
+}
+function rendrePlus() {
+  const u = J.utilisateur || {};
+  $('#infoAppli').innerHTML = `<span>Connecté</span><b>${esc(u.prenom || '')}</b><span>Version</span><b>${esc(CFG.version || '')} · API ${esc(J.version || '')}</b><span>Données</span><b>${DEMO ? 'démo' : 'base de construction (copie)'}</b>`;
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-vers]'); if (b) { e.preventDefault(); show(b.dataset.vers); } });
+document.addEventListener('change', async e => {
+  const c = e.target.closest('input[data-t]'); if (!c || !c.checked) return;
+  c.disabled = true; await envoyer('tache', {id: c.dataset.t}, '#taches');
+});
 function melangeuse() { return (J.pesee && J.pesee.melangeuses[0]) || {lignes: [], temps: {}}; }
 function rendrePesee() {
   const m = melangeuse(); let cum = 0, next = -1, html = '';
@@ -203,12 +276,12 @@ async function demarrer() {
     if (/Lien personnel/.test(e.message)) { try { localStorage.removeItem('arvorik_cle'); } catch (x) {} ecranCle(e.message); return; }
     bandeau(e.message); if (!J) return;
   }
-  const u = J.utilisateur || {}, h = location.hash.slice(1);
-  const defaut = u.role === 'admin' ? 'accueil' : (new Date().getHours() < 8 ? 'question' : 'pesee');
-  show(['accueil', 'pesee', 'question', 'valid'].includes(h) ? h : defaut);
+  if (!(J.utilisateur || {}).melangeuse) derniereAlim = 'refus';
+  const h = location.hash.slice(1);
+  show(VUES.includes(h) ? h : 'accueil');
   viderFile();
 }
-addEventListener('hashchange', () => { const h = location.hash.slice(1); if (['accueil', 'pesee', 'question', 'valid'].includes(h) && h !== vue) show(h); });
+addEventListener('hashchange', () => { const h = location.hash.slice(1); if (VUES.includes(h) && h !== vue) show(h); });
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && CLE) { try { J = await api('jour'); rendre(); } catch (e) {} } });
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 demarrer();
