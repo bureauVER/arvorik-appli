@@ -1,0 +1,63 @@
+/* VOICE: outil de cour de ferme, net, lisible avec des gants et au soleil.
+   IDEA: l'afficheur de pesée de la mélangeuse : gros chiffres, cumul, cible.
+   PICTURE: l'écran du jour lui-même (pesée, question, validation), en haut.
+   COLOUR and TYPE: blanc chaud, encre, acier de tank pour l'action, orange signal pour l'alerte ; Barlow Condensed pour les chiffres.
+   LAYOUT: une colonne de téléphone, barre d'onglets en bas, cartes pleine largeur. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f5f1,#121513);--card:light-dark(#ffffff,#1c201d);--ink:light-dark(#1b1f1c,#eceee9);--mut:light-dark(#5d645f,#a3aba5);--line:light-dark(#e3e1da,#2c322e);--act:light-dark(#2d6a87,#6fb3d4);--actbg:light-dark(#e4f0f6,#183442);--warn:light-dark(#c2410c,#fb923c);--warnbg:light-dark(#fff1e6,#3a2213);--bad:light-dark(#b91c1c,#f87171);--badbg:light-dark(#fdeaea,#3b1717);--ok:light-dark(#2f6b3a,#7cc489);--okbg:light-dark(#e8f3ea,#173320)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.app{max-width:520px;margin:0 auto;min-height:100vh;padding:0 0 calc(84px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--ink);color:var(--bg);padding:10px 16px 12px}
+header .r{display:flex;justify-content:space-between;align-items:center;gap:8px}
+header h1{font:700 22px/1.1 'Barlow Condensed',sans-serif;margin:0}
+header small{opacity:.75;font-size:13px}
+select,input,textarea,button{font:inherit;font-size:16px}
+header select{background:transparent;color:inherit;border:1px solid currentColor;border-radius:8px;padding:6px 8px;min-height:40px}
+.demo{background:var(--warnbg);color:var(--warn);font-size:13px;padding:6px 16px;border-bottom:1px solid var(--line)}
+main{padding:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font:700 26px/1.1 'Barlow Condensed',sans-serif;margin:4px 0 10px}
+h3{font:600 17px/1.2 Barlow,sans-serif;margin:0 0 8px}
+.mut{color:var(--mut);font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.tile b{display:block;font:700 30px/1 'Barlow Condensed',sans-serif;white-space:nowrap}
+.tile span{font-size:13px;color:var(--mut)}
+.alert{border-radius:10px;padding:10px 12px;margin:8px 0;font-size:15px}
+.alert.w{background:var(--warnbg);color:var(--warn)}.alert.b{background:var(--badbg);color:var(--bad)}.alert.o{background:var(--okbg);color:var(--ok)}.alert.i{background:var(--actbg);color:var(--act)}
+.notif{display:grid;grid-template-columns:52px 1fr;gap:8px;padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+.notif:first-child{border-top:0}.notif time{font:700 18px 'Barlow Condensed',sans-serif;white-space:nowrap}
+.scale{background:var(--ink);color:var(--bg);border-radius:14px;padding:14px 16px;display:grid;grid-template-columns:1fr auto;align-items:end;gap:6px}
+.scale .big{font:700 clamp(44px,14vw,64px)/.95 'Barlow Condensed',sans-serif;white-space:nowrap}
+.scale .sub{font-size:14px;opacity:.8}
+.row{display:grid;grid-template-columns:1fr 92px;gap:8px;align-items:center;padding:10px 4px;border-top:1px solid var(--line)}
+.row.cur{background:var(--actbg);border-radius:10px}
+.row.miss{background:var(--badbg);border-radius:10px}
+.row .n{font-weight:600}.row .t{font-size:13px;color:var(--mut)}
+.row .ec{font-size:13px}.ec.hi{color:var(--bad);font-weight:600}
+.row input{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:6px 8px;text-align:right;background:var(--bg);color:var(--ink)}
+.btns{display:grid;gap:8px;margin-top:12px}
+.btn{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;padding:8px 12px;cursor:pointer}
+.btn.p{background:var(--act);border-color:var(--act);color:#fff}.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}.btn.bad{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.chip:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.chip{min-height:44px;padding:8px 14px;border-radius:22px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.chip[aria-pressed=true]{background:var(--act);border-color:var(--act);color:#fff}
+label{display:block;font-weight:600;margin-top:6px}
+textarea,input[type=time],input[type=number].w{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg);color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:15px}th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}td.num,th.num{text-align:right;white-space:nowrap}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;z-index:6}
+nav .in{display:grid;grid-template-columns:repeat(4,1fr);width:100%;max-width:520px}
+nav button{background:none;border:0;color:var(--mut);min-height:64px;font-size:13px;font-weight:600;cursor:pointer;padding:6px 2px}
+nav button[aria-current=true]{color:var(--act);box-shadow:inset 0 3px 0 var(--act)}
+nav svg{display:block;margin:0 auto 2px;width:22px;height:22px}
+.hide{display:none}
+.kv{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:15px}.kv b{text-align:right;white-space:nowrap}
+@media (prefers-reduced-motion:no-preference){.view{animation:in .18s ease-out}@keyframes in{from{opacity:.4;transform:translateY(4px)}}}
+
+header{padding-top:calc(10px + env(safe-area-inset-top))}
+nav{padding-bottom:env(safe-area-inset-bottom)}
+.err{background:var(--badbg);color:var(--bad);padding:8px 16px;font-size:14px}
+.off{background:var(--warnbg);color:var(--warn);padding:6px 16px;font-size:13px}
+.spin{opacity:.6;pointer-events:none}

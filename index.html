@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arvorik</title>
+<meta name="theme-color" content="#1b1f1c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Arvorik">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+<header>
+  <div class="r"><h1>Arvorik</h1><span id="qui" style="font-weight:600"></span></div>
+  <small id="sousTitre">Chargement…</small>
+</header>
+<div id="bandeau"></div>
+<main>
+
+<section class="view hide" id="v-cle">
+  <h2>Ouvre ton lien personnel</h2>
+  <div class="card"><p>L'appli s'ouvre avec le lien que Kevin t'a envoyé. Ouvre-le une fois sur ce téléphone, puis ajoute l'appli à l'écran d'accueil.</p>
+  <p class="mut">Sur iPhone : dans Safari, bouton Partager, puis « Sur l'écran d'accueil ». Sur Android : menu ⋮ de Chrome, puis « Installer l'application ».</p></div>
+</section>
+
+<section class="view hide" id="v-accueil">
+  <h2>Aujourd'hui</h2>
+  <div class="tiles" id="tuiles"></div>
+  <div class="card" style="margin-top:12px"><h3>À regarder</h3><div id="alertes"></div></div>
+  <p class="mut" id="sources"></p>
+</section>
+
+<section class="view hide" id="v-pesee">
+  <h2>Pesée VL</h2>
+  <div class="scale"><div><div class="sub" id="curName">—</div><div class="big" id="curTarget">0 kg</div><div class="sub">cible à afficher sur la pesée (total)</div></div>
+    <div style="text-align:right"><div class="sub">Chargé</div><div style="font:700 28px 'Barlow Condensed'" id="tot">0 kg</div><div class="sub" id="totPrevu"></div></div></div>
+  <p class="mut" style="margin:8px 2px">Encode le <b>net</b> de chaque aliment, ou 0 s'il n'est pas chargé. Les cibles se recalent toutes seules.</p>
+  <div class="card" id="rows"></div>
+  <div id="pmsg"></div>
+  <div class="btns">
+    <button class="btn" id="bLast">Dernier ingrédient chargé</button>
+    <button class="btn p" id="bDist">Distribution maintenant</button>
+    <button class="btn" id="bEnd">Distribution finie</button>
+  </div>
+  <div class="card" style="margin-top:12px"><div class="kv" id="chrono"></div></div>
+</section>
+
+<section class="view hide" id="v-question">
+  <h2>Question de 6 h</h2>
+  <div class="card">
+    <label>État des bouses</label>
+    <div class="chips" data-g="bouses"><button class="chip" data-v="liquides">Liquides</button><button class="chip" data-v="normales">Normales</button><button class="chip" data-v="dures">Dures</button></div>
+    <label for="auge">L'auge est vide depuis</label>
+    <input type="time" id="auge">
+    <label style="margin-top:12px">Restes à l'auge</label>
+    <div class="chips" data-g="restes"><button class="chip" data-v="aucun">Aucun</button><button class="chip" data-v="peu">Peu</button><button class="chip" data-v="moyen">Moyen</button><button class="chip" data-v="beaucoup">Beaucoup</button></div>
+    <label>Refus (tri, aliment laissé)</label>
+    <div class="chips" data-g="refus"><button class="chip" data-v="non">Non</button><button class="chip" data-v="oui">Oui</button></div>
+    <label for="rq">Remarque</label>
+    <textarea id="rq" rows="2" placeholder="Ce que tu as vu ce matin"></textarea>
+    <div class="btns"><button class="btn p" id="bSend">Envoyer</button></div>
+    <div id="qmsg"></div>
+  </div>
+</section>
+
+<section class="view hide" id="v-valid">
+  <h2>Ration à valider</h2>
+  <div class="card"><div class="kv" id="vinfo"></div></div>
+  <div class="card" id="prop"></div>
+  <div class="card"><h3>Ration de base (100 %, par VL)</h3>
+    <table><thead><tr><th>Aliment</th><th class="num">kg MS</th><th class="num">kg brut</th></tr></thead><tbody id="ration"></tbody></table>
+    <p class="mut">Source : Ration_100, envoyée par le Rationneur.</p></div>
+  <label for="vcom">Commentaire (facultatif)</label>
+  <textarea id="vcom" rows="2"></textarea>
+  <div class="btns" id="vbtns"><button class="btn ok" data-a="Validée">Valider</button><button class="btn" data-a="À modifier">Modifier</button><button class="btn bad" data-a="Refusée">Refuser</button></div>
+  <div id="vmsg"></div>
+</section>
+</main>
+<nav><div class="in">
+  <button data-v="accueil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9H3z"/></svg>Accueil</button>
+  <button data-v="pesee"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="12" width="18" height="8" rx="2"/><path d="M7 12V8h10v4M12 8V4"/></svg>Pesée</button>
+  <button data-v="question"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>6 h</button>
+  <button data-v="valid" id="navValid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12l5 5L20 7"/></svg>Validation</button>
+</div></nav>
+</div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
