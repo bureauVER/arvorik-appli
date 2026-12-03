@@ -8,11 +8,26 @@
      (heure notée, recalage, Historique rations).
    - Les liens personnels (clés) sont dans les propriétés du script, jamais dans le code.
    ===================================================================== */
-var API_VERSION = "0.1";
+var API_VERSION = "0.2";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";
 var API_ACCES = "Accès appli";
+var API_REFUS = "Refus";
+var API_TACHES = "Tâches faites";
+var SANTE_FICHIER = "1T7JrnVsRovl89i3ffKvGf8r4bWfBJk1J";   // liste_vaches.json écrite par le passage santé de 5 h 30 (lecture seule)
+var LOTS_REFUS = ["VL", "Maguelo", "Prépavélage", "Génisses Bréhand", "Génisses Plémy"];
+var MELANGEUSE = ["Kevin", "Matteo", "Alexis"];
+var TOUS = [0, 1, 2, 3, 4, 5, 6];   // jours de la semaine (0 = dimanche)
+var TACHES = [
+  { id: "refus", libelle: "Refus de tous les lots", detail: "avant de charger la mélangeuse", jours: TOUS, vue: "refus" },
+  { id: "buvee_matin", libelle: "Buvées des veaux, matin", detail: "", jours: TOUS },
+  { id: "bottes", libelle: "Bottes coupées", detail: "foin, paille : nombre et ration en remarque", jours: TOUS },
+  { id: "aliments_sol", libelle: "Aliments stockés au sol", detail: "nettoyer, repousser, remettre en tas", jours: [1, 4, 6] },
+  { id: "inventaire", libelle: "Inventaire du stock", detail: "le mercredi", jours: [3] },
+  { id: "releve_silos", libelle: "Relevé du front des silos", detail: "trait sur le mur, mètres avancés", jours: [3] },
+  { id: "buvee_soir", libelle: "Buvées des veaux, soir", detail: "", jours: TOUS }
+];
 
 function doGet(e) { return api_(e, null); }
 function doPost(e) {
@@ -35,6 +50,8 @@ function api_(e, body) {
     else if (a === "temps") out = avecVerrou_(function () { return tempsApi_(u, p); });
     else if (a === "question6h") out = question6hApi_(u, p);
     else if (a === "validation") out = validationApi_(u, p);
+    else if (a === "refus") out = refusApi_(u, p);
+    else if (a === "tache") out = tacheApi_(u, p);
     else throw new Error("Action inconnue : " + a);
     if (typeof out === "string") throw new Error(out);   // verrou occupé : message de avecVerrou_
     out.ok = true;
@@ -86,7 +103,11 @@ function apiCreerLiens() {
 function jourApi_(u) {
   var ss = SpreadsheetApp.getActive();
   var tz = ss.getSpreadsheetTimeZone();
-  var res = { utilisateur: { prenom: u.prenom, role: u.role }, maj: Utilities.formatDate(new Date(), tz, "dd/MM/yyyy HH:mm") };
+  var res = { utilisateur: { prenom: u.prenom, role: u.role, melangeuse: u.role === "admin" || MELANGEUSE.indexOf(u.prenom) >= 0 },
+              maj: Utilities.formatDate(new Date(), tz, "dd/MM/yyyy HH:mm") };
+  res.taches = tachesDuJourApi_(ss, tz);
+  res.refus = refusDuJourApi_(ss, tz);
+  res.sante = santeApi_();
 
   var rv = ss.getSheetByName("Réglage vache");
   var reg = {};
@@ -221,6 +242,77 @@ function validationApi_(u, p) {
   sh.appendRow([new Date(), u.prenom, d, String(p.proposition || ""), String(p.commentaire || "")]);
   journalApi_(u, "validation", d);
   return jourApi_(u);
+}
+
+/* ---------- refus, tâches, santé (v0.2) ---------- */
+function aujourdhuiApi_(tz) { return Utilities.formatDate(new Date(), tz, "dd/MM/yyyy"); }
+function lignesDuJourApi_(ss, nom, tz) {
+  var sh = ss.getSheetByName(nom);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var n = Math.min(sh.getLastRow() - 1, 300), d = aujourdhuiApi_(tz);
+  return sh.getRange(sh.getLastRow() - n + 1, 1, n, sh.getLastColumn()).getValues()
+    .filter(function (r) { return String(r[1]) === d || (r[1] instanceof Date && Utilities.formatDate(r[1], tz, "dd/MM/yyyy") === d); });
+}
+function tachesDuJourApi_(ss, tz) {
+  var jour = Number(Utilities.formatDate(new Date(), tz, "u")) % 7;   // u : 1 = lundi … 7 = dimanche
+  var faites = {};
+  lignesDuJourApi_(ss, API_TACHES, tz).forEach(function (r) { faites[r[3]] = { par: r[2], a: Utilities.formatDate(r[0], tz, "HH:mm") }; });
+  return TACHES.filter(function (t) { return t.jours.indexOf(jour) >= 0; }).map(function (t) {
+    return { id: t.id, libelle: t.libelle, detail: t.detail, vue: t.vue || "", fait: faites[t.id] || null };
+  });
+}
+function refusDuJourApi_(ss, tz) {
+  var l = lignesDuJourApi_(ss, API_REFUS, tz);
+  if (!l.length) return null;
+  var r = l[l.length - 1], lots = {};
+  LOTS_REFUS.forEach(function (nom, i) { lots[nom] = r[3 + i]; });
+  return { par: r[2], a: Utilities.formatDate(r[0], tz, "HH:mm"), lots: lots, porcherie: r[3 + LOTS_REFUS.length] };
+}
+function nombreApi_(v, max, quoi) {
+  if (v === "" || v === null || v === undefined) return "";
+  var n = Number(String(v).replace(",", ".").replace(/\s/g, ""));
+  if (isNaN(n) || n < 0 || n > max) throw new Error(quoi + " : un nombre entre 0 et " + max + ".");
+  return n;
+}
+function refusApi_(u, p) {
+  var ss = SpreadsheetApp.getActive(), tz = ss.getSpreadsheetTimeZone(), lots = p.lots || {};
+  var ligne = [new Date(), aujourdhuiApi_(tz), u.prenom];
+  LOTS_REFUS.forEach(function (nom) { ligne.push(nombreApi_(lots[nom], 5000, "Refus " + nom + " (kg)")); });
+  ligne.push(nombreApi_(p.porcherie, 500, "Porcherie (heures)"));
+  if (ligne.slice(3).every(function (x) { return x === ""; })) throw new Error("Rien à enregistrer : encode au moins un refus.");
+  ongletApi_(API_REFUS, ["Horodatage", "Date", "Prénom"].concat(LOTS_REFUS.map(function (n) { return n + " (kg)"; })).concat(["Porcherie (heures restantes)"])).appendRow(ligne);
+  journalApi_(u, "refus", ligne.slice(3).join(" | "));
+  return jourApi_(u);
+}
+function tacheApi_(u, p) {
+  var t = TACHES.filter(function (x) { return x.id === p.id; })[0];
+  if (!t) throw new Error("Tâche inconnue.");
+  var tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  ongletApi_(API_TACHES, ["Horodatage", "Date", "Prénom", "Tâche", "Libellé", "Remarque"])
+    .appendRow([new Date(), aujourdhuiApi_(tz), u.prenom, t.id, t.libelle, String(p.remarque || "").slice(0, 300)]);
+  journalApi_(u, "tâche", t.libelle + (p.remarque ? " : " + p.remarque : ""));
+  return jourApi_(u);
+}
+/* Liste santé : lue dans Drive (fichier du passage de 5 h 30), gardée 10 min en cache. Lecture seule. */
+function santeApi_() {
+  var c = CacheService.getScriptCache(), k = "sante_v02", s = c.get(k);
+  if (s) return JSON.parse(s);
+  var out;
+  try {
+    var L = JSON.parse(DriveApp.getFileById(SANTE_FICHIER).getBlob().getDataAsString("UTF-8")), now = new Date();
+    out = { genere: L.genere_le || "", probleme: String(L.probleme || "").slice(0, 400), rappels: L.rappels || [], vaches: [], laitSepare: [] };
+    (L.vaches || []).forEach(function (v) {
+      var t = v.traitement || {};
+      out.vaches.push({ numero: v.numero, nom: v.nom || "", lactation: v.lactation, jours: v.jours_lactation, robot: v.robot || "",
+        niveau: v.niveau_attention || 0, changement: v.changement_attention || "", criteres: v.criteres || [],
+        pourquoi: (v.pourquoi || []).slice(0, 5), reproduction: (v.reproduction || {}).etat || "" });
+      if (t.lait_separe_jusqu_au && new Date(t.lait_separe_jusqu_au) > now)
+        out.laitSepare.push({ numero: v.numero, jusquau: t.lait_separe_jusqu_au, maladie: t.maladie || "" });
+    });
+    out.vaches.sort(function (a, b) { return b.niveau - a.niveau; });
+    c.put(k, JSON.stringify(out), 600);
+  } catch (e) { out = { erreur: "Liste santé illisible : " + e.message }; }
+  return out;
 }
 
 /* ---------- outils ---------- */
