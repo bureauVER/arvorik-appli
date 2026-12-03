@@ -55,9 +55,16 @@ const heure = () => new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', min
 /* pesées faites sans réseau : gardées sur le téléphone et renvoyées dès que possible */
 const file = {lire(){try{return JSON.parse(store.get('arvorik_file')||'[]')}catch(e){return []}}, ecrire(f){store.set('arvorik_file', JSON.stringify(f))}};
 async function viderFile() {
-  let f = file.lire(); if (!f.length || !navigator.onLine) return;
-  while (f.length) { try { J = await api(f[0].action, f[0].d); f.shift(); file.ecrire(f); } catch (e) { break; } }
-  bandeau(); rendre();
+  let f = file.lire(), refus = ''; if (!f.length || !navigator.onLine) return;
+  while (f.length) {
+    try { J = await api(f[0].action, f[0].d); f.shift(); file.ecrire(f); }
+    catch (e) {
+      if (e instanceof TypeError || /opération est en cours/.test(e.message)) break;   // réseau ou base occupée : on réessaie plus tard
+      f.shift(); file.ecrire(f);                                                         // saisie refusée par la base : on ne bloque pas la file
+      refus = 'Saisie hors ligne refusée : ' + e.message;
+    }
+  }
+  bandeau(refus); rendre();
 }
 addEventListener('online', viderFile); setInterval(viderFile, 30000);
 
