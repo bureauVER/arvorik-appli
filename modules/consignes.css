@@ -1,0 +1,15 @@
+/* Arvorik v0.5 – Consignes. Listes à bord coloré du socle (.li-rouge urgent, .li-orange pas faite d'avant, .li-jaune à faire, .li-vert faite, .li-bleu à venir). */
+.cs-jours{align-items:center}
+.cs-date{width:auto;flex:1;min-width:150px}
+.cs-form textarea{min-height:96px}
+.cs-form .btn svg{width:22px;height:22px;margin-right:6px}
+.cs-urgent{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin-top:12px;min-height:44px}
+.cs-urgent input{flex:none;margin-top:2px}
+.cs-apercu{display:flex;gap:10px;align-items:center;margin-top:6px}
+.cs-apercu img{width:120px;height:90px;object-fit:cover;border-radius:10px;background:var(--soft)}
+.cs-nodicte{margin:6px 2px}
+.cs-l{align-items:flex-start}
+.cs-b{display:flex;flex-direction:column;gap:6px;flex:none}
+.cs-b .btn.ok{background:var(--vert);border-color:var(--vert);color:#fff}
+.cs-ph img{display:block;max-width:100%;max-height:260px;border-radius:10px;margin-top:8px}
+@media (min-width:1024px){.cs-grille{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:20px;align-items:start}}

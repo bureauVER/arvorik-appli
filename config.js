@@ -1,17 +1,18 @@
-/* Réglages de l'appli Arvorik (v0.3). Ce fichier est lu par la page ET par le service worker (sw.js).
+/* Réglages de l'appli Arvorik (v0.5). Ce fichier est lu par la page ET par le service worker (sw.js).
    - apiUrl : adresse /exec de l'API (Apps Script de la base de la ferme). Vide = mode démo.
      L'adresse seule ne donne accès à rien : il faut un lien personnel (?cle=...).
      Pour essayer sans rien enregistrer : ajouter ?demo=1 à l'adresse (ou ?demo=Matteo, ?demo=Kevin, ?demo=Vitalac).
    - version : à augmenter à CHAQUE mise en ligne (le service worker change alors de cache et le téléphone se met à jour).
      Mettre le même numéro dans sw.js (VERSION).
    - modules : liste des modules, dans l'ordre des tuiles de l'accueil. Le socle charge modules/<nom>.js.
+     v0.5 : journee (accueil « Ma journée »), consignes, equipe (Xavier et Kevin).
      Écrire « nom+css » pour charger aussi modules/<nom>.css.
    - tesseract : bibliothèque de lecture des chiffres sur photo, chargée seulement quand on en a besoin.
    Aucun prix, aucun mot de passe, aucune clé ici : ce fichier est public. */
 self.ARVORIK_CONFIG = {
   apiUrl: "https://script.google.com/macros/s/AKfycbwcGqu-NXALIEXoYdJeH5pTJIUE61h7eWxQOiZTm03KcSsUcgS7yisf5xCc_CCcnt9Rcw/exec",
-  version: "0.4.0",
-  modules: ["refus+css", "melangeuse+css", "sante+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "kevin+css"],
+  version: "0.5.0",
+  modules: ["journee+css", "consignes+css", "equipe+css", "refus+css", "melangeuse+css", "sante+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "kevin+css"],
   tesseract: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
   /* kevinApiUrl : adresse /exec de l'API « Partie Kevin » (compte arvorik.bzh, voir docs/deploiement_partie_kevin.md).
      Vide = démo (chiffres inventés « exemple »). L'adresse seule ne donne rien : il faut un jeton personnel. */

@@ -1,0 +1,17 @@
+/* Arvorik v0.5 – Ma journée (accueil). Listes à bord coloré du socle (.li, .li-rouge…), compteur (.compteur). */
+.jr-postes{margin:0 2px 10px;font-size:15px}
+.jr .li{align-items:flex-start}
+.jr .li .t div{margin-top:4px}
+.jr-b{display:flex;flex-direction:column;gap:6px;flex:none}
+.jr-b .btn{min-width:92px}
+.jr-b .btn.ok{background:var(--vert);border-color:var(--vert);color:#fff}
+.jr-photo img{display:block;max-width:100%;max-height:260px;border-radius:10px;margin-top:8px;background:var(--soft)}
+.jr-faits{margin:10px 0}
+.jr-faits summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center;padding:0 4px}
+.jr-actions{margin:6px 0 12px}
+.jr-heures summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px}
+.jr-heures label{margin-top:6px}
+@media (min-width:1024px){
+  .jr{display:grid;grid-template-columns:minmax(0,1fr);max-width:900px}
+  .jr-b{flex-direction:row}
+}

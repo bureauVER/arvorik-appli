@@ -7,6 +7,9 @@ ARVORIK.modules.exemple = {
   icone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8l-1 5H9z"/><path d="M9 8v10a3 3 0 0 0 6 0V8"/></svg>',
   roles: ['salarie', 'chauffeur', 'kevin'],
   reglages: {seuil_temperature: {defaut: 39.5, titre: 'Exemple : température d\'alerte (°C)'}},
+  /* v0.5 : saisie proposée par le bouton « + », alertes pour « Ma journée » */
+  saisies: [{titre: 'Noter un veau (exemple)', sous: 'température, photo', params: {saisie: 1}}],
+  alertes: () => [{niveau: 'b', texte: 'Exemple : veau 123 à 40 °C', lien: 'exemple'}, {niveau: 'a_faire', texte: 'Exemple : buvée du soir'}],
   async tuile(ctx) {
     const r = await ctx.api('etat');
     return {titre: 'Exemple : veau à voir', sous: r.fait ? 'noté par ' + r.fait : '1 veau · température', etat: r.fait ? 'ok' : 'a_faire'};

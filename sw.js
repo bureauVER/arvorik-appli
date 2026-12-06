@@ -1,10 +1,10 @@
-/* Arvorik v0.4 : service worker. Garde l'APPLI (code, styles, icônes) disponible sans réseau.
+/* Arvorik v0.5 : service worker. Garde l'APPLI (code, styles, icônes) disponible sans réseau.
    Règles :
    - seuls les fichiers de l'appli (même origine, sans paramètre) sont mis en cache ;
    - JAMAIS de réponse de l'API (script.google.com), de la Partie Kevin, de Google Drive ou d'un autre site :
      les données ne sont jamais gardées par le service worker (ni prix, ni chiffres de la Partie Kevin) ;
    - le nom du cache contient le numéro de version : changer VERSION (ici ET dans config.js) à chaque mise en ligne. */
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 try { importScripts('config.js'); } catch (e) { /* config illisible : on garde la liste de base */ }
 const CONF = self.ARVORIK_CONFIG || {};
 const CACHE = 'arvorik-v' + (CONF.version || VERSION);

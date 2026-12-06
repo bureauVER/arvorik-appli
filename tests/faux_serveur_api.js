@@ -15,6 +15,7 @@ g.personnes([
   {prenom: 'Léa', role: 'chauffeur', mail: 'lea@ferme-test.invalid'},
   {prenom: 'Tom', role: 'salarie', mail: 'tom@ferme-test.invalid'}
 ]);
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces")');   // v0.5 : semaine de test coupée pour ce parcours (testée dans journee_gs_test.js)
 const entetes = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Content-Type': 'application/json; charset=utf-8'};
 const srv = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
