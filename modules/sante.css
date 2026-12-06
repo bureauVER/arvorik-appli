@@ -98,3 +98,61 @@
 .sante-variante .n{background:var(--warn,#B45309)}
 .sante-pas small.sante-reserve{color:#8A3B07;background:#FFF1DE;font-size:14px}
 .sante-pas small.sante-reserve.ok{color:#154D32;background:#E3F1E8}
+/* v0.5 : style A (proche de Lely Horizon) : cartes blanches, bord coloré = rouge urgent, orange en retard / à soigner aujourd'hui,
+   jaune à faire / à surveiller, vert fait, bleu en cours. Cibles tactiles de 44 px et plus. */
+.sante{--s-rouge:#C8102E;--s-orange:#D9822B;--s-jaune:#E5B800;--s-vert:#2E8540;--s-bleu:#1D6FB8}
+.sante-onglets{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}
+.sante-onglets::-webkit-scrollbar{display:none}
+.sante-onglet{flex:none;min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid var(--line,#D5DBD6);background:var(--card,#fff);color:var(--ink,#17211B);font:700 14px Inter,system-ui,sans-serif;cursor:pointer}
+.sante-onglet[aria-pressed=true]{background:var(--s-rouge);border-color:var(--s-rouge);color:#fff}
+.sante-pastille{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:#fff;color:var(--s-rouge);font-size:12px;line-height:20px;text-align:center;border:1px solid var(--s-rouge)}
+.sante-pasapas{display:flex;gap:4px;list-style:none;margin:0;padding:0;counter-reset:none}
+.sante-pasapas li{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10.5px;line-height:1.15;text-align:center;color:var(--mut,#4A5650)}
+.sante-pasapas li span{width:24px;height:24px;border-radius:999px;display:flex;align-items:center;justify-content:center;background:var(--soft,#EEF0EE);font-weight:800;font-size:12px}
+.sante-pasapas li.fait span{background:var(--s-vert);color:#fff}
+.sante-pasapas li.encours{color:var(--ink,#17211B);font-weight:700}
+.sante-pasapas li.encours span{background:var(--s-rouge);color:#fff}
+.sante-grav-note{font-size:13px;color:var(--warnink,#8A3B07);background:var(--warnbg,#FFF1DE);border-radius:10px;padding:8px 10px}
+.sante-grav{display:flex;flex-direction:column;gap:8px}
+.sante-grav-t{font-size:14px;font-weight:800;padding-left:10px;border-left:5px solid currentColor}
+.sante-grav.rouge .sante-grav-t{color:var(--s-rouge)}.sante-grav.orange .sante-grav-t{color:#A85A10}.sante-grav.jaune .sante-grav-t{color:#7A6200}
+.sante-pb{border-left-width:6px;text-align:left;padding:8px 10px;font-size:15px;line-height:1.25}
+.sante-pb.rouge{border-left-color:var(--s-rouge)}.sante-pb.orange{border-left-color:var(--s-orange)}.sante-pb.jaune{border-left-color:var(--s-jaune)}
+.sante-carte{margin:0;display:flex;flex-direction:column;gap:4px;border-left:6px solid var(--line,#D5DBD6)}
+.sante-carte.rouge{border-left-color:var(--s-rouge)}.sante-carte.orange{border-left-color:var(--s-orange)}.sante-carte.jaune{border-left-color:var(--s-jaune)}
+.sante-carte.vert{border-left-color:var(--s-vert)}.sante-carte.bleu{border-left-color:var(--s-bleu)}
+.sante-carte-h{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:19px}
+.sante-carte .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.sante-carte .btns .btn{min-height:44px}
+.sante-ctl{font-size:13px;padding:2px 8px;border-radius:8px;align-self:flex-start;border-left:4px solid}
+.sante-ctl.vert{border-color:var(--s-vert);background:#E6F3E9}.sante-ctl.jaune{border-color:var(--s-jaune);background:#FFF7D6}.sante-ctl.rouge{border-color:var(--s-rouge);background:#FCE6E9}
+.sante-etats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sante-etat{min-height:72px;border-radius:14px;border:2px solid var(--line,#D5DBD6);background:var(--card,#fff);font:800 19px Inter,system-ui,sans-serif;cursor:pointer;color:var(--ink,#17211B)}
+.sante-etat.mieux[aria-pressed=true]{background:var(--s-vert);border-color:var(--s-vert);color:#fff}
+.sante-etat.pareil[aria-pressed=true]{background:var(--s-jaune);border-color:var(--s-jaune);color:#2B2200}
+.sante-etat.pire[aria-pressed=true]{background:var(--s-rouge);border-color:var(--s-rouge);color:#fff}
+.sante-case{display:flex;gap:10px;align-items:center;min-height:44px;font-size:14px;cursor:pointer}
+.sante-case input{width:24px;height:24px;flex:none}
+.sante textarea{width:100%;border-radius:12px;border:1px solid #B8C2BB;padding:10px;font:15px Inter,system-ui,sans-serif;box-sizing:border-box}
+.sante-opt-sous{display:block;font-weight:500;font-size:12px;color:var(--mut,#4A5650)}
+.sante-dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 8px;font-size:15px}
+.sante-dl dt{color:var(--mut,#4A5650)}.sante-dl dd{margin:0;font-weight:700}
+.sante-hz{border-left:6px solid var(--s-bleu)}
+.sante-go:disabled{opacity:.75}
+.sante-frise{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.sante-fig{margin:0;background:var(--card,#fff);border:1px solid var(--line,#D5DBD6);border-radius:12px;padding:6px;font-size:12px}
+.sante-fig img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block}
+.sante-barre{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.sante-barre .btn{min-height:44px}
+.sante-table{overflow-x:auto;background:var(--card,#fff);border:1px solid var(--line,#D5DBD6);border-radius:12px}
+.sante-table table{border-collapse:collapse;width:100%;font-size:13px}
+.sante-table th,.sante-table td{padding:6px 8px;border-bottom:1px solid var(--line,#E3E7E4);text-align:left;vertical-align:top}
+.sante-table th{background:var(--soft,#EEF0EE);font-weight:700;white-space:nowrap}
+.sante-table tr.det td{color:var(--mut,#4A5650);font-size:12px}
+.sante-table td.bas{color:var(--s-rouge);font-weight:700}
+@media (min-width:900px){
+  .sante-large-ecran{max-width:1100px}
+  .sante-frise{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .sante-table table{font-size:14px}
+}
+@media (prefers-color-scheme:dark){.sante-ctl.vert{background:#173320}.sante-ctl.jaune{background:#3A2E0B}.sante-ctl.rouge{background:#3B1717}}

@@ -10,8 +10,8 @@ const M = self.ARVORIK.modules.sante, T = M._moteur;
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 
 /* 1. contrat du module */
-['titre', 'icone', 'groupe', 'roles', 'tuile', 'rendre', 'demo'].forEach(k => ok(M[k] !== undefined, 'contrat : ' + k));
-['base', 'choix', 'animal', 'passage', 'photo', 'suivi', 'jour'].forEach(a => ok(typeof M.demo['sante.' + a] === 'function' && typeof M.demo[a] === 'function', 'demo : ' + a));
+['titre', 'icone', 'groupe', 'roles', 'tuile', 'rendre', 'demo', 'alertes'].forEach(k => ok(M[k] !== undefined, 'contrat : ' + k));
+['base', 'choix', 'animal', 'passage', 'photo', 'suivi', 'jour', 'soin', 'a_revoir', 'controle', 'decision', 'alertes', 'photos_animal', 'proposer', 'propositions', 'proposition_decider', 'horizon', 'efficacite', 'rapport'].forEach(a => ok(typeof M.demo['sante.' + a] === 'function' && typeof M.demo[a] === 'function', 'demo : ' + a));
 
 /* 2. aucun prix dans le code public */
 const src = fs.readFileSync(path.join(__dirname, '..', 'modules', 'sante.js'), 'utf8');
@@ -21,7 +21,7 @@ ok(!/\b0[67](\s?\d\d){4}\b/.test(src), 'aucun numéro de téléphone dans sante.
 
 /* 3. moteur sur l'extrait démo */
 const base = T.preparer(M.demo['sante.base']().base);
-ok(Object.keys(base._signes).length === 3, '3 signes dans la démo');
+ok(Object.keys(base._signes).length === 6, '6 signes dans la démo (3 v0.4 + 3 v0.5 pour voir rouge, jaune et un veau)');
 for (const s of base.signes) {
   const der = s.chemins[s.chemins.length - 1];
   ok(der && (!der.si || !der.si.length), s.id + ' finit par « sinon »');
@@ -144,4 +144,60 @@ if (process.argv[2] && /v3/.test(process.argv[2])) {
   ok(v3.stock_ferme.length === 3 && v3.stock_ferme.find(x => x.antibiotique).dilution === null, 'base v3 : 3 produits en stock, antibiotique sans dose (QK14)');
   ok(v3._signes.SG19.chemins.every(c => c.consigne.some(x => /Xavier appelle le vétérinaire/.test(x))), 'base v3 : avortement, Xavier appelle le véto (QK15)');
 }
-console.log('OK : ' + n + ' vérifications.');
+
+/* 8. v0.5 : gravité, jours de contrôle, suivi en démo, alertes */
+(async () => {
+  const ctxR = (r, u) => ({reglage: (k, d) => (k in (r || {}) ? r[k] : d), utilisateur: u || {prenom: 'Matteo', role: 'salarie'}, demo: true, api: (a, d) => Promise.resolve(M.demo[a](d || {}))});
+  const G0 = T.graviteDe(base, ctxR({}));
+  const vache = T.problemesTries(base, 'vache', G0).map(p => p.id), veau = T.problemesTries(base, 'veau', G0).map(p => p.id);
+  ok(vache.join() === 'SG07,SG04,SG08,SG15,SG05' && veau.join() === 'SV01', 'vache : rouge (couchée après vêlage), orange (température, mammite, cétose), jaune (boite) ; veau : diarrhée');
+  ok(!G0._valide && G0.SG07.source === 'proposition' && G0.SG07.couleur === 'rouge', 'ordre proposé par Claude : pas validé (« à valider par Yannick »)');
+  ok(Object.values(T.GRAVITE_PROPOSEE).every(g => ['rouge', 'orange', 'jaune'].includes(g.couleur) && [g.u, g.c, g.m].every(x => x >= 0 && x <= 3)), 'table de gravité : 3 couleurs, notes 0 à 3');
+  ok(Object.values(T.GRAVITE_PROPOSEE).every(g => (g.couleur === 'rouge') === (g.u === 3)), 'rouge = urgence 3 (appeler tout de suite)');
+  const G1 = T.graviteDe(base, ctxR({'sante.gravite': '{"SG05":"rouge"}'}));
+  ok(G1.SG05.couleur === 'rouge' && G1.SG05.source === 'reglage' && T.problemesTries(base, 'vache', G1)[1].id === 'SG05', 'réglage de Kevin (JSON) passe avant');
+  const bV = Object.assign({}, base, {gravite: {valide_par: 'Yannick', date: '2026-12-20', problemes: {SG04: {u: 3, c: 3, m: 3, couleur: 'rouge'}}}});
+  const G2 = T.graviteDe(bV, ctxR({}));
+  ok(G2._valide && G2.SG04.source === 'base' && G2.SG04.couleur === 'rouge' && G2.SG08.source === 'proposition', 'table validée dans la base : utilisée, le reste reste la proposition');
+  ok(T.problemesTries(base, '', G0).length === 6, 'sans catégorie : tous les problèmes');
+  const J = (t, d) => JSON.stringify(T.joursDuTexte(t, d));
+  ok(J('Dans 2 jours') === '[2]' && J('Dans 3 à 4 jours') === '[3]' && J('BHB dans 2 à 3 jours') === '[2]' && J('Demain matin, au passage santé.') === '[1]', 'jours : « dans 2 jours », « 3 à 4 jours », « demain »');
+  ok(J('Dans 12 h, puis à chaque traite') === '[1]' && J('Dans 2 h : revoir l\'animal') === '[1]' && J('Bilan de la semaine') === '[7]', 'heures → J1, semaine → J7');
+  ok(J('Matin et soir pendant 3 jours') === '[1,2,3]' && J('Chaque matin pendant 10 jours') === '[1,2,3,4,5,6,7,8,9,10]', '« pendant N jours » : chaque jour');
+  ok(J('À chaque traite ; bilan 21 jours après la fin du traitement', 3) === '[1,24]', 'bilan 21 jours après la fin (+ durée du traitement réglée)');
+  ok(J("Rester près de l'animal jusqu'à l'arrivée de Kevin. Rappeler toutes les 10 minutes.") === '[]', 'texte sans jour : rien (jours par défaut)');
+  let js = T.joursSuivi({suivi_jours: [3, 1, 3]}, {recontrole: 'Demain'}, 'jaune', {});
+  ok(JSON.stringify(js) === '{"jours":[1,3],"source":"fiche"}', 'jours de la fiche validée d\'abord');
+  js = T.joursSuivi(null, {recontrole: 'Dans 3 jours'}, 'orange', {});
+  ok(js.source === 'texte' && js.jours.join() === '3', 'puis le recontrôle du chemin');
+  js = T.joursSuivi(null, {}, 'rouge', {texteNiveau: "Rester près de l'animal", defaut: [1, 3]});
+  ok(js.source === 'defaut' && js.jours.join() === '1,3', 'sinon jours par défaut (réglage)');
+  ok(T.joursSuivi(null, {}, 'vert', {defaut: [1]}).jours.length === 0, 'vert sans recontrôle : pas de contrôle');
+  ok(T.estValideur(ctxR({}), {prenom: 'Xavier', role: 'salarie'}) && !T.estValideur(ctxR({}), {prenom: 'Elise', role: 'salarie'}) && T.estValideur(ctxR({}), {prenom: 'Kevin', role: 'kevin'}), 'valideur par défaut (réglage déclaré) et Kevin');
+  ok(T.estValideur(ctxR({'sante.valideurs': 'Elise ; Xavier'}), {prenom: 'Élise', role: 'salarie'}), 'Kevin change les valideurs (sans accent)');
+  /* suivi en démo */
+  const cX = ctxR({}, {prenom: 'Xavier', role: 'salarie'}), cE = ctxR({}, {prenom: 'Elise', role: 'salarie'});
+  let al = await M.alertes(cX);
+  ok(al[0].niveau === 'rouge' && /PIRE/.test(al[0].titre) && al.every(a => a.id && a.module === 'sante' && a.titre && /^sante\?/.test(a.lien)), 'alertes de Xavier : PIRE en tête, forme commune');
+  ok(al.some(a => /pas trouvé dans Horizon/.test(a.titre)) && al.some(a => /photo/.test(a.titre)), 'alertes de Xavier : Horizon, photos à valider');
+  al = await M.alertes(cE);
+  ok(!al.some(a => /PIRE|Horizon|photo/.test(a.titre)) && al.some(a => /à revoir/.test(a.titre)), 'alertes d\'Elise : seulement les vaches à revoir');
+  let rv = M.demo['sante.a_revoir']();
+  const d0 = rv.dus.find(x => x.soin.id === 'DEMO2');
+  ok(d0 && d0.j === 1 && d0.retard === 0 && rv.dus[0].retard >= rv.dus[rv.dus.length - 1].retard, 'à revoir : contrôle du jour, le plus en retard d\'abord');
+  let rc = M.demo['sante.controle']({soin: 'DEMO2', j: 1, etat: 'pire'});
+  ok(rc.statut === 'pire' && rc.message.join() === 'Xavier', 'contrôle PIRE : message au valideur');
+  rc = M.demo['sante.controle']({soin: 'DEMO1', j: 3, etat: 'mieux'});
+  ok(rc.statut === 'guéri' && !rc.message.length, 'mieux au dernier contrôle : guéri');
+  ok(!M.demo['sante.a_revoir']().dus.some(x => x.soin.id === 'DEMO1'), 'contrôle fait : plus à revoir');
+  let refus = 0;
+  const so = M.demo['sante.soin']({id: 'N1', date: '2026-12-06', animal: '3550', produit_donne: 'Produit C (démo)', controles: [{j: 1, date: '2026-12-07'}]});
+  ok(so.saisi_horizon === 'non' && M.demo['sante.soin']({id: 'N1', saisi_horizon: true}).saisi_horizon === 'oui', 'soin puis « c\'est saisi dans Horizon »');
+  refus = 0; try { M.demo['sante.efficacite']({}); } catch (e) { refus++; }
+  ok(refus === 1, 'efficacité : pas pour Elise (dernier contexte de démo)');
+  await M.alertes(cX);
+  ok(/Rapport santé pour Yannick/.test(M.demo['sante.rapport']({mois: '2026-11'}).csv), 'rapport démo : CSV');
+  refus = 0; try { M.demo['sante.efficacite']({}); } catch (e) { refus++; }
+  ok(refus === 0, 'efficacité : Xavier la voit');
+  console.log('OK : ' + n + ' vérifications.');
+})().catch(e => { console.error(e); process.exit(1); });

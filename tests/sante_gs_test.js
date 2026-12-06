@@ -35,6 +35,18 @@ ok(r.lignes.length === 1 && r.lignes[0].date === J(-1) && r.colonnes.maladie ===
 r = G.santeLireTraitementsCsv_('Vache;Lait du jour\n9901;32\n');
 ok(r.erreur && r.lignes.length === 0, 'fichier qui n\'est pas l\'export : erreur claire, aucune ligne');
 
+/* format exact de l'export réel (06/12/2026) : virgules, BOM, « Date d'application », « Catégorie de produit », « Unité » à part,
+   « Application faite (x) » (vide = planifiée, pas faite), délais = dates de fin. Fichier FAUX (données inventées). */
+const reel = fs.readFileSync(path.join(__dirname, 'donnees', 'horizon_traitements_saisis_FORMAT_REEL_FAUX.csv'), 'utf8')
+  .replace(/JJ([+-])(\d+)/g, (_, sg, k) => J(sg === '-' ? -Number(k) : Number(k)));
+r = G.santeLireTraitementsCsv_(reel, 'reel.csv');
+ok(r.colonnes.date === "Date d'application" && r.colonnes.produit === 'Produit' && r.colonnes.unite === 'Unité' && r.colonnes.faite === 'Application faite (x)', 'format réel : date d\'application, produit (pas « Catégorie de produit »), unité, application faite');
+ok(r.colonnes.delai === "Délai d'attente lait (fin de séparation du lait)" && r.colonnes.vache === 'N° vache' && r.colonnes.maladie === 'Maladie', 'format réel : délai lait (pas viande), n° vache, maladie');
+ok(r.lignes.length === 5 && r.planifiees === 1, 'format réel : 5 applications faites, 1 planifiée ignorée');
+ok(r.lignes[0].dose === '1 Injection/Tube' && r.lignes[2].dose === '20 cc' && r.lignes[4].dose === '2 Pilules', 'dose « 1.00 » + unité « Injection/Tube », « 20.00 cc »');
+ok(r.lignes[0].delai_lait === "jusqu'au " + fr(J(3)) && r.lignes[3].delai_lait === '', 'délai lait = date de fin (souvent vide)');
+ok(G.pharmaQuantite_('20 cc', {unite: 'flacon', contenance: 100, unite_contenance: 'ml'}) === 0.2 && G.pharmaQuantite_('1 Injection/Tube', {unite: 'injecteur'}) === 1 && G.pharmaQuantite_('2 Pilules', {unite: 'bolus'}) === 2, 'unités Horizon : cc = ml, Injection/Tube, Pilules');
+
 /* ---------- 2. fusion des exports qui se recouvrent ---------- */
 const L1 = G.santeLireTraitementsCsv_(brut).lignes, L2 = G.santeLireTraitementsCsv_(brut.split('\r\n').slice(0, 2).join('\r\n') + '\r\n').lignes;
 const fus = G.santeFusionnerExports_([L1, L2]);
@@ -80,10 +92,10 @@ ecr('M', 'sante.soin', {id: 'T2', date: J(-1), animal: '9909', probleme: 'SG08',
   produit_donne: 'Mamivet', dose: '1 injecteur', controles: [{j: 1, date: J(0)}], saisi_horizon: true});
 ecr('M', 'sante.soin', {id: 'T3', date: J(-2), animal: '9901', probleme: 'SG08', probleme_nom: 'Mammite', fiche: 'TS01', fiche_titre: 'Mammite clinique', etapes: '1',
   produit_donne: 'Mamivet', dose: '1 injecteur', controles: [{j: 1, date: J(-1)}, {j: 3, date: J(1)}], saisi_horizon: true});
-fichiersHz.push(fauxCsv(J(0) + ' – Traitements saisis (Horizon) – v1.csv', brut), fauxCsv(J(-1) + ' – Traitements saisis (Horizon) – v1.csv', brut.split('\r\n').slice(0, 3).join('\r\n') + '\r\n'));
+fichiersHz.push(fauxCsv(J(0) + ' – Traitements saisis (Horizon) – v1.csv', 'vieux,fichier\n'), fauxCsv(J(0) + ' – Traitements saisis (Horizon) – v2.csv', reel), fauxCsv(J(-1) + ' – Traitements saisis (Horizon) – v1.csv', reel.split('\r\n').slice(0, 3).join('\r\n') + '\r\n'));
 const msgAvant = g.feuilles.Messages ? g.feuilles.Messages.d.length : 1;   // 1 = la ligne d'en-tête créée avec l'onglet
 x = G.santeHorizonQuotidien();
-ok(x.import.nouvelles === 5 && x.import.lues === 5, 'import : 5 lignes uniques (deux exports qui se recouvrent)');
+ok(x.import.nouvelles === 5 && x.import.lues === 5 && x.import.fichiers.length === 2, 'import (format réel) : v2 du jour seulement (pas la v1), exports qui se recouvrent → 5 lignes uniques');
 ok(x.verification.vus === 2 && x.verification.manquent.join() === '9909', 'T1 et T3 vus dans Horizon ; T2 (9909) manque');
 const msgs = g.feuilles.Messages.d.slice(msgAvant);
 ok(msgs.length === 1 && msgs[0][3] === 'Xavier' && /9909/.test(msgs[0][4]) && /Horizon/.test(msgs[0][4]), 'un seul message groupé à Xavier pour le soin manquant');

@@ -16,7 +16,7 @@ var PHARMA_ENTETES_INV = ["Horodatage", "Mois", "Prénom", "Photo armoire (id fi
 var PHARMA_ONGLET_CMD = "Pharmacie_commandes";
 var PHARMA_ENTETES_CMD = ["Id", "Horodatage", "Prénom", "Id produit", "Produit", "Quantité", "Unité", "Statut", "Commandée le", "Reçue le", "Remarque"];
 var PHARMA_COMPTES = ["flacon", "tube", "injecteur", "seringue", "bolus", "dose", "sachet", "comprime", "boite", "unite", "pot", "bidon", "tablette", "ampoule", "oblet", "pipette", "pilule", "applicateur"];
-var PHARMA_VOLUME = { ml: 1, millilitre: 1, cl: 10, l: 1000, litre: 1000 };
+var PHARMA_VOLUME = { ml: 1, cc: 1, millilitre: 1, cl: 10, l: 1000, litre: 1000 };   // Horizon écrit « cc »
 var PHARMA_MASSE = { mg: 0.001, g: 1, gr: 1, gramme: 1, kg: 1000 };
 
 /* ---------- outils purs (testés dans node : tests/sante_gs_test.js) ---------- */

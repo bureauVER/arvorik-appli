@@ -352,7 +352,8 @@ function santeNoteColonne_(champ, h) {
       return 0;
     case "date":
       if (has(/ (attente|naissance|velage|fin|delai|expiration|peremption) /)) return 0;
-      if (a === " date " || has(/ date (du |de |d )?(traitement|soin|debut|saisie|administration) /)) return 6;
+      if (a === " date " || has(/ date (du |de |d )?(application|traitement|soin|saisie|administration) /)) return 6;
+      if (has(/ (plan|debut) /)) return 1;
       if (has(/ date /)) return 4;
       if (has(/ debut /)) return 2;
       if (a === " jour ") return 2;
@@ -372,17 +373,20 @@ function santeNoteColonne_(champ, h) {
       if (a === " traitement " || a === " type de traitement " || a === " type " || has(/ evenement /)) return 2;
       return 0;
     case "produit":
+      if (has(/ (categorie|famille|classe|type) /)) return 0;            // « Catégorie de produit » n'est pas le produit
       if (has(/ (produit|medicament|specialite|medication) /) && !has(/ (dose|quantite|delai) /)) return 6;
       if (has(/ (article|nom commercial|spec) /)) return 3;
       return 0;
     case "dose":
       if (has(/ (dose|dosage|posologie|quantite|qte|volume) /)) return 6;
       return 0;
+    case "unite": return has(/ unite /) && !has(/ (dose|delai) /) ? 6 : 0;
+    case "faite": return has(/ (application|traitement) faite? /) || a === " fait " || has(/ realise /) ? 6 : 0;
   }
   return 0;
 }
 function santeColonnesHorizon_(entetes) {
-  var champs = ["delai", "date", "heure", "vache", "maladie", "produit", "dose"], notes = [];
+  var champs = ["delai", "date", "heure", "vache", "maladie", "produit", "dose", "unite", "faite"], notes = [];
   (entetes || []).forEach(function (h, i) { champs.forEach(function (c) { var n = santeNoteColonne_(c, h); if (n > 0) notes.push([n, c, i]); }); });
   notes.sort(function (x, y) { return y[0] - x[0] || x[2] - y[2]; });
   var col = {}, prises = {};
@@ -401,17 +405,22 @@ function santeLireTraitements_(table, fichier) {
   if (k < 0 || col.date === undefined || col.vache === undefined) k = -1;
   if (k < 0) return { lignes: [], colonnes: {}, manquantes: manquantes, entetes: (t[0] || []).map(String), erreur: "En-têtes non reconnus (date, n° vache, produit…)." };
   var val = function (r, c) { return col[c] === undefined ? "" : String(r[col[c]] === null || r[col[c]] === undefined ? "" : (r[col[c]] instanceof Date ? santeJour_(r[col[c]]) : r[col[c]])).trim(); };
-  var lignes = [];
+  var lignes = [], planifiees = 0;
   for (var j = k + 1; j < t.length; j++) {
     var r = t[j] || [], brutDate = col.date !== undefined ? r[col.date] : "";
     var d = santeJour_(brutDate), vache = val(r, "vache");
     if (!d || !santeNumAnimal_(vache)) continue;                           // ligne de total, ligne vide, titre…
+    /* export réel : « Application faite (x) » = x ou vide (application planifiée, pas encore faite) : seules les faites comptent */
+    if (col.faite !== undefined && !/^\s*(x|oui|1|vrai|true)\s*$/i.test(val(r, "faite"))) { planifiees++; continue; }
+    var dose = val(r, "dose"), unite = val(r, "unite");
+    if (/^\d+\.\d+$/.test(dose)) dose = String(Number(dose)).replace(".", ",");   // « 5.00 » → « 5 », « 2.50 » → « 2,5 »
     lignes.push({ date: d, heure: val(r, "heure") ? santeHeure_(val(r, "heure")) : (brutDate instanceof Date ? "" : santeHeure_(String(brutDate).slice(8))),
-      animal: santeNumAnimal_(vache), maladie: val(r, "maladie"), produit: val(r, "produit"), dose: val(r, "dose"), delai_lait: val(r, "delai"), fichier: fichier || "" });
+      animal: santeNumAnimal_(vache), maladie: val(r, "maladie"), produit: val(r, "produit"), dose: unite && dose ? dose + " " + unite : dose,
+      delai_lait: santeJour_(val(r, "delai")) ? "jusqu'au " + santeJour_(val(r, "delai")).split("-").reverse().join("/") : val(r, "delai"), fichier: fichier || "" });
   }
   var entetes = (t[k] || []).map(String), colonnes = {};
   Object.keys(col).forEach(function (x) { colonnes[x] = entetes[col[x]]; });
-  var out = { lignes: lignes, colonnes: colonnes, manquantes: manquantes, entetes: entetes };
+  var out = { lignes: lignes, colonnes: colonnes, manquantes: manquantes, entetes: entetes, planifiees: planifiees };
   if (col.produit === undefined) out.erreur = "Colonne « produit » introuvable dans l'export.";
   return out;
 }
@@ -699,6 +708,10 @@ function santeHorizonFichiers_(jours) {
     if (e === null || e < 0 || e > jours) continue;
     out.push({ f: f, jour: jour, nom: nom });
   }
+  /* plusieurs versions du même jour (v1, v2…) : seule la plus grande compte (une v2 corrige la v1) */
+  var vN = function (x) { var m = /[–-]\s*v(\d+)\s*(\.\w+)?\s*$/i.exec(x.nom); return m ? Number(m[1]) : 0; }, garder = {};
+  out.forEach(function (x) { if (!garder[x.jour] || vN(x) > vN(garder[x.jour]) || (vN(x) === vN(garder[x.jour]) && santeJour_(x.f.getLastUpdated(), santeTz_()) >= santeJour_(garder[x.jour].f.getLastUpdated(), santeTz_()))) garder[x.jour] = x; });
+  out = Object.keys(garder).map(function (j) { return garder[j]; });
   out.sort(function (a, b) { return a.jour.localeCompare(b.jour) || a.nom.localeCompare(b.nom); });
   return out;
 }

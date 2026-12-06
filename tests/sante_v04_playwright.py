@@ -42,8 +42,9 @@ def journal(p):
 
 
 def signe(p, numero, bouton):
+    # v0.5 : le premier écran liste les problèmes par gravité (boutons .sante-pb)
     p.fill("#sante-num", numero); p.wait_for_selector(".sante-ok")
-    p.click(f'.sante-signe:has-text("{bouton}")'); p.click('[data-act="continuer"]')
+    p.click(f'.sante-pb:has-text("{bouton}")'); p.click('[data-act="continuer"]')
     p.wait_for_selector(".sante-liste, .sante-q")
     if p.query_selector(".sante-liste"):
         p.click(".sante-liste .sante-signe")
@@ -67,8 +68,8 @@ with sync_playwright() as pw:
 
     # 1. QK05 : BHB caché tant que la vache mange normalement, puis demandé si elle mange moins
     p = ouvrir(nav, "?role=salarie&prenom=Matteo&chiffre=2,4")
-    p.click('[data-act="bouton"]:has-text("Autre")'); p.fill("#sante-num", "3550"); p.wait_for_selector(".sante-ok")
-    p.click('[data-act="bouton"]:has-text("Autre")'); p.click('[data-act="continuer"]'); p.wait_for_selector(".sante-q")
+    p.fill("#sante-num", "3550"); p.wait_for_selector(".sante-ok")
+    p.click('[data-act="pb"][data-id="SG15"]'); p.click('[data-act="continuer"]'); p.wait_for_selector(".sante-q")
     choisir(p, "APPETIT", "normal")
     assert p.is_hidden('[data-q="BHB"]'), "BHB caché si elle mange normalement"
     cap(p, "bhb_cache_mange_normal")
@@ -93,7 +94,7 @@ with sync_playwright() as pw:
     # 2. QK02 : Kevin a mis Matteo dans la liste des salariés formés au drench
     p = ouvrir(nav, "?role=salarie&prenom=Matteo&chiffre=2,4" + reg({"sante.drench.autorises": ["Matteo"]}))
     p.fill("#sante-num", "3550"); p.wait_for_selector(".sante-ok")
-    p.click('[data-act="bouton"]:has-text("Autre")'); p.click('[data-act="continuer"]'); p.wait_for_selector(".sante-q")
+    p.click('[data-act="pb"][data-id="SG15"]'); p.click('[data-act="continuer"]'); p.wait_for_selector(".sante-q")
     choisir(p, "APPETIT", "rien")
     p.query_selector('[data-q="BHB"] [data-s="photo"]').click(); p.wait_for_selector('[data-q="BHB"] [data-act="confirmer"]'); p.click('[data-q="BHB"] [data-act="confirmer"]')
     for k, v in {"DEBOUT": "debout, marche bien", "OREILLES": "non", "AVALE": "oui", "BOUSE": "normales", "MAMELLE": "non"}.items():
