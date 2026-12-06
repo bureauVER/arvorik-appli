@@ -141,7 +141,11 @@ function chiffres(marque) {
       ['2026-12-01', 'VL_BREHAND', 'A130', 'Maïs (exemple)', 40, 13.2, 999, 1.5, 'ok'],
       ['2026-12-01', 'VL_BREHAND', 'A027', 'Soja (exemple)', 3, 2.6, 998, 0.9, 'payé 12,50 € (exemple)']],   // faux prix : test du filtre
     Analyses: [['date', 'produit', 'ms_pct', 'uf_kg_ms', 'prix_analyse_eur'], ['2026-11-20', 'Maïs (exemple)', 33, 0.9, 45]],
-    Prix_aliments: [['code_ferme', 'mois', 'prix_eur_t_brut_ht', 'source'], ['A027', '2026-11', 997, marque]]
+    Prix_aliments: [['code_ferme', 'mois', 'prix_eur_t_brut_ht', 'source'], ['A027', '2026-11', 997, marque]],
+    Prix_pharmacie: [['produit', 'unite', 'prix_eur_ht_unite', 'date', 'fournisseur', 'source'],
+      ['Produit A (exemple)', 'flacon', 11, '2026-10-01', 'Clinique (exemple)', marque],
+      ['Produit A (exemple)', 'flacon', 12, '2026-11-15', 'Clinique (exemple)', marque],
+      ['Produit B (exemple)', 'tube', 3, '2026-11-01', 'Clinique (exemple)', marque]]
   };
 }
 const FICHIERS = [
@@ -203,9 +207,17 @@ test('choix_traitements avec le jeton de la base ferme : seulement valide_veto =
   assert.doesNotMatch(JSON.stringify(r), /€|prix_secret|"99"|:99/);
 });
 
+test('pharmacie_prix (v0.5) : Kevin seul, dernier prix de chaque produit', () => {
+  const m = monde({fichiers: FICHIERS, classeurs: CLASSEURS, acces: ACCES});
+  const r = m.appel({action: 'pharmacie_prix', jeton: JETON_KEVIN});
+  assert.equal(r.ok, true, r.erreur);
+  assert.deepEqual(r.lignes.map(l => [l.produit, l.prix_eur_ht_unite, l.date]), [['Produit A (exemple)', 12, '2026-11-15'], ['Produit B (exemple)', 3, '2026-11-01']]);
+  assert.equal(m.appel({action: 'pharmacie_prix', jeton: JETON_FERME}).ok, false);
+});
+
 test('le jeton de la base ferme ne lit rien d\'autre', () => {
   const m = monde({fichiers: FICHIERS, classeurs: CLASSEURS, acces: ACCES});
-  for (const action of ['resume', 'mca', 'cout_lot', 'cout_propositions', 'prix', 'alertes', 'journal']) {
+  for (const action of ['resume', 'mca', 'cout_lot', 'cout_propositions', 'prix', 'pharmacie_prix', 'alertes', 'journal']) {
     const r = m.appel({action, jeton: JETON_FERME});
     assert.equal(r.ok, false, action);
     assert.equal(r.code, 'droit', action);

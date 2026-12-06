@@ -76,6 +76,7 @@ var PK_ACTIONS = {
   cout_lot:          { roles: ["kevin"], f: actionCoutLot_ },
   cout_propositions: { roles: ["kevin"], f: actionCoutPropositions_ },
   prix:              { roles: ["kevin"], f: actionPrix_ },
+  pharmacie_prix:    { roles: ["kevin"], f: actionPharmaciePrix_ },   // v0.5 : coûts de la pharmacie, Kevin seul
   rations:           { roles: ["kevin", "nutritionniste"], f: actionRations_ },
   analyses:          { roles: ["kevin", "nutritionniste"], f: actionAnalyses_ },
   alertes:           { roles: ["kevin"], f: actionAlertes_ },
@@ -378,6 +379,26 @@ function actionPrix_(ctx, p) {
     lignes = Object.keys(der).sort().map(function (c) { return der[c]; });
   }
   return { code_ferme: code || null, lignes: lignes, nb_lignes: lignes.length, absent: t.absent };
+}
+
+/* v0.5 : prix des produits de la pharmacie (onglet « Prix_pharmacie » : produit | unite | prix_eur_ht_unite | date | fournisseur | source),
+   dernier prix de chaque produit. Kevin seul (jamais le jeton « ferme », jamais un nutritionniste) : le téléphone de Kevin calcule
+   les coûts et ne les garde pas. */
+function actionPharmaciePrix_(ctx, p) {
+  if (ctx.u.role !== "kevin") throw erreur_("droit", "Réservé à Kevin.");
+  var t = lire_(ctx, "Prix_pharmacie");
+  var der = {};
+  t.lignes.forEach(function (r) {
+    if (!r.produit) return;
+    var k = norm_(r.produit);
+    if (!der[k] || cmp_(r.date, der[k].date) >= 0) der[k] = r;
+  });
+  var lignes = Object.keys(der).sort().map(function (k) {
+    var r = der[k];
+    return { produit: r.produit, unite: r.unite || "", prix_eur_ht_unite: r.prix_eur_ht_unite, date: r.date || "",
+      fournisseur: r.fournisseur || "", source: r.source || "" };
+  });
+  return { lignes: lignes, nb_lignes: lignes.length, absent: t.absent };
 }
 
 /* K1 : rations distribuées (onglet « Rations », sans prix) : le jour demandé, sinon le dernier jour connu.

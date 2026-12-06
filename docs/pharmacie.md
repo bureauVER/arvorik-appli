@@ -70,5 +70,5 @@ n'est pas calculé et la ligne le dit). Tant que l'action n'existe pas, l'onglet
 ## Reste à faire
 - Remplir la liste des produits (Xavier ou Kevin) avec les **noms exacts de l'export Horizon**, puis faire le **premier inventaire**
   (photo de l'armoire) : le décompte commence là.
-- Action `pharmacie_prix` dans la Partie Kevin + onglet `Prix_pharmacie` (prix des factures de la clinique, par Claude Arvorik).
+- Action `pharmacie_prix` : faite dans la Partie Kevin (v0.5). Reste l'onglet `Prix_pharmacie` à remplir (prix des factures de la clinique, par Claude Arvorik).
 - Catégorie d'images `pharmacie_armoire` (exemple de photo bien prise) : à prendre à la ferme.
