@@ -1,9 +1,9 @@
-/* Module Santé – appli Arvorik v0.3 (contrat des modules : voir docs/sante.md).
+/* Module Santé – appli Arvorik v0.5 (contrat des modules : voir docs/sante.md).
    Parcours : l'animal (numéro) → le signe → les vérifications (photo presque obligatoire + images de comparaison
    + lecture du chiffre sur la photo) → la consigne et le niveau d'urgence. Chaque passage est enregistré (Sante_passages).
    Règles :
    - La base santé N'EST PAS dans ce fichier (dépôt public) : elle vient de l'API (action sante.base) et reste
-     en cache sur le téléphone pour le hors-réseau. Le bloc demo ne contient qu'un petit extrait de 3 signes.
+     en cache sur le téléphone pour le hors-réseau. Le bloc demo ne contient qu'un petit extrait de 6 signes (textes inventés).
    - Antibiotiques, anti-inflammatoires : seulement le choix validé par le vétérinaire (Choix_traitements de la
      Partie Kevin, valide_veto = oui, action sante.choix), sinon le produit « retenu » de la fiche TS validée.
      La dose vient de la fiche validée, sinon « celle de l'étiquette ». Jamais de dose inventée.
@@ -12,7 +12,12 @@
    base_sante_v3) et non écrits ici : message automatique (rouge seulement), prénoms sans accès, ordre d'appel et délai
    avant la clinique, photos (vache entière presque obligatoire), drench réservé (liste), Mastigram+ disponible ou non.
    Questions conditionnelles (« si », ex. BHB seulement si elle mange mal), variantes « en attente validation véto »
-   (montrées à Kevin seulement). Images du « Bovin malade » : seulement si images.bovin_malade_autorise = oui. */
+   (montrées à Kevin seulement). Images du « Bovin malade » : seulement si images.bovin_malade_autorise = oui.
+   v0.5 (demande de Kevin du 06/12/2026, 19 h 30) : écran « Qu'est-ce qui ne va pas ? » (problèmes classés par gravité, ordre
+   proposé « à valider par Yannick »), soin guidé pas à pas jusqu'à « Saisis le traitement dans Horizon » / « C'est saisi dans
+   Horizon » (l'appli ne saisit rien dans Horizon), contrôles « mieux / pareil / pire » aux jours de la fiche, photos d'une vache
+   dans le temps, photos proposées pour la galerie (validées par le valideur, réglage sante.valideurs), efficacité des
+   protocoles et rapport mensuel pour Yannick, alertes(ctx) pour « Ma journée ». */
 (function () {
 'use strict';
 const ARV = (self.ARVORIK = self.ARVORIK || {});
@@ -32,7 +37,7 @@ const LS = {
   ecrire(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
 const hhmm = d => (d || new Date()).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
-const jour = d => (d || new Date()).toISOString().slice(0, 10);
+const jour = d => { const x = d || new Date(); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
 const nouvelId = () => 'S' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
 const estKevin = u => ['kevin', 'admin'].includes(String((u || {}).role || '').toLowerCase());
 
@@ -161,6 +166,81 @@ const GROUPE_PHOTO_SIGNE = {SG05: 'pied', SG08: 'mamelle_lait', SG09: 'bouses', 
 const RAISONS = ['appareil en panne', 'animal dangereux', 'urgence', 'autre : …'];
 const PLAGES = {TEMP: [30, 44], TEMPV: [30, 44], BHB: [0, 10], JV: [0, 999], AGEV: [0, 999], SV01_PLI: [0, 30], SG10_FR: [5, 150], SV06_BRIX: [5, 40], SG12_HEURES: [0, 500]};
 
+/* ---------- v0.5 : problèmes classés par GRAVITÉ (écran « Qu'est-ce qui ne va pas ? ») ----------
+   Proposition de Claude, À VALIDER PAR YANNICK (le vétérinaire) : pour chaque problème (signe de la base santé),
+   u = urgence, c = risque de complication, m = risque de mortalité (0 à 3) et la couleur :
+   rouge = appeler tout de suite (ordre d'appel de la base), orange = soigner aujourd'hui, jaune = surveiller.
+   Une table « gravite » dans la base santé (validée par Yannick) passe avant ; un réglage de Kevin (sante.gravite, JSON) passe avant tout.
+   La couleur ne remplace pas le niveau donné par la fiche après les vérifications (la fiche peut monter au rouge). */
+const GRAVITE_PROPOSEE = {
+  SG14: {u: 3, c: 3, m: 3, couleur: 'rouge'}, SG07: {u: 3, c: 3, m: 3, couleur: 'rouge'}, SG24: {u: 3, c: 3, m: 3, couleur: 'rouge'},
+  SG22: {u: 3, c: 3, m: 3, couleur: 'rouge'}, SG11: {u: 3, c: 2, m: 3, couleur: 'rouge'}, SG06: {u: 3, c: 3, m: 2, couleur: 'rouge'},
+  SV04: {u: 3, c: 3, m: 3, couleur: 'rouge'}, SV07: {u: 3, c: 2, m: 3, couleur: 'rouge'},
+  SG16: {u: 2, c: 3, m: 2, couleur: 'orange'}, SG10: {u: 2, c: 2, m: 2, couleur: 'orange'}, SG04: {u: 2, c: 2, m: 2, couleur: 'orange'},
+  SG23: {u: 2, c: 2, m: 2, couleur: 'orange'}, SG08: {u: 2, c: 2, m: 1, couleur: 'orange'}, SG15: {u: 2, c: 2, m: 1, couleur: 'orange'},
+  SG02: {u: 2, c: 2, m: 1, couleur: 'orange'}, SG19: {u: 2, c: 2, m: 1, couleur: 'orange'}, SG12: {u: 2, c: 2, m: 1, couleur: 'orange'},
+  SG13: {u: 2, c: 2, m: 1, couleur: 'orange'}, SG17: {u: 2, c: 2, m: 1, couleur: 'orange'}, SG09: {u: 2, c: 1, m: 1, couleur: 'orange'},
+  SG01: {u: 2, c: 1, m: 1, couleur: 'orange'}, SG99: {u: 2, c: 1, m: 1, couleur: 'orange'},
+  SV01: {u: 2, c: 2, m: 3, couleur: 'orange'}, SV02: {u: 2, c: 3, m: 2, couleur: 'orange'}, SV06: {u: 2, c: 2, m: 2, couleur: 'orange'},
+  SV03: {u: 2, c: 2, m: 1, couleur: 'orange'}, SV05: {u: 2, c: 2, m: 1, couleur: 'orange'},
+  SG05: {u: 1, c: 2, m: 0, couleur: 'jaune'}, SG20: {u: 1, c: 1, m: 1, couleur: 'jaune'}, SG21: {u: 1, c: 1, m: 0, couleur: 'jaune'},
+  SG18: {u: 1, c: 1, m: 0, couleur: 'jaune'}, SG03: {u: 1, c: 1, m: 0, couleur: 'jaune'}
+};
+const COULEURS = ['rouge', 'orange', 'jaune'];
+/* gravité retenue pour chaque problème : réglage de Kevin > table validée de la base > proposition ci-dessus > orange par défaut */
+function graviteDe(base, ctx) {
+  const g = {}, b = (base && base.gravite) || null, valide = !!(b && (b.valide_par || b.validee_par));
+  let r = reg(ctx, 'sante.gravite', '');
+  if (typeof r === 'string' && r.trim()) { try { r = JSON.parse(r); } catch (e) { r = null; } }
+  const lire = (x, source) => {
+    if (!x) return null;
+    const o = typeof x === 'string' ? {couleur: x} : Object.assign({}, x);
+    if (!COULEURS.includes(o.couleur)) o.couleur = (o.u || 0) >= 3 ? 'rouge' : (o.u || 0) >= 2 || (o.c || 0) + (o.m || 0) >= 4 ? 'orange' : 'jaune';
+    ['u', 'c', 'm'].forEach(k => { o[k] = Number(o[k]) || 0; });
+    o.source = source; return o;
+  };
+  ((base && base.signes) || []).forEach(s => {
+    g[s.id] = lire(r && typeof r === 'object' ? r[s.id] : null, 'reglage') || lire(b && (b.problemes || b)[s.id], valide ? 'base' : 'base_a_valider')
+      || lire(GRAVITE_PROPOSEE[s.id], 'proposition') || {couleur: 'orange', u: 2, c: 1, m: 1, source: 'defaut'};
+  });
+  g._valide = valide && !(r && typeof r === 'object' && Object.keys(r).length);
+  g._validePar = valide ? (b.valide_par || b.validee_par) + (b.date ? ' le ' + b.date : '') : '';
+  return g;
+}
+/* problèmes d'une catégorie (vache, génisse, veau), du plus grave au moins grave */
+function problemesTries(base, cat, grav) {
+  const rang = {rouge: 0, orange: 1, jaune: 2}, ordre = {};
+  ((base && base.signes) || []).forEach((s, i) => { ordre[s.id] = i; });
+  return ((base && base.signes) || []).filter(s => !cat || !(s.population || []).length || s.population.includes(cat)).map(s => Object.assign({id: s.id, nom: s.nom}, grav[s.id] || {}))
+    .sort((a, b) => rang[a.couleur] - rang[b.couleur] || b.u - a.u || b.m - a.m || b.c - a.c || ordre[a.id] - ordre[b.id]);
+}
+/* ---------- v0.5 : jours de contrôle après le soin ----------
+   fiche TS (suivi_jours, validé par Yannick) > chemin (suivi_jours) > texte du recontrôle (« Dans 2 jours », « Demain »,
+   « Matin et soir pendant 3 jours », « bilan 21 jours après la fin du traitement »…) > réglage sante.suivi.jours_defaut. */
+function joursDuTexte(t, dureeTraitement) {
+  const x = sansAccent(String(t || '')).toLowerCase(), j = new Set();
+  let m;
+  if ((m = x.match(/pendant (\d+) jours?/))) { for (let i = 1; i <= Math.min(+m[1], 10); i++) j.add(i); }
+  const re = /(\d+)(?:\s*(?:a|à|ou)\s*\d+)?\s*jours?( apres la fin du traitement)?/g;
+  while ((m = re.exec(x))) { if (x.slice(Math.max(0, m.index - 9), m.index).includes('pendant')) continue; j.add(+m[1] + (m[2] ? (Number(dureeTraitement) || 0) : 0)); }
+  if (/semaine/.test(x)) j.add(7);
+  if (/chaque jour/.test(x) && !/pendant/.test(x)) [1, 2, 3].forEach(i => j.add(i));
+  if (/demain|\d+\s*h\b|heure|traite|repas|matin|soir|passage|24 h|tout de suite/.test(x)) j.add(1);
+  return [...j].filter(n => n > 0 && n <= 60).sort((a, b) => a - b);
+}
+function joursSuivi(fiche, chemin, niveau, opts) {
+  const o = opts || {}, propres = l => [...new Set((l || []).map(Number).filter(n => n > 0 && n <= 60))].sort((a, b) => a - b);
+  if (fiche && Array.isArray(fiche.suivi_jours) && fiche.suivi_jours.length) return {jours: propres(fiche.suivi_jours), source: 'fiche'};
+  if (chemin && Array.isArray(chemin.suivi_jours) && chemin.suivi_jours.length) return {jours: propres(chemin.suivi_jours), source: 'chemin'};
+  const t = joursDuTexte(chemin && chemin.recontrole, o.duree);
+  if (t.length) return {jours: t, source: 'texte'};
+  if (niveau === 'vert') return {jours: [], source: 'aucun'};
+  const n = joursDuTexte(o.texteNiveau, o.duree);
+  if (n.length) return {jours: n, source: 'texte'};
+  return {jours: propres(o.defaut || [1, 3]), source: 'defaut'};
+}
+function ajouterJours(iso, n) { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }
+
 /* ---------- moteur (règles de meta.moteur de la base santé) ---------- */
 function egal(x, y) {
   const nx = numD(x), ny = numD(y);
@@ -275,6 +355,20 @@ function produitsEtape(base, ts, n, choix) {
    La vraie base santé n'est jamais dans ce dépôt public : elle est servie par l'API (Drive). ---------- */
 /* DEMO_BASE:DEBUT */
 const DEMO_BASE = {"meta":{"nom":"Démo (3 signes, contenu inventé)","version":"demo-v3-2026-12-06","date":"2026-12-06","statut":"DÉMO : structure de la base, textes et produits inventés. Pas une consigne réelle.","moteur":{"ordre":"Poser les questions du signe dans l'ordre (celles marquées « auto » sont pré-remplies depuis Horizon, le salarié peut corriger). Puis lire les chemins dans l'ordre : le 1er dont toutes les conditions sont vraies donne la consigne.","conditions":"q = clé de la question ; op parmi =, !=, in (val = liste), <, <=, >, >=, entre (val = [min, max] inclus). Une question sans réponse rend la condition fausse."}},"niveaux":{"rouge":{"nom":"URGENT","appel":"Appeler Kevin tout de suite (sinon Xavier, sinon le vétérinaire)","texte":"Appeler Kevin tout de suite (sinon Xavier, sinon le vétérinaire). Rester près de l'animal. Faire seulement les gestes de la fiche.","recontrole":"Rester près de l'animal jusqu'à l'arrivée de Kevin ou du vétérinaire. Personne ne répond : rappeler toutes les 10 minutes.","message_auto":true},"orange":{"nom":"DANS L'HEURE","appel":"Prévenir Kevin dans l'heure (sinon Xavier, sinon le vétérinaire)","texte":"Prévenir Kevin dans l'heure (sinon Xavier). Faire les premiers soins de la fiche en attendant.","recontrole":"Dans 2 h : revoir l'animal (température, appétit) ; Kevin n'a pas rappelé : rappeler.","message_auto":false},"jaune":{"nom":"À SOIGNER","appel":"Pas d'appel : Kevin le voit au bilan du jour dans l'appli","texte":"Faire les soins de la fiche, tout noter dans l'appli. Kevin le voit au bilan du jour.","recontrole":"Demain matin, au passage santé.","message_auto":false},"vert":{"nom":"SURVEILLER","appel":"Pas d'appel","texte":"Rien d'urgent. Refaire le contrôle au moment indiqué.","recontrole":"Demain matin, au passage santé.","message_auto":false}},"boutons":[{"id":"B01","titre":"Boite","signes":["SG05"],"veau":"SV05"},{"id":"B02","titre":"Température","signes":["SG04"],"veau":"SV02"},{"id":"B03","titre":"Mammite","signes":["SG08"]},{"id":"B04","titre":"Diarrhée","signes":["SG09"],"veau":"SV01"},{"id":"B05","titre":"Ne vient plus au robot","signes":["SG01"]},{"id":"B06","titre":"Respire mal","signes":["SG10"],"veau":"SV02"},{"id":"B07","titre":"Veau malade","signes":["SV01","SV02","SV03","SV04","SV05","SV07","SV06","SG21","SG17","SG22","SG99"]},{"id":"B08","titre":"Couchée / se lève mal","signes":["SG06"],"ajout":true,"note":"Vêlée depuis 3 jours ou moins : l'appli passe toute seule à « Couchée après vêlage »."},{"id":"B09","titre":"Ne mange plus","signes":["SG02"],"veau":"SV04","ajout":true},{"id":"B10","titre":"Autre signe","ajout":true,"signes":["SG03","SG07","SG11","SG12","SG13","SG14","SG15","SG16","SG17","SG18","SG19","SG20","SG21","SG22","SG23","SG24","SG99"]}],"signes":[{"id":"SG04","nom":"Température (fièvre ou trop basse)","population":["vache","génisse"],"note":null,"a_savoir":["Démo : extrait d'exemple, pas une consigne réelle."],"questions":[{"cle":"TEMP","commune":true},{"cle":"DEBOUT","commune":true},{"cle":"APPETIT","commune":true},{"cle":"CHALEUR","commune":true},{"cle":"GESTANTE","commune":true},{"cle":"JV","commune":true},{"cle":"SG04_AUTRE","texte":"Tu vois aussi :","type":"choix","options":["lait anormal ou quartier dur","boiterie","toux ou respire vite","diarrhée","écoulement à la vulve","rien d'autre"],"commune":false}],"chemins":[{"id":"SG04-C1","quand":"41 °C ou plus","si":[{"q":"TEMP","op":">=","val":41}],"niveau":"rouge","consigne":["Appeler Kevin tout de suite (sinon Xavier, sinon le vétérinaire par téléphone). Ne pas laisser l'animal seul.","Démo : consigne d'exemple (41 °C ou plus)."],"soins":["SS01","SS02"],"traitement":{"type":"en_attente","texte":"Traitement : protocole de Claude Arvorik validé par le vétérinaire – en attendant, appelle Kevin"},"variantes":[{"id":"SG04-C1-V1","titre":"Démo : variante d'exemple","statut":"en attente validation véto","active":false,"consigne":["Démo : consigne de la variante (pas en service)."]}]},{"id":"SG04-C2","quand":"Moins de 38 °C et couchée","si":[{"q":"TEMP","op":"<","val":38},{"q":"DEBOUT","op":"=","val":"couchée, ne se relève pas"}],"niveau":"rouge","consigne":["Appeler Kevin tout de suite (sinon Xavier, sinon le vétérinaire par téléphone). Ne pas laisser l'animal seul.","Démo : consigne d'exemple (Moins de 38 °C et couchée)."],"soins":["SS12"],"traitement":{"type":"renvoi","texte":"Traitement : voir la fiche « Couchée après vêlage (0 à 3 jours) »."},"renvoi":"SG07"},{"id":"SG04-C3","quand":"Moins de 38 °C","si":[{"q":"TEMP","op":"<","val":38}],"niveau":"orange","consigne":["Démo : consigne d'exemple (Moins de 38 °C)."],"traitement":{"type":"en_attente","texte":"Traitement : protocole de Claude Arvorik validé par le vétérinaire – en attendant, appelle Kevin"}},{"id":"SG04-C4","quand":"Plus de 40,5 °C","si":[{"q":"TEMP","op":">","val":40.5}],"niveau":"orange","consigne":["Prévenir Kevin dans l'heure (sinon Xavier, sinon le vétérinaire par téléphone).","Démo : consigne d'exemple (Plus de 40,5 °C)."],"soins":["SS01","SS02","SS16"],"traitement":{"type":"en_attente","texte":"Traitement : protocole de Claude Arvorik validé par le vétérinaire – en attendant, appelle Kevin"}},{"id":"SG04-C5","quand":"40 °C ou plus chez une vache pleine","si":[{"q":"TEMP","op":">=","val":40},{"q":"GESTANTE","op":"=","val":"oui"}],"niveau":"orange","consigne":["Prévenir Kevin dans l'heure (sinon Xavier, sinon le vétérinaire par téléphone).","Démo : consigne d'exemple (40 °C ou plus chez une vache pleine)."],"soins":["SS16"],"traitement":{"type":"en_attente","texte":"Traitement : protocole de Claude Arvorik validé par le vétérinaire – en attendant, appelle Kevin"}},{"id":"SG04-C6","quand":"Fièvre + mamelle","si":[{"q":"TEMP","op":">=","val":39.5},{"q":"SG04_AUTRE","op":"=","val":"lait anormal ou quartier dur"}],"niveau":"orange","consigne":["Ouvrir la fiche « Mammite ».","Démo : consigne d'exemple (Fièvre + mamelle)."],"traitement":{"type":"renvoi","texte":"Traitement : voir la fiche « Mammite (lait anormal, grumeaux, quartier dur) »."},"recontrole":"Suivre la fiche « Mammite (lait anormal, grumeaux, quartier dur) » (l'appli l'ouvre avec les réponses déjà données).","renvoi":"SG08"},{"id":"SG04-C7","quand":"Fièvre + boiterie","si":[{"q":"TEMP","op":">=","val":39.5},{"q":"SG04_AUTRE","op":"=","val":"boiterie"}],"niveau":"jaune","consigne":["Ouvrir la fiche « Boite ».","Démo : consigne d'exemple (Fièvre + boiterie)."],"traitement":{"type":"renvoi","texte":"Traitement : voir la fiche « Boite »."},"recontrole":"Suivre la fiche « Boite » (l'appli l'ouvre avec les réponses déjà données).","renvoi":"SG05"},{"id":"SG04-C8","quand":"Fièvre + toux","si":[{"q":"TEMP","op":">=","val":39.5},{"q":"SG04_AUTRE","op":"=","val":"toux ou respire vite"}],"niveau":"orange","consigne":["Ouvrir la fiche « Respire mal / tousse ».","Démo : consigne d'exemple (Fièvre + toux)."],"traitement":{"type":"renvoi","texte":"Traitement : voir la fiche « Respire mal / tousse »."},"recontrole":"Suivre la fiche « Respire mal / tousse » (l'appli l'ouvre avec les réponses déjà données).","renvoi":"SG10"},{"id":"SG04-C9","quand":"Fièvre + diarrhée","si":[{"q":"TEMP","op":">=","val":39.5},{"q":"SG04_AUTRE","op":"=","val":"diarrhée"}],"niveau":"orange","consigne":["Ouvrir la fiche « Diarrhée ».","Démo : consigne d'exemple (Fièvre + diarrhée)."],"traitement":{"type":"renvoi","texte":"Traitement : voir la fiche « Diarrhée »."},"recontrole":"Suivre la fiche « Diarrhée » (l'appli l'ouvre avec les réponses déjà données).","renvoi":"SG09"},{"id":"SG04-C10","quand":"Fièvre + écoulement","si":[{"q":"TEMP","op":">=","val":39.5},{"q":"SG04_AUTRE","op":"=","val":"écoulement à la vulve"}],"niveau":"orange","consigne":["Ouvrir la fiche « Écoulement / métrite ».","Démo : consigne d'exemple (Fièvre + écoulement)."],"traitement":{"type":"renvoi","texte":"Traitement : voir la fiche « Écoulement à la vulve / métrite »."},"recontrole":"Suivre la fiche « Écoulement à la vulve / métrite » (l'appli l'ouvre avec les réponses déjà données).","renvoi":"SG13"},{"id":"SG04-C11","quand":"39,5 à 40,5 °C, aucun autre signe, par forte chaleur ou fraîche vêlée","si":[{"q":"TEMP","op":">=","val":39.5},{"q":"SG04_AUTRE","op":"=","val":"rien d'autre"},{"q":"APPETIT","op":"=","val":"normal"}],"niveau":"vert","consigne":["Démo : consigne d'exemple (39,5 à 40,5 °C, aucun autre signe, par forte chaleur ou fraîche vêlée)."],"soins":["SS16"],"traitement":{"type":"aucun","texte":"Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."},"recontrole":"Demain matin"},{"id":"SG04-C12","quand":"Fièvre sans cause trouvée","si":[{"q":"TEMP","op":">=","val":39.5}],"niveau":"orange","consigne":["Prévenir Kevin dans l'heure (sinon Xavier, sinon le vétérinaire par téléphone).","Démo : consigne d'exemple (Fièvre sans cause trouvée)."],"soins":["SS01","SS02","SS16"],"traitement":{"type":"en_attente","texte":"Traitement : protocole de Claude Arvorik validé par le vétérinaire – en attendant, appelle Kevin"},"recontrole":"Dans 6 h"},{"id":"SG04-C13","quand":"Température normale","si":[],"niveau":"vert","consigne":["Démo : consigne d'exemple (Température normale)."],"traitement":{"type":"aucun","texte":"Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."}}]},{"id":"SG08","nom":"Mammite (lait anormal, grumeaux, quartier dur)","population":["vache","génisse"],"note":null,"a_savoir":["Démo : extrait d'exemple, pas une consigne réelle."],"questions":[{"cle":"SG08_GRADE","texte":"Que vois-tu ?","type":"choix","options":["lait modifié seulement (grumeaux, aqueux)","lait modifié + quartier dur, chaud ou gonflé","vache abattue, fièvre ou ne mange plus"],"aide":"Premiers jets dans un bol à fond noir ; palper le quartier.","commune":false},{"cle":"QUARTIER","commune":true},{"cle":"SG08_GANGRENE","texte":"Quartier froid, violet ou noir, sécrétion qui pue ?","type":"choix","options":["oui","non"],"commune":false},{"cle":"TEMP","commune":true},{"cle":"APPETIT","commune":true},{"cle":"SG08_DEJA","texte":"C'est sa 2e mammite de la lactation (déjà traitée, voir Horizon) ?","type":"choix","options":["oui","non"],"auto":"Horizon","commune":false},{"cle":"SG08_PRUDENCE","texte":"Un facteur de prudence ? (3e veau ou plus, vêlée depuis moins de 30 jours, plus de 200 000 cellules avant, forte chaleur, vache maigre ou en cétose)","type":"choix","options":["oui","non"],"aide":"Liste de la fiche validée TS01.","auto":"Horizon en partie","commune":false},{"cle":"SG08_MASTI","texte":"Test Mastigram+ ?","type":"choix","options":["positif (2 barrettes roses)","négatif (seule la barrette du haut)","aucune barrette rose (test raté)","pas encore fait","pas de kit ou pas d'incubateur"],"materiel":"Mastigram+","commune":false,"actif_si":"mastigram.disponible","valeur_si_inactif":"pas de kit ou pas d'incubateur"},{"cle":"CMT","commune":true},{"cle":"PHOTO","commune":true}],"chemins":[{"id":"SG08-C1","quand":"Quartier froid, violet, qui pue","si":[{"q":"SG08_GANGRENE","op":"=","val":"oui"}],"niveau":"rouge","consigne":["Appeler Kevin tout de suite (sinon Xavier, sinon le vétérinaire par téléphone). Ne pas laisser l'animal seul.","Démo : consigne d'exemple (Quartier froid, violet, qui pue)."],"soins":["SS13"],"traitement":{"type":"en_attente","texte":"Traitement : protocole de Claude Arvorik validé par le vétérinaire – en attendant, appelle Kevin"}},{"id":"SG08-C2","quand":"Grade 3 : vache abattue, fièvre ou ne mange plus","si":[{"q":"SG08_GRADE","op":"=","val":"vache abattue, fièvre ou ne mange plus"}],"niveau":"rouge","consigne":["Appeler Kevin tout de suite (sinon Xavier, sinon le vétérinaire par téléphone). Ne pas laisser l'animal seul.","Démo : consigne d'exemple (Grade 3 : vache abattue, fièvre ou ne mange plus)."],"soins":["SS13","SS03","SS02","SS16"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[3],"mode":null,"texte":"Traitement : fiche TS01 « Mammite clinique », étape 3 « Signes généraux (grade 3) ou mammite déjà traitée cette lactation : traitement de seconde intention » (démo) : à suivre telle qu'elle est."},"recontrole":"Dans 12 h, puis à chaque traite"},{"id":"SG08-C3","quand":"Fièvre (39,5 °C ou plus)","si":[{"q":"TEMP","op":">=","val":39.5}],"niveau":"rouge","consigne":["Appeler Kevin tout de suite (sinon Xavier, sinon le vétérinaire par téléphone). Ne pas laisser l'animal seul.","Démo : consigne d'exemple (Fièvre (39,5 °C ou plus))."],"soins":["SS13","SS16"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[3],"mode":null,"texte":"Traitement : fiche TS01 « Mammite clinique », étape 3 « Signes généraux (grade 3) ou mammite déjà traitée cette lactation : traitement de seconde intention » (démo) : à suivre telle qu'elle est."},"recontrole":"Dans 12 h, puis à chaque traite"},{"id":"SG08-C4","quand":"Ne mange plus","si":[{"q":"APPETIT","op":"=","val":"rien"}],"niveau":"rouge","consigne":["Appeler Kevin tout de suite (sinon Xavier, sinon le vétérinaire par téléphone). Ne pas laisser l'animal seul.","Démo : consigne d'exemple (Ne mange plus)."],"soins":["SS13","SS16"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[3],"mode":null,"texte":"Traitement : fiche TS01 « Mammite clinique », étape 3 « Signes généraux (grade 3) ou mammite déjà traitée cette lactation : traitement de seconde intention » (démo) : à suivre telle qu'elle est."},"recontrole":"Dans 12 h, puis à chaque traite"},{"id":"SG08-C5","quand":"2e mammite de la lactation","si":[{"q":"SG08_DEJA","op":"=","val":"oui"}],"niveau":"orange","consigne":["Prévenir Kevin dans l'heure (sinon Xavier, sinon le vétérinaire par téléphone).","Démo : consigne d'exemple (2e mammite de la lactation)."],"soins":["SS13"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[3],"mode":null,"texte":"Traitement : fiche TS01 « Mammite clinique », étape 3 « Signes généraux (grade 3) ou mammite déjà traitée cette lactation : traitement de seconde intention » (démo) : à suivre telle qu'elle est."},"recontrole":"À chaque traite ; bilan 21 jours après la fin du traitement"},{"id":"SG08-C6","quand":"Test pas encore fait","si":[{"q":"SG08_MASTI","op":"=","val":"pas encore fait"}],"niveau":"jaune","consigne":["Démo : consigne d'exemple (Test pas encore fait)."],"soins":["SS13"],"traitement":{"type":"protocole_valide","ref":"PR17","etapes":null,"mode":null,"texte":"Protocole PR17 « Test Mastigram+ : quand le faire, comment, comment lire le résultat » (démo) : à suivre tel qu'il est."},"recontrole":"Avant la traite suivante, avec le résultat du test"},{"id":"SG08-C7","quand":"Test raté (aucune barrette rose)","si":[{"q":"SG08_MASTI","op":"=","val":"aucune barrette rose (test raté)"}],"niveau":"jaune","consigne":["Démo : consigne d'exemple (Test raté (aucune barrette rose))."],"soins":["SS13"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[1],"mode":"avec_test","texte":"Traitement : fiche TS01 « Mammite clinique », étape 1 « 1er cas, lait modifié seulement (grade 1) » (conduite avec le test Mastigram+) (démo) : à suivre telle qu'elle est."},"recontrole":"Avant la traite suivante"},{"id":"SG08-C8","quand":"Test positif, quartier dur, chaud ou gonflé (grade 2)","si":[{"q":"SG08_MASTI","op":"=","val":"positif (2 barrettes roses)"},{"q":"SG08_GRADE","op":"=","val":"lait modifié + quartier dur, chaud ou gonflé"}],"niveau":"jaune","consigne":["Démo : consigne d'exemple (Test positif, quartier dur, chaud ou gonflé (grade 2))."],"soins":["SS13"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[2],"mode":"avec_test","texte":"Traitement : fiche TS01 « Mammite clinique », étape 2 « 1er cas, quartier dur, chaud ou gonflé, sans fièvre (grade 2) » (conduite avec le test Mastigram+) (démo) : à suivre telle qu'elle est."},"recontrole":"À chaque traite ; bilan 21 jours après la fin du traitement"},{"id":"SG08-C9","quand":"Test positif, lait modifié seulement (grade 1)","si":[{"q":"SG08_MASTI","op":"=","val":"positif (2 barrettes roses)"}],"niveau":"jaune","consigne":["Démo : consigne d'exemple (Test positif, lait modifié seulement (grade 1))."],"soins":["SS13"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[1],"mode":"avec_test","texte":"Traitement : fiche TS01 « Mammite clinique », étape 1 « 1er cas, lait modifié seulement (grade 1) » (conduite avec le test Mastigram+) (démo) : à suivre telle qu'elle est."},"recontrole":"À chaque traite ; bilan 21 jours après la fin du traitement"},{"id":"SG08-C10","quand":"Test négatif, grade 2","si":[{"q":"SG08_MASTI","op":"=","val":"négatif (seule la barrette du haut)"},{"q":"SG08_GRADE","op":"=","val":"lait modifié + quartier dur, chaud ou gonflé"}],"niveau":"jaune","consigne":["Démo : consigne d'exemple (Test négatif, grade 2)."],"soins":["SS13","SS16"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[2],"mode":"avec_test","texte":"Traitement : fiche TS01 « Mammite clinique », étape 2 « 1er cas, quartier dur, chaud ou gonflé, sans fièvre (grade 2) » (conduite avec le test Mastigram+) (démo) : à suivre telle qu'elle est."},"recontrole":"À chaque traite"},{"id":"SG08-C11","quand":"Test négatif, grade 1","si":[{"q":"SG08_MASTI","op":"=","val":"négatif (seule la barrette du haut)"}],"niveau":"vert","consigne":["Démo : consigne d'exemple (Test négatif, grade 1)."],"soins":["SS13","SS16"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[1],"mode":"avec_test","texte":"Traitement : fiche TS01 « Mammite clinique », étape 1 « 1er cas, lait modifié seulement (grade 1) » (conduite avec le test Mastigram+) (démo) : à suivre telle qu'elle est."},"recontrole":"À chaque traite"},{"id":"SG08-C12","quand":"Pas de test, facteur de prudence","si":[{"q":"SG08_MASTI","op":"=","val":"pas de kit ou pas d'incubateur"},{"q":"SG08_PRUDENCE","op":"=","val":"oui"}],"niveau":"jaune","consigne":["Démo : consigne d'exemple (Pas de test, facteur de prudence)."],"soins":["SS13"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[1,2],"mode":"sans_test","texte":"Traitement : fiche TS01 « Mammite clinique », étape 1 « 1er cas, lait modifié seulement (grade 1) » / étape 2 « 1er cas, quartier dur, chaud ou gonflé, sans fièvre (grade 2) » (conduite sans test) (démo) : à suivre telle qu'elle est."},"recontrole":"À chaque traite"},{"id":"SG08-C13","quand":"Pas de test, vache sans facteur de prudence","si":[{"q":"SG08_MASTI","op":"=","val":"pas de kit ou pas d'incubateur"}],"niveau":"jaune","consigne":["Démo : consigne d'exemple (Pas de test, vache sans facteur de prudence)."],"soins":["SS13","SS16"],"traitement":{"type":"protocole_valide","ref":"TS01","etapes":[1,2],"mode":"sans_test","texte":"Traitement : fiche TS01 « Mammite clinique », étape 1 « 1er cas, lait modifié seulement (grade 1) » / étape 2 « 1er cas, quartier dur, chaud ou gonflé, sans fièvre (grade 2) » (conduite sans test) (démo) : à suivre telle qu'elle est."},"recontrole":"Dans 24 h (et à chaque traite)"},{"id":"SG08-C14","quand":"Grade ou test pas renseigné","si":[],"niveau":"jaune","consigne":["Démo : consigne d'exemple (Grade ou test pas renseigné)."],"soins":["SS13"],"traitement":{"type":"aucun","texte":"Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."},"recontrole":"Tout de suite (avant de partir de la stabulation)"}]},{"id":"SG15","nom":"Fraîche vêlée qui mange mal / cétose (BHB)","population":["vache"],"note":null,"a_savoir":["Démo : extrait d'exemple, pas une consigne réelle."],"questions":[{"cle":"JV","commune":true},{"cle":"DEBOUT","commune":true},{"cle":"TEMP","commune":true},{"cle":"OREILLES","commune":true},{"cle":"AVALE","commune":true},{"cle":"APPETIT","commune":true},{"cle":"BHB","commune":true,"si":[{"q":"APPETIT","op":"in","val":["moins","rien"]}]},{"cle":"BOUSE","commune":true},{"cle":"MAMELLE","commune":true}],"chemins":[{"id":"SG15-C1","quand":"Couchée","si":[{"q":"DEBOUT","op":"=","val":"couchée, ne se relève pas"}],"niveau":"rouge","consigne":["Ouvrir la fiche « Couchée après vêlage ».","Démo : consigne d'exemple (Couchée)."],"traitement":{"type":"renvoi","texte":"Traitement : voir la fiche « Couchée après vêlage (0 à 3 jours) »."},"renvoi":"SG07"},{"id":"SG15-C2","quand":"Fièvre","si":[{"q":"TEMP","op":">=","val":39.5}],"niveau":"orange","consigne":["Démo : consigne d'exemple (Fièvre)."],"traitement":{"type":"renvoi","texte":"Traitement : voir la fiche « Température (fièvre ou trop basse) »."},"recontrole":"Suivre la fiche « Température (fièvre ou trop basse) » (l'appli l'ouvre avec les réponses déjà données).","renvoi":"SG04"},{"id":"SG15-C3","quand":"Oreilles froides, vêlée depuis 3 jours ou moins, avale bien","si":[{"q":"OREILLES","op":"=","val":"oui"},{"q":"JV","op":"<=","val":3},{"q":"AVALE","op":"=","val":"oui"}],"niveau":"jaune","consigne":["Démo : consigne d'exemple (Oreilles froides, vêlée depuis 3 jours ou moins, avale bien)."],"soins":["SS05","SS02"],"traitement":{"type":"protocole_valide","ref":"TS05","etapes":[1],"mode":null,"texte":"Traitement : fiche TS05 « Fièvre de lait : premiers soins par les salariés », étape 1 « Vache encore debout, qui avale bien » (démo) : à suivre telle qu'elle est."},"recontrole":"Dans 12 h"},{"id":"SG15-C4","quand":"BHB 2,0 ou plus","si":[{"q":"BHB","op":">=","val":2.0}],"niveau":"orange","consigne":["Prévenir Kevin dans l'heure (sinon Xavier, sinon le vétérinaire par téléphone).","Démo : consigne d'exemple (BHB 2,0 ou plus)."],"soins":["SS04","SS03","SS02"],"traitement":{"type":"en_attente","texte":"Traitement : protocole de Claude Arvorik validé par le vétérinaire – en attendant, appelle Kevin"},"recontrole":"BHB dans 2 jours"},{"id":"SG15-C5","quand":"BHB 1,2 à 2,0","si":[{"q":"BHB","op":">=","val":1.2}],"niveau":"jaune","consigne":["Démo : consigne d'exemple (BHB 1,2 à 2,0)."],"soins":["SS04","SS02"],"traitement":{"type":"aucun","texte":"Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."},"recontrole":"BHB dans 2 à 3 jours"},{"id":"SG15-C6","quand":"Ne mange plus","si":[{"q":"APPETIT","op":"=","val":"rien"}],"niveau":"orange","consigne":["Prévenir Kevin dans l'heure (sinon Xavier, sinon le vétérinaire par téléphone).","Démo : consigne d'exemple (Ne mange plus)."],"soins":["SS03","SS02","SS01"],"traitement":{"type":"en_attente","texte":"Traitement : protocole de Claude Arvorik validé par le vétérinaire – en attendant, appelle Kevin"},"recontrole":"Dans 24 h"},{"id":"SG15-C7","quand":"BHB pas mesuré ou normal","si":[],"niveau":"jaune","consigne":["Démo : consigne d'exemple (BHB pas mesuré ou normal)."],"soins":["SS02"],"traitement":{"type":"aucun","texte":"Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."},"recontrole":"Demain"}]}],"questions_communes":{"TEMP":{"texte":"Température rectale (thermomètre, 1 minute) ?","type":"nombre","unite":"°C","materiel":"thermomètre","aide":"Normal : 38 à 39 °C (veau : 38,5 à 39,5 °C)."},"APPETIT":{"texte":"Elle mange ?","type":"choix","options":["normal","moins","rien"]},"DEBOUT":{"texte":"Elle est :","type":"choix","options":["debout, marche bien","debout, se lève avec peine","couchée, ne se relève pas"]},"JV":{"texte":"Vêlée depuis combien de jours ?","type":"nombre","unite":"jours","auto":"Horizon"},"GESTANTE":{"texte":"Elle est pleine ?","type":"choix","options":["oui","non"],"auto":"Horizon"},"MAMELLE":{"texte":"Mamelle : un quartier dur, chaud, gonflé ou du lait anormal aux premiers jets ?","type":"choix","options":["oui","non"]},"CHALEUR":{"texte":"Il fait très chaud (alerte chaleur Horizon, THI 68 ou plus) ?","type":"choix","options":["oui","non"],"auto":"Horizon"},"CMT":{"texte":"CMT (le quartier le plus fort) ?","type":"choix","options":["négatif","traces","+","++","+++","pas fait"],"materiel":"CMT"},"BHB":{"texte":"BHB au lecteur (sang) ?","type":"nombre","unite":"mmol/L","materiel":"lecteur BHB","aide":"Laisser vide si pas mesuré."},"BOUSE":{"texte":"Les bouses ?","type":"choix","options":["normales","liquides (diarrhée)","rares, sèches ou collantes","noires ou avec du sang","pas de bouse"]},"AVALE":{"texte":"Elle avale bien (tête relevée, pas de bave) ?","type":"choix","options":["oui","non"]},"OREILLES":{"texte":"Oreilles froides ?","type":"choix","options":["oui","non"]},"QUARTIER":{"texte":"Quel quartier ?","type":"choix_multiple","options":["avant gauche","avant droit","arrière gauche","arrière droit"],"info":true},"PHOTO":{"texte":"Photo (facultatif)","type":"photo","info":true,"aide":"Elle part avec la fiche pour Kevin."},"VACHE_ENTIERE":{"texte":"Photo de la vache entière, de côté","type":"photo","info":true}},"soins_simples":{"SS01":{"nom":"Isoler au box infirmerie","texte":"Démo : soin d'exemple.","dose":null,"statut":"conseil – à valider par Kevin (démo)","source":"démo"},"SS02":{"nom":"Faire boire de l'eau tiède","texte":"Démo : soin d'exemple.","dose":null,"statut":"conseil – à valider par Kevin (démo)","source":"démo"},"SS03":{"nom":"Drencher (sonde)","texte":"Démo : soin d'exemple.","produit":"Produit de démo","dose":null,"statut":"conseil – à valider par Kevin (démo)","source":"démo","autorises":[],"autorises_reglage":"drench.autorises","reserve":"Démo : seulement un salarié formé (liste réglée par Kevin)."},"SS04":{"nom":"Propylène glycol par la bouche","texte":"Démo : soin d'exemple.","produit":"Produit de démo","dose":null,"statut":"conseil – à valider par Kevin (démo)","source":"démo"},"SS05":{"nom":"Calcium par bolus (démo)","texte":"Démo : soin d'exemple.","produit":"Produit de démo","dose":null,"statut":"conseil – à valider par Kevin (démo)","source":"démo"},"SS12":{"nom":"Vache à terre : la mettre au confort","texte":"Démo : soin d'exemple.","dose":null,"statut":"conseil – à valider par Kevin (démo)","source":"démo"},"SS13":{"nom":"Séparer le lait","texte":"Démo : soin d'exemple.","dose":null,"statut":"conseil – à valider par Kevin (démo)","source":"démo"},"SS16":{"nom":"Température 2 fois par jour","texte":"Démo : soin d'exemple.","dose":null,"statut":"conseil – à valider par Kevin (démo)","source":"démo"}},"protocoles_valides":[{"id":"TS01","titre":"Mammite clinique","population":["vache"],"etapes":[{"titre":"1er cas, lait modifié seulement (grade 1)","quand":"","options":[{"p":"demo_a","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""},{"p":"demo_b","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""},{"p":"demo_c","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""},{"p":"demo_d","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""}],"tous":[],"choix":"intramammaire","consignes":[],"retenu":"demo_c","avant":["Démo : texte d'exemple, pas une consigne réelle."],"avant_sans_test":["Démo : texte d'exemple, pas une consigne réelle."]},{"titre":"1er cas, quartier dur, chaud ou gonflé, sans fièvre (grade 2)","quand":"","options":[{"p":"demo_a","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""},{"p":"demo_b","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""},{"p":"demo_c","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""},{"p":"demo_d","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""}],"tous":[{"p":"demo_e","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""}],"choix":"intramammaire","consignes":[],"retenu":"demo_b","avant":["Démo : texte d'exemple, pas une consigne réelle."],"avant_sans_test":[]},{"titre":"Signes généraux (grade 3) ou mammite déjà traitée cette lactation : traitement de seconde intention","quand":"","options":[{"p":"demo_f","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""},{"p":"demo_g","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""}],"tous":[{"p":"demo_e","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""}],"choix":"antibiotique injectable","consignes":["Démo : texte d'exemple, pas une consigne réelle."],"retenu":"demo_f","avant":["Démo : texte d'exemple, pas une consigne réelle."],"avant_sans_test":[]},{"titre":"Bilan à 21 jours","quand":"","options":[],"tous":[],"choix":"","consignes":["Démo : texte d'exemple, pas une consigne réelle."],"retenu":null}],"consignes":["Démo : texte d'exemple, pas une consigne réelle."],"interdits":[],"source":"démo","statut":"démo","validation":{"statut":"démo","par":"exemple","date":""}},{"id":"TS05","titre":"Fièvre de lait : premiers soins par les salariés","population":["vache"],"etapes":[{"titre":"Vache encore debout, qui avale bien","quand":"","options":[{"p":"demo_h","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""}],"tous":[],"choix":"calcium par la bouche","consignes":[],"retenu":null},{"titre":"Calcium par piqûre (IM ou sous la peau)","quand":"","options":[],"tous":[{"p":"demo_i","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""}],"choix":"","consignes":["Démo : texte d'exemple, pas une consigne réelle."],"retenu":null},{"titre":"Anti-inflammatoire","quand":"","options":[{"p":"demo_e","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""},{"p":"demo_j","dose":"dose de démonstration","rythme":"rythme de démonstration","note":""}],"tous":[],"choix":"anti-inflammatoire","consignes":[],"retenu":"demo_j"}],"consignes":["Démo : texte d'exemple, pas une consigne réelle."],"interdits":[],"source":"démo","statut":"démo","validation":{"statut":"démo","par":"exemple","date":""}}],"protocoles_pr":[{"id":"PR17","titre":"Test Mastigram+ : quand le faire, comment, comment lire le résultat","type":"diagnostic","validation":{"statut":"démo","par":"exemple","date":""},"avertissement":"Démo.","sections":[{"titre":"Quand faire le test","cle":"quand","lignes":["Démo : texte d'exemple, pas une consigne réelle."]},{"titre":"Faire le test","cle":"faire","lignes":["Démo : texte d'exemple, pas une consigne réelle."]},{"titre":"Lire le résultat","cle":"lecture","lignes":["Démo : texte d'exemple, pas une consigne réelle."]},{"titre":"Pourquoi ce test","cle":"pourquoi","lignes":["Démo : texte d'exemple, pas une consigne réelle."]}]}],"pharmacie":{"demo_a":{"id":"demo_a","nom":"Produit A (démo)","classe":"antibiotique","antibiotique":true,"voie":"démo","delai_lait":"x jours (démo)","delai_viande":"x jours (démo)"},"demo_b":{"id":"demo_b","nom":"Produit B (démo)","classe":"antibiotique","antibiotique":true,"voie":"démo","delai_lait":"x jours (démo)","delai_viande":"x jours (démo)"},"demo_c":{"id":"demo_c","nom":"Produit C (démo)","classe":"antibiotique","antibiotique":true,"voie":"démo","delai_lait":"x jours (démo)","delai_viande":"x jours (démo)"},"demo_d":{"id":"demo_d","nom":"Produit D (démo)","classe":"antibiotique","antibiotique":true,"voie":"démo","delai_lait":"x jours (démo)","delai_viande":"x jours (démo)"},"demo_e":{"id":"demo_e","nom":"Produit E (démo)","classe":"anti-inflammatoire","antibiotique":false,"voie":"démo","delai_lait":"x jours (démo)","delai_viande":"x jours (démo)"},"demo_f":{"id":"demo_f","nom":"Produit F (démo)","classe":"antibiotique","antibiotique":true,"voie":"démo","delai_lait":"x jours (démo)","delai_viande":"x jours (démo)"},"demo_g":{"id":"demo_g","nom":"Produit G (démo)","classe":"antibiotique","antibiotique":true,"voie":"démo","delai_lait":"x jours (démo)","delai_viande":"x jours (démo)"},"demo_h":{"id":"demo_h","nom":"Produit H (démo)","classe":"calcium/minéral","antibiotique":false,"voie":"démo","delai_lait":"x jours (démo)","delai_viande":"x jours (démo)"},"demo_i":{"id":"demo_i","nom":"Produit I (démo)","classe":"calcium/minéral","antibiotique":false,"voie":"démo","delai_lait":"x jours (démo)","delai_viande":"x jours (démo)"},"demo_j":{"id":"demo_j","nom":"Produit J (démo)","classe":"anti-inflammatoire","antibiotique":false,"voie":"démo","delai_lait":"x jours (démo)","delai_viande":"x jours (démo)"}},"reglages":{"messages":{"auto_niveaux":["rouge"]},"acces":{"exclus":["Alexis"]},"appel":{"ordre":["Kevin","Xavier","Clinique vétérinaire de l'Arguenon"],"delai_clinique_min":10},"photos":{"obligatoire":"presque","etapes":{"VACHE_ENTIERE":{"groupe":"etat_general","titre":"Photo de la vache entière, de côté","aide":"Toute la vache dans la photo : tête, dos, pattes.","obligatoire":"presque","toujours":true},"DEBOUT":{"groupe":"etat_general","titre":"Photo de la vache entière, de côté","aide":"Toute la vache dans la photo : tête, dos, pattes.","obligatoire":"presque","toujours":true}}},"drench":{"autorises":[]},"mastigram":{"disponible":false}}};
+/* v0.5 : 3 problèmes de démo en plus (textes INVENTÉS), pour voir le rouge, le jaune et un veau dans la liste par gravité */
+DEMO_BASE.signes.push(
+  {id: 'SG07', nom: 'Couchée après vêlage (0 à 3 jours)', population: ['vache'], a_savoir: ["Démo : extrait d'exemple, pas une consigne réelle."],
+    questions: [{cle: 'DEBOUT', commune: true}, {cle: 'AVALE', commune: true}, {cle: 'TEMP', commune: true}],
+    chemins: [{id: 'SG07-C1', quand: 'Couchée après vêlage', si: [], niveau: 'rouge', consigne: ["Appeler Kevin tout de suite (sinon Xavier, sinon le vétérinaire par téléphone). Ne pas laisser l'animal seul.", "Démo : consigne d'exemple (couchée après vêlage)."],
+      soins: ['SS12'], traitement: {type: 'protocole_valide', ref: 'TS05', etapes: [2], mode: null, texte: 'Traitement : fiche TS05, étape 2 (démo) : à suivre telle qu\'elle est.'}, recontrole: 'Dans 2 h, puis demain matin'}]},
+  {id: 'SG05', nom: 'Boite', population: ['vache', 'génisse'], a_savoir: ["Démo : extrait d'exemple, pas une consigne réelle."],
+    questions: [{cle: 'DEBOUT', commune: true}, {cle: 'SG05_APPUI', texte: 'Elle pose le pied ?', type: 'choix', options: ['normalement', 'un peu', 'pas du tout'], commune: false}],
+    chemins: [{id: 'SG05-C1', quand: 'Ne pose plus le pied', si: [{q: 'SG05_APPUI', op: '=', val: 'pas du tout'}], niveau: 'orange', consigne: ["Démo : consigne d'exemple (ne pose plus le pied)."], soins: ['SS01'], traitement: {type: 'aucun', texte: "Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."}, recontrole: 'Dans 3 jours'},
+      {id: 'SG05-C2', quand: 'Boiterie légère', si: [], niveau: 'jaune', consigne: ["Démo : consigne d'exemple (boiterie légère)."], traitement: {type: 'aucun', texte: "Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."}, recontrole: 'Bilan de la semaine'}]},
+  {id: 'SV01', nom: 'Veau : diarrhée', population: ['veau'], a_savoir: ["Démo : extrait d'exemple, pas une consigne réelle."],
+    questions: [{cle: 'SV01_SANG', texte: 'Du sang ou des glaires dans la diarrhée ?', type: 'choix', options: ['oui', 'non'], commune: false}, {cle: 'TEMP', commune: true}],
+    chemins: [{id: 'SV01-C1', quand: 'Diarrhée avec du sang', si: [{q: 'SV01_SANG', op: '=', val: 'oui'}], niveau: 'orange', consigne: ["Démo : consigne d'exemple (diarrhée avec du sang)."], soins: ['SS02'], traitement: {type: 'en_attente', texte: 'Traitement : protocole validé par le vétérinaire – en attendant, appelle Kevin'}, recontrole: 'Matin et soir pendant 3 jours'},
+      {id: 'SV01-C2', quand: 'Diarrhée simple', si: [], niveau: 'jaune', consigne: ["Démo : consigne d'exemple (diarrhée simple)."], soins: ['SS02'], traitement: {type: 'aucun', texte: "Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."}, recontrole: 'Demain matin'}]});
 /* DEMO_BASE:FIN */
 const DEMO_CHOIX = [
   {protocole: 'TS01', etape: '1. 1er cas, lait modifié seulement (grade 1)', produit_retenu: 'Produit C (démo)', produit_secours: 'Produit B (démo)', raison_sans_montant: 'exemple de démo', valide_veto: 'oui', date: '2026-12-06'},
@@ -300,10 +394,14 @@ const DEMO_MEM = {passages: [
 
 /* ---------- le module ---------- */
 let S = null;   // état du passage en cours (gardé si on quitte puis revient sur le module)
+let ONGLET = 'signaler';   // v0.5 : signaler | revoir | photos | valider | horizon | efficacite
+let SOIN_OUVERT = null;    // v0.5 : contrôle ouvert depuis un lien (« sante?onglet=revoir&soin=… »)
+const CLE_ALERTES = 'arvorik_sante_alertes';
 
 function nouveauPassage() {
   return {ecran: 'signe', id: nouvelId(), debut: new Date().toISOString(), numero: '', animal: null, cat: '', bouton: null,
-    chaine: [], resultats: {}, rep: {}, src: {}, pasMesure: {}, lu: {}, photos: {}, urgentEnvoye: false, enregistre: '', appels: [], fait: false};
+    chaine: [], resultats: {}, rep: {}, src: {}, pasMesure: {}, lu: {}, photos: {}, urgentEnvoye: false, enregistre: '', appels: [], fait: false,
+    probleme: '', donne: null, saisi: false, soinEnvoye: false, proposees: {}};
 }
 
 ARV.modules.sante = {
@@ -317,17 +415,41 @@ ARV.modules.sante = {
     if (exclu(ctx, u)) return null;
     const j = (LS.lire(CLE_JOUR) || []).filter(p => p.date === jour());
     const urgent = j.some(p => p.niveau === 'rouge' && !p.fait);
-    return {titre: 'Signaler un animal malade', sous: j.length ? j.length + ' signalement' + (j.length > 1 ? 's' : '') + " aujourd'hui sur ce téléphone" : 'Le signe, quelques vérifications, la consigne',
-      etat: urgent ? 'alerte' : 'ok', badge: urgent ? 'URGENT' : (j.length ? String(j.length) : '')};
+    const al = LS.lire(CLE_ALERTES), revoir = al && al.prenom === u.prenom ? (al.l || []).filter(a => /^sante_ctl_/.test(a.id)).length : 0;
+    return {titre: "Qu'est-ce qui ne va pas ?", sous: revoir ? revoir + ' vache' + (revoir > 1 ? 's' : '') + ' soignée' + (revoir > 1 ? 's' : '') + ' à revoir'
+      : j.length ? j.length + ' signalement' + (j.length > 1 ? 's' : '') + " aujourd'hui sur ce téléphone" : 'Le problème, les vérifications, le soin guidé',
+      etat: urgent ? 'alerte' : revoir ? 'a_faire' : 'ok', badge: urgent ? 'URGENT' : revoir ? String(revoir) : (j.length ? String(j.length) : '')};
+  },
+
+  /* v0.5 : alertes pour « Ma journée » (socle) : vaches soignées à revoir, PIRE, soin pas trouvé dans Horizon, photos à valider.
+     Promise [{id, module, niveau: rouge|orange|jaune|bleu|vert, titre, sous, lien, messageEnvoye?}] ; hors réseau : dernière liste gardée. */
+  async alertes(ctx) {
+    const u = (ctx && ctx.utilisateur) || {};
+    if (ctx && ctx.demo) DEMO_CTX = ctx;
+    if (exclu(ctx, u)) return [];
+    try {
+      const r = await ctx.api('sante.alertes', {});
+      const l = ((r && r.alertes) || []).filter(a => a && a.titre);
+      LS.ecrire(CLE_ALERTES, {quand: Date.now(), prenom: u.prenom, l});
+      try { document.dispatchEvent(new CustomEvent('arvorik:tuile', {detail: {module: 'sante'}})); } catch (e) { /* hors navigateur */ }
+      return l;
+    } catch (e) {
+      const c = LS.lire(CLE_ALERTES);
+      return c && c.prenom === u.prenom ? (c.l || []).map(a => Object.assign({}, a, {sous: (a.sous || '') + ' (liste gardée sur le téléphone)'})) : [];
+    }
   },
 
   rendre(el, ctx) {
     const u = ctx.utilisateur || {};
+    if (ctx.demo) DEMO_CTX = ctx;
     const ferme = () => { el.innerHTML = '<div class="sante"><div class="alert i">Le module santé n\'est pas ouvert pour toi. Une vache malade : appelle Kevin.</div></div>'; };
     if (exclu(ctx, u)) return ferme();
     const params = ctx.params || {};
     if (!S || params.nouveau || (params.numero && params.numero !== S.numero)) S = nouveauPassage();
     if (params.numero && !S.numero) S.numero = String(params.numero);
+    if (params.onglet) ONGLET = ONGLETS.some(o => o.id === params.onglet) ? params.onglet : 'signaler';
+    else if (params.nouveau || params.numero) ONGLET = 'signaler';
+    SOIN_OUVERT = params.soin ? String(params.soin) : null;
     const V = vue(el, ctx);
     V.charger().then(() => { if (exclu(ctx, u, V.base())) { S = null; return ferme(); } V.dessiner(); });
   },
@@ -340,11 +462,17 @@ ARV.modules.sante = {
     'sante.messages.auto_niveaux': {defaut: '', defautTexte: 'vide = base santé', titre: 'Santé : niveaux qui envoient un message automatique à Kevin (vide = base santé : rouge)'},
     'sante.drench.autorises': {defaut: '', defautTexte: 'vide = Kevin seul', titre: 'Santé : prénoms des salariés formés au drench, séparés par ; (vide = personne, seulement Kevin)'},
     'sante.mastigram.disponible': {defaut: '', defautTexte: 'vide = base santé', titre: 'Santé : test Mastigram+ disponible à la ferme (oui / non ; vide = base santé)'},
-    'sante.photos.obligatoire': {defaut: '', defautTexte: 'vide = base santé', titre: 'Santé : photo aux étapes (presque / oui / non ; vide = base santé)'}
+    'sante.photos.obligatoire': {defaut: '', defautTexte: 'vide = base santé', titre: 'Santé : photo aux étapes (presque / oui / non ; vide = base santé)'},
+    'sante.valideurs': {defaut: 'Xavier', titre: 'Santé et pharmacie : qui décide et valide (prénoms séparés par ; – Kevin toujours)'},
+    'sante.gravite': {defaut: '', defautTexte: 'vide = proposition à valider par Yannick', titre: 'Santé : gravité des problèmes (JSON {"SG04":"orange",…} ; vide = base santé, sinon proposition de Claude)'},
+    'sante.suivi.jours_defaut': {defaut: '1 ; 3', titre: 'Santé : jours de contrôle quand la fiche n\'en donne pas (à valider par Yannick)'},
+    'sante.suivi.duree_traitement_j': {defaut: 3, titre: 'Santé : durée de traitement comptée pour « N jours après la fin du traitement »'},
+    'sante.rechute_jours': {defaut: 30, titre: 'Santé : rechute = nouveau cas du même animal, même fiche, dans ces jours (à valider par Yannick)'}
   },
 
   demo: {},
-  _moteur: {cond, evaluer, preparer, produitsEtape, choixValide, pharmaParNom, signesDuBouton, IMAGES, ETAPES, PRIX, deBase, etapesDe, questionActive, questionVisible, autorise, imagesPermises, imageBloquee}
+  _moteur: {cond, evaluer, preparer, produitsEtape, choixValide, pharmaParNom, signesDuBouton, IMAGES, ETAPES, PRIX, deBase, etapesDe, questionActive, questionVisible, autorise, imagesPermises, imageBloquee,
+    GRAVITE_PROPOSEE, graviteDe, problemesTries, joursDuTexte, joursSuivi, estValideur: (ctx, u) => estValideur(ctx, u)}
 };
 
 /* bloc demo : réponses de l'API en mode démo (clés « sante.xxx » et « xxx ») */
@@ -359,8 +487,107 @@ const DEMO = {
   },
   photo: d => ({enregistre: true, fichier: 'demo_' + (d.cle || '') + '.jpg'}),
   suivi: () => ({enregistre: true}),
-  jour: () => ({passages: DEMO_MEM.passages.slice(0, 30)})
+  jour: () => ({passages: DEMO_MEM.passages.slice(0, 30)}),
+  /* v0.5 : suivi après soin, Horizon, galerie, efficacité (données INVENTÉES, gardées le temps de l'onglet) */
+  soin: d => {
+    const ex = DEMO_SUIVI.soins.find(x => x.id === d.id), o = ex || {id: d.id, prenom: demoU().prenom || 'démo', statut: 'en cours', controles: []};
+    ['date', 'animal', 'categorie', 'probleme', 'probleme_nom', 'hypothese', 'niveau', 'fiche', 'fiche_titre', 'etapes', 'produit_donne', 'dose', 'delai_lait'].forEach(k => { if (d[k] !== undefined) o[k] = d[k]; });
+    if (Array.isArray(d.controles)) o.controles = d.controles.map(c => ({j: c.j, date: c.date}));
+    if (d.saisi_horizon) o.saisi_horizon = 'oui'; else if (!o.saisi_horizon) o.saisi_horizon = o.produit_donne ? 'non' : 'rien à saisir';
+    if (!ex) DEMO_SUIVI.soins.unshift(o);
+    return {enregistre: true, id: o.id, controles: o.controles, saisi_horizon: o.saisi_horizon};
+  },
+  a_revoir: () => {
+    const auj = jour(), pub = demoSoinPublic, dus = [];
+    DEMO_SUIVI.soins.forEach(x => { if (/gu[ée]ri|clos/.test(x.statut)) return; (x.controles || []).forEach(c => { if (DEMO_SUIVI.ctl.some(k => k.soin === x.id && k.j === c.j)) return; const e = demoEcart(c.date, auj); if (e >= 0) dus.push({soin: pub(x), j: c.j, date: c.date, retard: e}); }); });
+    dus.sort((a, b) => b.retard - a.retard);
+    /* « liste » : même forme que sante_aRevoir_(u) côté serveur (assistant, « Ma journée ») */
+    const u = demoU(), val = estValideur(DEMO_CTX, u), liste = dus.map(x => ({animal: x.soin.animal, type: 'contrôle', motif: 'J' + x.j + ' : mieux, pareil ou pire ? · ' + x.soin.probleme_nom + (x.retard > 0 ? ' · en retard de ' + x.retard + ' j' : ''),
+      niveau: x.retard > 0 ? 'orange' : 'jaune', quand: x.date, fiche: x.soin.fiche || '', soin: x.soin.id, j: x.j}));
+    DEMO_SUIVI.soins.forEach(x => {
+      if (/gu[ée]ri|clos/.test(x.statut) || !(val || x.prenom === u.prenom)) return;
+      if (x.statut === 'pire' && !x.decision) liste.unshift({animal: x.animal, type: 'soin en cours', motif: 'PIRE au contrôle · ' + x.probleme_nom + ' · décision à prendre', niveau: 'rouge', quand: x.date, fiche: x.fiche || '', soin: x.id, j: null});
+      if (x.verif === 'manque') liste.unshift({animal: x.animal, type: 'horizon', motif: 'soin pas trouvé dans l\'export Horizon (' + (x.produit_donne || 'médicament') + ') : le lait n\'est peut-être pas séparé', niveau: 'rouge', quand: x.date, fiche: x.fiche || '', soin: x.id, j: null});
+      else if (x.prenom === u.prenom && x.produit_donne && x.saisi_horizon !== 'oui') liste.push({animal: x.animal, type: 'horizon', motif: 'saisir le traitement dans Horizon (' + x.produit_donne + ')', niveau: 'jaune', quand: x.date, fiche: x.fiche || '', soin: x.id, j: null});
+    });
+    return {aujourdhui: auj, dus, recents: DEMO_SUIVI.soins.map(pub), valideur: val, liste};
+  },
+  controle: d => {
+    const x = DEMO_SUIVI.soins.find(y => y.id === d.soin); if (!x) throw new Error('Soin introuvable.');
+    DEMO_SUIVI.ctl.push({soin: x.id, j: Number(d.j), etat: d.etat, prenom: demoU().prenom, fait: jour(), photo: !!d.photo});
+    if (d.photo) DEMO_SUIVI.photos.push({animal: x.animal, quand: jour() + ' ' + hhmm(), etape: 'CONTROLE_J' + d.j, prenom: demoU().prenom, url: svgDemo('J' + d.j + ' ' + d.etat, 140)});
+    if (d.proposer) DEMO_SUIVI.props.push({id: 'P' + Date.now().toString(36), prenom: demoU().prenom, animal: x.animal, etape: 'CONTROLE_J' + d.j, categorie: d.proposer, quand: hhmm(), url: svgDemo(d.proposer, 200), pret: true});
+    const dernier = Math.max(...(x.controles || [{j: d.j}]).map(c => c.j));
+    x.statut = d.etat === 'pire' ? 'pire' : d.etat === 'mieux' && d.j >= dernier ? 'guéri' : d.etat === 'pareil' && d.j >= dernier ? 'pas mieux' : 'en cours';
+    return {enregistre: true, statut: x.statut, message: d.etat === 'pire' || x.statut === 'pas mieux' ? valideursNoms(DEMO_CTX) : []};
+  },
+  decision: d => { const x = DEMO_SUIVI.soins.find(y => y.id === d.soin); if (!x) throw new Error('Soin introuvable.'); if (!estValideur(DEMO_CTX, demoU())) throw new Error('Réservé au valideur et à Kevin.'); x.decision = d.texte; x.decide_par = demoU().prenom + ' ' + hhmm(); x.statut = d.statut || x.statut; return {enregistre: true}; },
+  alertes: () => {
+    const u = demoU(), val = estValideur(DEMO_CTX, u), r = DEMO.a_revoir(), out = [];
+    r.dus.forEach(x => out.push({id: 'sante_ctl_' + x.soin.id + '_' + x.j, module: 'sante', niveau: x.retard > 0 ? 'orange' : 'jaune', titre: x.soin.animal + ' à revoir (J' + x.j + ')',
+      sous: x.soin.probleme_nom + (x.retard > 0 ? ' · en retard de ' + x.retard + ' j' : ' · mieux, pareil ou pire ?'), lien: 'sante?onglet=revoir&soin=' + x.soin.id}));
+    DEMO_SUIVI.soins.forEach(x => {
+      if (x.prenom === u.prenom && x.produit_donne && x.saisi_horizon !== 'oui' && x.verif !== 'manque') out.push({id: 'sante_hz_' + x.id, module: 'sante', niveau: 'jaune', titre: 'Saisir le traitement de ' + x.animal + ' dans Horizon', sous: x.produit_donne, lien: 'sante?onglet=revoir&soin=' + x.id});
+      if (!val) return;
+      if (x.statut === 'pire' && !x.decision) out.push({id: 'sante_pire_' + x.id, module: 'sante', niveau: 'rouge', messageEnvoye: true, titre: x.animal + ' : PIRE au contrôle', sous: x.probleme_nom + ' · décide de la suite', lien: 'sante?onglet=revoir&soin=' + x.id});
+      if (x.verif === 'manque') out.push({id: 'sante_manque_' + x.id, module: 'sante', niveau: 'rouge', messageEnvoye: true, titre: x.animal + ' : soin pas trouvé dans Horizon', sous: (x.produit_donne || '') + ' · par ' + x.prenom + ' : le lait n\'est peut-être pas séparé', lien: 'sante?onglet=horizon'});
+    });
+    const np = DEMO_SUIVI.props.filter(p => !p.statut).length;
+    if (val && np) out.push({id: 'sante_propositions', module: 'sante', niveau: 'jaune', titre: np + ' photo' + (np > 1 ? 's' : '') + ' proposée' + (np > 1 ? 's' : '') + ' pour la galerie', sous: 'à valider', lien: 'sante?onglet=valider'});
+    const rang = {rouge: 0, orange: 1, jaune: 2, bleu: 3, vert: 4};
+    return {alertes: out.sort((a, b) => rang[a.niveau] - rang[b.niveau])};
+  },
+  photos_animal: d => ({numero: d.numero, photos: DEMO_SUIVI.photos.filter(p => String(p.animal) === String(d.numero).trim()).slice().reverse()}),
+  proposer: d => { DEMO_SUIVI.props.push({id: 'P' + Date.now().toString(36), prenom: demoU().prenom, animal: d.animal, etape: d.etape, categorie: d.categorie, quand: hhmm(), url: svgDemo(d.categorie, 200), pret: true}); return {enregistre: true}; },
+  propositions: () => { if (!estValideur(DEMO_CTX, demoU())) throw new Error('Réservé au valideur et à Kevin.'); return {propositions: DEMO_SUIVI.props.filter(p => !p.statut)}; },
+  proposition_decider: d => { const p = DEMO_SUIVI.props.find(x => x.id === d.id); if (!p) throw new Error('Proposition introuvable.'); p.statut = d.decision === 'valider' ? 'validée' : 'refusée'; return {enregistre: true, statut: p.statut}; },
+  horizon: d => {
+    if (!estValideur(DEMO_CTX, demoU())) throw new Error('Réservé au valideur et à Kevin.');
+    if (d && d.lancer) return {import: {fichiers: [{fichier: jour() + ' – Traitements saisis (Horizon) – v1.csv (démo)', lignes: DEMO_SUIVI.horizon.length}], lues: DEMO_SUIVI.horizon.length, nouvelles: 0}, verification: {vus: 1, manquent: ['3550'], attente: 0}};
+    return {lignes: DEMO_SUIVI.horizon, soins: DEMO_SUIVI.soins.filter(x => x.verif === 'manque' || (x.produit_donne && x.verif !== 'vu')).map(demoSoinPublic)};
+  },
+  efficacite: d => { if (!estValideur(DEMO_CTX, demoU())) throw new Error('Réservé au valideur et à Kevin.'); const m = (d && d.mois) || jour().slice(0, 7); return Object.assign({du: m + '-01', au: m + '-28', rechute_jours: 30}, DEMO_EFF); },
+  rapport: d => { const e = DEMO.efficacite(d); DEMO_SUIVI.rapports++; const v = DEMO_SUIVI.rapports;
+    const csv = '\uFEFFRapport santé pour Yannick;' + d.mois + ';v' + v + ' (DÉMO, chiffres inventés)\r\nProtocole;Titre;Détail;Cas;Contrôlés;Mieux au 1er contrôle;% mieux;Pareil;Pire;Rechutes;Sans contrôle\r\n' +
+      e.lignes.map(g => [g.protocole, g.titre, g.detail, g.cas, g.controles, g.mieux, g.pct ?? '', g.pareil, g.pire, g.rechutes, g.sans_controle].join(';')).join('\r\n') + '\r\n';
+    return {mois: d.mois, rapport_version: v, fichier: d.mois + ' – Rapport santé pour Yannick – v' + v + '.csv', lien: '', efficacite: e, csv}; }
 };
+/* ---------- données de démo v0.5 (INVENTÉES) ---------- */
+let DEMO_CTX = null;
+const demoU = () => (DEMO_CTX && DEMO_CTX.utilisateur) || {};
+const demoJ = k => { const d = new Date(); d.setDate(d.getDate() + k); return jour(d); };
+const demoEcart = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 864e5);
+function svgDemo(texte, teinte) {
+  return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120"><rect width="160" height="120" fill="hsl(${teinte},35%,72%)"/><text x="80" y="58" font-size="13" text-anchor="middle" font-family="sans-serif">démo</text><text x="80" y="78" font-size="11" text-anchor="middle" font-family="sans-serif">${escD(String(texte)).slice(0, 26)}</text></svg>`);
+}
+function demoSoinPublic(x) {
+  return Object.assign({}, x, {controles: (x.controles || []).map(c => { const f = DEMO_SUIVI.ctl.find(k => k.soin === x.id && k.j === c.j); return {j: c.j, date: c.date, fait: f ? f.fait : '', etat: f ? f.etat : '', prenom: f ? f.prenom : ''}; })});
+}
+const DEMO_SUIVI = {
+  rapports: 0,
+  soins: [
+    {id: 'DEMO1', date: demoJ(-3), prenom: 'Matteo', animal: '3375', categorie: 'vache', probleme: 'SG08', probleme_nom: 'Mammite (lait anormal, grumeaux, quartier dur)', hypothese: 'Test positif, lait modifié seulement (grade 1)',
+      niveau: 'jaune', fiche: 'TS01', fiche_titre: 'Mammite clinique', etapes: '1', produit_donne: 'Produit C (démo)', saisi_horizon: 'oui', verif: 'vu', statut: 'en cours', controles: [{j: 1, date: demoJ(-2)}, {j: 3, date: demoJ(0)}]},
+    {id: 'DEMO2', date: demoJ(-1), prenom: 'Elise', animal: '3096', categorie: 'vache', probleme: 'SG04', probleme_nom: 'Température (fièvre ou trop basse)', hypothese: 'Fièvre sans cause trouvée',
+      niveau: 'orange', fiche: '', produit_donne: '', saisi_horizon: 'rien à saisir', statut: 'en cours', controles: [{j: 1, date: demoJ(0)}, {j: 3, date: demoJ(2)}]},
+    {id: 'DEMO3', date: demoJ(-4), prenom: 'Kerian', animal: '3550', categorie: 'vache', probleme: 'SG15', probleme_nom: 'Fraîche vêlée qui mange mal / cétose (BHB)', hypothese: 'BHB 1,2 à 2,0',
+      niveau: 'jaune', fiche: '', produit_donne: 'Produit de démo', saisi_horizon: 'non', verif: 'manque', statut: 'en cours', controles: [{j: 2, date: demoJ(-2)}, {j: 4, date: demoJ(0)}]},
+    {id: 'DEMO4', date: demoJ(-2), prenom: 'Matteo', animal: '7712', categorie: 'veau', probleme: 'SV01', probleme_nom: 'Veau : diarrhée', hypothese: 'Diarrhée avec du sang',
+      niveau: 'orange', fiche: '', produit_donne: '', saisi_horizon: 'rien à saisir', statut: 'pire', controles: [{j: 1, date: demoJ(-1)}, {j: 2, date: demoJ(0)}, {j: 3, date: demoJ(1)}]}
+  ],
+  ctl: [{soin: 'DEMO1', j: 1, etat: 'mieux', prenom: 'Matteo', fait: demoJ(-2)}, {soin: 'DEMO4', j: 1, etat: 'pire', prenom: 'Matteo', fait: demoJ(-1)}],
+  photos: [{animal: '3375', quand: demoJ(-3) + ' 07:10', etape: 'MAMELLE', prenom: 'Matteo', url: svgDemo('1er passage', 20)}, {animal: '3375', quand: demoJ(-2) + ' 07:40', etape: 'CONTROLE_J1', prenom: 'Matteo', url: svgDemo('J1 mieux', 140)},
+    {animal: '7712', quand: demoJ(-2) + ' 18:05', etape: 'SV01_SANG', prenom: 'Matteo', url: svgDemo('1er passage', 30)}, {animal: '7712', quand: demoJ(-1) + ' 08:00', etape: 'CONTROLE_J1', prenom: 'Matteo', url: svgDemo('J1 pire', 0)}],
+  props: [{id: 'PDEMO1', prenom: 'Matteo', animal: '3375', etape: 'MAMELLE', categorie: 'lait_grumeaux', quand: demoJ(-3).split('-').reverse().slice(0, 2).join('/') + ' 07:10', url: svgDemo('grumeaux', 50), pret: true}],
+  horizon: [{date: demoJ(-3), animal: '3375', maladie: 'Mammite (démo)', produit: 'PRODUIT C (DÉMO)', dose: '1 injecteur', delai_lait: '5 jours'},
+    {date: demoJ(-2), animal: '3375', maladie: 'Mammite (démo)', produit: 'PRODUIT C (DÉMO)', dose: '1 injecteur', delai_lait: '5 jours'}]
+};
+const DEMO_EFF = {cas: 9, lignes: [
+  {protocole: 'TS01', titre: 'Mammite clinique', detail: '', cas: 5, controles: 5, mieux: 4, pct: 80, pareil: 1, pire: 0, rechutes: 1, sans_controle: 0},
+  {protocole: 'TS01', titre: 'Mammite clinique', detail: 'étape 1 · Produit C (démo)', cas: 3, controles: 3, mieux: 3, pct: 100, pareil: 0, pire: 0, rechutes: 0, sans_controle: 0},
+  {protocole: 'TS01', titre: 'Mammite clinique', detail: 'étape 2 · Produit B (démo)', cas: 2, controles: 2, mieux: 1, pct: 50, pareil: 1, pire: 0, rechutes: 1, sans_controle: 0},
+  {protocole: 'TS05', titre: 'Fièvre de lait : premiers soins par les salariés', detail: '', cas: 2, controles: 2, mieux: 2, pct: 100, pareil: 0, pire: 0, rechutes: 0, sans_controle: 0},
+  {protocole: 'Sans fiche · SG05', titre: 'Boite', detail: '', cas: 2, controles: 1, mieux: 0, pct: 0, pareil: 0, pire: 1, rechutes: 0, sans_controle: 1}]};
 Object.keys(DEMO).forEach(k => { ARV.modules.sante.demo[k] = DEMO[k]; ARV.modules.sante.demo['sante.' + k] = DEMO[k]; });
 
 function reg(ctx, cle, def) {
@@ -377,6 +604,16 @@ function regBase(ctx, base, chemin, secours) { const b = deBase(base, chemin); r
 function listeBase(ctx, base, chemin) { return enListe(regBase(ctx, base, chemin, [])); }
 /* base gardée sur le téléphone (pour la tuile, avant le chargement) */
 function baseLocale(ctx) { return ctx && ctx.demo ? DEMO_BASE : ((LS.lire(CLE_BASE) || {}).base || null); }
+/* v0.5 : qui décide et valide (réglage sante.valideurs, par défaut celui déclaré dans « reglages ») ; Kevin toujours */
+function estValideur(ctx, u) {
+  if (estKevin(u)) return true;
+  if (/^(chef|responsable)$/i.test(String((u || {}).role || ''))) return true;
+  const def = ((ARV.modules.sante.reglages || {})['sante.valideurs'] || {}).defaut || '';
+  return listeReg(ctx, 'sante.valideurs', def).map(norm).includes(norm((u || {}).prenom));
+}
+function valideursNoms(ctx) { return listeReg(ctx, 'sante.valideurs', ((ARV.modules.sante.reglages || {})['sante.valideurs'] || {}).defaut || ''); }
+const ONGLETS = [{id: 'signaler', titre: 'Signaler'}, {id: 'revoir', titre: 'À revoir'}, {id: 'photos', titre: 'Photos'},
+  {id: 'valider', titre: 'À valider', valideur: true}, {id: 'horizon', titre: 'Horizon', valideur: true}, {id: 'efficacite', titre: 'Efficacité', valideur: true}];
 function exclu(ctx, u, base) { return !estKevin(u) && listeBase(ctx, base || baseLocale(ctx), 'acces.exclus').map(norm).includes(norm(u.prenom)); }
 /* images du livre « Le bovin malade » : montrées seulement si le réglage images.bovin_malade_autorise = oui (accord écrit de l'éditeur) */
 function imageBloquee(im) { return !!im && (vrai(im.bloque) || vrai(im.bloque_accord_editeur) || /\ble bovin malade\b/i.test(String(im.source || ''))); }
@@ -386,7 +623,7 @@ function imagesPermises(ctx, liste) { const ok = vrai(reg(ctx, 'images.bovin_mal
 function vue(el, ctx) {
   const esc = ctx.esc || escD, num = s => { const v = ctx.num ? ctx.num(s) : numD(s); return v === undefined ? null : v; };
   const fr = (n, d = 1) => numD(n) === null ? '' : String(Number(n).toLocaleString('fr-FR', {maximumFractionDigits: d}));
-  const u = ctx.utilisateur || {}, kevin = estKevin(u);
+  const u = ctx.utilisateur || {}, kevin = estKevin(u), valideur = estValideur(ctx, u);
   let base = null, choix = [], sourceChoix = '', avertBase = '', erreurBase = '';
   const api = (action, d) => ctx.api('sante.' + action, d || {});
 
@@ -421,11 +658,29 @@ function vue(el, ctx) {
         ${blocAppel('rouge', true)}</div>`;
       brancher(); return;
     }
+    if (ONGLET === 'revoir') return SOIN_OUVERT ? ouvrirSoin(SOIN_OUVERT) : ecranRevoir();
+    if (ONGLET === 'photos') return ecranPhotos();
+    if (ONGLET === 'valider' && valideur) return ecranValider();
+    if (ONGLET === 'horizon' && valideur) return ecranHz();
+    if (ONGLET === 'efficacite' && valideur) return ecranEfficacite();
+    ONGLET = 'signaler';
     if (S.ecran === 'liste') return ecranListe();
     if (S.ecran === 'questions') return ecranQuestions();
     if (S.ecran === 'consigne') return ecranConsigne();
+    if (S.ecran === 'horizon') return ecranHorizon();
     if (S.ecran === 'kevin') return ecranKevin();
     return ecranSigne();
+  }
+  /* v0.5 : petits onglets du module (téléphone = agir ; « Efficacité » se lit mieux sur l'ordinateur) */
+  function onglets() {
+    const l = ONGLETS.filter(o => !o.valideur || valideur);
+    return `<nav class="sante-onglets" aria-label="Santé">${l.map(o => `<button type="button" class="sante-onglet" data-act="onglet" data-o="${o.id}" aria-pressed="${ONGLET === o.id}">${esc(o.titre)}${o.id === 'revoir' && nbRevoir() ? ` <span class="sante-pastille">${nbRevoir()}</span>` : ''}</button>`).join('')}</nav>`;
+  }
+  function nbRevoir() { const al = LS.lire(CLE_ALERTES); return al && al.prenom === u.prenom ? (al.l || []).filter(a => /^sante_ctl_/.test(a.id)).length : 0; }
+  /* v0.5 : soin guidé pas à pas */
+  const PAS = ['Animal et problème', 'Observations', 'Hypothèse', 'Soin', 'Horizon'];
+  function pasapas(n) {
+    return `<ol class="sante-pasapas" aria-label="Étape ${n} sur ${PAS.length}">${PAS.map((t, i) => `<li class="${i + 1 < n ? 'fait' : i + 1 === n ? 'encours' : ''}"><span>${i + 1}</span>${esc(t)}</li>`).join('')}</ol>`;
   }
 
   /* ---------- morceaux communs ---------- */
@@ -435,7 +690,7 @@ function vue(el, ctx) {
       <div class="sante-titres"><div class="sante-sous">${esc(sous)}</div><h2>${esc(titre)}</h2></div>
       ${appel && ordreAppel().length ? `<button type="button" class="sante-mini-appel" data-act="appel" data-i="0">Appeler ${esc(ordreAppel()[0].nom)}</button>` : ''}</div>`
       + (avertBase ? `<div class="alert w">${esc(avertBase)}</div>` : '')
-      + (base && /brouillon|démo|demo/i.test((base.meta || {}).statut || '') ? `<div class="sante-brouillon">${esc(/démo|demo/i.test(base.meta.statut) ? 'Démo : extrait de 3 signes, pas une consigne réelle.' : 'Base santé : brouillon à valider par Kevin.')}</div>` : '');
+      + (base && /brouillon|démo|demo/i.test((base.meta || {}).statut || '') ? `<div class="sante-brouillon">${esc(/démo|demo/i.test(base.meta.statut) ? 'Démo : extrait de ' + (base.signes || []).length + ' signes, pas une consigne réelle.' : 'Base santé : brouillon à valider par Kevin.')}</div>` : '');
   }
   const animalTxt = () => [S.numero || 'sans numéro', S.animal && S.animal.nom].filter(Boolean).join(' ');
   const signe = id => base._signes[id];
@@ -461,20 +716,28 @@ function vue(el, ctx) {
     return `<div class="card sante-appel ${esc(niveau || '')}"><h3>${fort ? 'Appelle maintenant, dans cet ordre' : 'Qui appeler'}</h3>${l}${reponse}<div class="sante-appel-msg"></div></div>`;
   }
 
-  /* ---------- écran 1 : l'animal et le signe ---------- */
+  /* ---------- écran 1 : « Qu'est-ce qui ne va pas ? » : l'animal et le problème, classés par gravité ---------- */
+  let GRAV = null;
+  const grav = () => GRAV || (GRAV = graviteDe(base, ctx));
   function ecranSigne() {
-    const boutons = (base.boutons || []).map(b => ({b, l: signesDuBouton(base, b, S.cat)})).filter(x => x.l.length);
-    const a = S.animal;
+    if (!S.cat) S.cat = (S.animal && S.animal.categorie) || 'vache';
+    const a = S.animal, G = grav(), ordre = ordreAppel();
     const info = a ? [a.nom, a.categorie, a.lactation ? a.lactation + 'e lactation' : '', a.jours !== undefined && a.jours !== null && a.categorie === 'vache' ? 'vêlée il y a ' + a.jours + ' jours' : '',
       a.age_jours !== undefined && a.age_jours !== null ? a.age_jours + ' jours' : '', a.lot].filter(Boolean).join(' · ') : '';
-    el.innerHTML = `<div class="sante">${entete('Santé · signaler un animal', "Qu'est-ce que tu vois ?", 'accueil', true)}
+    const pbs = problemesTries(base, S.cat, G);
+    const titres = {rouge: `Rouge : appelle tout de suite${ordre.length ? ' (' + ordre.map(o => o.nom.split(' ')[0]).join(' → ') + ')' : ''}`, orange: 'Orange : à soigner aujourd\'hui', jaune: 'Jaune : à surveiller'};
+    const choisi = pbs.find(p => p.id === S.probleme);
+    el.innerHTML = `<div class="sante">${entete('Santé · signaler un animal', "Qu'est-ce qui ne va pas ?", 'accueil', true)}${onglets()}${pasapas(1)}
       <div class="sante-champ"><label for="sante-num">Numéro de l'animal</label>
         <input id="sante-num" class="sante-gros" inputmode="numeric" autocomplete="off" value="${esc(S.numero)}" placeholder="ex. 3550">
         <div id="sante-info" class="${a ? 'sante-ok' : 'mut'}">${a ? esc(info) : S.numero ? 'Pas trouvé dans la liste : tu peux continuer.' : ''}</div></div>
       <div class="sante-lbl">C'est :</div>
       <div class="sante-opts n3">${['vache', 'génisse', 'veau'].map(c => `<button type="button" class="sante-opt" data-act="cat" data-v="${c}" aria-pressed="${S.cat === c}">${c}</button>`).join('')}</div>
-      <div class="sante-lbl">Le signe (un seul appui)</div>
-      <div class="sante-signes">${boutons.map(x => `<button type="button" class="sante-signe${x.b.id === 'B10' ? ' autre' : ''}" data-act="bouton" data-id="${esc(x.b.id)}" aria-pressed="${S.bouton === x.b.id}">${esc(x.b.titre)}${x.b.id === 'B10' ? '…' : ''}</button>`).join('')}</div>
+      <div class="sante-lbl">Le problème, du plus grave au moins grave</div>
+      <div class="sante-grav-note">${G._valide ? 'Ordre de gravité validé par ' + esc(G._validePar) + '.' : 'Ordre de gravité (urgence, risque de complication, risque de mortalité) proposé par Claude : <b>à valider par Yannick</b>.'}</div>
+      ${COULEURS.map(c => { const l = pbs.filter(p => p.couleur === c); return l.length ? `<div class="sante-grav ${c}"><div class="sante-grav-t">${esc(titres[c])}</div>
+        <div class="sante-signes">${l.map(p => `<button type="button" class="sante-signe sante-pb ${c}" data-act="pb" data-id="${esc(p.id)}" aria-pressed="${S.probleme === p.id}">${esc(p.nom)}</button>`).join('')}</div></div>` : ''; }).join('')}
+      ${choisi && choisi.couleur === 'rouge' ? blocAppel('rouge', true) : ''}
       <div id="sante-msg"></div>
       <button type="button" class="sante-go" data-act="continuer">Continuer ${fleche()}</button>
       ${kevin ? '<button type="button" class="btn sante-large" data-act="kevin">Passages du jour (Kevin)</button>' : ''}
@@ -511,6 +774,13 @@ function vue(el, ctx) {
     const msg = el.querySelector('#sante-msg');
     if (!S.numero) { msg.innerHTML = '<div class="alert b">Écris le numéro de l\'animal (ou « 0 » si tu ne le connais pas).</div>'; return; }
     if (!S.cat) { msg.innerHTML = '<div class="alert b">Touche : vache, génisse ou veau.</div>'; return; }
+    if (S.probleme && base._signes[S.probleme]) {   // v0.5 : problème choisi dans la liste par gravité
+      S.rep.CAT = S.cat; S.src.CAT = S.src.CAT || 'salarie';
+      /* « Se lève mal / reste couchée » d'une vache vêlée depuis 3 jours ou moins → « Couchée après vêlage » (note du bouton de la base) */
+      if (S.probleme === 'SG06' && numD(S.rep.JV) !== null && numD(S.rep.JV) <= 3 && base._signes.SG07) return commencer('SG07');
+      return commencer(S.probleme);
+    }
+    if (!S.bouton) { msg.innerHTML = '<div class="alert b">Touche le problème que tu vois.</div>'; return; }
     const b = (base.boutons || []).find(x => x.id === S.bouton);
     if (!b) { msg.innerHTML = '<div class="alert b">Touche le signe que tu vois.</div>'; return; }
     S.rep.CAT = S.cat; S.src.CAT = S.src.CAT || 'salarie';
@@ -582,8 +852,9 @@ function vue(el, ctx) {
     qs.forEach(q => { S.conf[q.cle] = confPhoto(s, q, groupes); });
     const horizon = qs.filter(q => S.src[q.cle] === 'horizon').map(q => `${q.texte.replace(/\s*\?$/, '')} : ${typeof S.rep[q.cle] === 'number' ? fr(S.rep[q.cle], 0) : S.rep[q.cle]}${q.unite ? ' ' + q.unite : ''}`);
     const via = S.chaine.length > 1 ? `<div class="alert i">Suite de la fiche « ${esc(signe(S.chaine[S.chaine.length - 2]).nom)} » : encore quelques vérifications.</div>` : '';
-    el.innerHTML = `<div class="sante">${entete(animalTxt() + ' · ' + s.nom, 'Quelques vérifications', 'questions', true)}
-      ${via}${horizon.length ? `<div class="sante-info">Déjà lu dans Horizon : ${esc(horizon.join(' · '))}. Tu peux corriger.</div>` : ''}
+    const rougeDirect = S.chaine.length === 1 && (grav()[S.chaine[0]] || {}).couleur === 'rouge';
+    el.innerHTML = `<div class="sante">${entete(animalTxt() + ' · ' + s.nom, 'Quelques vérifications', 'questions', true)}${pasapas(2)}
+      ${rougeDirect ? blocAppel('rouge', true) : ''}${via}${horizon.length ? `<div class="sante-info">Déjà lu dans Horizon : ${esc(horizon.join(' · '))}. Tu peux corriger.</div>` : ''}
       ${(s.a_savoir || []).length ? `<details class="sante-savoir"><summary>À savoir</summary>${s.a_savoir.map(x => `<p>${esc(x)}</p>`).join('')}</details>` : ''}
       ${qs.map(q => carte(q)).join('')}
       <div id="sante-msg"></div>
@@ -824,10 +1095,10 @@ function vue(el, ctx) {
     const variantes = (ch && ch.variantes) || [], vActives = variantes.filter(v => v.active === true), vAttente = variantes.filter(v => v.active !== true);
     const pourquoi = resumeReponses();
     const aSavoir = [].concat(...S.chaine.map(id => signe(id).a_savoir || []));
-    el.innerHTML = `<div class="sante">${entete(animalTxt(), 'Ce que tu fais maintenant', 'consigne', nmax !== 'rouge')}
+    el.innerHTML = `<div class="sante">${entete(animalTxt(), 'Ce que tu fais maintenant', 'consigne', nmax !== 'rouge')}${pasapas(ch && ch.traitement && ch.traitement.type === 'protocole_valide' ? 4 : 3)}
       <div class="sante-niv ${esc(nmax)}"><b>${esc(N.nom || nmax)}</b><span>${esc((ch && ch.appel) || N.appel || '')}</span></div>
       ${nmax === 'rouge' || nmax === 'orange' ? blocAppel(nmax, nmax === 'rouge') : ''}
-      <div class="card sante-prob"><div class="mut">Le plus probable</div><div class="sante-prob-t">${esc(ch ? ch.quand : 'Pas de consigne trouvée')}</div>
+      <div class="card sante-prob"><div class="mut">Hypothèse la plus probable</div><div class="sante-prob-t">${esc(ch ? ch.quand : 'Pas de consigne trouvée')}</div>
         ${(ch && ch.pathologies || []).length && base.pathologies ? `<div class="mut">${esc(ch.pathologies.map(p => base.pathologies[p]).filter(Boolean).join(' ; '))}</div>` : ''}
         <div class="mut">${esc(S.chaine.map(id => signe(id).nom).join(' → '))}${pourquoi ? ' · ' + esc(pourquoi) : ''}</div></div>
       <div class="sante-faire"><div class="sante-faire-t">À faire, dans l'ordre</div>
@@ -837,7 +1108,7 @@ function vue(el, ctx) {
           <small>Dose : ${esc(x.dose || "celle de l'étiquette du produit")}. ${esc(x.statut ? (/conseil/i.test(x.statut) ? 'Conseil de Claude, à valider par Kevin.' : x.statut) : 'Conseil de Claude, à valider par Kevin.')}</small>${blocReserve(x)}</div></div>`).join('')}
         ${vActives.map(v => `<div class="sante-pas sante-variante"><span class="n">+</span><div><b>${esc(v.titre)}</b>${(v.consigne || []).map(c => `<small>${esc(c)}</small>`).join('')}<small>${esc(v.statut || '')}</small></div></div>`).join('')}
         ${manqueRenvoi ? `<div class="sante-pas"><span class="n">!</span><div><b>La fiche suivante n'est pas dans la base du téléphone : appelle Kevin.</b></div></div>` : ''}
-        <button type="button" class="sante-fait" data-act="fait" ${S.fait ? 'disabled' : ''}>${S.fait ? "Noté : c'est fait" : "C'est fait"}</button></div>
+        <button type="button" class="sante-fait" data-act="fait">${S.fait ? "C'est fait : suite (Horizon, contrôles)" : "C'est fait"}</button></div>
       ${kevin && vAttente.length ? `<div class="sante-kevin">Kevin seulement – pas en service : ${vAttente.map(v => `<div><b>${esc(v.titre)}</b> (${esc(v.statut || 'en attente')}${v.a_valider_par ? ', à valider par ' + esc(v.a_valider_par) : ''})${(v.consigne || []).map(c => `<br>• ${esc(c)}`).join('')}</div>`).join('')}</div>` : ''}
       ${blocTraitement(ch)}
       <div class="card"><h3>Recontrôle</h3><p>${esc((ch && ch.recontrole) || Nf.recontrole || N.recontrole || '')}</p></div>
@@ -961,13 +1232,314 @@ function vue(el, ctx) {
     } catch (e) { const z = el.querySelector('#sante-kl'); if (z) z.innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; }
   }
 
+
+  /* =================== v0.5 : étape 5 « Saisis le traitement dans Horizon » =================== */
+  function chFinal() { const sF = signeCourant(); return sF ? S.resultats[sF.id] : null; }
+  /* produits proposés par la consigne : fiche TS validée (choix du véto, sinon « retenu ») + soins simples avec un produit */
+  function produitsProposes(ch) {
+    const out = [], t = (ch && ch.traitement) || {};
+    if (t.type === 'protocole_valide' && base._fiches[t.ref] && base._fiches[t.ref].etapes) {
+      const f = base._fiches[t.ref], et = (t.etapes && t.etapes.length) ? t.etapes : f.etapes.map((_, i) => i + 1);
+      et.forEach(n => { const r = produitsEtape(base, f.id, n, choix); if (r) r.lignes.forEach(l => out.push({nom: l.nom, dose: l.dose || "celle de l'étiquette", delai: l.delaiLait || '', role: l.role, etape: n, etapeTitre: r.etape.titre})); });
+    }
+    ((ch && ch.soins) || []).forEach(id => { const x = base.soins_simples[id]; if (x && x.produit) out.push({nom: x.produit, dose: x.dose || "celle de l'étiquette", delai: '', role: 'Soin simple : ' + x.nom, soin: true}); });
+    return out;
+  }
+  function suiviPrevu(ch, nmax) {
+    const t = (ch && ch.traitement) || {}, f = t.type === 'protocole_valide' ? base._fiches[t.ref] : null;
+    const def = listeReg(ctx, 'sante.suivi.jours_defaut', ((ARV.modules.sante.reglages || {})['sante.suivi.jours_defaut'] || {}).defaut || '').map(Number).filter(n => n > 0);
+    const js = joursSuivi(f, ch, nmax, {duree: Number(reg(ctx, 'sante.suivi.duree_traitement_j', 3)) || 0, texteNiveau: ((base.niveaux || {})[nmax] || {}).recontrole, defaut: def});
+    return {jours: js.jours, source: js.source, controles: js.jours.map(j => ({j, date: ajouterJours(jour(), j)}))};
+  }
+  const dateCourte = iso => { const d = new Date(iso + 'T12:00:00'); return d.toLocaleDateString('fr-FR', {weekday: 'short', day: '2-digit', month: '2-digit'}); };
+  function soinEnvoyer(extra) {
+    const ch = chFinal(), nmax = niveauMax(), t = (ch && ch.traitement) || {}, f = t.type === 'protocole_valide' ? base._fiches[t.ref] : null, sp = suiviPrevu(ch, nmax);
+    const d = Object.assign({_ecriture: true, id: S.id, date: jour(), animal: S.numero, categorie: S.cat, probleme: S.chaine[0], probleme_nom: (signe(S.chaine[0]) || {}).nom || '',
+      signes: S.chaine.join(' > '), hypothese: ch ? ch.quand : '', niveau: nmax, chemin: ch ? ch.id : '', fiche: f ? f.id : '', fiche_titre: f ? f.titre : '',
+      etapes: f ? ((t.etapes && t.etapes.length) ? t.etapes : []).join(',') : '', produits_proposes: [...new Set(produitsProposes(ch).map(x => x.nom))],
+      controles: sp.controles, base_version: (base.meta || {}).version || ''}, S.donne ? {produit_donne: S.donne.nom, dose: S.donne.dose || '', delai_lait: S.donne.delai || ''} : {},
+      S.donne && S.donne.etape ? {etapes: String(S.donne.etape)} : {}, extra || {});
+    S.soinEnvoye = true;
+    return api('soin', d).then(r => { const z = el.querySelector('#sante-hz-enr'); if (z) z.textContent = r && r.enAttente ? 'Pas de réseau : le soin partira dès que possible.' : `Soin enregistré à ${hhmm()}.`; return r; })
+      .catch(e => { const z = el.querySelector('#sante-hz-enr'); if (z) z.innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; });
+  }
+  function ecranHorizon() {
+    const ch = chFinal(), nmax = niveauMax(), prods = produitsProposes(ch), sp = suiviPrevu(ch, nmax), t = (ch && ch.traitement) || {};
+    const f = t.type === 'protocole_valide' ? base._fiches[t.ref] : null, maladie = f ? f.titre : ((signe(S.chaine[0]) || {}).nom || '');
+    const choisi = S.donne, aSaisir = choisi && choisi.nom;
+    const photos = Object.entries(S.photos).filter(([, p]) => p.photo);
+    el.innerHTML = `<div class="sante">${entete(animalTxt(), 'Saisis le traitement dans Horizon', 'consigne')}${pasapas(5)}
+      <div class="card"><h3>Qu'as-tu donné ?</h3>
+        ${prods.length ? '' : '<p class="mut">La consigne ne donne pas de médicament.</p>'}
+        <div class="sante-opts n1">${prods.map((x, i) => `<button type="button" class="sante-opt" data-act="donne" data-i="${i}" aria-pressed="${!!(choisi && choisi.nom === x.nom && choisi.etape === x.etape)}"><b>${esc(x.nom)}</b><small class="sante-opt-sous">${esc(x.etape ? 'Étape ' + x.etape + ' · ' + x.role : x.role)}</small></button>`).join('')}
+          <button type="button" class="sante-opt" data-act="donne" data-i="aucun" aria-pressed="${!!(choisi && !choisi.nom)}">Aucun médicament</button>
+          <button type="button" class="sante-opt" data-act="donne" data-i="autre" aria-pressed="${!!(choisi && choisi.autre)}">Un autre produit (écris-le)</button></div>
+        ${choisi && choisi.autre ? `<input class="sante-gros" id="sante-autre-prod" placeholder="Nom du produit" value="${esc(choisi.nom || '')}"><div class="alert w">Antibiotiques et anti-inflammatoires : seulement selon la fiche validée par le vétérinaire. Préviens ${esc(valideursNoms(ctx).concat(['Kevin']).join(' ou '))}.</div>` : ''}</div>
+      ${aSaisir ? `<div class="card sante-hz"><h3>À saisir dans Horizon</h3>
+        <dl class="sante-dl"><dt>Date</dt><dd>${esc(new Date().toLocaleDateString('fr-FR'))}</dd><dt>N° vache</dt><dd>${esc(S.numero)}</dd><dt>Maladie</dt><dd>${esc(maladie)}</dd>
+          <dt>Produit</dt><dd>${esc(choisi.nom)}</dd><dt>Dose</dt><dd>${esc(choisi.dose || "celle de l'étiquette")}</dd><dt>Délai d'attente lait</dt><dd>${esc(choisi.delai || 'voir la notice / Horizon')}</dd></dl>
+        <button type="button" class="sante-go" data-act="saisi" ${S.saisi ? 'disabled' : ''}>${S.saisi ? "Noté : c'est saisi dans Horizon" : "C'est saisi dans Horizon"}</button>
+        <p class="mut">L'appli ne saisit rien dans Horizon. Demain, elle cherche ce traitement dans l'export « Traitements saisis » ; s'il manque, ${esc(valideursNoms(ctx).join(', ') || 'Kevin')} est prévenu.</p></div>`
+      : choisi ? '<div class="alert o">Pas de médicament : rien à saisir dans Horizon.</div>' : ''}
+      <div class="card"><h3>Contrôles après le soin</h3>
+        ${sp.jours.length ? `<p>${sp.controles.map(c => `<b>J${c.j}</b> (${esc(dateCourte(c.date))})`).join(' · ')} : « mieux, pareil ou pire » avec une photo. L'appli le rappelle dans « Ma journée ».</p>
+          <p class="mut">${sp.source === 'fiche' ? 'Jours de la fiche protocole validée.' : sp.source === 'chemin' ? 'Jours de la fiche.' : 'Jours lus dans le recontrôle de la fiche' + (sp.source === 'defaut' ? ' (pas de jour donné : jours par défaut)' : '') + ' : <b>à valider par Yannick</b>.'}</p>` : '<p class="mut">Rien d\'urgent : pas de contrôle prévu.</p>'}</div>
+      ${photos.length ? `<div class="card"><h3>Tes photos</h3><p class="mut">Une photo très nette peut servir d'exemple « À quoi ça ressemble le plus ? ». ${esc(valideursNoms(ctx).join(', ') || 'Kevin')} décide.</p>
+        ${photos.map(([k, p]) => { const cat = p.exemple || (catsDuGroupe((etapes()[k] || {}).groupe || '')[0] || {}).id || ''; return cat ? `<label class="sante-case"><input type="checkbox" data-act="proposer" data-cle="${esc(k)}" data-cat="${esc(cat)}" ${S.proposees[k] ? 'checked disabled' : ''}> Proposer la photo « ${esc((etapes()[k] || {}).titre || k)} » comme « ${esc(titreCat(cat))} »</label>` : ''; }).join('')}</div>` : ''}
+      <div id="sante-hz-enr" class="mut"></div>
+      <button type="button" class="sante-noir" data-act="terminer">Terminé</button></div>`;
+    brancher();
+    const ap = el.querySelector('#sante-autre-prod');
+    if (ap) ap.addEventListener('change', () => { S.donne = {nom: ap.value.trim(), dose: '', delai: '', autre: true}; soinEnvoyer(); ecranHorizon(); });
+  }
+
+  /* =================== v0.5 : vaches soignées à revoir, contrôle « mieux / pareil / pire » =================== */
+  let REVOIR = null, CTRL = null;
+  const couleurStatut = st => /pire/.test(st) ? 'rouge' : /pas mieux/.test(st) ? 'orange' : /gu[ée]ri|clos/.test(st) ? 'vert' : 'bleu';
+  function carteSoin(x, due) {
+    const s0 = due ? due.soin : x, coul = due ? (due.retard > 0 ? 'orange' : 'jaune') : couleurStatut(s0.statut || '');
+    const prochain = (s0.controles || []).find(c => !c.fait);
+    const bouton = due ? `<button type="button" class="btn p petit" data-act="controler" data-soin="${esc(s0.id)}" data-j="${due.j}">Mieux, pareil ou pire ?</button>`
+      : prochain && s0.statut !== 'guéri' ? `<button type="button" class="btn petit" data-act="controler" data-soin="${esc(s0.id)}" data-j="${prochain.j}">Contrôle J${prochain.j}</button>` : '';
+    return `<div class="card sante-carte ${coul}"><div class="sante-carte-h"><b>${esc(s0.animal)}</b>${due ? `<span class="badge ${due.retard > 0 ? 'w' : ''}">J${due.j}${due.retard > 0 ? ' · en retard de ' + due.retard + ' j' : " · aujourd'hui"}</span>` : `<span class="badge">${esc(s0.statut || 'en cours')}</span>`}</div>
+      <div>${esc(s0.probleme_nom || s0.probleme)}${s0.hypothese ? ' · ' + esc(s0.hypothese) : ''}</div>
+      <div class="mut">Soigné le ${esc(dateCourte(s0.date))} par ${esc(s0.prenom)}${s0.produit_donne ? ' · ' + esc(s0.produit_donne) : ''}${s0.fiche ? ' · ' + esc(s0.fiche) : ''}</div>
+      ${(s0.controles || []).filter(c => c.fait).map(c => `<div class="sante-ctl ${c.etat === 'pire' ? 'rouge' : c.etat === 'mieux' ? 'vert' : 'jaune'}">J${c.j} : ${esc(c.etat)} (${esc(c.prenom)})</div>`).join('')}
+      ${s0.verif === 'manque' ? '<div class="alert w">Pas trouvé dans l\'export Horizon.</div>' : ''}
+      ${s0.decision ? `<div class="sante-kevin">Décision : ${esc(s0.decision)} (${esc(s0.decide_par)})</div>` : ''}
+      <div class="btns">${bouton}<button type="button" class="btn petit" data-act="voir_photos" data-n="${esc(s0.animal)}">Photos</button>
+        ${valideur && /pire|pas mieux/.test(s0.statut || '') && !due ? `<button type="button" class="btn w petit" data-act="decider" data-soin="${esc(s0.id)}">Décider</button>` : ''}</div></div>`;
+  }
+  async function ecranRevoir() {
+    el.innerHTML = `<div class="sante">${entete('Santé · suivi après soin', 'Vaches soignées à revoir', 'accueil')}${onglets()}<div id="sante-rv" class="mut">Chargement…</div></div>`;
+    brancher();
+    try {
+      REVOIR = await api('a_revoir', {});
+      const dus = REVOIR.dus || [], rec = (REVOIR.recents || []).filter(x => !dus.some(d => d.soin.id === x.id));
+      const z = el.querySelector('#sante-rv'); if (!z) return;
+      z.outerHTML = `<div class="sante-liste">${dus.length ? dus.map(d => carteSoin(null, d)).join('') : '<div class="alert o">Aucune vache à revoir aujourd\'hui.</div>'}</div>
+        ${rec.length ? `<div class="sante-lbl">Soins des 3 dernières semaines</div><div class="sante-liste">${rec.map(x => carteSoin(x)).join('')}</div>` : ''}`;
+    } catch (e) { const z = el.querySelector('#sante-rv'); if (z) z.innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; }
+  }
+  async function ouvrirSoin(id) {
+    SOIN_OUVERT = null;
+    try {
+      REVOIR = REVOIR || await api('a_revoir', {});
+      const d = (REVOIR.dus || []).find(x => x.soin.id === id), r = (REVOIR.recents || []).find(x => x.id === id);
+      if (d) return ecranControle(d.soin, d.j);
+      if (r) { const c = (r.controles || []).find(x => !x.fait); if (c) return ecranControle(r, c.j); }
+    } catch (e) { /* liste */ }
+    ecranRevoir();
+  }
+  function ecranControle(soin, j) {
+    CTRL = {soin, j, etat: CTRL && CTRL.soin.id === soin.id && CTRL.j === j ? CTRL.etat : '', photo: null, raison: null, remarque: '', proposer: false, cat: ''};
+    const groupe = GROUPE_PHOTO_SIGNE[soin.probleme] || '';
+    el.innerHTML = `<div class="sante">${entete(soin.animal + ' · contrôle J' + j, 'Mieux, pareil ou pire ?', 'revoir')}
+      <div class="card"><b>${esc(soin.probleme_nom || soin.probleme)}</b>${soin.hypothese ? ' · ' + esc(soin.hypothese) : ''}
+        <div class="mut">Soigné le ${esc(dateCourte(soin.date))} par ${esc(soin.prenom)}${soin.produit_donne ? ' · ' + esc(soin.produit_donne) : ''}</div></div>
+      <div class="sante-etats">${[['mieux', 'Mieux'], ['pareil', 'Pareil'], ['pire', 'Pire']].map(([v, t]) => `<button type="button" class="sante-etat ${v}" data-act="etat" data-v="${v}" aria-pressed="${CTRL.etat === v}">${t}</button>`).join('')}</div>
+      <div class="card sante-q" data-q="CONTROLE"><div class="sante-ph" data-ph="CONTROLE"></div></div>
+      <label class="sante-case" id="sante-prop" hidden><input type="checkbox" data-act="ctl_proposer"> Proposer cette photo pour la galerie « À quoi ça ressemble le plus ? »</label>
+      <textarea id="sante-rem" rows="2" placeholder="Remarque (facultatif)"></textarea>
+      <div id="sante-msg"></div>
+      <button type="button" class="sante-go" data-act="enr_controle">Enregistrer le contrôle</button>
+      <button type="button" class="btn sante-large" data-act="voir_photos" data-n="${esc(soin.animal)}">Photos de ${esc(soin.animal)} dans le temps</button></div>`;
+    brancher();
+    const div = el.querySelector('[data-ph="CONTROLE"]');
+    const opts = {cle: 'CONTROLE_J' + j, titre: 'Photo de l\'animal (comme au premier passage)', aide: 'Même endroit, même angle : on voit si ça va mieux.', exemples: groupe,
+      categories: groupe ? catsDuGroupe(groupe).map(x => ({id: x.id, titre: x.titre})) : [], envoyer: false, obligatoire: 'presque', ref: soin.animal,
+      raisons: listeReg(ctx, 'sante.raisons_sans_photo', RAISONS.join(',')), surChange: r => recuCtl(r)};
+    const f = typeof ctx.photoEtape === 'function' ? ctx.photoEtape : photoLocale;
+    try { Promise.resolve(f.call(ctx, div, opts)).then(recuCtl).catch(() => {}); } catch (e) { photoLocale(div, opts).then(recuCtl); }
+  }
+  function recuCtl(r) {
+    if (!r || !CTRL) return;
+    CTRL.photo = r.photo || null; CTRL.raison = r.photo ? null : (r.raison || null);
+    if (r.choixExemple) { const c = trouverCat(r.choixExemple); if (c) CTRL.cat = c.id; }
+    const p = el.querySelector('#sante-prop'); if (p) p.hidden = !CTRL.photo;
+  }
+  async function enregistrerControle() {
+    const msg = el.querySelector('#sante-msg');
+    if (!CTRL.etat) { msg.innerHTML = '<div class="alert b">Touche : mieux, pareil ou pire.</div>'; return; }
+    if (!CTRL.photo && !CTRL.raison) { msg.innerHTML = '<div class="alert b">Prends la photo, ou choisis pourquoi tu ne peux pas.</div>'; return; }
+    const soin = CTRL.soin, cat = CTRL.proposer ? (CTRL.cat || (catsDuGroupe(GROUPE_PHOTO_SIGNE[soin.probleme] || '')[0] || {}).id || '') : '';
+    const d = {_ecriture: true, _file: !!CTRL.photo, soin: soin.id, j: CTRL.j, etat: CTRL.etat, raison: CTRL.raison || '', remarque: (el.querySelector('#sante-rem') || {}).value || '',
+      photo: CTRL.photo ? {base64: CTRL.photo.base64, type: CTRL.photo.type || 'image/jpeg'} : null, proposer: cat};
+    const b = el.querySelector('[data-act="enr_controle"]'); if (b) b.disabled = true;
+    try {
+      const r = await api('controle', d);
+      REVOIR = null;
+      const qui = (r && r.message && r.message.length) ? r.message.join(', ') : valideursNoms(ctx).join(', ');
+      el.querySelector('.sante-go').outerHTML = `<div class="alert ${CTRL.etat === 'pire' ? 'b' : 'o'}">${r && r.enAttente ? 'Pas de réseau : le contrôle partira dès que possible.' : 'Contrôle enregistré.'}
+        ${CTRL.etat === 'pire' ? ` Message envoyé à ${esc(qui)} : il décide de la suite.` : ''}</div>
+        ${CTRL.etat === 'pire' ? `<button type="button" class="sante-go" data-act="repasser" data-n="${esc(soin.animal)}">Refaire un passage santé pour ${esc(soin.animal)}</button>` : ''}
+        <button type="button" class="sante-noir" data-act="onglet" data-o="revoir">Retour à la liste</button>`;
+      if (CTRL.etat === 'pire' && ctx.bandeau) ctx.bandeau('PIRE : message envoyé à ' + qui + '.', 'w');
+    } catch (e) { msg.innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; if (b) b.disabled = false; }
+  }
+  function ecranDecider(id) {
+    const s0 = ((REVOIR && REVOIR.recents) || []).find(x => x.id === id) || ((REVOIR && REVOIR.dus) || []).map(d => d.soin).find(x => x.id === id);
+    if (!s0) return ecranRevoir();
+    el.innerHTML = `<div class="sante">${entete(s0.animal + ' · ' + (s0.probleme_nom || ''), 'Décider de la suite', 'revoir')}${carteSoin(s0)}
+      <textarea id="sante-dec" rows="3" placeholder="Ta décision (ex. vétérinaire appelé, fiche suivante, réforme…)"></textarea>
+      <div class="sante-opts n3">${[['vétérinaire', 'Vétérinaire'], ['en cours', 'Continuer'], ['clos', 'Clore']].map(([v, t]) => `<button type="button" class="sante-opt" data-act="dec_statut" data-v="${v}">${t}</button>`).join('')}</div>
+      <div id="sante-msg"></div></div>`;
+    brancher();
+    el.querySelectorAll('[data-act="dec_statut"]').forEach(b => b.addEventListener('click', async ev => {
+      ev.stopPropagation();
+      const t = (el.querySelector('#sante-dec') || {}).value || '';
+      if (!t.trim()) { el.querySelector('#sante-msg').innerHTML = '<div class="alert b">Écris ta décision en quelques mots.</div>'; return; }
+      try { await api('decision', {_ecriture: true, soin: id, texte: t.trim(), statut: b.dataset.v}); REVOIR = null; ctx.bandeau && ctx.bandeau('Décision notée.', 'o'); ecranRevoir(); }
+      catch (e) { el.querySelector('#sante-msg').innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; }
+    }));
+  }
+
+  /* =================== v0.5 : photos d'une même vache dans le temps =================== */
+  let PH_NUM = '';
+  async function ecranPhotos(numero) {
+    PH_NUM = numero !== undefined ? numero : (PH_NUM || S.numero || '');
+    el.innerHTML = `<div class="sante">${entete('Santé · photos', 'Photos d\'une vache dans le temps', 'accueil')}${onglets()}
+      <div class="sante-champ"><label for="sante-phn">Numéro de l'animal</label><div class="sante-nb"><input id="sante-phn" class="sante-gros" inputmode="numeric" value="${esc(PH_NUM)}">
+        <button type="button" class="btn p" data-act="voir_photos">Voir</button></div></div><div id="sante-phl"></div></div>`;
+    brancher();
+    if (!PH_NUM) return;
+    const z = el.querySelector('#sante-phl'); z.innerHTML = '<div class="mut">Chargement…</div>';
+    try {
+      const r = await api('photos_animal', {numero: PH_NUM});
+      const l = ((r && r.photos) || []).slice().reverse();
+      z.innerHTML = l.length ? `<div class="sante-frise">${l.map(x => `<figure class="sante-fig">${x.url ? `<img src="${esc(x.url)}" alt="Photo du ${esc(x.quand)}" loading="lazy">` : '<span class="sante-ex-vide"></span>'}
+        <figcaption><b>${esc(String(x.quand).slice(0, 10).split('-').reverse().join('/'))}</b> ${esc(etiquetteEtape(x.etape))}<br><span class="mut">${esc(x.prenom)}</span>${x.lien ? ` · <a href="${esc(x.lien)}" target="_blank" rel="noopener">Drive</a>` : ''}</figcaption></figure>`).join('')}</div>`
+        : '<div class="alert i">Pas encore de photo pour cet animal.</div>';
+    } catch (e) { z.innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; }
+  }
+  function etiquetteEtape(k) { const m = /^CONTROLE_J(\d+)/.exec(k || ''); return m ? 'contrôle J' + m[1] : ((etapes()[k] || {}).titre || k || '').replace(/^Photo (de la |du |de l'|des )?/i, ''); }
+
+  /* =================== v0.5 : photos proposées pour la galerie (valideur) =================== */
+  async function ecranValider() {
+    el.innerHTML = `<div class="sante">${entete('Santé · galerie de référence', 'Photos proposées', 'accueil')}${onglets()}<div id="sante-vl" class="mut">Chargement…</div></div>`;
+    brancher();
+    const z = () => el.querySelector('#sante-vl');
+    try {
+      const r = await api('propositions', {}), l = (r && r.propositions) || [];
+      const opts = sel => Object.keys(IMAGES.groupes).map(g => `<optgroup label="${esc(IMAGES.groupes[g])}">${catsDuGroupe(g).map(c => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(c.titre)}</option>`).join('')}</optgroup>`).join('');
+      if (z()) z().outerHTML = l.length ? `<div class="sante-liste">${l.map(x => `<div class="card sante-carte jaune" data-prop="${esc(x.id)}">
+        ${x.url ? `<img class="sante-ph-img" src="${esc(x.url)}" alt="Photo proposée">` : '<div class="alert i">Photo pas encore arrivée dans Drive.</div>'}
+        <div class="mut">Proposée par ${esc(x.prenom)} · ${esc(x.animal)} · ${esc(etiquetteEtape(x.etape))} · ${esc(x.quand)}</div>
+        <label>Catégorie <select class="champ" data-cat>${opts(x.categorie)}</select></label>
+        <div class="btns deux"><button type="button" class="btn ok petit" data-act="valider_prop" data-id="${esc(x.id)}" ${x.pret ? '' : 'disabled'}>Valider : devient exemple</button>
+          <button type="button" class="btn petit" data-act="refuser_prop" data-id="${esc(x.id)}">Refuser</button></div></div>`).join('')}</div>`
+        : '<div class="alert o">Aucune photo proposée.</div>';
+    } catch (e) { if (z()) z().innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; }
+  }
+  async function deciderProposition(id, oui) {
+    const c = el.querySelector(`[data-prop="${CSS.escape(id)}"]`), cat = c ? c.querySelector('[data-cat]').value : '';
+    try {
+      await api('proposition_decider', {_ecriture: true, id, decision: oui ? 'valider' : 'refuser', categorie: cat, titre: titreCat(cat)});
+      if (c) c.outerHTML = `<div class="alert o">${oui ? 'Validée : elle apparaît dans la galerie « ' + esc(titreCat(cat)) + ' ».' : 'Refusée.'}</div>`;
+    } catch (e) { if (ctx.bandeau) ctx.bandeau(e.message || String(e)); }
+  }
+
+  /* =================== v0.5 : vérification Horizon (valideur) =================== */
+  async function ecranHz(lancer) {
+    el.innerHTML = `<div class="sante">${entete('Santé · Horizon (lecture seule)', 'Traitements saisis dans Horizon', 'accueil')}${onglets()}
+      <div class="sante-info">L'appli lit l'export « Traitements saisis » déposé chaque matin dans Drive. Elle ne saisit rien dans Horizon.</div>
+      <button type="button" class="btn sante-large" data-act="hz_lancer">Relire l'export maintenant</button><div id="sante-hzr" class="mut">Chargement…</div></div>`;
+    brancher();
+    const z = () => el.querySelector('#sante-hzr');
+    try {
+      let bilan = '';
+      if (lancer) {
+        const r0 = await api('horizon', {lancer: true}), im = r0.import || {};
+        bilan = `<div class="alert i">${esc((im.fichiers || []).length)} fichier(s) lu(s), ${esc(im.nouvelles || 0)} ligne(s) nouvelle(s) ; vus : ${esc((r0.verification || {}).vus || 0)}, manquent : ${esc(((r0.verification || {}).manquent || []).join(', ') || 'aucun')}.
+          ${(im.fichiers || []).filter(f => f.erreur || (f.manquantes || []).length).map(f => `<br>${esc(f.fichier)} : ${esc(f.erreur || 'colonnes pas trouvées : ' + f.manquantes.join(', '))}`).join('')}</div>`;
+      }
+      const r = await api('horizon', {});
+      if (!z()) return;
+      z().outerHTML = bilan + `<div class="sante-lbl">Soins à vérifier</div>${(r.soins || []).length ? `<div class="sante-liste">${r.soins.map(x => `<div class="card sante-carte ${x.verif === 'manque' ? 'orange' : 'bleu'}"><b>${esc(x.animal)}</b> · ${esc(x.produit_donne || 'médicament')} · ${esc(dateCourte(x.date))} · ${esc(x.prenom)}
+        <div class="mut">${x.verif === 'manque' ? 'Pas trouvé dans l\'export' : 'Pas encore vérifié'}${x.saisi_horizon === 'oui' ? ' · noté « saisi »' : ' · pas noté « saisi »'}</div></div>`).join('')}</div>` : '<div class="alert o">Rien à vérifier.</div>'}
+        <div class="sante-lbl">Lignes relues (14 derniers jours)</div>
+        <div class="sante-table"><table><thead><tr><th>Date</th><th>N°</th><th>Maladie</th><th>Produit</th><th>Dose</th><th>Délai lait</th></tr></thead>
+        <tbody>${(r.lignes || []).map(l => `<tr><td>${esc(String(l.date).split('-').reverse().join('/'))}</td><td>${esc(l.animal)}</td><td>${esc(l.maladie)}</td><td>${esc(l.produit)}</td><td>${esc(l.dose)}</td><td>${esc(l.delai_lait)}</td></tr>`).join('') || '<tr><td colspan="6" class="mut">Aucune ligne.</td></tr>'}</tbody></table></div>`;
+    } catch (e) { if (z()) z().innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; }
+  }
+
+  /* =================== v0.5 : efficacité des protocoles, rapport mensuel pour Yannick (ordinateur) =================== */
+  let EFF = null, EFF_MOIS = '';
+  async function ecranEfficacite(mois) {
+    EFF_MOIS = mois || EFF_MOIS || jour().slice(0, 7);
+    el.innerHTML = `<div class="sante sante-large-ecran">${entete('Santé · piloter', 'Efficacité des protocoles', 'accueil')}${onglets()}
+      <div class="sante-barre"><label>Mois <input type="month" id="sante-mois" class="champ" value="${esc(EFF_MOIS)}"></label>
+        <button type="button" class="btn" data-act="eff_voir">Voir</button><button type="button" class="btn p" data-act="rapport">Rapport du mois pour Yannick</button>
+        <button type="button" class="btn" data-act="csv">Télécharger le tableau (CSV)</button></div>
+      <div id="sante-effr"></div><div id="sante-eff" class="mut">Chargement…</div></div>`;
+    brancher();
+    const z = () => el.querySelector('#sante-eff');
+    try {
+      EFF = await api('efficacite', {mois: EFF_MOIS});
+      if (!z()) return;
+      const pct = g => g.pct === null || g.pct === undefined ? '–' : g.pct + ' %';
+      z().outerHTML = `<div class="sante-table"><table><thead><tr><th>Protocole</th><th>Détail</th><th>Cas</th><th>Contrôlés</th><th>Mieux au 1er contrôle</th><th>Pire</th><th>Rechutes</th><th>Sans contrôle</th></tr></thead>
+        <tbody>${(EFF.lignes || []).map(g => `<tr class="${g.detail ? 'det' : 'prot'}"><td>${g.detail ? '' : `<b>${esc(g.protocole)}</b> ${esc(g.titre)}`}</td><td>${esc(g.detail)}</td><td>${g.cas}</td><td>${g.controles}</td>
+          <td class="${g.pct !== null && g.pct < 50 ? 'bas' : ''}">${g.mieux} (${pct(g)})</td><td>${g.pire}</td><td>${g.rechutes}</td><td>${g.sans_controle}</td></tr>`).join('') || '<tr><td colspan="8" class="mut">Aucun soin noté sur ce mois.</td></tr>'}</tbody></table></div>
+        <p class="mut">${esc(EFF.cas || 0)} soin(s) du ${esc(String(EFF.du).split('-').reverse().join('/'))} au ${esc(String(EFF.au).split('-').reverse().join('/'))}. « Mieux au 1er contrôle » : sur les soins contrôlés.
+          Rechute = nouveau soin du même animal pour la même fiche dans les ${esc(EFF.rechute_jours)} jours : règle proposée, <b>à valider par Yannick</b>.</p>`;
+    } catch (e) { if (z()) z().innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; }
+  }
+  function telecharger(nom, texte) {
+    try {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([texte], {type: 'text/csv;charset=utf-8'})); a.download = nom;
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    } catch (e) { if (ctx.bandeau) ctx.bandeau('Téléchargement impossible sur cet appareil.'); }
+  }
+  function csvEfficacite() {
+    const q = v => { const x = String(v ?? ''); return /[";\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+    const l = [['Protocole', 'Titre', 'Détail', 'Cas', 'Contrôlés', 'Mieux au 1er contrôle', '% mieux', 'Pareil', 'Pire', 'Rechutes', 'Sans contrôle'].join(';')]
+      .concat(((EFF && EFF.lignes) || []).map(g => [g.protocole, g.titre, g.detail, g.cas, g.controles, g.mieux, g.pct ?? '', g.pareil, g.pire, g.rechutes, g.sans_controle].map(q).join(';')));
+    return '﻿' + l.join('\r\n') + '\r\n';
+  }
+  async function rapportMois() {
+    const z = el.querySelector('#sante-effr');
+    z.innerHTML = '<div class="mut">Rapport en cours…</div>';
+    try {
+      const r = await api('rapport', {_ecriture: true, mois: EFF_MOIS});
+      if (r && r.enAttente) { z.innerHTML = '<div class="alert w">Pas de réseau : le rapport sera fait dès que possible.</div>'; return; }
+      z.innerHTML = `<div class="alert o">Rapport ${esc(r.mois)} v${esc(r.rapport_version)} enregistré : onglet « Sante_rapport_mensuel » et fichier « ${esc(r.fichier)} »${r.lien ? ` (<a href="${esc(r.lien)}" target="_blank" rel="noopener">Drive</a>)` : ''}. Aucun mail n'est envoyé.
+        <button type="button" class="btn petit" data-act="csv_rapport">Télécharger ce rapport</button></div>`;
+      z.dataset.csv = r.csv || ''; z.dataset.nom = r.fichier || 'rapport.csv';
+    } catch (e) { z.innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; }
+  }
+
   /* ---------- événements ---------- */
   function brancher() {
     el.onclick = e => {
       const b = e.target.closest('[data-act]'); if (!b || !el.contains(b)) return;
       const a = b.dataset.act, k = b.dataset.cle;
       if (a === 'retour') return retour(b.dataset.vers);
-      if (a === 'cat') { S.cat = b.dataset.v; S.bouton = null; return ecranSigne(); }
+      if (a === 'cat') { S.cat = b.dataset.v; S.bouton = null; if (S.probleme && !problemesTries(base, S.cat, grav()).some(p => p.id === S.probleme)) S.probleme = ''; return ecranSigne(); }
+      /* v0.5 */
+      if (a === 'onglet') { ONGLET = b.dataset.o; REVOIR = b.dataset.o === 'revoir' ? null : REVOIR; return dessiner(); }
+      if (a === 'pb') { S.probleme = b.dataset.id; S.bouton = null; return ecranSigne(); }
+      if (a === 'donne') {
+        const l = produitsProposes(chFinal()), i = b.dataset.i;
+        S.donne = i === 'aucun' ? {nom: ''} : i === 'autre' ? {nom: '', autre: true} : Object.assign({}, l[+i]);
+        S.saisi = false; if (i !== 'autre') soinEnvoyer(); return ecranHorizon();
+      }
+      if (a === 'saisi') { if (!S.donne || !S.donne.nom) return; S.saisi = true; soinEnvoyer({saisi_horizon: true}); b.textContent = "Noté : c'est saisi dans Horizon"; b.disabled = true; return; }
+      if (a === 'proposer') { const k = b.dataset.cle; if (!S.proposees[k]) { S.proposees[k] = true; b.disabled = true; api('proposer', {_ecriture: true, soin: S.id, etape: k, animal: S.numero, categorie: b.dataset.cat}).catch(() => {}); } return; }
+      if (a === 'terminer') { if (!S.soinEnvoye) soinEnvoyer(); if (S.donne && S.donne.nom && !S.saisi && ctx.bandeau) ctx.bandeau('Pense à saisir ' + S.donne.nom + ' dans Horizon : demain, l\'appli vérifie.', 'w'); S = nouveauPassage(); ONGLET = 'signaler'; return ecranSigne(); }
+      if (a === 'controler') { const id = b.dataset.soin, j = +b.dataset.j, d = ((REVOIR && REVOIR.dus) || []).find(x => x.soin.id === id && x.j === j), r = ((REVOIR && REVOIR.recents) || []).find(x => x.id === id); return ecranControle(d ? d.soin : r, j); }
+      if (a === 'etat') { CTRL.etat = b.dataset.v; el.querySelectorAll('.sante-etat').forEach(x => x.setAttribute('aria-pressed', String(x === b))); return; }
+      if (a === 'ctl_proposer') { CTRL.proposer = b.checked; return; }
+      if (a === 'enr_controle') return enregistrerControle();
+      if (a === 'repasser') { S = nouveauPassage(); S.numero = b.dataset.n; ONGLET = 'signaler'; return ecranSigne(); }
+      if (a === 'decider') return ecranDecider(b.dataset.soin);
+      if (a === 'voir_photos') { ONGLET = 'photos'; const i = el.querySelector('#sante-phn'); return ecranPhotos(b.dataset.n || (i ? i.value.trim() : '')); }
+      if (a === 'valider_prop' || a === 'refuser_prop') return deciderProposition(b.dataset.id, a === 'valider_prop');
+      if (a === 'hz_lancer') return ecranHz(true);
+      if (a === 'eff_voir') { const m = el.querySelector('#sante-mois'); return ecranEfficacite(m ? m.value : ''); }
+      if (a === 'rapport') return rapportMois();
+      if (a === 'csv') return telecharger('Efficacité des protocoles ' + EFF_MOIS + '.csv', csvEfficacite());
+      if (a === 'csv_rapport') { const z = el.querySelector('#sante-effr'); return telecharger(z.dataset.nom, z.dataset.csv); }
       if (a === 'bouton') { S.bouton = b.dataset.id; el.querySelectorAll('.sante-signe').forEach(x => x.setAttribute('aria-pressed', String(x === b))); return; }
       if (a === 'continuer') return continuer();
       if (a === 'signe') return commencer(b.dataset.id);
@@ -981,7 +1553,10 @@ function vue(el, ctx) {
       if (a === 'voir') return voir();
       if (a === 'appel') return appeler(+b.dataset.i);
       if (a === 'repondu') { const o = ordreAppel()[+b.dataset.i] || ordreAppel()[0]; S.appels.push({qui: o.nom, a: new Date().toISOString(), reponse: true}); suivi(o.nom + ' a répondu'); return dessiner(); }
-      if (a === 'fait') { S.fait = true; suivi('fait'); b.textContent = "Noté : c'est fait"; b.disabled = true; const j = (LS.lire(CLE_JOUR) || []).map(x => x.id === S.id ? Object.assign(x, {fait: true}) : x); LS.ecrire(CLE_JOUR, j); return; }
+      if (a === 'fait') {   // v0.5 : « C'est fait » ouvre l'étape 5 (Horizon, contrôles) ; le soin est enregistré (suivi)
+        if (!S.fait) { S.fait = true; suivi('fait'); const j = (LS.lire(CLE_JOUR) || []).map(x => x.id === S.id ? Object.assign(x, {fait: true}) : x); LS.ecrire(CLE_JOUR, j); soinEnvoyer(); }
+        S.ecran = 'horizon'; clearInterval(S.minuteur); ecranHorizon(); return scrollTo(0, 0);
+      }
       if (a === 'accueil') { S = null; if (ctx.aller) ctx.aller('accueil'); else el.innerHTML = ''; }
     };
     el.oninput = e => {
@@ -1005,6 +1580,8 @@ function vue(el, ctx) {
   }
   function retour(vers) {
     if (vers === 'accueil') { if (ctx.aller) ctx.aller('accueil'); return; }
+    if (vers === 'revoir') { ONGLET = 'revoir'; return ecranRevoir(); }
+    if (S.ecran === 'horizon' && vers === 'consigne') { S.ecran = 'consigne'; return ecranConsigne(); }
     if (vers === 'questions') {
       if (S.chaine.length > 1) { const id = S.chaine.pop(); delete S.resultats[id]; return ecranQuestions(); }
       S.ecran = 'signe'; return ecranSigne();

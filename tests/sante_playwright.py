@@ -105,10 +105,7 @@ with sync_playwright() as pw:
     # 3. Bloc photo du module (le socle n'a pas encore ctx.photoEtape) : vraie photo + chiffre lu + raison « sans photo »
     p = ouvrir(nav, "?local=1&chiffre=1,6")
     p.fill("#sante-num", "3550"); p.wait_for_selector(".sante-ok")
-    p.click('[data-act="bouton"]:has-text("Autre")'); p.click('[data-act="continuer"]')
-    p.wait_for_selector(".sante-liste, .sante-q")
-    if p.query_selector(".sante-liste"):   # plusieurs signes derrière « Autre signe » (vraie base) ; la démo n'en a qu'un
-        p.click('.sante-liste [data-id="SG15"]')
+    p.click('[data-act="pb"][data-id="SG15"]'); p.click('[data-act="continuer"]')   # v0.5 : problèmes classés par gravité
     p.wait_for_selector(".sante-q")
     assert "Fraîche vêlée" in p.inner_text(".sante-tete")
     p.click('[data-q="APPETIT"] .sante-opt:has-text("moins")')   # v0.4 : le BHB n'est demandé que si elle mange mal
