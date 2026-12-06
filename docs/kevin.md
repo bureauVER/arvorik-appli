@@ -1,4 +1,13 @@
-# Module « Partie Kevin » et écran « Nutritionniste » (v0.4)
+# Module « Partie Kevin » et écran « Nutritionniste » (v0.5)
+
+## Nouveau en v0.5 : pilotage (ordinateur)
+- Sélecteur de site **Toute la ferme / Bréhand / Plessala** toujours proposé ; calculs séparés = lignes `site` de `MCA_mois` et de `Cout_lot_jour` (Claude Arvorik les calcule).
+  Coût par lot : Plessala = lots dont le site ou le nom contient « Plessala » ; Bréhand = les autres (Plémy, Maguelo compris). Site sans ligne : « pas encore de chiffres ».
+- **MCA prix payé** (`mca_reelle_eur_1000l`) et **MCA prix de base constant** (`mca_prix_constant_eur_1000l`) **côte à côte**, écart dû au prix du lait, **coût alimentaire €/1 000 L**,
+  tableau mois par mois (payé, base, écart, coût alimentaire) et courbe 12 mois.
+- **Stocks et commandes à passer** : carte remplie par `ARVORIK.modules.stocks.alertes(ctx)` (base de la ferme, quantités seulement, jamais de prix).
+  Les chiffres d'argent restent lus seulement par l'API Partie Kevin. Rien n'est ajouté dans `apps-script-kevin/Code.gs`.
+- À faire par Claude Arvorik dans le Sheet de chiffres : lignes `site = Bréhand` et `site = Plessala` (en plus de `Ferme`) dans `MCA_mois`, lots de Plessala dans `Cout_lot_jour`.
 
 ## Nouveau en v0.4 (réponses de Kevin du 06/12)
 - **K1** nutritionnistes : **rations + analyses + lait**, jamais de MCA, de prix ni de coût, **même si une case est cochée**.

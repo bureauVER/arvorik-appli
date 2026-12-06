@@ -1,4 +1,10 @@
-# Module Refus (v0.4)
+# Module Refus (v0.5)
+
+## Nouveau en v0.5
+- Même personne aux refus et à la mélangeuse (ex. Kevin le mardi 08/12, planning) : **pas de message à soi-même** ; la consigne pour la mélangeuse s'affiche
+  (« Pour toi : c'est toi qui charges la mélangeuse aujourd'hui ») et la mélangeuse la lit dans la base (bandeau « ne charge pas avant »).
+  Prénoms comparés sans accents, sans « h », lettres doublées simples (règle du socle).
+- Test démo à heure fixe (mardi 08/12, 6 h 40, Paris) : il ne dépend plus de l'heure où on le lance.
 
 Aucun prix dans ce module. Aucune donnée de la ferme dans le code : les vraies valeurs sont dans les réglages de la base.
 Les photos vont dans le Drive de la ferme, jamais sur GitHub.

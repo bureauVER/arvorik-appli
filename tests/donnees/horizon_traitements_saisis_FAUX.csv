@@ -1,0 +1,6 @@
+﻿Date;N° vache;Nom vache;Maladie;Produit;Dose;Délai d'attente lait;Délai viande
+JJ-2;9901;DEMO A;Mammite clinique;MAMIVET FORTE;1 injecteur;5 jours;7 jours
+JJ-2;9901;DEMO A;Mammite clinique;MAMIVET FORTE;1 injecteur;5 jours;7 jours
+JJ-1;9902;DEMO B;Pneumonie;Pneumovac;20 ml;4 jours;28 jours
+JJ-1;9903;DEMO C;Boiterie;Produit inconnu X;10 ml/100 kg;0 jour;10 jours
+JJ-1;9904;;Fièvre de lait;Calcibol;2 bolus;;

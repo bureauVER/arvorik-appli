@@ -12,6 +12,8 @@
   window.ARVORIK_CONFIG = {apiUrl: '', kevinApiUrl: '', version: 'test'};
 </script>
 <script src="../modules/kevin.js"></script>
+<script>/* v0.5 : ?stocks=1 charge aussi le module Stocks (démo, quantités seulement) pour la carte « Stocks et commandes à passer » */
+  if (new URLSearchParams(location.search).get('stocks')) document.write('<script src="../modules/stocks.js"><\/script>');</script>
 </head>
 <body>
 <div class="app">
@@ -25,7 +27,8 @@
   const fr = (n, d = 0) => Number(n).toLocaleString('fr-FR', {minimumFractionDigits: d, maximumFractionDigits: d});
   function ctxPour(role) {
     return {demo: true, esc, fr, utilisateur: {prenom: role === 'kevin' ? 'Kevin' : 'Vitalac', role, droits: []},
-      api: () => Promise.reject(new Error('pas utilisé')), bandeau: () => {}, reglage: (k, d) => d};
+      api: (a, d) => { const S = ARVORIK.modules.stocks; return S && /^stocks\./.test(a) ? Promise.resolve(S.demo[a](d)) : Promise.reject(new Error('pas utilisé')); },
+      messages: {envoyer: () => Promise.resolve({ok: true})}, aller: () => {}, bandeau: () => {}, reglage: (k, d) => d};
   }
   function montrer() {
     const role = document.getElementById('role').value;

@@ -1,0 +1,7 @@
+﻿Date d'application,N° vache,Maladie,Produit,Catégorie de produit,Dose,Unité,Quartier ou patte,Délai d'attente lait (fin de séparation du lait),Délai d'attente viande (fin),Application faite (x),Fait par,Plan de traitement,Début du plan,Remarque,Source
+JJ-2,9901,Mammite clinique,MAMIVET FORTE,Antibiotique,1.00,Injection/Tube,AG,JJ+3,JJ+5,x,Démo,Mammite démo,JJ-2,,Horizon
+JJ-2,9901,Mammite clinique,MAMIVET FORTE,Antibiotique,1.00,Injection/Tube,AG,JJ+3,JJ+5,x,Démo,Mammite démo,JJ-2,,Horizon
+JJ-1,9902,Pneumonie,Pneumovac,Antibiotique,20.00,cc,,JJ+3,JJ+27,x,Démo,,,,Horizon
+JJ-1,9903,Boiterie,Produit inconnu X,Anti-inflammatoire,10.00,cc,AD,,,x,Démo,,,"remarque, avec virgule",Horizon
+JJ-1,9904,Fièvre de lait,Calcibol,Minéraux,2.00,Pilules,,,,x,Démo,,,,Horizon
+JJ+1,9901,Mammite clinique,MAMIVET FORTE,Antibiotique,1.00,Injection/Tube,AG,,,,Démo,Mammite démo,JJ-2,planifié,Horizon

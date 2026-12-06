@@ -1,4 +1,23 @@
-# Module Stocks (v0.4)
+# Module Stocks (v0.5)
+
+## Nouveau en v0.5 (demande de Kevin du 06/12, 19 h 30)
+- **Jours restants à la ration validée × effectif Horizon.** Consommation prévue par jour (par code ferme) = ration VALIDÉE par Kevin
+  (`mel_rationValidee_`, Melangeuse.gs : dernière ligne « Validée » de Plans validés ; sinon la ration de la feuille) × effectif Horizon ÷ animaux de la ration, lot par lot.
+  - Effectif : dernier export Horizon « AAAA-MM-JJ – Effectifs par catégorie et troupeau, jour par jour (Horizon) – vN » du dossier `08_Reproduction_renouvellement`
+    (Google Sheet ou CSV, colonnes `Date`, `Bréhand – Vache en lait`, `Bréhand – Tarie`…), dernier jour ≤ aujourd'hui ; à défaut le dernier « Inventaire » Horizon
+    (colonne `Etat de production` : En lactation / Tarissement / Génisses, Bréhand seulement). Lecture seule. Propriété facultative `STOCKS_DOSSIER_EFFECTIFS`.
+  - Réglage `effectifs_lots` (Réglages › « Lots et effectifs Horizon ») : colonnes Horizon de chaque lot. Proposé (**à confirmer par Kevin**) : VL → Bréhand – Vache en lait ;
+    prépa + Maguelo taries → Bréhand – Tarie (partagé au prorata de la ration) ; génisses hangar + Plémy → Bréhand – Génisse + Plémy – Génisse.
+    Écart de plus de 25 % entre ration et Horizon : ligne orange « à vérifier ».
+  - Réglage `conso_source` : `ration` (défaut) ou `reel` (moyenne des pesées). Sans ration ni export : moyenne réelle des 7 derniers jours. L'écran montre les deux.
+- **Stock d'une cellule** = dernier relevé (photo de la jauge par un salarié, valeur lue saisie, chaque mercredi) + livraisons (fichier de Claude Arvorik, bon ou facture)
+  − consommation RÉELLE (pesées de la mélangeuse, `Consommations_jour`). Un **bon photographié** dont la livraison n'est pas encore dans le fichier du soir
+  compte en attendant (« dont X kg d'un bon ») ; dès que le fichier l'a, c'est le fichier qui compte (pas deux fois).
+- **Alerte de commande** : **orange quand il reste délai + 3 jours** de stock, **rouge quand il reste le délai** (Le Gouessant 2 j, Vitalac 4 j, réglables ; délai d'un silo prioritaire).
+  `commanderAvant` = date de rupture − délai ; `alerteDes` = commanderAvant − 3 j. Délai inconnu : orange 3 j avant la rupture, rouge à la rupture.
+  **Message à Kevin seulement au rouge** (orange = liste). `preavis_jours` n'est plus utilisé.
+- **`ARVORIK.modules.stocks.alertes(ctx)`** pour « Ma journée » : Promise `[{id, module:'stocks', niveau:'rouge'|'orange'|'jaune', titre, texte, lien}]`, triées.
+  Kevin : commandes, relevés à vérifier, report, analyses ; tout le monde : « Relevé des stocks » (jaune) le mercredi ; Kevin : relevé pas fini (orange) les autres jours. Jamais de prix.
 
 ## Nouveau en v0.4 (réponses de Kevin du 06/12)
 - **S1** « silo VL 9 500 kg » = **silo 8 (Dual Soy)** : capacité 9 500 kg (jauge en % plein, saisie en % possible).
@@ -52,7 +71,7 @@ Quantités seulement : aucun prix, aucun montant, ni dans le code, ni dans la ba
 - `modules/stocks.js` : écran, tuile, mode démo, et le moteur de calcul (bloc `MOTEUR-DEBUT … MOTEUR-FIN`).
 - `modules/stocks.css` : classes `stk-…`.
 - `apps-script/Stocks.gs` : actions `mod_stocks_etat_`, `mod_stocks_releve_`, `mod_stocks_couloir_`, `mod_stocks_bon_`, `mod_stocks_reglages_`, plus `stocksQuotidien()` pour un déclencheur du soir. Le moteur y est copié tel quel.
-- `tests/stocks_test.js` (node) :
+- `tests/stocks_test.js` (node) : v0.5 : règle orange / rouge au délai, prévision ration × effectif, bon compté une fois, `alertes(ctx)`, lecture de l'export des effectifs (CSV) et de l'inventaire ;
   - vérifie que le moteur est identique dans les deux fichiers ;
   - teste le scénario démo ;
   - fait tourner Stocks.gs sur une base simulée.
