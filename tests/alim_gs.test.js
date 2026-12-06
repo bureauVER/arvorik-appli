@@ -311,7 +311,7 @@ assert.ok(/mel_reglage_\("melangeuse\.heure_limite", "08:30"\)/.test(fs.readFile
   assert.ok(/ration validée par Kevin/.test(rv.source) && rv.lots.VL_BREHAND.animaux === nF + 10 && rv.lots.VL_BREHAND.aliments[lF.code] > 0, 'ration validée pour les stocks');
   /* propositions : nutritionniste propose (sans prix), voit seulement les siennes ; seul Kevin décide */
   assert.throws(() => run(`mod_ration_proposer_(U.lea, {lot: 'VL_BREHAND', aliments: [{aliment: 'x', kgMS: 1}]})`), /Seuls Kevin/);
-  assert.throws(() => run(`mod_ration_proposer_(U.vito, {lot: 'VL_BREHAND', aliments: [{aliment: 'Maïs', kgMS: 12}], commentaire: 'économie de 0,20 € par vache'})`), /Pas de prix/);
+  assert.throws(() => run(`mod_ration_proposer_(U.vito, {lot: 'VL_BREHAND', aliments: [{aliment: 'Maïs', kgMS: 12}], commentaire: 'à voir avec le prix du soja'})`), /Pas de prix/);
   const e1 = run(`mod_ration_proposer_(U.vito, {lot: 'VL_BREHAND', aliments: [{code: 'A130', aliment: 'Maïs', kgMS: 12.5}, {aliment: 'Soja', kgMS: 2.4}], commentaire: 'plus de maïs'})`);
   assert.ok(/^P-\d{8}-VI-01$/.test(e1.nouvelle), 'identifiant lisible par la Partie Kevin : ' + e1.nouvelle);
   run(`mod_ration_proposer_(U.gou, {lot: 'PREPA', aliments: [{aliment: 'Foin', kgMS: 9}]})`);

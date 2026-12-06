@@ -79,7 +79,7 @@ with sync_playwright() as p:
         verifie(page.locator(f'[data-kevin-site="{site}"]').count() == 1, f'pilotage : site {site} proposé')
     page.click('[data-kevin-site="Plessala"]')
     page.wait_for_timeout(200)
-    verifie('Plessala' in page.inner_text('.kevin h3 >> nth=0') or 'plessala' in page.inner_text('#ecran').lower(), 'pilotage : MCA de Plessala (calcul séparé)')
+    verifie('plessala' in page.inner_text('#ecran').lower(), 'pilotage : MCA de Plessala (calcul séparé)')
     verifie('VL Plessala' in page.inner_text('#ecran') and 'Génisses Plémy' not in page.inner_text('#ecran'), 'pilotage : coût par lot de Plessala seulement')
     page.wait_for_selector('[data-kevin-stocks] .alert')
     st = page.inner_text('[data-kevin-stocks]')

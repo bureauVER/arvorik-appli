@@ -745,7 +745,7 @@ const DEMO = (() => {
       VL_BREHAND: {animaux: 200, aliments: {A027: 640, A123: 34, A083: 150, A135: 40, A130: 3900, A127: 3700}},
       PREPA: {animaux: 18, aliments: {A016: 90, A083: 12}}, TAR_MAGUELO: {animaux: 22, aliments: {A016: 100, A083: 14, A132: 900}},
       GEN_HANGAR: {animaux: 120, aliments: {A115: 150, A083: 20, A132: 1600}}, GEN_PLEMY: {animaux: 60, aliments: {A083: 6}}}};
-    const eff = {date: '2026-12-08', source: 'Horizon, effectifs du 08/12 (démo)', valeurs: {'Bréhand – Vache en lait': 208, 'Bréhand – Tarie': 40, 'Bréhand – Génisse': 175, 'Plémy – Génisse': 0, 'Plessala – Vache en lait': 22}};
+    const eff = {date: '2026-12-08', source: 'Horizon, effectifs du 08/12 (démo)', valeurs: {'Bréhand – Vache en lait': 212, 'Bréhand – Tarie': 40, 'Bréhand – Génisse': 175, 'Plémy – Génisse': 0, 'Plessala – Vache en lait': 25}};
     S = {auj, liv, cons, rel: releves, rc, ration, eff, bons: [{date: '2026-12-07', id: 'silo8', code: 'A027', kg: 8000, nBon: '46310455', par: 'Matteo', heure: '14:05'}],
          R: (() => { const R = JSON.parse(JSON.stringify(STOCKS_DEFAUTS));   // démo seulement : réglages supposés saisis par Kevin
            R.couloirs.find(c => c.id === 'silo4').ouverture = '2026-10-26'; return R; })(),

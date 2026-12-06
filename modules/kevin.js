@@ -75,12 +75,12 @@ const DEMO = (() => {
       mca.push({
       mois: moisAvant(i), site, mca_reelle_eur_1000l: Math.round(base - s * 6), mca_prix_constant_eur_1000l: Math.round(base - 12 + 4 * Math.cos(k) - s * 3),
       mca_eur_vl_jour: Math.round((base / 100) * 100) / 100, cout_alim_eur_1000l: Math.round(140 - 5 * Math.sin(k) + s * 4),
-      lait_livre_l: site === 'Plessala' ? 60000 + 500 * k : 600000 + 1000 * k - s * 100000, nb_vl_moyen: site === 'Plessala' ? 22 : 200 + k - s * 30, source: 'exemple'
+      lait_livre_l: site === 'Plessala' ? 60000 + 500 * k : 600000 + 1000 * k - s * 100000, nb_vl_moyen: site === 'Plessala' ? 25 : 200 + k - s * 30, source: 'exemple'
     }); });
   }
   const hier = iso(new Date(auj.getTime() - 864e5));
   const lots = [['Bréhand', 'VL', 2.9, 200], ['Bréhand', 'Prépa vêlage', 2.1, 20], ['Maguelo', 'Maguelo taries', 1.2, 25],
-    ['Bréhand', 'Génisses hangar', 1.4, 60], ['Plémy', 'Génisses Plémy', 1.1, 45], ['Bréhand', 'Veaux', 1.6, 40], ['Plessala', 'VL Plessala', 3.1, 22]];
+    ['Bréhand', 'Génisses hangar', 1.4, 60], ['Plémy', 'Génisses Plémy', 1.1, 45], ['Bréhand', 'Veaux', 1.6, 40], ['Plessala', 'VL Plessala', 3.1, 25]];
   const cout_lot = {demande: iso(auj), date: hier, du_jour: false, lignes: lots.map(l => ({date: hier, site: l[0], lot: l[1], animaux: l[3],
     cout_eur_ht_animal_jour: l[2], cout_eur_ht_lot_jour: Math.round(l[2] * l[3]), complet: l[1] === 'Veaux' ? 'non' : 'oui', source: 'exemple'}))};
   const propositions = {lignes: [
