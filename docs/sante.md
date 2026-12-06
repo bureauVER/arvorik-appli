@@ -1,4 +1,138 @@
-# Module Santé (v0.4)
+# Module Santé (v0.5)
+
+## Nouveau en v0.5 (demande de Kevin du 06/12/2026, 19 h 30)
+
+Principe tenu : l'appli **ne remplace pas Horizon** et ne fait rien ressaisir de ce qui y est. Elle guide le soin, puis
+demande de **saisir le traitement dans Horizon** ; le lendemain elle **relit l'export Horizon** (lecture seule) pour vérifier.
+Les choix de la base santé (v3) et les fiches TS validées par Yannick sont gardés tels quels (moteur, consignes,
+traitements, doses : rien n'a changé). Tout ce qui est nouveau et pas encore validé est marqué **« à valider par Yannick »**.
+
+### Écran « Qu'est-ce qui ne va pas ? » (étape 1)
+- N° de l'animal (fiche lue comme en v0.4), **vache / génisse / veau** (vache par défaut, ou la catégorie trouvée).
+- Les **problèmes** (signes de la base) sont classés par **gravité** : urgence, risque de complication, risque de mortalité
+  (notes 0 à 3), en trois groupes à bord coloré :
+  **rouge = appelle tout de suite** (ordre d'appel de la base : Kevin → Xavier → clinique ; numéros = réglages `sante.tel.*`),
+  **orange = à soigner aujourd'hui**, **jaune = à surveiller**. Un problème rouge affiche tout de suite le bloc d'appel.
+- L'ordre est une **proposition de Claude, « à valider par Yannick »** (table `GRAVITE_PROPOSEE` de `modules/sante.js`).
+  Une table `gravite` dans la base santé (`{"valide_par": "Yannick", "date": …, "problemes": {"SG04": {"u":2,"c":2,"m":2,"couleur":"orange"}}}`)
+  passe avant et enlève la mention ; un réglage de Kevin `sante.gravite` (JSON `{"SG05":"rouge"}`) passe avant tout.
+- La couleur de la liste ne remplace pas le niveau de la fiche : après les vérifications, la fiche peut monter au rouge
+  (message automatique à Kevin comme en v0.4).
+- « Se lève mal / reste couchée » d'une vache vêlée depuis 3 jours ou moins ouvre « Couchée après vêlage » (note de la base).
+
+### Soin guidé pas à pas (étapes 1 à 5)
+1. Animal et problème · 2. **Observations** (questions de la fiche, photo presque obligatoire, galerie « À quoi ça ressemble
+   le plus ? », lecture du chiffre : inchangés) · 3. **Hypothèse la plus probable** (chemin de la fiche) · 4. **Soin** (consigne,
+   soins simples, fiche protocole TS validée avec le produit choisi par le véto) · 5. **« Saisis le traitement dans Horizon »**.
+- « C'est fait » enregistre le **soin** (`sante.soin`, onglet `Sante_soins`) et ouvre l'étape 5 : « Qu'as-tu donné ? »
+  (produits de la fiche validée et des soins simples, « Aucun médicament », « Un autre produit » avec rappel de la règle),
+  puis le récapitulatif **à saisir dans Horizon** (date, n° vache, maladie, produit, dose de la fiche, délai d'attente lait)
+  et le bouton **« C'est saisi dans Horizon »**.
+- Les **contrôles prévus** sont affichés (J1, J3…), et les photos prises peuvent être **proposées pour la galerie**.
+- **Le lendemain** (déclencheur `santeHorizonQuotidien`, vers 7 h) : l'API relit l'export « Traitements saisis » et cherche
+  chaque soin avec médicament (même n°, date du soin −1 à +2 jours, même produit, nom long accepté) ; s'il manque,
+  **un message groupé aux valideurs** (Xavier). Si l'export du jour n'est pas encore là, rien n'est signalé (pas de fausse alerte).
+
+### Export Horizon « Traitements saisis » (lecture seule)
+- Dossier Drive « Horizon – Traitements saisis » : propriété de script `SANTE_HORIZON_TRAITEMENTS_DOSSIER` (sinon cherché par son nom).
+  Un CSV par matin, « AAAA-MM-JJ – Traitements saisis (Horizon) – vN.csv », 7 jours glissants. **Pour chaque jour, seule la plus
+  grande version vN est lue.** Les exports se recouvrent : chaque ligne a une référence (date | n° | produit | dose + rang dans le
+  fichier) ; une ligne vue dans deux exports n'est comptée qu'une fois, deux applications identiques le même jour restent deux.
+- Format réel (06/12/2026) : UTF-8 avec BOM, virgules, en-têtes `Date d'application | N° vache | Maladie | Produit | Catégorie de produit |
+  Dose | Unité | Quartier ou patte | Délai d'attente lait (fin de séparation du lait) | Délai d'attente viande (fin) | Application faite (x) |
+  Fait par | Plan de traitement | Début du plan | Remarque | Source`. Dose « 5.00 » + Unité (« cc », « Injection/Tube », « Pilules ») → « 5 cc ».
+  **Seules les lignes « Application faite » = x comptent** (une application planifiée, pas cochée, est ignorée). Les délais sont des
+  dates de fin → « jusqu'au 11/12/2026 ». N° vache = n° de travail.
+- **Lecture tolérante** (si Horizon change ses intitulés) : chaque colonne reçoit une note par champ (date, n° vache, maladie, produit,
+  dose, unité, délai lait, application faite) ; « Nom vache », « Catégorie de produit », « Délai viande », « Début du plan » ne sont pas
+  pris à la place ; séparateur `;`, `,` ou tabulation ; lignes de titre avant l'en-tête ; dates `AAAA-MM-JJ`, `JJ/MM/AAAA`, `JJ/MM/AA`,
+  avec heure ; UTF-8, UTF-16 ou Windows-1252. Fichier sans date / n° / produit : signalé, pas lu. Excel : demander le CSV.
+- Lignes relues gardées dans l'onglet `Horizon_traitements` (pour la vérification et la pharmacie).
+
+### Suivi après soin
+- **Jours de contrôle** : `suivi_jours` de la fiche TS (quand Yannick les aura validés) > `suivi_jours` du chemin > texte du recontrôle
+  de la fiche (« Dans 2 jours » → J2, « Demain » / « Dans 12 h » → J1, « Matin et soir pendant 3 jours » → J1 à J3, « Bilan de la
+  semaine » → J7, « bilan 21 jours après la fin du traitement » → J21 + `sante.suivi.duree_traitement_j`) > réglage
+  `sante.suivi.jours_defaut` (« 1 ; 3 »). Les jours lus dans le texte ou par défaut sont affichés « à valider par Yannick ».
+  Niveau vert sans recontrôle : pas de contrôle.
+- Onglet **À revoir** : contrôles dus (orange = en retard, jaune = aujourd'hui), puis les soins des 3 dernières semaines
+  (rouge pire, orange pas mieux, bleu en cours, vert guéri). **« Mieux / Pareil / Pire » + photo** (presque obligatoire, galerie
+  du problème) + remarque. **Pire = message aux valideurs** (Xavier) tout de suite ; « pareil » au dernier contrôle = message aussi.
+  Après « pire » : « Refaire un passage santé » pour la même vache. Le valideur note sa **décision** (vétérinaire, continuer, clore).
+- Onglet **Photos** : toutes les photos d'un animal dans le temps (passages et contrôles), miniatures servies par l'API.
+- Photos **proposées pour la galerie de référence** (étape 5 ou contrôle) → onglet **À valider** du valideur : il choisit la
+  catégorie et valide (ligne ajoutée à l'onglet `Images`, source « Photo de la ferme, validée par … ») ou refuse.
+
+### Efficacité des protocoles (ordinateur) et rapport pour Yannick
+- Onglet **Efficacité** (valideur, Kevin) : par fiche TS (ou « Sans fiche · problème »), puis par étape et produit donné :
+  cas, contrôlés, **« mieux » au 1er contrôle** (et %), pareil, pire (au moins une fois), **rechutes** (nouveau soin du même animal
+  pour la même fiche dans `sante.rechute_jours` = 30 jours, règle **à valider par Yannick**), sans contrôle.
+- **Rapport mensuel pour Yannick** : bouton (ou déclencheur `santeRapportMensuelAuto`, le 1er du mois vers 6 h, pour le mois fini) →
+  lignes dans l'onglet `Sante_rapport_mensuel` + fichier CSV « AAAA-MM – Rapport santé pour Yannick – vN.csv » dans
+  « Arvorik – rapports santé » (propriété `SANTE_RAPPORTS_DOSSIER`). Refaire = **nouvelle version** (v2…), rien n'est écrasé.
+  **Aucun mail n'est envoyé** : message dans l'appli à Kevin et aux valideurs, Kevin transmet.
+
+### Droits
+| Qui | Peut |
+|---|---|
+| Salariés | soin guidé, observations, photos, contrôles « mieux / pareil / pire », photos d'un animal, proposer une photo |
+| Valideurs (réglage `sante.valideurs`, par défaut Xavier ; rôle `chef` ou `responsable` aussi) | en plus : décider après « pire », valider les photos, Horizon, efficacité, rapport, pharmacie (commande, inventaire, produits) |
+| Kevin | tout, + les coûts (pharmacie, via la Partie Kevin) |
+
+Le serveur vérifie les mêmes droits (`santeValideur_`). Un salarié ne change pas le soin noté par un autre.
+
+### Alertes pour « Ma journée » : `ARVORIK.modules.sante.alertes(ctx)`
+Promise d'un tableau `[{id, module: 'sante', niveau, titre, sous, lien, messageEnvoye?}]` (`niveau` : rouge, orange, jaune, bleu, vert),
+lu par `sante.alertes` ; hors réseau : la dernière liste gardée sur le téléphone.
+- tous : vache à revoir aujourd'hui (jaune) ou en retard (orange) ; « Saisir le traitement de … dans Horizon » (jaune, pour celui qui a soigné) ;
+- valideurs et Kevin (et celui qui a soigné, pour ses soins) : **PIRE au contrôle (rouge)**, soin urgent (niveau rouge, moins de 24 h, sans décision : rouge),
+  pas mieux au dernier contrôle (orange), **soin pas trouvé dans l'export Horizon (rouge : sans saisie Horizon, le robot ne sépare pas le lait)**,
+  photos proposées (jaune). `messageEnvoye: true` = le message aux valideurs est déjà parti (pas de 2e notification).
+
+### Pour l'assistant et les autres .gs : `sante_aRevoir_(u)`
+Liste `[{animal, type, motif, niveau, quand, fiche, soin, j}]` des vaches à revoir aujourd'hui, **sans dose ni prix**, droits de `u` respectés
+(salarié : les contrôles et ses propres soins ; valideur et Kevin : tout ; prénom exclu ou module décoché : liste vide). `type` = `contrôle`
+(mieux / pareil / pire à faire : jaune aujourd'hui, orange en retard), `soin en cours` (pire, pas mieux, soin urgent), `horizon`
+(à saisir : jaune ; pas trouvé dans l'export : rouge). L'action `sante.a_revoir` renvoie aussi cette liste (`liste`), et la démo aussi.
+Les alertes de « Ma journée » sont faites à partir de la même liste.
+- `lien` = `sante?onglet=revoir&soin=<id>`, `sante?onglet=horizon`, `sante?onglet=valider` (ouvre le bon écran).
+
+### Nouvelles actions de l'API (apps-script/Sante.gs)
+| Action | Qui | Fait |
+|---|---|---|
+| `sante.soin` | tous (le sien), valideur | crée ou met à jour le soin (`Sante_soins`, une ligne par soin, mise à jour sur place) : problème, hypothèse, fiche, produits proposés, produit donné, dose, délai lait, contrôles prévus, « saisi dans Horizon » |
+| `sante.a_revoir` | tous | contrôles dus + soins des 3 dernières semaines |
+| `sante.controle` | tous | « mieux / pareil / pire » + photo (Drive + `Sante_photos`) → `Sante_controles` ; pire = message aux valideurs |
+| `sante.decision` | valideur | décision et statut du soin |
+| `sante.horizon` | valideur | soins à vérifier + lignes relues ; `{lancer:true}` = relire l'export maintenant |
+| `sante.efficacite` | valideur | tableau d'efficacité (`{mois}` ou `{du, au}`) |
+| `sante.rapport` | valideur | rapport du mois (onglet + CSV, nouvelle version) |
+| `sante.photos_animal` | tous | photos d'un animal (miniatures ; lien Drive pour le valideur) |
+| `sante.proposer`, `sante.propositions`, `sante.proposition_decider` | tous / valideur / valideur | galerie de référence |
+| `sante.alertes` | tous | alertes de « Ma journée » |
+| `santeHorizonQuotidien()` | déclencheur | relit l'export, vérifie les soins d'hier, décompte la pharmacie |
+| `santeRapportMensuelAuto()` | déclencheur | rapport du mois fini |
+| `santeInstallerDeclencheurs()` | Kevin, une fois | pose les deux déclencheurs (7 h chaque jour, le 1er du mois à 6 h) |
+
+`sante.choix` passe d'abord par l'**API Partie Kevin** (`choix_traitements`, jeton « ferme ») si `PK_API_URL` et `PK_JETON_FERME` sont réglés,
+sinon il lit le classeur comme en v0.4.
+
+Nouveaux onglets : `Sante_soins`, `Sante_controles`, `Sante_propositions`, `Sante_rapport_mensuel`, `Horizon_traitements`
+(+ colonne « Id fichier » dans `Sante_photos`). Nouvelles propriétés : `SANTE_HORIZON_TRAITEMENTS_DOSSIER`, `SANTE_RAPPORTS_DOSSIER` (facultatif).
+Nouveaux réglages : `sante.valideurs`, `sante.gravite`, `sante.suivi.jours_defaut`, `sante.suivi.duree_traitement_j`, `sante.rechute_jours`,
+`sante.horizon_jours_lus` (8).
+
+### Tests v0.5
+- `node tests/sante_test.js` (277) : en plus, gravité (ordre, réglage, table validée), jours de contrôle, valideurs, suivi et alertes en démo.
+- `node tests/sante_gs_test.js` (102) : serveur (faux Google) : lecture de l'export (format réel et autres), fusion, une version par jour,
+  vérification + message, contrôles, pire, décision, galerie, efficacité, rechutes, rapport v1/v2, pharmacie, droits.
+- `python3 tests/sante_v05_playwright.py [dossier]` : 390 × 844 (et 1280 pour l'efficacité) : écran par gravité, soin jusqu'à Horizon,
+  contrôle « pire », valideur, photos, rapport, pharmacie, coûts de Kevin. Les tests v0.3 et v0.4 sont adaptés au nouvel écran.
+- Données de test inventées : `tests/donnees/horizon_traitements_saisis_FORMAT_REEL_FAUX.csv` (format exact) et `…_FAUX.csv` (autre format).
+
+---
+
+## v0.4
 
 **v0.4 (réponses de Kevin du 06/12/2026)** : les choix de la ferme ne sont plus écrits dans le code. Ils sont lus dans la
 base santé **v3** (`base_sante_v3.json`, hors dépôt, bloc `reglages`) ; un réglage de Kevin (`sante.<chemin>`) passe avant.
@@ -158,6 +292,11 @@ Un bandeau dit « Démo : extrait de 3 signes, pas une consigne réelle ». La v
 9. Le service worker ne doit pas mettre en cache les réponses de `sante.choix` côté Kevin (elles contiennent la raison du choix).
 
 ## Reste à faire
+
+- v0.5 : **faire valider par Yannick** l'ordre de gravité (`GRAVITE_PROPOSEE`), les jours de contrôle par fiche (`suivi_jours` à ajouter
+  aux fiches TS de la base), la règle de rechute (30 jours) ; puis mettre la table `gravite` validée dans la base santé.
+- v0.5 : vérifier la lecture sur le vrai export du jour (le format est connu, le test utilise un faux fichier au même format).
+- v0.5 : les catégories de la galerie pour les contrôles reprennent celles du problème (ex. mamelle) ; pas encore de catégorie « contrôle ».
 
 - Rappel des recontrôles (« L'appli te le rappelle à 8 h ») : il faut une tâche du socle ou de l'API.
 - Fichier des animaux (`SANTE_ANIMAUX_FICHIER`) à produire depuis l'inventaire Horizon du matin : génisses, veaux, gestation. Pour l'instant seules les vaches de la liste de 5 h 30 sont trouvées.

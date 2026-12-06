@@ -22,7 +22,8 @@
     const g = c.getContext('2d'); g.fillStyle = '#7a8'; g.fillRect(0, 0, 64, 48); g.fillStyle = '#000'; g.fillText('démo', 18, 28);
     return {base64: c.toDataURL('image/jpeg', .6).split(',')[1], type: 'image/jpeg', largeur: 64, hauteur: 48};
   };
-  const mod = () => self.ARVORIK.modules.sante;
+  const NOM = q.get('mod') || 'sante';   // v0.5 : ?mod=pharmacie pour essayer le module pharmacie
+  const mod = () => self.ARVORIK.modules[NOM];
 
   const ctx = {
     demo: true,
@@ -33,14 +34,14 @@
     num: s => { const v = parseFloat(String(s ?? '').replace(/\s/g, '').replace(',', '.')); return isNaN(v) ? null : v; },
     async api(action, d) {
       await new Promise(r => setTimeout(r, 60));
-      const f = mod().demo[action] || mod().demo[action.replace(/^sante\./, '')];
+      const f = mod().demo[action] || mod().demo[action.replace(/^(sante|pharmacie)\./, '')] || (self.ARVORIK.modules[action.split('.')[0]] || {demo: {}}).demo[action];
       if (!f) throw new Error('Action démo inconnue : ' + action);
       const copie = Object.assign({}, d || {}); if (copie.base64) copie.base64 = '(' + copie.base64.length + ' caractères)';
       if (d && d._ecriture) log('écriture ' + action, copie);
-      return f(d || {});
+      return f(d || {}, ctx);
     },
     bandeau(m) { const b = document.getElementById('bandeau'); b.textContent = m || ''; b.hidden = !m; },
-    aller(nom, p) { log('aller', {nom, p}); if (nom === 'sante') { ctx.params = p || {}; demarrer(); } else document.getElementById('vue').innerHTML = `<div class="card">Écran « ${esc(nom)} » du socle (hors test). <button class="btn" onclick="location.reload()">Recommencer</button></div>`; },
+    aller(nom, p) { log('aller', {nom, p}); if (nom === NOM) { ctx.params = p || {}; demarrer(); } else document.getElementById('vue').innerHTML = `<div class="card">Écran « ${esc(nom)} » du socle (hors test). <button class="btn" onclick="location.reload()">Recommencer</button></div>`; },
     photo(input) {
       return new Promise((ok, ko) => {
         const f = input.files && input.files[0]; if (!f) return ko(new Error('Pas de photo.'));

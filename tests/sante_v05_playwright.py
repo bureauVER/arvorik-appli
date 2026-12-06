@@ -7,6 +7,7 @@
    3. Vaches à revoir : contrôle « Pire » + photo → message au valideur, « Refaire un passage ».
    4. Valideur (Xavier) : photos proposées → validée ; Horizon ; efficacité (ordinateur) + rapport pour Yannick ; photos d'une vache.
    5. alertes(ctx) pour « Ma journée » ; un salarié ne voit pas les onglets du valideur.
+   6. Pharmacie : stock (bords colorés), inventaire avec photo de l'armoire, commande préparée, produits, signaler ; coûts pour Kevin seul.
    Échoue s'il y a une erreur dans la console."""
 import os, pathlib, sys, tempfile
 from playwright.sync_api import sync_playwright
@@ -151,6 +152,36 @@ with sync_playwright() as pw:
     p = ouvrir(nav, "?role=salarie&prenom=Matteo")
     p.evaluate("SANTE_CTX.aller('sante', {onglet: 'revoir', soin: 'DEMO1'})"); p.wait_for_selector(".sante-etats")
     assert "3375 · contrôle J3" in p.inner_text(".sante-tete")
+
+    # 6. pharmacie : stock (bords colorés), inventaire avec photo de l'armoire, commande préparée, produits ; coûts pour Kevin seul
+    p = ouvrir(nav, "?mod=pharmacie&role=salarie&prenom=Xavier", attendre=".ph-prod")
+    cl = p.eval_on_selector_all(".ph-prod", "l => l.map(c => c.className.split(' ').pop())")
+    assert cl[0] == "rouge" and "orange" in cl and "vert" in cl, cl
+    assert not p.query_selector('[data-o="couts"]'), "coûts : Kevin seul"
+    cap(p, "pharmacie_stock_xavier")
+    p.click('[data-o="inventaire"]'); p.wait_for_selector("[data-compte]")
+    p.click('[data-act="inventaire"]')
+    assert "photo de l'armoire" in p.inner_text("#ph-msg"), "photo de l'armoire demandée"
+    p.click('#ph-photo [data-s="photo"]'); p.wait_for_timeout(100)
+    p.fill('[data-compte="PH001"]', "5"); p.click('[data-act="inventaire"]'); p.wait_for_selector("#ph-msg .alert.o")
+    assert "Écarts" in p.inner_text("#ph-msg") and any("écriture pharmacie.inventaire" in x for x in journal(p))
+    p.click('[data-o="commande"]'); p.wait_for_selector("[data-cmd]")
+    p.fill('[data-qte="PH003"]', "12"); p.click('[data-act="commander"]'); p.wait_for_selector(".ph-pre")
+    assert "Calcibol (démo) : 12 bolus" in p.inner_text(".ph-pre")
+    assert "Commandé, pas encore reçu" in p.inner_text(".ph")
+    cap(p, "pharmacie_commande")
+    p.click('[data-o="produits"]'); p.wait_for_selector("#ph-form")
+    p.fill('#ph-form [name="nom"]', "Produit E (démo)"); p.fill('#ph-form [name="seuil"]', "2"); p.click('#ph-form [type="submit"]'); p.wait_for_selector('td:text-is("Produit E (démo)")')
+    p = ouvrir(nav, "?mod=pharmacie&role=salarie&prenom=Matteo", attendre=".ph-prod")
+    assert len(p.query_selector_all(".ph-onglet")) == 1, "salarié : onglet Stock seulement"
+    p.click("[data-sig]"); p.wait_for_timeout(150)
+    assert "Prévenu : Xavier" in p.inner_text("#bandeau")
+    p = ouvrir(nav, "?mod=pharmacie&role=kevin", attendre=".ph-prod")
+    p.click('[data-o="couts"]'); p.click('[data-act="couts"]'); p.wait_for_selector(".ph-total")
+    assert "EXEMPLE" in p.inner_text("#ph-couts") and "€" in p.inner_text(".ph-table")
+    stocke = p.evaluate("JSON.stringify(Object.keys(localStorage).map(k => [k, localStorage.getItem(k)]))")
+    assert "prix" not in stocke and "€" not in stocke, "aucun coût gardé sur le téléphone"
+    cap(p, "pharmacie_couts_kevin")
     nav.close()
 
 if erreurs:

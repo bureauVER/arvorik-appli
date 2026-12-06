@@ -1,0 +1,29 @@
+/* Module Pharmacie (v0.5) – style A : cartes blanches, bord coloré (rouge épuisé, orange sous le seuil, vert ok, bleu commandé ou pas encore compté),
+   cibles de 44 px et plus. Classes préfixées « ph- ». */
+.ph{display:flex;flex-direction:column;gap:12px;--p-rouge:#C8102E;--p-orange:#D9822B;--p-jaune:#E5B800;--p-vert:#2E8540;--p-bleu:#1D6FB8}
+.ph .alert{margin:0}
+.ph-tete h2{margin:2px 0 0;font-size:21px;font-weight:800}
+.ph-onglets{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.ph-onglet{flex:none;min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid var(--line,#D5DBD6);background:var(--card,#fff);color:var(--ink,#17211B);font:700 14px Inter,system-ui,sans-serif;cursor:pointer}
+.ph-onglet[aria-pressed=true]{background:var(--p-rouge);border-color:var(--p-rouge);color:#fff}
+.ph-info{background:var(--infobg,#E6EEF9);color:var(--info,#123A66);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.4}
+.ph-prod{margin:0;display:flex;flex-direction:column;gap:4px;border-left:6px solid var(--line,#D5DBD6)}
+.ph-prod.rouge,.ph-ligne.rouge{border-left-color:var(--p-rouge)}.ph-prod.orange,.ph-ligne.orange{border-left-color:var(--p-orange)}
+.ph-prod.jaune{border-left-color:var(--p-jaune)}.ph-prod.vert{border-left-color:var(--p-vert)}.ph-prod.bleu{border-left-color:var(--p-bleu)}
+.ph-prod-h{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:17px}
+.ph-prod .btn{align-self:flex-start;min-height:44px}
+.ph-ligne{display:flex;align-items:center;gap:10px;background:var(--card,#fff);border:1px solid var(--line,#D5DBD6);border-left:6px solid var(--line,#D5DBD6);border-radius:12px;padding:8px 10px;min-height:56px}
+.ph-ligne>span:first-of-type{flex:1;display:flex;flex-direction:column}.ph-ligne small{color:var(--mut,#4A5650);font-size:12px}
+.ph-ligne input[type=checkbox]{width:24px;height:24px;flex:none}
+.ph-nb{width:84px;min-height:44px;font-size:18px;font-weight:700;text-align:right}
+.ph-gros{min-height:56px;width:100%;font-size:17px;display:flex;align-items:center;justify-content:center}
+.ph-barre{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ph-barre .btn{min-height:44px}
+.ph-table{overflow-x:auto;background:var(--card,#fff);border:1px solid var(--line,#D5DBD6);border-radius:12px}
+.ph-table table{border-collapse:collapse;width:100%;font-size:13px}
+.ph-table th,.ph-table td{padding:6px 8px;border-bottom:1px solid var(--line,#E3E7E4);text-align:left}
+.ph-table th{background:var(--soft,#EEF0EE)}
+.ph-total td{font-weight:800;background:var(--soft,#F4F6F3)}
+.ph-form{display:flex;flex-direction:column;gap:8px}.ph-form label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600}
+.ph-form .champ{min-height:44px}
+.ph-deux{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ph-pre{white-space:pre-wrap;background:var(--soft,#EEF0EE);border-radius:10px;padding:10px;font:14px/1.4 ui-monospace,monospace;margin:0}

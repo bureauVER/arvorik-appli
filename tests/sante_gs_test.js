@@ -117,8 +117,14 @@ ok(!x.ok, 'état inconnu refusé');
 
 /* alertes pour « Ma journée » */
 let al = appel('X', 'sante.alertes', {}).alertes;
-ok(al[0].niveau === 'rouge' && /9902/.test(al[0].titre) && /PIRE/.test(al[0].titre), 'Xavier : PIRE en rouge, en tête');
-ok(al.some(a => a.niveau === 'orange' && /9909/.test(a.titre) && /Horizon/.test(a.titre)), 'Xavier : soin pas trouvé dans Horizon (orange)');
+ok(al[0].niveau === 'rouge' && al.some(a => a.niveau === 'rouge' && /9902/.test(a.titre) && /PIRE/.test(a.titre) && a.messageEnvoye), 'Xavier : PIRE en rouge (message déjà envoyé)');
+ok(al.some(a => a.niveau === 'rouge' && /9909/.test(a.titre) && /Horizon/.test(a.titre)), 'Xavier : soin pas trouvé dans Horizon (rouge : lait pas séparé)');
+let ar = G.sante_aRevoir_({prenom: 'Xavier', role: 'salarie'});
+ok(ar.length === 3 && ar.every(x => x.animal && x.type && x.motif && x.niveau && x.quand !== undefined && 'fiche' in x) && !JSON.stringify(ar).match(/dose|€|prix|injecteur/i), 'sante_aRevoir_ (assistant) : animal, type, motif, niveau, quand, fiche ; ni dose ni prix');
+ok(ar[0].niveau === 'rouge' && ar.some(x => x.type === 'contrôle') && ar.some(x => x.type === 'horizon') && ar.some(x => x.type === 'soin en cours'), 'sante_aRevoir_ : contrôles, soin en cours, Horizon, rouge en tête');
+ar = G.sante_aRevoir_({prenom: 'Elise', role: 'salarie'});
+ok(ar.length === 1 && ar[0].type === 'contrôle' && ar[0].animal === '9909', 'sante_aRevoir_ d\'un salarié : ses contrôles, pas les soins des autres');
+ok(appel('E', 'sante.a_revoir', {}).liste.length === 1, 'sante.a_revoir renvoie aussi « liste »');
 ok(al.some(a => /photo/.test(a.titre) && a.lien === 'sante?onglet=valider'), 'Xavier : photos proposées à valider');
 al = appel('E', 'sante.alertes', {}).alertes;
 ok(al.length === 1 && al[0].niveau === 'jaune' && /9909 à revoir/.test(al[0].titre), 'Elise : seulement le contrôle du jour à faire');

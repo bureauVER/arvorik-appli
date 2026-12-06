@@ -178,8 +178,10 @@ if (process.argv[2] && /v3/.test(process.argv[2])) {
   /* suivi en démo */
   const cX = ctxR({}, {prenom: 'Xavier', role: 'salarie'}), cE = ctxR({}, {prenom: 'Elise', role: 'salarie'});
   let al = await M.alertes(cX);
-  ok(al[0].niveau === 'rouge' && /PIRE/.test(al[0].titre) && al.every(a => a.id && a.module === 'sante' && a.titre && /^sante\?/.test(a.lien)), 'alertes de Xavier : PIRE en tête, forme commune');
-  ok(al.some(a => /pas trouvé dans Horizon/.test(a.titre)) && al.some(a => /photo/.test(a.titre)), 'alertes de Xavier : Horizon, photos à valider');
+  ok(al[0].niveau === 'rouge' && al.some(a => a.niveau === 'rouge' && /PIRE/.test(a.titre) && a.messageEnvoye) && al.every(a => a.id && a.module === 'sante' && a.titre && /^sante\?/.test(a.lien)), 'alertes de Xavier : PIRE en tête, forme commune');
+  ok(al.some(a => /pas trouvé dans Horizon/.test(a.titre) && a.niveau === 'rouge') && al.some(a => /photo/.test(a.titre)), 'alertes de Xavier : Horizon (rouge), photos à valider');
+  const li = M.demo['sante.a_revoir']().liste;
+  ok(li.length && li.every(x => x.animal && x.type && x.motif && x.niveau && 'quand' in x && 'fiche' in x) && li[0].niveau === 'rouge', 'a_revoir.liste : forme de sante_aRevoir_ (assistant)');
   al = await M.alertes(cE);
   ok(!al.some(a => /PIRE|Horizon|photo/.test(a.titre)) && al.some(a => /à revoir/.test(a.titre)), 'alertes d\'Elise : seulement les vaches à revoir');
   let rv = M.demo['sante.a_revoir']();

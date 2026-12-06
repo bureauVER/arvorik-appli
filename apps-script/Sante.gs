@@ -636,7 +636,7 @@ function mod_sante_a_revoir_(u, p) {
   });
   var depuis = santeAjouterJours_(auj, -21);
   var recents = soins.filter(function (s) { return s.date >= depuis; }).reverse().slice(0, 60).map(function (s) { return santeSoinPublic_(s, ctl); });
-  return { aujourdhui: auj, dus: dus, recents: recents, valideur: santeValideur_(u) };
+  return { aujourdhui: auj, dus: dus, recents: recents, valideur: santeValideur_(u), liste: sante_aRevoir_(u, auj) };
 }
 
 /* ---------- sante.controle : Mieux / Pareil / Pire + photo ---------- */
@@ -941,27 +941,56 @@ function mod_sante_proposition_decider_(u, p) {
   throw new Error("Proposition introuvable.");
 }
 
-/* ---------- alertes pour « Ma journée » ---------- */
-function santeAlertes_(u, soins, ctl, auj, propositions) {
-  var out = [], val = santeValideur_(u);
+/* ---------- vaches à revoir aujourd'hui (pour « Ma journée » et l'assistant) ----------
+   Liste [{animal, type, motif, niveau, quand, fiche, soin, j}] sans dose ni prix, du plus urgent au moins urgent :
+   type « contrôle » (mieux / pareil / pire à faire : jaune aujourd'hui, orange en retard), « soin en cours » (pire ou pas mieux
+   sans décision, soin rouge des dernières 24 h), « horizon » (traitement à saisir : jaune ; pas trouvé dans l'export : ROUGE, car
+   sans la saisie Horizon le robot ne sépare pas le lait). Salarié : les contrôles, ses propres soins ; valideur et Kevin : tout. */
+function santeARevoirListe_(u, soins, ctl, auj) {
+  var out = [], val = santeValideur_(u), rang = { rouge: 0, orange: 1, jaune: 2, bleu: 3, vert: 4 };
+  var nom = function (s) { return s.probleme_nom || s.probleme || ""; };
   santeControlesDus_(soins, ctl, auj).forEach(function (x) {
     if (!x.du) return;
     var s = x.soin;
-    out.push({ id: "sante_ctl_" + s.id + "_" + x.j, module: "sante", niveau: x.retard > 0 ? "orange" : "jaune",
-      titre: s.animal + " à revoir (J" + x.j + ")", sous: (s.probleme_nom || s.probleme || "") + (x.retard > 0 ? " · en retard de " + x.retard + " j" : " · mieux, pareil ou pire ?"),
-      lien: "sante?onglet=revoir&soin=" + encodeURIComponent(s.id) });
+    out.push({ animal: s.animal, type: "contrôle", motif: "J" + x.j + " : mieux, pareil ou pire ? · " + nom(s) + (x.retard > 0 ? " · en retard de " + x.retard + " j" : ""),
+      niveau: x.retard > 0 ? "orange" : "jaune", quand: x.date, fiche: s.fiche || "", soin: s.id, j: x.j, retard: x.retard });
   });
   soins.forEach(function (s) {
-    if (s.prenom === u.prenom && s.produit_donne && s.saisi_horizon !== "oui" && s.verif !== "vu" && santeEcartJours_(s.date, auj) <= 2)
-      out.push({ id: "sante_hz_" + s.id, module: "sante", niveau: "jaune", titre: "Saisir le traitement de " + s.animal + " dans Horizon", sous: s.produit_donne + " · " + santeDateFr_(s.date), lien: "sante?onglet=revoir&soin=" + encodeURIComponent(s.id) });
-    if (!val) return;
-    if (s.statut === "pire" && !s.decision) out.push({ id: "sante_pire_" + s.id, module: "sante", niveau: "rouge", action: "message", titre: s.animal + " : PIRE au contrôle", sous: (s.probleme_nom || s.probleme || "") + " · décide de la suite", lien: "sante?onglet=revoir&soin=" + encodeURIComponent(s.id) });
-    else if (s.statut === "pas mieux" && !s.decision) out.push({ id: "sante_pareil_" + s.id, module: "sante", niveau: "orange", titre: s.animal + " : pas mieux au dernier contrôle", sous: (s.probleme_nom || s.probleme || "") + " · décide de la suite", lien: "sante?onglet=revoir&soin=" + encodeURIComponent(s.id) });
-    if (s.verif === "manque") out.push({ id: "sante_manque_" + s.id, module: "sante", niveau: "orange", titre: s.animal + " : soin pas trouvé dans Horizon", sous: (s.produit_donne || "") + " · soigné le " + santeDateFr_(s.date) + " par " + s.prenom, lien: "sante?onglet=horizon" });
+    if (/^(clos|guéri|gueri|annulé)$/i.test(String(s.statut || ""))) return;
+    var mien = s.prenom === u.prenom, e = santeEcartJours_(s.date, auj);
+    if (val || mien) {
+      if (s.statut === "pire" && !s.decision) out.push({ animal: s.animal, type: "soin en cours", motif: "PIRE au contrôle · " + nom(s) + " · décision à prendre", niveau: "rouge", quand: s.date, fiche: s.fiche || "", soin: s.id, message: true });
+      else if (s.statut === "pas mieux" && !s.decision) out.push({ animal: s.animal, type: "soin en cours", motif: "pas mieux au dernier contrôle · " + nom(s) + " · décision à prendre", niveau: "orange", quand: s.date, fiche: s.fiche || "", soin: s.id, message: true });
+      else if (s.niveau === "rouge" && e !== null && e <= 1 && !s.decision) out.push({ animal: s.animal, type: "soin en cours", motif: "soin urgent · " + nom(s), niveau: "rouge", quand: s.date, fiche: s.fiche || "", soin: s.id });
+      if (s.verif === "manque") out.push({ animal: s.animal, type: "horizon", motif: "soin du " + santeDateFr_(s.date) + " pas trouvé dans l'export Horizon (" + (s.produit_donne || "médicament") + ", " + s.prenom + ") : le lait n'est peut-être pas séparé", niveau: "rouge", quand: s.date, fiche: s.fiche || "", soin: s.id, message: true });
+      else if (mien && s.produit_donne && s.saisi_horizon !== "oui" && s.verif !== "vu" && e !== null && e <= 2) out.push({ animal: s.animal, type: "horizon", motif: "saisir le traitement dans Horizon (" + s.produit_donne + ")", niveau: "jaune", quand: s.date, fiche: s.fiche || "", soin: s.id });
+    }
   });
-  if (val && propositions) out.push({ id: "sante_propositions", module: "sante", niveau: "jaune", titre: propositions + " photo" + (propositions > 1 ? "s" : "") + " proposée" + (propositions > 1 ? "s" : "") + " pour la galerie", sous: "à valider", lien: "sante?onglet=valider" });
-  var rang = { rouge: 0, orange: 1, jaune: 2, bleu: 3, vert: 4 };
-  out.sort(function (a, b) { return rang[a.niveau] - rang[b.niveau]; });
+  out.sort(function (a, b) { return rang[a.niveau] - rang[b.niveau] || (b.retard || 0) - (a.retard || 0); });
+  return out;
+}
+/* Pour les autres fichiers .gs (assistant, « Ma journée ») : sante_aRevoir_(u) → la liste ci-dessus, droits de u respectés. */
+function sante_aRevoir_(u, aujourdhui) {
+  if (!u || santeExclu_(u, null)) return [];
+  if (typeof droitModuleApi_ === "function" && !droitModuleApi_(u, "sante")) return [];
+  var auj = santeJour_(aujourdhui) || santeAujourdhui_();
+  var soins = santeSoinsLire_(1500).filter(function (s) { var e = santeEcartJours_(s.date, auj); return e !== null && e <= 60; });
+  return santeARevoirListe_(u, soins, santeControlesLire_(4000), auj).map(function (x) {
+    return { animal: x.animal, type: x.type, motif: x.motif, niveau: x.niveau, quand: x.quand, fiche: x.fiche, soin: x.soin, j: x.j || null };
+  });
+}
+function santeAlertes_(u, soins, ctl, auj, propositions) {
+  var out = santeARevoirListe_(u, soins, ctl, auj).map(function (x) {
+    var lien = x.type === "horizon" && x.niveau === "rouge" ? "sante?onglet=horizon" : "sante?onglet=revoir&soin=" + encodeURIComponent(x.soin);
+    var a = x.type === "contrôle" ? { id: "sante_ctl_" + x.soin + "_" + x.j, titre: x.animal + " à revoir (J" + x.j + ")", sous: x.motif.replace(/^J\d+ : /, "") }
+      : x.type === "horizon" && x.niveau === "rouge" ? { id: "sante_manque_" + x.soin, titre: x.animal + " : soin pas trouvé dans Horizon", sous: x.motif }
+      : x.type === "horizon" ? { id: "sante_hz_" + x.soin, titre: "Saisir le traitement de " + x.animal + " dans Horizon", sous: x.motif }
+      : { id: "sante_suivi_" + x.soin, titre: x.animal + " : " + x.motif.split(" · ")[0], sous: x.motif.split(" · ").slice(1).join(" · ") };
+    a.module = "sante"; a.niveau = x.niveau; a.lien = lien;
+    if (x.message) a.messageEnvoye = true;    // le message aux valideurs est déjà parti : pas de 2e notification
+    return a;
+  });
+  if (santeValideur_(u) && propositions) out.push({ id: "sante_propositions", module: "sante", niveau: "jaune", titre: propositions + " photo" + (propositions > 1 ? "s" : "") + " proposée" + (propositions > 1 ? "s" : "") + " pour la galerie", sous: "à valider", lien: "sante?onglet=valider" });
   return out;
 }
 function mod_sante_alertes_(u, p) {

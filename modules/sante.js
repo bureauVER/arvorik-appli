@@ -422,7 +422,7 @@ ARV.modules.sante = {
   },
 
   /* v0.5 : alertes pour « Ma journée » (socle) : vaches soignées à revoir, PIRE, soin pas trouvé dans Horizon, photos à valider.
-     Promise [{id, module, niveau: rouge|orange|jaune|bleu|vert, titre, sous, lien, action?}] ; hors réseau : dernière liste gardée. */
+     Promise [{id, module, niveau: rouge|orange|jaune|bleu|vert, titre, sous, lien, messageEnvoye?}] ; hors réseau : dernière liste gardée. */
   async alertes(ctx) {
     const u = (ctx && ctx.utilisateur) || {};
     if (ctx && ctx.demo) DEMO_CTX = ctx;
@@ -501,7 +501,16 @@ const DEMO = {
     const auj = jour(), pub = demoSoinPublic, dus = [];
     DEMO_SUIVI.soins.forEach(x => { if (/gu[ée]ri|clos/.test(x.statut)) return; (x.controles || []).forEach(c => { if (DEMO_SUIVI.ctl.some(k => k.soin === x.id && k.j === c.j)) return; const e = demoEcart(c.date, auj); if (e >= 0) dus.push({soin: pub(x), j: c.j, date: c.date, retard: e}); }); });
     dus.sort((a, b) => b.retard - a.retard);
-    return {aujourdhui: auj, dus, recents: DEMO_SUIVI.soins.map(pub), valideur: estValideur(DEMO_CTX, demoU())};
+    /* « liste » : même forme que sante_aRevoir_(u) côté serveur (assistant, « Ma journée ») */
+    const u = demoU(), val = estValideur(DEMO_CTX, u), liste = dus.map(x => ({animal: x.soin.animal, type: 'contrôle', motif: 'J' + x.j + ' : mieux, pareil ou pire ? · ' + x.soin.probleme_nom + (x.retard > 0 ? ' · en retard de ' + x.retard + ' j' : ''),
+      niveau: x.retard > 0 ? 'orange' : 'jaune', quand: x.date, fiche: x.soin.fiche || '', soin: x.soin.id, j: x.j}));
+    DEMO_SUIVI.soins.forEach(x => {
+      if (/gu[ée]ri|clos/.test(x.statut) || !(val || x.prenom === u.prenom)) return;
+      if (x.statut === 'pire' && !x.decision) liste.unshift({animal: x.animal, type: 'soin en cours', motif: 'PIRE au contrôle · ' + x.probleme_nom + ' · décision à prendre', niveau: 'rouge', quand: x.date, fiche: x.fiche || '', soin: x.id, j: null});
+      if (x.verif === 'manque') liste.unshift({animal: x.animal, type: 'horizon', motif: 'soin pas trouvé dans l\'export Horizon (' + (x.produit_donne || 'médicament') + ') : le lait n\'est peut-être pas séparé', niveau: 'rouge', quand: x.date, fiche: x.fiche || '', soin: x.id, j: null});
+      else if (x.prenom === u.prenom && x.produit_donne && x.saisi_horizon !== 'oui') liste.push({animal: x.animal, type: 'horizon', motif: 'saisir le traitement dans Horizon (' + x.produit_donne + ')', niveau: 'jaune', quand: x.date, fiche: x.fiche || '', soin: x.id, j: null});
+    });
+    return {aujourdhui: auj, dus, recents: DEMO_SUIVI.soins.map(pub), valideur: val, liste};
   },
   controle: d => {
     const x = DEMO_SUIVI.soins.find(y => y.id === d.soin); if (!x) throw new Error('Soin introuvable.');
@@ -518,10 +527,10 @@ const DEMO = {
     r.dus.forEach(x => out.push({id: 'sante_ctl_' + x.soin.id + '_' + x.j, module: 'sante', niveau: x.retard > 0 ? 'orange' : 'jaune', titre: x.soin.animal + ' à revoir (J' + x.j + ')',
       sous: x.soin.probleme_nom + (x.retard > 0 ? ' · en retard de ' + x.retard + ' j' : ' · mieux, pareil ou pire ?'), lien: 'sante?onglet=revoir&soin=' + x.soin.id}));
     DEMO_SUIVI.soins.forEach(x => {
-      if (x.prenom === u.prenom && x.produit_donne && x.saisi_horizon !== 'oui') out.push({id: 'sante_hz_' + x.id, module: 'sante', niveau: 'jaune', titre: 'Saisir le traitement de ' + x.animal + ' dans Horizon', sous: x.produit_donne, lien: 'sante?onglet=revoir&soin=' + x.id});
+      if (x.prenom === u.prenom && x.produit_donne && x.saisi_horizon !== 'oui' && x.verif !== 'manque') out.push({id: 'sante_hz_' + x.id, module: 'sante', niveau: 'jaune', titre: 'Saisir le traitement de ' + x.animal + ' dans Horizon', sous: x.produit_donne, lien: 'sante?onglet=revoir&soin=' + x.id});
       if (!val) return;
-      if (x.statut === 'pire' && !x.decision) out.push({id: 'sante_pire_' + x.id, module: 'sante', niveau: 'rouge', action: 'message', titre: x.animal + ' : PIRE au contrôle', sous: x.probleme_nom + ' · décide de la suite', lien: 'sante?onglet=revoir&soin=' + x.id});
-      if (x.verif === 'manque') out.push({id: 'sante_manque_' + x.id, module: 'sante', niveau: 'orange', titre: x.animal + ' : soin pas trouvé dans Horizon', sous: (x.produit_donne || '') + ' · par ' + x.prenom, lien: 'sante?onglet=horizon'});
+      if (x.statut === 'pire' && !x.decision) out.push({id: 'sante_pire_' + x.id, module: 'sante', niveau: 'rouge', messageEnvoye: true, titre: x.animal + ' : PIRE au contrôle', sous: x.probleme_nom + ' · décide de la suite', lien: 'sante?onglet=revoir&soin=' + x.id});
+      if (x.verif === 'manque') out.push({id: 'sante_manque_' + x.id, module: 'sante', niveau: 'rouge', messageEnvoye: true, titre: x.animal + ' : soin pas trouvé dans Horizon', sous: (x.produit_donne || '') + ' · par ' + x.prenom + ' : le lait n\'est peut-être pas séparé', lien: 'sante?onglet=horizon'});
     });
     const np = DEMO_SUIVI.props.filter(p => !p.statut).length;
     if (val && np) out.push({id: 'sante_propositions', module: 'sante', niveau: 'jaune', titre: np + ' photo' + (np > 1 ? 's' : '') + ' proposée' + (np > 1 ? 's' : '') + ' pour la galerie', sous: 'à valider', lien: 'sante?onglet=valider'});
