@@ -30,7 +30,7 @@ function cs_lignes_() {
 /* consignes d'une personne pour un jour : celles du jour + celles d'avant pas encore faites (30 jours au plus) ;
    une consigne faite reste visible (en vert) le jour où elle a été faite. */
 function cs_pourMoi_(x, prenom, role) {
-  return x.pour === "tous" || (x.pour === "salarie" && (role === "salarie" || role === "chauffeur")) || clePersApi_(x.pour) === clePersApi_(prenom);
+  return x.pour === "tous" || (x.pour === "salarie" && (role === "salarie" || role === "chauffeur" || role === "responsable")) || clePersApi_(x.pour) === clePersApi_(prenom);
 }
 function cs_pourPersonne_(L, prenom, iso, role) {
   var limite = cs_decaler_(iso, -30);

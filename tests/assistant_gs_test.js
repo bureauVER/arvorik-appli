@@ -16,6 +16,7 @@ g.props.API_CLES = JSON.stringify({
   CLEVITA0000000000001: {prenom: 'Vita', role: 'nutritionniste', actif: true}
 });
 g.personnes([{prenom: 'Kevin', role: 'kevin'}, {prenom: 'Léa', role: 'salarie'}, {prenom: 'Tom', role: 'chauffeur'}, {prenom: 'Vita', role: 'nutritionniste'}]);
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces")');   // socle v0.5 : semaine de test coupée ici (testée dans journee_gs_test.js)
 
 /* autres fichiers .gs imités (fonctions que l'assistant lit s'ils existent) */
 g.executer(`

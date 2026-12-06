@@ -45,7 +45,7 @@ var PERSONNES_ENTETES = ["Prénom", "Rôle", "Adresse mail", "Actif", "Remarque"
 var JOURNAL_ENTETES = ["Horodatage", "Prénom", "Action", "Détail", "Rôle", "Appareil", "Module", "Type", "Objet", "Photo"];
 var LEGACY_ECRITURES = ["pesee", "temps", "question6h", "validation", "refus", "tache"];
 var REQ_API = null;   // appel en cours : le journal de la requête (une seule ligne par appel, voir api_)
-var ROLES_API = ["salarie", "chauffeur", "kevin", "nutritionniste"];
+var ROLES_API = ["salarie", "chauffeur", "kevin", "nutritionniste", "responsable"];   // v0.5 : « responsable » = chef d'équipe (un salarié de plus)
 var ROLES_DEFAUT_API = ["salarie", "chauffeur", "kevin"];   // module sans mod_<nom>_roles_ : pas les nutritionnistes
 var SOCLE_ACTIONS = {};   // rempli plus bas
 var GLOBAL_API = this;
@@ -545,7 +545,7 @@ function droitModuleApi_(u, mod) {
   var f = GLOBAL_API["mod_" + mod + "_roles_"];
   var roles = (typeof f === "function") ? f() : ROLES_DEFAUT_API;
   if (roles.length === 1 && roles[0] === "kevin") return false;   // groupe « kevin »
-  return roles.indexOf(u.role) >= 0;
+  return roles.indexOf(u.role) >= 0 || (u.role === "responsable" && roles.indexOf("salarie") >= 0);
 }
 function ecrireDroitApi_(prenom, mod, voit) {
   var sh = ongletApi_(API_DROITS, ["Module"]);
@@ -615,7 +615,7 @@ function messagesPourApi_(u) {
   var n = Math.min(sh.getLastRow() - 1, 500), v = sh.getRange(sh.getLastRow() - n + 1, 1, n, 9).getValues(), liste = [], maintenant = new Date();
   for (var i = v.length - 1; i >= 0 && liste.length < 40; i--) {
     var r = v[i], a = String(r[3]), de = String(r[2]);
-    if (!(de === u.prenom || a === u.prenom || a === "tous" || a === u.role || (a === "salarie" && u.role === "chauffeur"))) continue;
+    if (!(de === u.prenom || a === u.prenom || a === "tous" || a === u.role || (a === "salarie" && (u.role === "chauffeur" || u.role === "responsable")))) continue;
     var vis = r[8] instanceof Date ? r[8] : (r[8] ? new Date(r[8]) : null);
     if (vis && !isNaN(vis.getTime()) && vis > maintenant && de !== u.prenom) continue;   // v0.5 : hors des heures de travail de la personne
     var lus = String(r[6] || "").split(",").map(function (x) { return x.trim(); });
@@ -1063,7 +1063,7 @@ function responsablesApi_() {
 }
 function estResponsableApi_(u) {
   if (!u) return false;
-  if (u.role === "kevin") return true;
+  if (u.role === "kevin" || u.role === "responsable") return true;
   return responsablesApi_().some(function (x) { return clePersApi_(x) === clePersApi_(u.prenom); });
 }
 function responsableSeulApi_(u) { if (!estResponsableApi_(u)) throw new Error("Réservé à Kevin et au responsable d'équipe."); }
@@ -1102,7 +1102,7 @@ function prochainDebutTravailApi_(prenom, d) {
 }
 
 /* Niveaux : rouge = urgent, orange = en retard, jaune = à faire, vert = fait, bleu = en cours */
-var NIVEAUX_API = { rouge: "rouge", b: "rouge", urgent: "rouge", alerte: "rouge", orange: "orange", w: "orange", retard: "orange", jaune: "jaune", a_faire: "jaune",
+var NIVEAUX_API = { rouge: "rouge", b: "rouge", urgent: "rouge", alerte: "rouge", orange: "orange", w: "orange", retard: "orange", attention: "orange", jaune: "jaune", a_faire: "jaune",
   bleu: "bleu", i: "bleu", info: "bleu", en_cours: "bleu", vert: "vert", o: "vert", ok: "vert", fait: "vert" };
 function niveauApi_(n) { return NIVEAUX_API[String(n || "").toLowerCase()] || "jaune"; }
 /* destinataires : un prénom, « responsables », « kevin », « tous », un rôle, ou une liste « a ; b » */
@@ -1112,7 +1112,7 @@ function destinatairesApi_(pour) {
   listePrenomsApi_(pour || "responsables").forEach(function (q) {
     if (q === "responsables") responsablesApi_().forEach(ajouter);
     else if (q === "tous") actives.forEach(function (x) { if (x.role !== "nutritionniste") ajouter(x.prenom); });
-    else if (ROLES_API.indexOf(q) >= 0) actives.forEach(function (x) { if (x.role === q) ajouter(x.prenom); });
+    else if (ROLES_API.indexOf(q) >= 0) actives.forEach(function (x) { if (x.role === q || (q === "salarie" && x.role === "responsable")) ajouter(x.prenom); });
     else { var p = personneApi_(q); ajouter(p ? p.prenom : q); }
   });
   return out;
@@ -1213,7 +1213,7 @@ SOCLE_ACTIONS["socle.personnes_simple"] = function (u, p) { return { personnes: 
 SOCLE_ACTIONS["messages.envoyer"] = function (u, p) { return envoyerMessageApi_(u, p); };
 SOCLE_ACTIONS["messages.lu"] = function (u, p) { return verrouApi_(function () { return marquerLuApi_(u, p); }); };
 SOCLE_ACTIONS["messages.chauffeur"] = function (u, p) {
-  if (["kevin", "salarie", "chauffeur"].indexOf(u.role) < 0) throw new Error("Pas autorisé.");
+  if (["kevin", "salarie", "responsable", "chauffeur"].indexOf(u.role) < 0) throw new Error("Pas autorisé.");
   var pr = String(p.prenom || "").trim();
   if (pr && !personnesApi_(false).some(function (x) { return x.prenom === pr; })) throw new Error("Personne inconnue : " + pr);
   ecrireReglageApi_(u, "messages.chauffeur_du_jour", pr, "Chauffeur du jour (prénom) : reçoit les messages « au chauffeur »", "messages");
@@ -1285,6 +1285,13 @@ SOCLE_ACTIONS["socle.appareil_retirer"] = function (u, p) {
     return {};
   });
 };
+/* v0.5 : alerte ROUGE d'un module du téléphone (alertes(ctx)) qui n'a pas envoyé son message lui-même :
+   enregistrée une seule fois par id (quel que soit le téléphone), message aux responsables et à Kevin dans leurs heures. */
+SOCLE_ACTIONS["socle.alerte"] = function (u, p) {
+  var mod = String(p.module || "").replace(/[^a-z0-9_]/g, "");
+  if (!mod || !droitModuleApi_(u, mod)) throw new Error("Pas autorisé.");
+  return alerteApi_({ niveau: "rouge", pour: "responsables ; kevin", texte: texteCourtApi_(p.texte, 300), lien: p.lien, module: mod, id: "tel:" + texteCourtApi_(p.id, 70) });
+};
 /* ouverture d'un écran sans autre appel : « qui a regardé quoi » (la ligne du journal est écrite par api_) */
 SOCLE_ACTIONS["socle.vu"] = function (u, p) { return {}; };
 SOCLE_ACTIONS["socle.historique"] = function (u, p) { return historiqueApi_(u, p); };
@@ -1303,7 +1310,11 @@ SOCLE_ACTIONS["socle.reglage_ecrire"] = function (u, p) {
   kevinSeulApi_(u);
   var v = String(p.valeur === undefined ? "" : p.valeur);
   if (/€|\beur\b|prix|montant|co[uû]t/i.test(v)) throw new Error("Pas de prix dans les réglages de la ferme : c'est dans la Partie Kevin.");
-  verrouApi_(function () { ecrireReglageApi_(u, String(p.cle || ""), v, p.description, p.module); });
+  /* v0.5 : un réglage JSON (veaux.plan_lacte, veaux.consignes_excel, journee.postes…) n'est plus coupé à 1 000 caractères ;
+     il doit rester du JSON valable (sinon rien n'est changé) */
+  var json = /^\s*[\[{]/.test(v);
+  if (json) { try { JSON.parse(v); } catch (e) { throw new Error("JSON pas valable : rien n'est changé."); } }
+  verrouApi_(function () { ecrireReglageApi_(u, String(p.cle || ""), v, p.description, p.module, json ? 45000 : 1000); });
   journalApi_(u, "réglage", p.cle + " = " + v);
   return {};
 };

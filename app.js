@@ -26,11 +26,11 @@ const aujourdhui = () => { const d = new Date(); return d.getFullYear() + '-' + 
 const uid = () => (self.crypto && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
 const attendre = ms => new Promise(r => setTimeout(r, ms));
 const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} }};
-const ROLES = {salarie: 'Salarié', chauffeur: 'Chauffeur', kevin: 'Kevin (administrateur)', nutritionniste: 'Nutritionniste'};
+const ROLES = {salarie: 'Salarié', responsable: 'Responsable d\'équipe', chauffeur: 'Chauffeur', kevin: 'Kevin (administrateur)', nutritionniste: 'Nutritionniste'};
 const ROLES_DEFAUT = ['salarie', 'chauffeur', 'kevin'];   // un module sans « roles » : tout le monde sauf les nutritionnistes
 const GROUPES = {alim: 'Alimentation', veaux: 'Veaux', sante: 'Santé', plus: 'Plus', kevin: 'Partie Kevin', journee: 'Ma journée'};
 /* v0.5 : niveaux des listes à bord coloré (rouge urgent, orange en retard, jaune à faire, vert fait, bleu en cours) */
-const NIVEAUX = {rouge: 'rouge', b: 'rouge', urgent: 'rouge', alerte: 'rouge', red: 'rouge', orange: 'orange', w: 'orange', retard: 'orange', en_retard: 'orange',
+const NIVEAUX = {rouge: 'rouge', b: 'rouge', urgent: 'rouge', alerte: 'rouge', red: 'rouge', orange: 'orange', w: 'orange', retard: 'orange', en_retard: 'orange', attention: 'orange',
   jaune: 'jaune', a_faire: 'jaune', bleu: 'bleu', i: 'bleu', info: 'bleu', en_cours: 'bleu', vert: 'vert', o: 'vert', ok: 'vert', fait: 'vert'};
 const niveauNorm = n => NIVEAUX[String(n || '').toLowerCase()] || 'jaune';
 /* v0.5 : saisies proposées par le bouton « + » pour les modules qui ne déclarent pas « saisies » */
@@ -248,7 +248,9 @@ declarerReglage('equipe.responsables', ['Xavier'], 'Responsables (chef d\'équip
 declarerReglage('journal.archive_lignes', 20000, 'Historique : au-delà de ce nombre de lignes, les mois finis sont rangés dans un classeur par mois (rien n\'est effacé)', 'journal');
 
 /* ---------- droits ---------- */
-function roleVoit(mod) { return (Array.isArray(mod.roles) && mod.roles.length ? mod.roles : ROLES_DEFAUT).includes(U.role); }
+/* v0.5 : rôle « responsable » (chef d'équipe, si Kevin le choisit dans Personnes) = un salarié pour les écrans */
+const roleDans = (roles, role) => roles.includes(role) || (role === 'responsable' && roles.includes('salarie'));
+function roleVoit(mod) { return roleDans(Array.isArray(mod.roles) && mod.roles.length ? mod.roles : ROLES_DEFAUT, U.role); }
 /* Groupe « kevin » (chiffres de la Partie Kevin) : Kevin toujours ; JAMAIS un salarié ni un chauffeur, même coché ;
    un nutritionniste seulement si le module l'autorise (roles) ET que Kevin l'a coché pour lui. */
 function voit(nom, u = U, droits = DROITS) {
@@ -259,7 +261,7 @@ function voit(nom, u = U, droits = DROITS) {
   const d = droits[nom];
   if (d === true || d === false) return d;
   if (mod.responsables === true) return !!u.responsable;   // v0.5 : écran des responsables (Équipe) : Kevin + réglage equipe.responsables
-  return roles.includes(u.role);
+  return roleDans(roles, u.role);
 }
 const visibles = () => ORDRE.filter(n => voit(n));
 
@@ -354,7 +356,9 @@ async function alertesModules(sauf, o = {}) {
     try {
       if (typeof m.alertes === 'function') {
         const r = await Promise.race([Promise.resolve(m.alertes(c)), attendre(5000).then(() => [])]);
-        return (Array.isArray(r) ? r : []).filter(a => a && (a.texte || a.titre)).map(a => ({module: n, titreModule: m.titre || n, niveau: niveauNorm(a.niveau), texte: String(a.texte || a.titre), titre: a.texte && a.titre ? String(a.titre) : '', lien: String(a.lien || n), id: String(a.id || '')}));
+        /* formats acceptés : {niveau | couleur, texte | titre, sous, lien, id, messageEnvoye} (stocks, santé, pharmacie, veaux) */
+        return (Array.isArray(r) ? r : []).filter(a => a && (a.texte || a.titre)).map(a => ({module: n, titreModule: m.titre || n, niveau: niveauNorm(a.couleur || a.niveau),
+          texte: String(a.texte || a.titre), titre: a.texte && a.titre ? String(a.titre) : '', sous: String(a.sous || ''), lien: String(a.lien || n), id: String(a.id || ''), messageEnvoye: !!a.messageEnvoye}));
       }
       if (o.tuiles === false || typeof m.tuile !== 'function') return [];
       const t = await Promise.race([Promise.resolve(m.tuile(c)), attendre(4000).then(() => null)]);
@@ -362,7 +366,24 @@ async function alertesModules(sauf, o = {}) {
     } catch (e) { if (!actionAbsente(e)) console.error('Alertes ' + n + ' :', e); return []; }
   }));
   const ordre = {rouge: 0, orange: 1, jaune: 2, bleu: 3, vert: 4};
-  return res.flat().sort((a, b) => ordre[a.niveau] - ordre[b.niveau]);
+  const tout = res.flat().sort((a, b) => ordre[a.niveau] - ordre[b.niveau]);
+  signalerRouges(tout);
+  return tout;
+}
+/* rouge = message (orange, jaune : liste seulement) : une alerte rouge d'un module qui n'a pas déjà envoyé son message
+   (messageEnvoye) part une fois à la base (socle.alerte) : elle l'enregistre (une seule fois par id, quel que soit le téléphone)
+   et prévient les responsables et Kevin dans leurs heures de travail. */
+const ROUGES_SIGNALEES = new Set();
+function signalerRouges(l) {
+  if (DEMO && !U.prenom) return;
+  const cle = 'arvorik_rouges_' + aujourdhui();
+  let deja = []; try { deja = JSON.parse(store.get(cle) || '[]'); } catch (e) {}
+  l.filter(a => a.niveau === 'rouge' && a.id && !a.messageEnvoye && !a.tuile).forEach(a => {
+    const id = (a.module + ':' + a.id).slice(0, 80);
+    if (ROUGES_SIGNALEES.has(id) || deja.includes(id)) return;
+    ROUGES_SIGNALEES.add(id); deja.push(id); store.set(cle, JSON.stringify(deja.slice(-200)));
+    api('socle.alerte', {id, niveau: 'rouge', texte: (a.titre ? a.titre + ' : ' : '') + a.texte, lien: a.lien, module: a.module, _ecriture: true}).catch(() => {});
+  });
 }
 
 /* ctx.tuileModule(nom) : la tuile d'un autre module visible (avec son propre ctx), ou null */
@@ -461,7 +482,7 @@ function destinataires() {
 function rendreMessages() {
   $('#msgA').innerHTML = destinataires().map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
   const cd = reglage('messages.chauffeur_du_jour', ''), mc = $('#msgChauffeur');
-  mc.classList.toggle('hide', !['kevin', 'salarie', 'chauffeur'].includes(U.role));
+  mc.classList.toggle('hide', !['kevin', 'salarie', 'responsable', 'chauffeur'].includes(U.role));
   mc.innerHTML = `<label for="msgCd">Chauffeur du jour (reçoit les messages « au chauffeur »)</label><select id="msgCd" class="champ"><option value="">Tous les chauffeurs</option>${PERSONNES.filter(p => p.role !== 'nutritionniste').map(p => `<option${p.prenom === cd ? ' selected' : ''}>${esc(p.prenom)}</option>`).join('')}</select>`;
   $('#msgCd').addEventListener('change', async e => {
     try { await api('messages.chauffeur', {prenom: e.target.value, _ecriture: true}); REGLAGES['messages.chauffeur_du_jour'] = e.target.value; bandeau('Chauffeur du jour : ' + (e.target.value || 'tous'), 'o'); rendreMessages(); }
@@ -1107,7 +1128,7 @@ async function adminDroits(C) {
   const proposable = (p, n) => MODS[n].groupe !== 'kevin' || p.role === 'nutritionniste';
   if (droitsVue.mode === 'personne' && !pers.some(p => p.prenom === droitsVue.choix)) droitsVue.choix = pers[0] ? pers[0].prenom : '';
   if (droitsVue.mode === 'module' && !mods.includes(droitsVue.choix)) droitsVue.choix = mods[0] || '';
-  const effectif = (p, n) => voit(n, {...p, responsable: listeResponsables().some(x => nrmPrenom(x) === nrmPrenom(p.prenom))}, table[p.prenom] || {});
+  const effectif = (p, n) => voit(n, {...p, responsable: p.role === 'responsable' || listeResponsables().some(x => nrmPrenom(x) === nrmPrenom(p.prenom))}, table[p.prenom] || {});
   const explicite = (p, n) => table[p.prenom] && (table[p.prenom][n] === true || table[p.prenom][n] === false);
   let lignes = '';
   if (droitsVue.mode === 'personne') {
@@ -1139,10 +1160,14 @@ async function adminReglages(C) {
   C.innerHTML = Object.keys(parModule).sort().map(m => `<div class="card"><h3>${esc((MODS[m] && MODS[m].titre) || m)}</h3>${parModule[m].sort((a, b) => a.cle.localeCompare(b.cle)).map(x => {
     const reg = REGISTRE[x.cle], def = reg ? texteReglage(reg.defaut) : '', defT = reg && reg.defautTexte ? reg.defautTexte : (def !== '' ? 'par défaut : ' + def : '');
     return `<div class="adm-reg" data-cle="${esc(x.cle)}"><label for="rg-${esc(x.cle)}">${esc(x.description || (reg && reg.titre) || x.cle)}</label><small class="mut">${esc(x.cle)}${defT ? ' · ' + esc(defT) : ''}${x.modifie_par ? ' · changé par ' + esc(x.modifie_par) + ' le ' + esc(x.modifie_le || '') : ''}</small>
-      <div class="adm-reg-l"><input id="rg-${esc(x.cle)}" class="champ" value="${esc(x.valeur)}" placeholder="${esc(def || (reg && reg.defautTexte) || '')}"><button class="btn petit p" type="button">OK</button></div></div>`;
+      <div class="adm-reg-l">${/^\s*[\[{]/.test(x.valeur || '') || String(x.valeur || '').length > 120
+        ? `<textarea id="rg-${esc(x.cle)}" class="champ adm-json" rows="4" spellcheck="false">${esc(x.valeur)}</textarea>`
+        : `<input id="rg-${esc(x.cle)}" class="champ" value="${esc(x.valeur)}" placeholder="${esc(def || (reg && reg.defautTexte) || '')}">`}<button class="btn petit p" type="button">OK</button></div></div>`;
   }).join('')}</div>`).join('') + '<p class="mut">Vide = valeur par défaut (option « proposé » du formulaire). Jamais de prix ici.</p>';
   C.querySelectorAll('.adm-reg').forEach(d => d.querySelector('button').addEventListener('click', async () => {
-    const cle = d.dataset.cle, valeur = d.querySelector('input').value.trim();
+    const cle = d.dataset.cle, valeur = d.querySelector('input, textarea').value.trim();
+    /* v0.5 : un réglage JSON (plan lacté, tâches de Ma journée…) doit rester du JSON valable ; il n'est plus coupé à 1 000 caractères */
+    if (/^[\[{]/.test(valeur)) { try { JSON.parse(valeur); } catch (e) { bandeau('JSON pas valable : rien n\'est changé (' + e.message + ').'); return; } }
     try { await api('socle.reglage_ecrire', {cle, valeur, description: (REGISTRE[cle] && REGISTRE[cle].titre) || '', module: (REGISTRE[cle] && REGISTRE[cle].module) || '', _ecriture: true}); REGLAGES[cle] = valeur; bandeau('Réglage enregistré.', 'o'); }
     catch (x) { bandeau(x.message); }
   }));
@@ -1275,6 +1300,13 @@ async function demoRepondre0(action, d) {
     case 'socle.appareils': kevin(); return {ok: true, appareils: DEMO_ETAT.appareils || []};
     case 'socle.appareil_retirer': { kevin(); const a = (DEMO_ETAT.appareils || []).find(x => x.id === d.id); if (!a) throw new ErreurApi('Appareil inconnu.'); a.actif = false; return {ok: true}; }
     case 'socle.vu': return {ok: true};
+    case 'socle.alerte': {
+      DEMO_ETAT.alertesRouges = DEMO_ETAT.alertesRouges || [];
+      if (DEMO_ETAT.alertesRouges.includes(d.id)) return {ok: true, doublon: true};
+      DEMO_ETAT.alertesRouges.push(d.id);
+      ['Xavier', 'Kevin'].forEach(q => DEMO_ETAT.messages.push({id: 'r' + uid().slice(0, 8), date: Date.now(), de: 'Appli', a: q, texte: 'URGENT : ' + d.texte, lien: d.lien || '', luPar: []}));
+      return {ok: true, messages: 2};
+    }
     case 'socle.historique': {
       kevin();
       const jour = t => { const x = new Date(t); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
@@ -1387,7 +1419,7 @@ function appliquerProfil(r) {
   U = {prenom: r.utilisateur.prenom, role, responsable: false};
   DROITS = r.droits || {}; REGLAGES = r.reglages || {}; PERSONNES = r.personnes || [];
   /* v0.5 : responsable (chef d'équipe) : donné par la base, sinon réglage equipe.responsables ; Kevin l'est toujours */
-  U.responsable = role === 'kevin' || (typeof r.utilisateur.responsable === 'boolean' ? r.utilisateur.responsable : listeResponsables().some(x => nrmPrenom(x) === nrmPrenom(U.prenom)));
+  U.responsable = role === 'kevin' || role === 'responsable' || (typeof r.utilisateur.responsable === 'boolean' ? r.utilisateur.responsable : listeResponsables().some(x => nrmPrenom(x) === nrmPrenom(U.prenom)));
   ROLES_JOUR = r.rolesDuJour || null;
   if (r.messages) MSG = {liste: r.messages.liste || [], nonLus: r.messages.nonLus || 0};
   if (!DEMO) store.set('arvorik_profil', JSON.stringify({utilisateur: U, droits: DROITS, reglages: REGLAGES, personnes: PERSONNES}));   // pas de prix, pas de chiffres

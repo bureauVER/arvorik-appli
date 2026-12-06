@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.4)
+# Arvorik – appli de la ferme (v0.5)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).
@@ -7,13 +7,20 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
   (`apps-script/`). Connexion : adresse mail → code à 6 chiffres reçu par mail → téléphone reconnu (v0.4). Aucun prix, aucun mot de passe, aucune clé, aucun identifiant
   de fichier dans le code : les identifiants sont des propriétés de script. La base santé, les images de comparaison et les
   photos des salariés restent dans Drive et passent par l'API.
-- **Mode démo** : `?demo=Kevin`, `?demo=Matteo`, `?demo=Xavier`, `?demo=Vitalac` (ou `config.js` sans adresse d'API).
+- **Mode démo** : `?demo=Kevin`, `?demo=Matteo`, `?demo=Xavier`, `?demo=Elise`, `?demo=Vitalac` (ou `config.js` sans adresse d'API).
   Rien n'est enregistré ; les chiffres et les numéros d'animaux de la démo sont inventés.
 - **Contrat des modules** : `docs/socle.md` ; chaque module a sa page `docs/<module>.md`.
-- **Tests** : `node tests/*.js` (dont `auth_journal_gs_test.js` : connexion par code mail, historique), `python3 tests/test_socle.py`, `python3 tests/parcours_demo.py` (parcours complet, 390 × 844).
+- **Tests** : `node tests/*.js` (dont `auth_journal_gs_test.js` : connexion par code mail, historique ; `journee_gs_test.js` : Ma journée, consignes, équipe, semaine de test, résumé du matin), `python3 tests/test_socle.py`, `python3 tests/parcours_demo.py` (parcours complet, 390 × 844 et ordinateur), `python3 tests/repli_v04_playwright.py` (appli v0.5 avec une base encore v0.4).
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.5.0 (06/12/2026) : « Style A » proche de Lely Horizon (fond gris clair, cartes blanches, rouge #C8102E, barre rouge en bas avec
+  le « + » de nouvelle saisie, menu à gauche, micro de l'assistant à droite ; ordinateur : menu fixe, tuiles, tableaux) ;
+  accueil « Ma journée » (tâches du planning, tâches récurrentes, reportées d'hier en orange, consignes, alertes des modules,
+  compteur faits / total, heures de travail) ; Consignes (photo + message écrit ou dicté, pour une personne, un jour) ; Équipe
+  (Xavier, Kevin : qui fait quoi, avancement, retards, saisies « à valider ») ; résumé du matin 7 h 30 (message + brouillon de mail,
+  jamais d'envoi) et report du soir ; semaine de test (Kevin et Xavier) ; repli propre si la base est encore en v0.4 ;
+  santé guidée et pharmacie, veaux (niches, plan lacté), stocks et ration, assistant.
 - v0.4.0 (décembre 2026) : connexion par code mail (jeton d'appareil révocable, ancien lien en secours) ; historique complet
   (une ligne par action, consultations comprises, archivage par mois) ; refus en heures de ration, mélangeuse R3-R14 ;
   santé : choix de la ferme lus dans la base santé ; GNR : personne connectée enregistrée toute seule ; stocks, repro, Partie Kevin v0.4.

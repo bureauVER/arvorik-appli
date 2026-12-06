@@ -39,7 +39,7 @@ var JR_RECURRENTES_DEFAUT = [
 /* modules dont la base demande les alertes (mod_<module>_alertes_(u) → [{niveau, texte, lien, id}]) ; les autres
    fonctions mod_*_alertes_ trouvées dans le script sont prises aussi. Jamais la Partie Kevin (prix). */
 var JR_MODULES_ALERTES = ["sante", "pharmacie", "stocks", "veaux", "refus", "melangeuse", "gnr", "repro", "consignes", "equipe"];
-var JR_ROLES_JOURNEE = ["salarie", "chauffeur", "kevin"];
+var JR_ROLES_JOURNEE = ["salarie", "responsable", "chauffeur", "kevin"];
 
 function mod_journee_roles_() { return JR_ROLES_JOURNEE; }
 
@@ -199,9 +199,13 @@ function jr_personnesConcernees_() {
 }
 
 /* ---------- alertes pour une personne : stockées (Alertes) + calculées par les modules ---------- */
-function jr_alertesPour_(u) {
-  var out = [];
-  alertesPourApi_(u).forEach(function (a) { out.push({ id: a.id, niveau: a.niveau, texte: a.texte, lien: a.lien, module: a.module, stockee: true, quand: quandApi_(a.quand) }); });
+/* opts.resume : pour le résumé du matin, les alertes rouges venues des téléphones (socle.alerte, id « tel:… ») des
+   dernières 24 h sont reprises ; dans Ma journée, elles ne sont pas montrées (le module les montre lui-même, à jour). */
+function jr_alertesPour_(u, opts) {
+  var out = [], depuis = Date.now() - 24 * 3600000;
+  alertesPourApi_(u).forEach(function (a) {
+    if (/^tel:/.test(a.id) && !(opts && opts.resume && a.quand instanceof Date && a.quand.getTime() >= depuis)) return;
+    out.push({ id: a.id, niveau: a.niveau, texte: a.texte, lien: a.lien, module: a.module, stockee: true, quand: quandApi_(a.quand) }); });
   var noms = JR_MODULES_ALERTES.slice();
   try { for (var k in GLOBAL_API) { var m = /^mod_([a-z0-9_]+)_alertes_$/.exec(k); if (m && noms.indexOf(m[1]) < 0) noms.push(m[1]); } } catch (e) {}
   noms.forEach(function (mod) {
@@ -209,9 +213,11 @@ function jr_alertesPour_(u) {
     var f = GLOBAL_API["mod_" + mod + "_alertes_"];
     if (typeof f !== "function" || !droitModuleApi_(u, mod)) return;
     try {
-      var l = f(u) || [];
+      var l = f(u, {}) || [];
+      if (l && Object.prototype.toString.call(l) !== "[object Array]") l = l.alertes || [];   // {alertes: […]} (santé, pharmacie)
       (Object.prototype.toString.call(l) === "[object Array]" ? l : []).forEach(function (a) {
-        if (a && a.texte) out.push({ id: String(a.id || ""), niveau: niveauApi_(a.niveau), texte: texteCourtApi_(a.texte, 300), lien: String(a.lien || mod), module: mod });
+        if (a && (a.texte || a.titre)) out.push({ id: String(a.id || ""), niveau: niveauApi_(a.couleur || a.niveau), texte: texteCourtApi_(a.texte || a.titre, 300),
+          titre: a.texte && a.titre ? texteCourtApi_(a.titre, 80) : "", sous: texteCourtApi_(a.sous || "", 200), lien: String(a.lien || mod), module: mod, messageEnvoye: !!a.messageEnvoye });
       });
     } catch (e) { out.push({ id: "", niveau: "jaune", texte: "Alertes « " + mod + " » illisibles : " + texteCourtApi_((e && e.message) || e, 120), lien: mod, module: mod }); }
   });
@@ -322,7 +328,7 @@ function journeeSoir(e) {
 function jr_resume_(c, u) {
   var iso = c.iso, postes = Object.keys(c.planning.roles), toutes = jr_tachesDuJour_(c);
   var reportees = toutes.filter(function (t) { return t.reporteeDe && !t.fait; });
-  var alertes = jr_alertesPour_(u), rouges = alertes.filter(function (a) { return a.niveau === "rouge"; }), liste = alertes.filter(function (a) { return a.niveau !== "rouge"; });
+  var alertes = jr_alertesPour_(u, { resume: true }), rouges = alertes.filter(function (a) { return a.niveau === "rouge"; }), liste = alertes.filter(function (a) { return a.niveau !== "rouge"; });
   var consignes = (c.consignes || []).filter(function (x) { return x.jour === iso && x.statut !== "annulée"; });
   var aValider = aValiderCompteApi_(), date = jr_frCourt_(iso) + "/" + iso.slice(0, 4);
   var qui = function (t) { return t.owner === "équipe" ? "équipe" : /^poste:/.test(t.owner) ? (jr_titulaires_(c, t.owner.slice(6)).join(", ") || "équipe") : t.owner; };

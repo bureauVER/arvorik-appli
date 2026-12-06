@@ -57,7 +57,7 @@ function ligneTache(ctx, t) {
 }
 function ligneAlerte(ctx, a) {
   const {esc} = ctx, n = ctx.niveau(a.niveau);
-  return `<div class="li li-${n} jr-a"><div class="t"><b>${esc(a.texte)}</b><small>${esc([a.titre || '', a.titreModule || a.module || '', a.quand || ''].filter(Boolean).join(' · '))}</small></div>
+  return `<div class="li li-${n} jr-a"><div class="t"><b>${esc(a.texte)}</b>${a.sous ? `<small>${esc(a.sous)}</small>` : ''}<small>${esc([a.titre || '', a.titreModule || a.module || '', a.quand || ''].filter(Boolean).join(' · '))}</small></div>
     <div class="jr-b">${a.lien ? `<button class="btn petit" type="button" data-lien="${esc(a.lien)}">Voir</button>` : ''}${a.stockee && a.id ? `<button class="btn petit" type="button" data-vu="${esc(a.id)}">Vu</button>` : ''}</div></div>`;
 }
 
@@ -96,7 +96,11 @@ function dessiner(el, ctx, alertesTel) {
   const T = J.taches || [], faits = T.filter(t => t.fait).length, total = T.length;
   const pct = total ? Math.round(faits * 100 / total) : 0;
   const vues = new Set();
-  const alertes = [...(J.alertes || []), ...(alertesTel || [])].filter(a => { const k = (a.texte || '').toLowerCase(); if (vues.has(k)) return false; vues.add(k); return true; });
+  /* alertes de la base + alertes des modules du téléphone ; une seule fois chacune (même module et même id, ou même texte) */
+  const alertes = [...(alertesTel || []), ...(J.alertes || [])].filter(a => {
+    const k1 = a.id ? (a.module || '') + '|' + a.id : '', k2 = (a.texte || '').toLowerCase();
+    if ((k1 && vues.has(k1)) || vues.has(k2)) return false; if (k1) vues.add(k1); vues.add(k2); return true;
+  });
   const ordre = {rouge: 0, orange: 1, jaune: 2, bleu: 3, vert: 4};
   alertes.sort((a, b) => ordre[ctx.niveau(a.niveau)] - ordre[ctx.niveau(b.niveau)]);
   const aFaire = T.filter(t => !t.fait && t.origine !== 'consigne'), consignes = T.filter(t => !t.fait && t.origine === 'consigne'), fait = T.filter(t => t.fait);

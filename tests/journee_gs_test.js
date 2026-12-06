@@ -204,5 +204,33 @@ ok(r.ok && r.visibleDes && g.appel(X, 'socle.messages', {}).liste.length === nVi
 r = g.appel(K, 'messages.envoyer', {a: 'Xavier', texte: 'message écrit par Kevin (test)', _ecriture: true, _id: 'mh2'});
 ok(r.ok && !r.visibleDes && g.appel(X, 'socle.messages', {}).liste.length === nVis + 2, 'message écrit dans l\'écran Messages : tout de suite');
 
+/* ---------- 8. demandes des modules (fusion v0.5) ---------- */
+g.appel(X, 'journee.heures', {debut: '00:00', fin: '24:00', _ecriture: true, _id: 'h9'});
+g.executer(`function mod_sante_roles_() { return ["salarie", "kevin"]; }
+function mod_sante_alertes_(u, p) { return { alertes: [{ id: "S1", niveau: "orange", titre: "Vache 9998 à revoir", sous: "contrôle J3", lien: "sante?onglet=revoir&soin=S1", messageEnvoye: true }] }; }`);
+const ax = g.appel(X, 'journee.jour', {}).alertes.find(a => a.module === 'sante');
+ok(ax && ax.texte === 'Vache 9998 à revoir' && ax.sous === 'contrôle J3' && ax.niveau === 'orange' && ax.lien === 'sante?onglet=revoir&soin=S1', 'alertes {alertes: [{titre, sous, lien}]} (santé, pharmacie) reprises dans Ma journée');
+const nx0 = g.appel(X, 'socle.messages', {}).liste.length, nk0 = g.appel(K, 'socle.messages', {}).liste.length;
+r = g.appel(E, 'socle.alerte', {id: 'exemple:V1', niveau: 'rouge', texte: 'Veau 12 couché (test)', lien: 'exemple', module: 'exemple', _ecriture: true, _id: 'sa1'});
+ok(r.ok && g.appel(X, 'socle.messages', {}).liste.length === nx0 + 1 && g.appel(K, 'socle.messages', {}).liste.length === nk0 + 1, 'socle.alerte (rouge d\'un module du téléphone) : message à Xavier et à Kevin');
+r = g.appel(M, 'socle.alerte', {id: 'exemple:V1', niveau: 'rouge', texte: 'Veau 12 couché (test)', lien: 'exemple', module: 'exemple', _ecriture: true, _id: 'sa2'});
+ok(r.ok && r.doublon && g.appel(X, 'socle.messages', {}).liste.length === nx0 + 1, 'socle.alerte : la même alerte vue d\'un autre téléphone → pas de 2e message');
+ok(!g.appel(X, 'journee.jour', {}).alertes.some(a => /Veau 12/.test(a.texte)), 'alerte du téléphone : pas en double dans Ma journée (le module la montre)');
+g.executer('journeeResumeMatin(true)');
+ok(/Veau 12 couché/.test(brouillons.slice(-1)[0].corps), 'alerte rouge du téléphone reprise dans le résumé du matin');
+const long = JSON.stringify({jours: Array.from({length: 120}, (_, i) => ({j: i, litres: 3 + (i % 4) * 0.5, lait: 'PLE + additifs'}))});
+r = g.appel(K, 'socle.reglage_ecrire', {cle: 'veaux.plan_lacte', valeur: long, _ecriture: true, _id: 'rg1'});
+ok(r.ok && long.length > 1000 && g.executer('reglageApi_("veaux.plan_lacte", "")') === long, `réglage JSON long (${long.length} caractères) : gardé entier`);
+r = g.appel(K, 'socle.reglage_ecrire', {cle: 'veaux.plan_lacte', valeur: '{"jours": [', _ecriture: true, _id: 'rg2'});
+ok(!r.ok && /JSON pas valable/.test(r.erreur) && g.executer('reglageApi_("veaux.plan_lacte", "")') === long, 'réglage JSON cassé : refusé, l\'ancien reste');
+/* rôle « responsable » (si Kevin le choisit dans Personnes) */
+g.executer(`ecrirePersonneFeuilleApi_("Elise", { role: "responsable" })`);
+r = g.appel(E, 'socle.demarrer', {});
+ok(r.ok && r.utilisateur.role === 'responsable' && r.utilisateur.responsable === true, 'rôle « responsable » transmis (utilisateur.role) et responsable');
+ok(g.appel(E, 'equipe.jour', {}).ok && g.appel(E, 'journee.jour', {}).ok, 'responsable : Équipe et Ma journée');
+r = g.appel(E, 'sante.alertes', {});
+ok(r.ok, 'responsable : voit les écrans des salariés (module santé, rôles salarie + kevin)');
+ok(g.appel(K, 'consignes.creer', {a: 'salarie', texte: 'Pour les salariés (test responsable)', _ecriture: true, _id: 'c9'}).ok && g.appel(E, 'journee.jour', {}).taches.some(t => /test responsable/.test(t.titre)), 'responsable : reçoit les consignes « salariés »');
+
 console.log(`\n${nOk} OK, ${nKo} échec(s)`);
 process.exit(nKo ? 1 : 0);
