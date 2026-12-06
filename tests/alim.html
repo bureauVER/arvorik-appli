@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Test démo – Refus et Mélangeuse (v0.4)</title>
+<title>Test démo – Refus, Mélangeuse et Ration (v0.5)</title>
 <link rel="stylesheet" href="../modules/refus.css">
 <link rel="stylesheet" href="../modules/melangeuse.css">
 <style>
@@ -16,6 +16,7 @@ body{margin:0;background:#F4F6F3;font-family:Inter,system-ui,sans-serif;color:#1
 .t-demo{background:#FFF1DE;color:#6B2E05;font-size:13px;padding:6px 12px}
 #t-bandeau:empty{display:none}#t-bandeau{background:#FDEAEA;color:#8F1414;padding:8px 12px;font-size:14px}
 main{max-width:430px;margin:0 auto;padding:16px}
+@media (min-width:900px){main{max-width:1100px}}
 .t-tuiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .t-tuile{min-height:104px;border-radius:14px;border:1px solid #D5DBD6;background:#fff;padding:12px;text-align:left;font:inherit;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between}
 .t-tuile.alerte{border:2px solid #B45309;background:#FFF1DE}.t-tuile.ok{border-color:#1E6B45}
@@ -36,8 +37,8 @@ main{max-width:430px;margin:0 auto;padding:16px}
 </head>
 <body>
 <div class="t-barre"><b>Test démo · alimentation</b>
-  <select id="t-qui" aria-label="Personne"><option value="Paul|salarie">Paul (salarié)</option><option value="Léa|chauffeur">Léa (chauffeur)</option><option value="Kevin|kevin">Kevin</option></select>
-  <button data-v="accueil">Accueil</button><button data-v="refus">Refus</button><button data-v="melangeuse">Mélangeuse</button>
+  <select id="t-qui" aria-label="Personne"><option value="Paul|salarie">Paul (salarié)</option><option value="Léa|chauffeur">Léa (chauffeur)</option><option value="Kevin|kevin">Kevin</option><option value="Vitalac|nutritionniste">Vitalac (nutritionniste)</option></select>
+  <button data-v="accueil">Accueil</button><button data-v="refus">Refus</button><button data-v="melangeuse">Mélangeuse</button><button data-v="ration">Ration</button>
 </div>
 <div class="t-demo">Mode démo : ration et personnes fictives, sans prix. Rien n'est enregistré.</div>
 <div id="t-bandeau"></div>
@@ -126,7 +127,7 @@ function montrer(v) {
   const el = document.createElement('section'); el.id = 't-vue'; $('#t-vue').replaceWith(el);
   const c = ctx();
   if (v === 'accueil') {
-    const mods = ['refus', 'melangeuse'].filter(n => A.modules[n].roles.includes(c.utilisateur.role) || c.utilisateur.role === 'kevin');
+    const mods = ['refus', 'melangeuse', 'ration'].filter(n => A.modules[n].roles.includes(c.utilisateur.role) || c.utilisateur.role === 'kevin');
     const dessinerTuiles = () => { el.innerHTML = `<h2 style="margin:0 0 12px">Bonjour ${esc(c.utilisateur.prenom)}</h2><div class="t-tuiles">${mods.map(n => { const t = A.modules[n].tuile(c) || {}; return `<button class="t-tuile ${esc(t.etat)}" data-m="${n}"><b>${esc(t.titre)}</b><small>${esc(t.sous)}</small>${t.badge ? `<span class="t-badge">${esc(t.badge)}</span>` : ''}</button>`; }).join('')}</div>`; };
     dessinerTuiles();
     document.addEventListener('arvorik:tuile', () => { if (vue === 'accueil' && document.body.contains(el)) dessinerTuiles(); });

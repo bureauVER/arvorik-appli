@@ -37,3 +37,18 @@
 .kevin-lien{display:flex;align-items:center;justify-content:center;text-decoration:none}
 .kevin-pied{background:transparent;border-style:dashed}
 .kevin .hide{display:none}
+/* v0.5 – pilotage : MCA prix payé et prix de base constant côte à côte, sites, stocks */
+.kevin .kevin-cote{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+.kevin .kevin-cote .tile{border-left:6px solid #C8102E;background:#fff}
+.kevin .kevin-cote .tile.kevin-base{border-left-color:#1D5FA8}
+.kevin .kevin-cote .tile b{font-size:28px}
+.kevin .tile.kevin-cout{border-left:6px solid #E07A00}
+.kevin .kevin-dif{margin:0 0 8px}
+.kevin .kevin-sites .chips{display:flex;gap:8px;flex-wrap:wrap}
+.kevin .kevin-sites .chip{min-height:44px}
+.kevin .kevin-table-mca{width:100%}
+.kevin .kevin-stocks .alert{border-left:6px solid transparent}
+.kevin .kevin-stocks .kevin-bord-rouge{border-left-color:#C8102E}.kevin .kevin-stocks .kevin-bord-orange{border-left-color:#E07A00}
+.kevin .kevin-cote .tile small{display:block;font-size:12px;color:var(--mut)}
+.kevin .kevin-table-mca{display:block;max-width:100%;overflow-x:auto}
+@media (max-width:600px){.kevin .kevin-table-mca th,.kevin .kevin-table-mca td{padding:4px 3px;font-size:13px}.kevin .kevin-cote .tile b{font-size:24px}}

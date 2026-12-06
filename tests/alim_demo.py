@@ -1,10 +1,17 @@
 """Test de la page démo tests/alim.html dans Chrome sans écran (Playwright), écran de téléphone 390 × 844.
 Usage : python3 tests/alim_demo.py [dossier des captures]   (défaut : /tmp/alim_v04)
+v0.5 : horloge fixée au mardi 08/12/2026 matin (heure de Paris) : le test ne dépend plus de l'heure où on le lance
+(le soir, la fin des refus tombait après minuit et la ration n'était plus « ajustée aux refus »).
+Deuxième parcours « mardi 08/12 » : Kevin fait les refus ET la mélangeuse (rôles du planning).
 Parcours (valeurs fictives) : refus VL (Paul, 750 kg → 3 h de ration) → refus prépa (moins de 1 h) → grattage →
 règles (Kevin) → mélangeuse VL (Léa, chauffeur du planning, ration ajustée aux refus, pesées en NET, mélange) →
 bouses → MS → validation (Kevin). Échoue s'il y a une erreur dans la console."""
-import os, sys, pathlib
+import os, sys, pathlib, datetime
+from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright, expect
+
+PARIS = ZoneInfo("Europe/Paris")
+MARDI_0640 = datetime.datetime(2026, 12, 8, 6, 40, tzinfo=PARIS)
 
 PAGE = pathlib.Path(__file__).resolve().parent / "alim.html"
 URL = PAGE.as_uri() + "?melangeuse.temps_melange_min=0"
@@ -23,7 +30,9 @@ def capture(page, nom, el=None):
 with sync_playwright() as p:
     chrome = "/usr/bin/google-chrome"
     nav = p.chromium.launch(executable_path=chrome if os.path.exists(chrome) else None, args=["--no-sandbox"])
-    page = nav.new_page(viewport={"width": 390, "height": 844})
+    contexte = nav.new_context(viewport={"width": 390, "height": 844}, timezone_id="Europe/Paris", locale="fr-FR")
+    page = contexte.new_page()
+    page.clock.install(time=MARDI_0640)
     page.on("console", lambda m: erreurs.append(m.text) if m.type == "error" else None)
     page.on("pageerror", lambda e: erreurs.append(str(e)))
     page.on("dialog", lambda d: d.accept())
@@ -140,6 +149,93 @@ with sync_playwright() as p:
     page.wait_for_timeout(600)
     print("  tuiles :", " | ".join(page.locator(".t-tuile").all_inner_texts()).replace("\n", " "))
     capture(page, "12_accueil_kevin")
+
+    etape("MARDI 08/12 : Kevin fait les refus ET la mélangeuse (planning)")
+    ctx2 = nav.new_context(viewport={"width": 390, "height": 844}, timezone_id="Europe/Paris", locale="fr-FR")
+    k = ctx2.new_page()
+    k.clock.install(time=MARDI_0640)
+    k.on("console", lambda m: erreurs.append("[mardi] " + m.text) if m.type == "error" else None)
+    k.on("pageerror", lambda e: erreurs.append("[mardi] " + str(e)))
+    k.on("dialog", lambda d: d.accept())
+    k.add_init_script("window.ARVORIK = window.ARVORIK || {modules: {}}; window.ARVORIK.demoAlim = {planning: {melangeuse: ['Kevin'], refus: ['Kevin'], vaches: ['Paul']}};")
+    k.goto(URL + "&qui=Kevin")
+    expect(k.locator(".t-tuile").first).to_be_visible()
+    expect(k.locator(".t-tuile", has_text="Valider la ration")).to_be_visible()
+    k.click(".t-barre [data-v=refus]")
+    expect(k.locator(".rf-tete .rf-mut")).to_contain_text("planning : Kevin")
+    for c in ("entree", "fond"):
+        k.click(f"[data-photo={c}] .t-demo-ph")
+    k.fill("#rf-kg", "750")
+    k.click("[data-bloc=q3] [data-v=non]")
+    k.click("[data-bloc=q4] [data-v=non]")
+    k.click("#rf-voir")
+    expect(k.locator(".rf-cd")).to_contain_text("Laisse les refus.")
+    expect(k.locator(".rf-msg")).to_contain_text("c'est toi qui charges la mélangeuse")
+    expect(k.locator(".rf-msg")).to_contain_text("Ne charge pas avant 9 h")
+    expect(k.locator("#t-msgs")).not_to_contain_text("Ne charge pas avant")   # pas de message à soi-même
+    capture(k, "13_mardi_refus_kevin", ".rf-tete")
+    k.click("#rf-fait")
+    k.click(".t-barre [data-v=melangeuse]")
+    expect(k.locator(".mg-chauffeur")).to_contain_text("Kevin")
+    expect(k.locator(".mg-note.w").first).to_contain_text("Tu n'as pas encore validé la ration")
+    k.click("#mg-vers-valider")
+    k.click("[data-d='Validée']")
+    expect(k.locator(".mg-note.ok").first).to_contain_text("Ration validée par Kevin")
+    k.click(".mg-onglets [data-o=chargement]")
+    expect(k.locator(".mg-note.ok").first).to_contain_text("Ration validée par Kevin")
+    expect(k.locator(".mg-rt")).to_contain_text("ne charge pas avant 9 h")
+    expect(k.locator(".mg-note.i").first).to_contain_text("ajustée toute seule aux refus")
+    capture(k, "14_mardi_melangeuse_kevin")
+    k.click("#mg-go")
+    n = k.locator(".mg-grille > div").count() // 4 - 1
+    for i in range(n):
+        k.click("[data-photo] .t-demo-ph")
+        expect(k.locator("#mg-ok")).to_be_enabled()
+        k.click("#mg-ok")
+    expect(k.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
+    k.click("#mg-melok")
+    k.click("#mg-fin")
+    expect(k.locator(".mg-note.ok").last).to_contain_text("Chargement enregistré")
+    capture(k, "15_mardi_chargement_fini")
+    ctx2.close()
+
+    etape("RATION (ordinateur 1280 × 800) : nouvelle MS → recalcul ; Vitalac propose (sans prix) ; seul Kevin accepte")
+    ctx3 = nav.new_context(viewport={"width": 1280, "height": 800}, timezone_id="Europe/Paris", locale="fr-FR")
+    r = ctx3.new_page()
+    r.clock.install(time=MARDI_0640)
+    r.on("console", lambda m: erreurs.append("[ration] " + m.text) if m.type == "error" else None)
+    r.on("pageerror", lambda e: erreurs.append("[ration] " + str(e)))
+    r.goto(URL + "&qui=Kevin")
+    r.click(".t-barre [data-v=ration]")
+    expect(r.locator(".mg-tete h2")).to_have_text("Ration du jour")
+    expect(r.locator(".ra-bord.bleu").first).to_contain_text("Horizon")
+    r.fill("[data-msi='0']", "32")
+    r.click("[data-msok='0']")
+    expect(r.locator("#ra-msg")).to_contain_text("Ration recalculée")
+    expect(r.locator(".ra-bord.bleu", has_text="MS 32")).to_be_visible()
+    capture(r, "16_ration_du_jour_pc")
+    r.select_option("#t-qui", "Vitalac|nutritionniste")
+    expect(r.locator(".mg-onglets [data-o=jour]")).to_have_count(0)   # le nutritionniste ne voit pas la ration du jour de Kevin
+    expect(r.locator(".mg-tete h2")).to_have_text("Propositions de ration")
+    r.click(".mg-onglets [data-o=nouvelle]")
+    expect(r.locator(".mg-tete h2")).to_have_text("Proposer une ration")
+    r.fill("[data-pi='1']", "13")
+    r.fill("#ra-com", "un peu plus de maïs, prix à voir")
+    r.click("#ra-envoi")
+    expect(r.locator("#ra-msg")).to_contain_text("Pas de prix")
+    r.fill("#ra-com", "un peu plus de maïs")
+    r.click("#ra-envoi")
+    expect(r.locator("#ra-msg")).to_contain_text("Proposition envoyée")
+    expect(r.locator(".ra-badge").first).to_have_text("À étudier")
+    expect(r.locator("[data-dec]")).to_have_count(0)   # seul Kevin décide
+    assert "€" not in r.inner_text(".ra-corps") and "MCA" not in r.inner_text(".ra-corps")
+    r.select_option("#t-qui", "Kevin|kevin")
+    expect(r.locator(".mg-tete h2")).to_have_text("Propositions de ration")
+    expect(r.locator(".ra-tab .ra-change").first).to_contain_text("Ensilage de maïs")
+    r.click("[data-dec='acceptée']")
+    expect(r.locator(".ra-badge").first).to_have_text("Acceptée")
+    capture(r, "17_ration_propositions_pc")
+    ctx3.close()
     nav.close()
 
 if erreurs:

@@ -175,6 +175,8 @@ function dessiner() {
 function bandeauValidation(P, s) {
   const v = P.validation || {};
   if (v.etat === 'validee') return `<div class="mg-note ok"><b>Ration validée par ${esc0(v.par)} à ${hFr(v.a)}.</b>${v.compoChangee ? ' Attention : la ration a changé dans la mélangeuse depuis.' : ''}</div>`;
+  if (v.etat === 'attente' && kevin(CTX)) return `<div class="mg-note w"><b>Tu n'as pas encore validé la ration</b> (limite ${hFr(s.limite)}). Après ${hFr(s.limite)} sans validation : ${s.sansValidation === 'attendre' ? 'le chauffeur attend ton feu vert' : 'ration de la veille'}.
+    <div style="margin-top:8px"><button class="mg-btn" id="mg-vers-valider">Valider la ration</button></div></div>`;
   if (v.etat === 'attente') return `<div class="mg-note w"><b>Kevin n'a pas encore validé la ration</b> (limite ${hFr(s.limite)}). Après ${hFr(s.limite)} sans validation : ${s.sansValidation === 'attendre' ? 'on attend son feu vert' : 'ration de la veille'}.</div>`;
   if (v.etat === 'veille') return `<div class="mg-note w"><b>Pas de validation avant ${hFr(s.limite)} : on charge la ration de la veille, ajustée aux refus</b>${v.dateRation ? ' (validée le ' + esc0(v.dateRation) + ')' : ''}.</div>`;
   if (v.etat === 'attendre') return `<div class="mg-note b"><b>Attends le feu vert de Kevin.</b> Pas de validation de la ration ce matin.</div>`;
@@ -234,6 +236,7 @@ function dessinerChargement(c) {
   c.querySelector('.mg-puces').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; if (E.ch && !E.ch.fini && E.ch.tournee !== b.dataset.t) { msg('Finis d\'abord le chargement en cours (' + E.ch.tournee + ').', 'w'); return; } E.tournee = b.dataset.t; dessiner(); });
   c.querySelector('#mg-moi')?.addEventListener('click', () => choisirChauffeur(prenom()));
   c.querySelector('#mg-vers-bouses')?.addEventListener('click', () => { E.onglet = 'bouses'; E.bouses.lot = lotB; dessiner(); });
+  c.querySelector('#mg-vers-valider')?.addEventListener('click', () => { E.onglet = 'valider'; dessiner(); });
   c.querySelector('#mg-choix')?.addEventListener('change', e => { if (e.target.value) choisirChauffeur(e.target.value); });
   c.querySelectorAll('[data-fr]').forEach(b => b.addEventListener('click', () => { E.frChoix = b.dataset.fr; E.frFacteur = fr.facteur; demarrer(t, b.dataset.fr === 'oui' ? fr.facteur : 1, b.dataset.fr === 'oui' ? 'ajusté aux refus' : 'mélangeuse gardée'); }));
 
@@ -502,14 +505,36 @@ function dessinerValider(c) {
       <table class="mg-tab"><thead><tr><th>Aliment</th><th class="d">kg MS</th><th class="d">kg brut</th></tr></thead><tbody>
       ${(P.ration || []).filter(a => a.kgMS || a.kgBrut).map(a => `<tr><td>${esc0(a.aliment)}</td><td class="d">${(a.kgMS || 0).toLocaleString('fr-FR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td><td class="d">${(a.kgBrut || 0).toLocaleString('fr-FR', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</td></tr>`).join('')}
       </tbody></table><div class="mg-mut">Source : feuille mélangeuse (Ration_100), lecture seule.</div></div>
+    ${blocRationJour(P)}
     <div class="mg-carte"><div class="mg-q">À charger aujourd'hui</div>${(P.tournees || []).map(t => `<div class="mg-kv"><span>${esc0(t.titre)}</span><b>${kg(t.lignes.reduce((a, l) => a + l.cible, 0))} kg</b></div>`).join('')}</div>
     <label class="mg-lab" for="mg-vcom">Commentaire (facultatif)</label><textarea id="mg-vcom" class="mg-champ" rows="2"></textarea>
-    <div class="mg-3"><button class="mg-grand" data-d="Validée">Valider</button><button class="mg-grand gris" data-d="À modifier">Modifier</button><button class="mg-grand rouge" data-d="Refusée">Refuser</button></div>
+    ${rjChange(P) ? `<div class="mg-2"><button class="mg-grand" data-d="Validée" data-choix="calculee">Valider la ration calculée</button><button class="mg-grand gris" data-d="Validée" data-choix="feuille">Valider la feuille</button></div>
+      <div class="mg-2" style="margin-top:8px"><button class="mg-grand gris" data-d="À modifier">Modifier</button><button class="mg-grand rouge" data-d="Refusée">Refuser</button></div>`
+      : `<div class="mg-3"><button class="mg-grand" data-d="Validée">Valider</button><button class="mg-grand gris" data-d="À modifier">Modifier</button><button class="mg-grand rouge" data-d="Refusée">Refuser</button></div>`}
     <div id="mg-msg"></div>`;
   c.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', async () => {
-    try { E.plan = await api('valider', {_ecriture: true, decision: b.dataset.d, proposition: r.h + ' – ' + r.p, commentaire: c.querySelector('#mg-vcom').value}) || E.plan; dessiner(); msg('Ration ' + b.dataset.d.toLowerCase() + ' à ' + hFr(hm(new Date())) + '.', b.dataset.d === 'Validée' ? 'ok' : 'w'); }
+    const choix = b.dataset.choix || 'feuille';
+    try { E.plan = await api('valider', {_ecriture: true, decision: b.dataset.d, choix, proposition: r.h + ' – ' + r.p, commentaire: c.querySelector('#mg-vcom').value}) || E.plan; dessiner();
+      msg('Ration ' + (choix === 'calculee' && b.dataset.d === 'Validée' ? 'calculée validée' : b.dataset.d.toLowerCase()) + ' à ' + hFr(hm(new Date())) + '.', b.dataset.d === 'Validée' ? 'ok' : 'w'); }
     catch (e) { msg(e.message); }
   }));
+}
+
+/* v0.5 : ration du jour CALCULÉE par la base (effectif Horizon, nouvelle MS) ; les refus l'ajustent au chargement (R13). Kevin choisit. */
+const rjChange = P => !!(P.rationJour && P.rationJour.change && !(P.validation && P.validation.etat === 'validee'));
+function blocRationJour(P) {
+  const rj = P.rationJour;
+  if (!rj) return '';
+  if (rj.erreur) return `<div class="mg-note w">Ration du jour pas calculée : ${esc0(rj.erreur)}</div>`;
+  const ef = rj.effectif || {}, vl = (P.tournees || []).find(t => String(t.id).indexOf('VL') === 0), fr = vl ? facteurRefus(vl, P.refus) : null;
+  const lignesEff = `<span>Vaches (feuille)</span><b>${esc0(ef.feuille ?? '—')}</b><span>Vaches (Horizon)</span><b>${ef.horizon !== null && ef.horizon !== undefined ? esc0(ef.horizon) + (ef.date ? ' <small>(' + esc0(ef.date.slice(8, 10) + '/' + ef.date.slice(5, 7)) + ')</small>' : '') : '<small>' + esc0(ef.erreur || 'pas d\'export') + '</small>'}</b>`;
+  const ms = (rj.ms || []).filter(x => x.nouvelle).map(x => `<span>${esc0(x.nom)}</span><b>${x.vigueur ? x.vigueur.toLocaleString('fr-FR') + ' %' : '—'} → ${x.nouvelle.toLocaleString('fr-FR')} %${x.applicable ? '' : ' <small>(pas prise)</small>'}${x.aVerifier ? ' <small class="mg-ko">à vérifier</small>' : ''}</b>`).join('');
+  const tot = (rj.totaux || []).filter(t => t.feuille !== t.calculee).map(t => `<span>${esc0(t.titre)}</span><b>${kg(t.feuille)} → ${kg(t.calculee)} kg</b>`).join('');
+  return `<div class="mg-carte"><div class="mg-q">Ration du jour calculée par l'appli</div>
+    ${rj.change ? `<div class="mg-note i">${rj.changements.map(c => esc0(c.texte)).join('<br>')}</div>` : '<div class="mg-note ok">Rien à changer : effectif et MS de la feuille à jour.</div>'}
+    <div class="mg-kv">${lignesEff}${ms}${tot}</div>
+    ${fr ? `<div class="mg-mut">Refus VL : ration ajustée au chargement (${pct1((fr.facteur - 1) * 100)}).</div>` : ''}
+    ${P.validation && P.validation.choix === 'calculee' ? '<div class="mg-note ok">Ration calculée validée : c\'est elle qu\'on charge.</div>' : ''}</div>`;
 }
 
 /* ---------- tuile d'accueil ---------- */
@@ -530,7 +555,7 @@ function demoPlan() {
   if (!D.mel) {
     const L = (code, aliment, cible, ms, lot, avant) => Object.assign({code, aliment, cible, ms}, lot ? {lot} : {}, avant ? {avant} : {});
     D.mel = {
-      chauffeur: 'Léa', chauffeurSource: 'planning', roles: {melangeuse: ['Léa'], refus: ['Paul'], vaches: ['Paul']}, rolesSource: 'planning (démo)',
+      chauffeur: ((D.planning || {}).melangeuse || ['Léa'])[0], chauffeurSource: 'planning', roles: D.planning || {melangeuse: ['Léa'], refus: ['Paul'], vaches: ['Paul']}, rolesSource: 'planning (démo)',
       vaches: 100, pct: 0.9, rumination: 560, bousesFeuille: 'normales',
       personnes: ['Kevin', 'Léa', 'Paul', 'Marc'],
       tempsRef: {VL: {chargement: 20, melange: 6, n: 0, source: 'démo'}, PREMIX: {chargement: 15, melange: 6, n: 0, source: 'démo'}, PLEMY: {chargement: 10, melange: 5, n: 0, source: 'démo'}},
@@ -563,9 +588,23 @@ function demoPlan() {
   const refus = {};
   const R = D.refus && D.refus.lots;
   if (R) Object.keys(R).forEach(c => { if (R[c].dernier) refus[c] = R[c].dernier; });
-  return JSON.parse(JSON.stringify({date: aujourdhui(), heure: hm(now), chauffeur: m.chauffeur, chauffeurSource: m.chauffeurSource, roles: m.roles, rolesSource: m.rolesSource,
+  let tournees = m.tournees;
+  if (v && v.decision === 'Validée' && v.choix === 'calculee') { tournees = demoRationJour(m).tournees; validation.choix = 'calculee'; }
+  return JSON.parse(JSON.stringify({rationJour: kevin(CTX) ? demoRationJour(m) : null, date: aujourdhui(), heure: hm(now), chauffeur: m.chauffeur, chauffeurSource: m.chauffeurSource, roles: m.roles, rolesSource: m.rolesSource,
     personnes: m.personnes, tempsRef: m.tempsRef, vaches: m.vaches, pct: m.pct, rumination: m.rumination, bousesFeuille: m.bousesFeuille,
-    ration: m.ration, tournees: m.tournees, validation, refus, ms: m.ms, bouses: m.bouses, faits: m.faits, source: 'démo (ration fictive)'}));
+    ration: m.ration, tournees, validation, refus, ms: m.ms, bouses: m.bouses, faits: m.faits, source: 'démo (ration fictive)'}));
+}
+/* démo v0.5 : effectif « Horizon » inventé (104 vaches) et MS du maïs saisie dans l'appli → ration calculée (valeurs FICTIVES) */
+function demoRationJour(m) {
+  const effH = 104, fac = effH / m.vaches, msMais = (m.ms.faites.D002 && m.ms.faites.D002.ms) || null, rMs = msMais ? 35 / msMais : 1;
+  const tournees = JSON.parse(JSON.stringify(m.tournees)), changements = [{type: 'effectif', texte: `Vaches à la traite : ${effH} dans Horizon (démo) au lieu de ${m.vaches} dans la feuille : ration VL × ${(Math.round(fac * 1000) / 1000).toLocaleString('fr-FR')}.`}];
+  tournees.forEach(t => t.lignes.forEach(l => { if (t.id === 'VL') l.cible = Math.round(l.cible * fac); if (l.code === 'D002' && rMs !== 1) l.cible = Math.round(l.cible * rMs); }));
+  tournees[0].animaux = effH;
+  if (rMs !== 1) changements.push({type: 'ms', texte: `Ensilage de maïs : MS ${msMais.toLocaleString('fr-FR')} % (démo) au lieu de 35 % : kg brut × ${(Math.round(rMs * 1000) / 1000).toLocaleString('fr-FR')}.`});
+  const totaux = tournees.map((t, i) => ({id: t.id, titre: t.titre, feuille: Math.round(m.tournees[i].lignes.reduce((a, l) => a + l.cible, 0)), calculee: Math.round(t.lignes.reduce((a, l) => a + l.cible, 0))}));
+  return {change: true, changements, tournees, totaux, effectif: {feuille: m.vaches, horizon: effH, date: aujourdhui(), source: 'Horizon (démo)'},
+    ms: msMais ? [{code: 'D002', nom: 'Ensilage de maïs', vigueur: 35, nouvelle: msMais, applicable: true, aVerifier: Math.abs(msMais - 35) > 5}] : [],
+    ration100: m.ration.map(a => ({aliment: a.aliment, code: '', ms: null, kgMS: a.kgMS, kgBrut: a.kgBrut, change: false}))};
 }
 const demo = {
   plan: () => demoPlan(),
@@ -574,7 +613,7 @@ const demo = {
   fin: d => { demoPlan(); D.mel.faits[d.tournee] = {chauffeur: d.chauffeur, fin: d.fin, duree: d.dureeChargementMin, hors: d.horsTolerance}; return demoPlan(); },
   bouses: d => { demoPlan(); D.mel.bouses[d.lot] = {niveau: d.niveau, prenom: prenom() || 'démo', heure: d.heure}; return demoPlan(); },
   ms: d => { demoPlan(); D.mel.ms.faites[d.code] = {ms: d.ms, prenom: prenom() || 'démo', heure: d.heure}; return demoPlan(); },
-  valider: d => { demoPlan(); D.mel.validations.push({date: aujourdhui(), decision: d.decision, par: prenom() || 'Kevin', a: hm(new Date()), commentaire: d.commentaire}); return demoPlan(); }
+  valider: d => { demoPlan(); D.mel.validations.push({date: aujourdhui(), decision: d.decision, choix: d.choix, par: prenom() || 'Kevin', a: hm(new Date()), commentaire: d.commentaire}); return demoPlan(); }
 };
 
 A.modules.melangeuse = {
@@ -595,5 +634,164 @@ A.modules.melangeuse = {
   },
   /* pour les tests */
   regleRation, bandeauRefus, facteurRefus, consommations, toleranceDe, estPetit, reglagesDe: reglages
+};
+
+/* =====================================================================
+   v0.5 – écran « Ration » (ordinateur = piloter) : ration du jour calculée (effectif Horizon, MS, refus),
+   saisie d'une nouvelle MS → recalcul, propositions des nutritionnistes comparées à la ration actuelle.
+   SEUL Kevin valide. Quantités seulement : jamais de prix ni de MCA (ils sont dans la Partie Kevin).
+   Rôles : Kevin ; un nutritionniste seulement si Kevin coche « ration » pour lui (Administration › Droits).
+   ===================================================================== */
+const RA = {E: null, onglet: null, CTX: null, EL: null};
+const raApi = (a, d) => RA.CTX.api('ration.' + a, d || {});
+const raPrenom = () => ((RA.CTX && RA.CTX.utilisateur) || {}).prenom || '';
+const LOTS_RA = {VL_BREHAND: 'Vaches laitières', PREPA: 'Prépa vêlage', TAR_MAGUELO: 'Maguelo taries', GEN_HANGAR: 'Génisses hangar', GEN_PLEMY: 'Génisses Plémy'};
+const n2 = n => n === null || n === undefined || isNaN(n) ? '—' : Number(n).toLocaleString('fr-FR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const n1 = n => n === null || n === undefined || isNaN(n) ? '—' : Number(n).toLocaleString('fr-FR', {maximumFractionDigits: 1});
+const STATUT = {'à étudier': ['jaune', 'À étudier'], 'acceptée': ['vert', 'Acceptée'], 'refusée': ['rouge', 'Refusée'], 'à revoir': ['orange', 'À revoir']};
+function raMsg(t, n) { const z = RA.EL && RA.EL.querySelector('#ra-msg'); if (z) z.innerHTML = t ? `<div class="mg-note ${n || 'b'}">${esc0(t)}</div>` : ''; }
+async function raCharger() { RA.E = await raApi('etat'); return RA.E; }
+function raRendre(el, ctx) {
+  RA.CTX = ctx; RA.EL = el; RA.E = null; el.classList.add('mg', 'ra');   // pas d'écran avec les données d'une autre personne
+  const kev = kevin(ctx);
+  if (!RA.onglet) RA.onglet = (ctx.params && ctx.params.onglet) || (kev ? 'jour' : 'propositions');
+  el.innerHTML = `<div class="mg-onglets" role="tablist">${kev ? '<button role="tab" data-o="jour">Ration du jour</button>' : ''}<button role="tab" data-o="propositions">Propositions</button><button role="tab" data-o="nouvelle">Proposer</button></div>
+    <div class="ra-corps"><p class="mg-mut">Lecture de la ration…</p></div><div id="ra-msg"></div>`;
+  el.querySelector('.mg-onglets').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b) { RA.onglet = b.dataset.o; raMsg(''); raDessiner(); } });
+  raCharger().then(raDessiner).catch(e => { el.querySelector('.ra-corps').innerHTML = `<div class="mg-note b">${esc0(e.message)}</div>`; });
+}
+function raDessiner() {
+  if (!RA.EL || !RA.E) return;
+  if (RA.onglet === 'jour' && !RA.E.kevin) RA.onglet = 'propositions';
+  RA.EL.querySelectorAll('.mg-onglets button').forEach(b => b.setAttribute('aria-selected', b.dataset.o === RA.onglet));
+  const c = RA.EL.querySelector('.ra-corps');
+  if (RA.onglet === 'jour') return raJour(c);
+  if (RA.onglet === 'nouvelle') return raNouvelle(c);
+  raPropositions(c);
+}
+/* --- Ration du jour (Kevin) --- */
+function raJour(c) {
+  const E = RA.E, rj = E.rationJour || {}, ef = rj.effectif || {}, v = E.validation;
+  const msParCode = {}; (rj.ms || []).forEach(x => { msParCode[x.code] = x; });
+  const fourrages = (rj.ms || []);
+  c.innerHTML = `<div class="mg-tete"><div class="mg-mut">Réservé à Kevin · validation au plus tard ${hFr(E.limite || '08:30')}</div><h2>Ration du jour</h2></div>
+    <div class="ra-bord ${v ? (v.decision === 'Validée' ? 'vert' : 'orange') : 'jaune'}">${v ? `<b>${esc0(v.decision)}</b> par ${esc0(v.par)} à ${hFr(v.a)}${v.calculee ? ' (ration calculée)' : ''}.` : '<b>Pas encore validée aujourd\'hui.</b>'}</div>
+    <div class="ra-grille">
+      <div class="mg-carte"><div class="mg-q">Effectif</div><div class="mg-kv"><span>Feuille mélangeuse</span><b>${esc0(ef.feuille ?? '—')} VL</b>
+        <span>Horizon</span><b>${ef.horizon !== null && ef.horizon !== undefined ? esc0(ef.horizon) + ' VL' : '—'}</b><span>Source</span><b><small>${esc0(ef.source || ef.erreur || '—')}${ef.ancien ? ' (plus de 3 jours : pas pris)' : ''}</small></b></div></div>
+      <div class="mg-carte"><div class="mg-q">Changements calculés</div>${rj.change ? (rj.changements || []).map(x => `<div class="ra-bord bleu">${esc0(x.texte)}</div>`).join('') : '<div class="ra-bord vert">Rien à changer : la feuille est à jour.</div>'}
+        ${(rj.totaux || []).map(t => `<div class="mg-kv"><span>${esc0(t.titre)}</span><b>${kg(t.feuille)}${t.calculee !== t.feuille ? ' → ' + kg(t.calculee) : ''} kg</b></div>`).join('')}</div>
+    </div>
+    <div class="mg-carte"><div class="mg-q">Matière sèche des fourrages</div>
+      <table class="mg-tab ra-tab"><thead><tr><th>Fourrage</th><th class="d">MS feuille</th><th class="d">Dernière MS</th><th class="d">Prise</th><th>Nouvelle MS (%)</th></tr></thead><tbody>
+      ${fourrages.map((x, i) => `<tr><td>${esc0(x.nom)} <small>${esc0(x.code)}</small></td><td class="d">${x.vigueur ? n1(x.vigueur) + ' %' : '—'}${x.vigueurDate ? `<br><small>${esc0(x.vigueurDate.slice(8, 10) + '/' + x.vigueurDate.slice(5, 7))}</small>` : ''}</td>
+        <td class="d">${x.nouvelle ? n1(x.nouvelle) + ' %<br><small>' + esc0((x.par || '') + ' ' + (x.date || '').slice(8, 10) + '/' + (x.date || '').slice(5, 7)) + '</small>' : '—'}</td>
+        <td class="d">${x.applicable ? (x.aVerifier ? '<b class="mg-ko">oui, à vérifier</b>' : '<b>oui</b>') : 'non'}</td>
+        <td><div class="ra-ms"><input class="mg-champ" inputmode="decimal" data-msi="${i}" placeholder="%" aria-label="Nouvelle MS ${esc0(x.nom)}"><button class="mg-btn" data-msok="${i}">Recalculer</button></div></td></tr>`).join('') || '<tr><td colspan="5">Pas de fourrage lu dans la feuille.</td></tr>'}
+      </tbody></table><div class="mg-mut">Une MS pesée par un salarié (mélangeuse › MS) ou saisie ici recalcule la ration : même kg de MS, kg brut corrigés. Tu valides ensuite.</div></div>
+    <div class="mg-carte"><div class="mg-q">Ration de base par VL (100 %)</div>
+      <table class="mg-tab ra-tab"><thead><tr><th>Aliment</th><th class="d">% MS</th><th class="d">kg MS</th><th class="d">kg brut feuille</th><th class="d">kg brut calculé</th></tr></thead><tbody>
+      ${(rj.ration100 || []).filter(a => a.kgMS || a.kgBrut).map(a => { const f0 = (E.ration100 || []).find(x => x.aliment === a.aliment) || {}; return `<tr class="${a.change ? 'ra-change' : ''}"><td>${esc0(a.aliment)}</td><td class="d">${n1(a.ms)}</td><td class="d">${n2(a.kgMS)}</td><td class="d">${n2(f0.kgBrut)}</td><td class="d">${n2(a.kgBrut)}</td></tr>`; }).join('')}
+      </tbody></table></div>
+    ${v && v.decision === 'Validée' ? '' : `<div class="mg-2">${rj.change ? '<button class="mg-grand" data-rv="calculee">Valider la ration calculée</button>' : ''}<button class="mg-grand ${rj.change ? 'gris' : ''}" data-rv="feuille">Valider la feuille</button></div>`}`;
+  c.querySelectorAll('[data-msok]').forEach(b => b.addEventListener('click', async () => {
+    const x = fourrages[+b.dataset.msok], val = nombre(c.querySelector(`[data-msi="${b.dataset.msok}"]`).value);
+    if (val === null || val < 5 || val > 95) { raMsg('MS : un pourcentage entre 5 et 95.'); return; }
+    b.disabled = true;
+    try { RA.E = await raApi('ms', {_ecriture: true, code: x.code, fourrage: x.nom, ms: val, msVigueur: x.vigueur || '', source: 'saisie de Kevin'}) || RA.E; raDessiner(); raMsg(`MS ${x.nom} : ${n1(val)} %. Ration recalculée.`, 'ok'); }
+    catch (e) { b.disabled = false; raMsg(e.message); }
+  }));
+  c.querySelectorAll('[data-rv]').forEach(b => b.addEventListener('click', async () => {
+    try { await RA.CTX.api('melangeuse.valider', {_ecriture: true, decision: 'Validée', choix: b.dataset.rv, proposition: 'écran Ration (ordinateur)'}); await raCharger(); raDessiner(); raMsg(b.dataset.rv === 'calculee' ? 'Ration calculée validée : la mélangeuse charge celle-là.' : 'Ration de la feuille validée.', 'ok'); }
+    catch (e) { raMsg(e.message); }
+  }));
+}
+/* --- Propositions : comparées à la ration actuelle (kg MS par animal et par jour) --- */
+function raComparer(p) {
+  const act = (RA.E.actuelles || {})[p.lot] || [], cle = a => a.code || String(a.aliment || '').toLowerCase(), vus = {}, lignes = [];
+  act.forEach(a => { vus[cle(a)] = true; const q = p.aliments.find(x => cle(x) === cle(a) || String(x.aliment).toLowerCase() === String(a.aliment).toLowerCase()); lignes.push({aliment: a.aliment, actuel: a.kgMS, propose: q ? q.kgMS : 0}); if (q) vus[cle(q)] = true; });
+  p.aliments.forEach(q => { if (!vus[cle(q)] && !act.some(a => String(a.aliment).toLowerCase() === String(q.aliment).toLowerCase())) lignes.push({aliment: q.aliment, actuel: null, propose: q.kgMS}); });
+  const tA = lignes.reduce((s, l) => s + (l.actuel || 0), 0), tP = lignes.reduce((s, l) => s + (l.propose || 0), 0);
+  return {lignes, tA, tP};
+}
+function raPropositions(c) {
+  const E = RA.E, kev = E.kevin, L = E.propositions || [];
+  c.innerHTML = `<div class="mg-tete"><div class="mg-mut">${kev ? 'Toutes les propositions · seul Kevin décide' : 'Tes propositions · Kevin décide'}</div><h2>Propositions de ration</h2></div>
+    ${L.length ? L.map(p => { const st = STATUT[p.statut] || STATUT['à étudier'], cmp = raComparer(p);
+      return `<div class="mg-carte ra-bord ${st[0]}" data-id="${esc0(p.id)}"><div class="ra-entete"><b>${esc0(p.prenom)} · ${esc0(LOTS_RA[p.lot] || p.lot)}</b><span class="ra-badge ${st[0]}">${st[1]}</span></div>
+        <div class="mg-mut">${esc0(p.id)} · ${esc0(p.date)}${p.decidePar ? ' · décidé par ' + esc0(p.decidePar) + ' le ' + esc0(p.decideLe) : ''}</div>
+        <table class="mg-tab ra-tab"><thead><tr><th>Aliment</th><th class="d">Actuel kg MS</th><th class="d">Proposé kg MS</th><th class="d">Écart</th></tr></thead><tbody>
+        ${cmp.lignes.map(l => { const e = l.actuel === null ? l.propose : l.propose - l.actuel; return `<tr class="${Math.abs(e) >= 0.05 ? 'ra-change' : ''}"><td>${esc0(l.aliment)}</td><td class="d">${n2(l.actuel)}</td><td class="d">${n2(l.propose)}</td><td class="d">${Math.abs(e) < 0.005 ? '=' : (e > 0 ? '+' : '') + n2(e)}</td></tr>`; }).join('')}
+        <tr class="ra-total"><td>Total MS / animal / j</td><td class="d">${n2(cmp.tA)}</td><td class="d">${n2(cmp.tP)}</td><td class="d">${(cmp.tP - cmp.tA > 0 ? '+' : '') + n2(cmp.tP - cmp.tA)}</td></tr></tbody></table>
+        ${p.commentaire ? `<div class="mg-mut">« ${esc0(p.commentaire)} »</div>` : ''}${p.decisionCommentaire ? `<div class="mg-mut">Kevin : « ${esc0(p.decisionCommentaire)} »</div>` : ''}
+        ${p.statut === 'acceptée' ? '<div class="mg-mut">Acceptée : à reporter dans la feuille mélangeuse par Kevin (l\'appli ne l\'écrit pas).</div>' : ''}
+        ${kev ? `<div class="mg-mut">Coût de cette proposition : Partie Kevin (même n° ${esc0(p.id)}).</div>
+          ${p.statut === 'à étudier' || p.statut === 'à revoir' ? `<input class="mg-champ ra-com" placeholder="Commentaire pour ${esc0(p.prenom)} (facultatif)"><div class="mg-3"><button class="mg-grand" data-dec="acceptée">Accepter</button><button class="mg-grand gris" data-dec="à revoir">À revoir</button><button class="mg-grand rouge" data-dec="refusée">Refuser</button></div>` : ''}` : ''}</div>`; }).join('')
+    : '<div class="mg-note">Aucune proposition pour l\'instant.</div>'}`;
+  c.querySelectorAll('[data-dec]').forEach(b => b.addEventListener('click', async () => {
+    const carte = b.closest('[data-id]');
+    try { RA.E = await raApi('decider', {_ecriture: true, id: carte.dataset.id, decision: b.dataset.dec, commentaire: (carte.querySelector('.ra-com') || {}).value || ''}) || RA.E; raDessiner(); raMsg('Proposition ' + carte.dataset.id + ' : ' + b.dataset.dec + '.', 'ok'); }
+    catch (e) { raMsg(e.message); }
+  }));
+}
+/* --- Nouvelle proposition (nutritionniste ou Kevin) : kg MS par animal et par jour --- */
+function raNouvelle(c) {
+  const E = RA.E, lot = RA.lotP || 'VL_BREHAND', act = (E.actuelles || {})[lot] || [];
+  RA.extra = RA.extra || [];
+  c.innerHTML = `<div class="mg-tete"><div class="mg-mut">Quantités seulement (kg de MS par animal et par jour) · Kevin valide</div><h2>Proposer une ration</h2></div>
+    <label class="mg-lab" for="ra-lot">Lot</label><select id="ra-lot" class="mg-champ">${Object.keys(LOTS_RA).map(k => `<option value="${k}"${k === lot ? ' selected' : ''}>${esc0(LOTS_RA[k])}</option>`).join('')}</select>
+    <table class="mg-tab ra-tab"><thead><tr><th>Aliment</th><th class="d">Actuel kg MS</th><th>Proposé kg MS</th></tr></thead><tbody>
+    ${act.map((a, i) => `<tr><td>${esc0(a.aliment)} <small>${esc0(a.code || '')}</small></td><td class="d">${n2(a.kgMS)}</td><td><input class="mg-champ" inputmode="decimal" data-pi="${i}" value="${a.kgMS !== null && a.kgMS !== undefined ? String(a.kgMS).replace('.', ',') : ''}"></td></tr>`).join('')}
+    ${RA.extra.map((a, i) => `<tr><td><input class="mg-champ" data-xn="${i}" value="${esc0(a.aliment)}" placeholder="Nouvel aliment"></td><td class="d">—</td><td><input class="mg-champ" inputmode="decimal" data-xi="${i}" value="${esc0(a.kgMS)}"></td></tr>`).join('')}
+    </tbody></table>
+    <button class="mg-btn" id="ra-ajout">+ Ajouter un aliment</button>
+    <label class="mg-lab" for="ra-com">Pourquoi ? (sans prix)</label><textarea id="ra-com" class="mg-champ" rows="3"></textarea>
+    <button class="mg-grand" id="ra-envoi">Envoyer à Kevin</button>`;
+  const garder = () => { RA.extra = RA.extra.map((a, i) => ({aliment: (c.querySelector(`[data-xn="${i}"]`) || {}).value || '', kgMS: (c.querySelector(`[data-xi="${i}"]`) || {}).value || ''})); };
+  c.querySelector('#ra-lot').addEventListener('change', e => { RA.lotP = e.target.value; RA.extra = []; raNouvelle(c); });
+  c.querySelector('#ra-ajout').addEventListener('click', () => { garder(); RA.extra.push({aliment: '', kgMS: ''}); raNouvelle(c); });
+  c.querySelector('#ra-envoi').addEventListener('click', async () => {
+    garder();
+    const al = act.map((a, i) => ({code: a.code || '', aliment: a.aliment, kgMS: nombre(c.querySelector(`[data-pi="${i}"]`).value)}))
+      .concat(RA.extra.map(a => ({code: '', aliment: a.aliment.trim(), kgMS: nombre(a.kgMS)}))).filter(a => a.aliment && a.kgMS !== null);
+    if (!al.length) { raMsg('Mets au moins un aliment avec ses kg de MS.'); return; }
+    if (al.some(a => a.kgMS < 0 || a.kgMS > 40)) { raMsg('kg de MS : entre 0 et 40 par animal et par jour.'); return; }
+    const com = c.querySelector('#ra-com').value;
+    if (/\u20ac|\beur(os)?\b|\bprix\b|\bco[uû]t\b|\bmca\b/i.test(com)) { raMsg('Pas de prix ni de coût ici : Kevin les voit dans sa partie.'); return; }
+    try { RA.E = await raApi('proposer', {_ecriture: true, lot, aliments: al, commentaire: com}) || RA.E; RA.extra = []; RA.onglet = 'propositions'; raDessiner(); raMsg('Proposition envoyée à Kevin' + (RA.E.nouvelle ? ' : ' + RA.E.nouvelle : '') + '.', 'ok'); }
+    catch (e) { raMsg(e.message); }
+  });
+}
+/* démo du module ration : valeurs FICTIVES, aucun prix */
+const RD = {props: [], ms: {}};
+function raDemoEtat() {
+  const kev = kevin(RA.CTX), m = (demoPlan(), D.mel), rj = demoRationJour(m);
+  const par = {VL_BREHAND: m.ration.map(a => ({code: '', aliment: a.aliment, kgBrut: a.kgBrut, kgMS: a.kgMS})),
+    PREPA: [{code: 'D007', aliment: 'Foin', kgBrut: 8, kgMS: 7}, {code: 'D001', aliment: 'Paille', kgBrut: 3, kgMS: 2.6}], TAR_MAGUELO: [{code: 'D007', aliment: 'Foin', kgBrut: 10, kgMS: 8.8}],
+    GEN_HANGAR: [{code: 'D002', aliment: 'Ensilage de maïs', kgBrut: 15, kgMS: 5.3}, {code: 'D007', aliment: 'Foin', kgBrut: 3, kgMS: 2.6}], GEN_PLEMY: [{code: 'D007', aliment: 'Foin', kgBrut: 7, kgMS: 6.2}]};
+  const msL = [{code: 'D002', nom: 'Ensilage de maïs', vigueur: 35, vigueurDate: '2026-12-01'}, {code: 'D003', nom: 'Ensilage d\'herbe', vigueur: 30, vigueurDate: '2026-12-01'}].map(x => Object.assign(x, RD.ms[x.code] ? {nouvelle: RD.ms[x.code], date: aujourdhui(), par: 'Kevin', applicable: true, aVerifier: Math.abs(RD.ms[x.code] - x.vigueur) > 5} : {}));
+  const rjE = Object.assign({}, rj, {ms: msL});
+  const v = m.validations.filter(x => x.date === aujourdhui()).pop();
+  return JSON.parse(JSON.stringify({date: aujourdhui(), kevin: kev, lots: LOTS_RA, vaches: m.vaches, ration100: m.ration, actuelles: par, rationJour: rjE, limite: '08:30',
+    validation: kev && v ? {decision: v.decision, par: v.par, a: v.a, calculee: v.choix === 'calculee'} : null,
+    propositions: RD.props.filter(p => kev || p.prenom === raPrenom()).slice().reverse(), source: 'démo (valeurs fictives)'}));
+}
+
+A.modules.ration = {
+  titre: 'Ration',
+  icone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M6 16l3-8 4 5 3-6 2 9"/></svg>',
+  groupe: 'alim',
+  roles: ['kevin'],   // nutritionnistes : seulement si Kevin les coche (Administration › Droits)
+  // styles : modules/melangeuse.css (chargé avec la mélangeuse)
+  tuile(ctx) { return kevin(ctx) ? {titre: 'Ration', sous: 'ration du jour, MS, propositions', etat: 'ok'} : {titre: 'Ration', sous: 'proposer une ration à Kevin', etat: 'ok'}; },
+  rendre: raRendre,
+  demo: {
+    etat: () => raDemoEtat(),
+    ms: d => { RD.ms[d.code] = Number(d.ms); D.mel.ms.faites[d.code] = {ms: Number(d.ms), prenom: 'Kevin', heure: hm(new Date())}; return raDemoEtat(); },
+    proposer: d => { const ini = (raPrenom() || 'XX').slice(0, 2).toUpperCase(), id = `P-${aujourdhui().replace(/-/g, '')}-${ini}-${String(RD.props.length + 1).padStart(2, '0')}`;
+      RD.props.push({id, date: aujourdhui(), prenom: raPrenom() || 'démo', lot: d.lot, statut: 'à étudier', aliments: d.aliments, commentaire: d.commentaire || ''}); const e = raDemoEtat(); e.nouvelle = id; return e; },
+    decider: d => { if (!kevin(RA.CTX)) throw new Error('Seul Kevin valide une proposition.'); const p = RD.props.find(x => x.id === d.id); if (p) { p.statut = d.decision; p.decidePar = 'Kevin'; p.decideLe = aujourdhui(); p.decisionCommentaire = d.commentaire || ''; } return raDemoEtat(); }
+  },
+  _test: {raComparer: (E, p) => { const o = RA.E; RA.E = E; try { return raComparer(p); } finally { RA.E = o; } }}
 };
 })();

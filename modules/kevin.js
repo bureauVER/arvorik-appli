@@ -71,15 +71,16 @@ const DEMO = (() => {
   const mca = [];
   for (let i = 12; i >= 1; i--) {   // 12 mois terminés, valeurs inventées
     const k = 12 - i, base = 300 + 20 * Math.sin(k / 2);
-    ['Ferme', 'Bréhand'].forEach((site, s) => mca.push({
-      mois: moisAvant(i), site, mca_reelle_eur_1000l: Math.round(base - s * 6), mca_prix_constant_eur_1000l: Math.round(base - 12 + 4 * Math.cos(k)),
-      mca_eur_vl_jour: Math.round((base / 100) * 100) / 100, cout_alim_eur_1000l: Math.round(140 - 5 * Math.sin(k)),
-      lait_livre_l: 600000 + 1000 * k - s * 100000, nb_vl_moyen: 200 + k - s * 30, source: 'exemple'
-    }));
+    ['Ferme', 'Bréhand', 'Plessala'].forEach((site, s) => { if (site === 'Plessala' && k < 9) return;   // exemple : Plessala depuis 3 mois
+      mca.push({
+      mois: moisAvant(i), site, mca_reelle_eur_1000l: Math.round(base - s * 6), mca_prix_constant_eur_1000l: Math.round(base - 12 + 4 * Math.cos(k) - s * 3),
+      mca_eur_vl_jour: Math.round((base / 100) * 100) / 100, cout_alim_eur_1000l: Math.round(140 - 5 * Math.sin(k) + s * 4),
+      lait_livre_l: site === 'Plessala' ? 60000 + 500 * k : 600000 + 1000 * k - s * 100000, nb_vl_moyen: site === 'Plessala' ? 25 : 200 + k - s * 30, source: 'exemple'
+    }); });
   }
   const hier = iso(new Date(auj.getTime() - 864e5));
   const lots = [['Bréhand', 'VL', 2.9, 200], ['Bréhand', 'Prépa vêlage', 2.1, 20], ['Maguelo', 'Maguelo taries', 1.2, 25],
-    ['Bréhand', 'Génisses hangar', 1.4, 60], ['Plémy', 'Génisses Plémy', 1.1, 45], ['Bréhand', 'Veaux', 1.6, 40]];
+    ['Bréhand', 'Génisses hangar', 1.4, 60], ['Plémy', 'Génisses Plémy', 1.1, 45], ['Bréhand', 'Veaux', 1.6, 40], ['Plessala', 'VL Plessala', 3.1, 25]];
   const cout_lot = {demande: iso(auj), date: hier, du_jour: false, lignes: lots.map(l => ({date: hier, site: l[0], lot: l[1], animaux: l[3],
     cout_eur_ht_animal_jour: l[2], cout_eur_ht_lot_jour: Math.round(l[2] * l[3]), complet: l[1] === 'Veaux' ? 'non' : 'oui', source: 'exemple'}))};
   const propositions = {lignes: [
@@ -110,7 +111,7 @@ const DEMO = (() => {
   function mcaPour(droits) {
     const seulLait = !droits.includes('mca');
     const lignes = mca.map(l => seulLait ? garde(l, ['mois', 'site', 'lait_livre_l', 'nb_vl_moyen']) : l);
-    return {lignes, sites: ['Ferme', 'Bréhand'], site_defaut: 'Ferme', dernier_mois: moisAvant(1), seulement_lait: seulLait, nb_lignes: lignes.length};
+    return {lignes, sites: ['Ferme', 'Bréhand', 'Plessala'], site_defaut: 'Ferme', dernier_mois: moisAvant(1), seulement_lait: seulLait, nb_lignes: lignes.length};
   }
   let role = 'kevin', droitsNutri = ['rations', 'analyses', 'lait'];
   return {
@@ -136,9 +137,9 @@ const DEMO = (() => {
 })();
 
 /* ---------- courbe MCA 12 mois (SVG, sans bibliothèque) ---------- */
-function courbe(lignes, o) {
+function courbe(lignes, o, sansTableau) {
   const {esc, fr} = o;
-  const S = [{k: 'mca_reelle_eur_1000l', nom: 'MCA réelle', cls: 'kevin-s1'}, {k: 'mca_prix_constant_eur_1000l', nom: 'MCA prix du lait constant', cls: 'kevin-s2'}]
+  const S = [{k: 'mca_reelle_eur_1000l', nom: 'MCA prix payé', cls: 'kevin-s1'}, {k: 'mca_prix_constant_eur_1000l', nom: 'MCA prix de base constant', cls: 'kevin-s2'}]
     .filter(s => lignes.some(l => nombre(l[s.k]) !== null));
   if (lignes.length < 2 || !S.length) return '<p class="mut">Pas assez de mois pour une courbe.</p>';
   const W = 340, H = 170, g = 40, d = 10, h = 12, b = 26, n = lignes.length;
@@ -163,7 +164,7 @@ function courbe(lignes, o) {
     + lignes.map(l => `<tr><td>${esc(moisLong(l.mois))}</td>${S.map(s => `<td class="num">${nombre(l[s.k]) === null ? '—' : fr(l[s.k])}</td>`).join('')}</tr>`).join('') + '</tbody></table></details>';
   return `<div class="kevin-legende">${legende}<span class="mut">€/1 000 L</span></div>
     <div class="kevin-courbe" data-n="${n}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Courbe de la MCA sur ${n} mois">${grille}${etiquettes}${traits}
-      <line class="kevin-viseur hide" y1="${h}" y2="${H - b}"/></svg><div class="kevin-bulle hide" role="status"></div></div>${tableau}`;
+      <line class="kevin-viseur hide" y1="${h}" y2="${H - b}"/></svg><div class="kevin-bulle hide" role="status"></div></div>${sansTableau ? '' : tableau}`;
 }
 function brancherCourbe(el, lignes, o) {
   const boite = el.querySelector('.kevin-courbe'); if (!boite) return;
@@ -176,7 +177,7 @@ function brancherCourbe(el, lignes, o) {
     const xi = g + (W - g - d) * (n === 1 ? 0.5 : i / (n - 1));
     viseur.setAttribute('x1', xi); viseur.setAttribute('x2', xi); viseur.classList.remove('hide');
     const l = lignes[i], f = v => nombre(v) === null ? '—' : o.fr(v) + ' €';
-    bulle.innerHTML = `<b>${o.esc(moisLong(l.mois))}</b><br>Réelle : ${f(l.mca_reelle_eur_1000l)}<br>Prix constant : ${f(l.mca_prix_constant_eur_1000l)}`;
+    bulle.innerHTML = `<b>${o.esc(moisLong(l.mois))}</b><br>Prix payé : ${f(l.mca_reelle_eur_1000l)}<br>Prix de base constant : ${f(l.mca_prix_constant_eur_1000l)}`;
     bulle.classList.remove('hide');
     bulle.style.left = Math.min(Math.max(xi * r.width / W - 70, 0), r.width - 150) + 'px';
   };
@@ -186,35 +187,72 @@ function brancherCourbe(el, lignes, o) {
 }
 
 /* ---------- morceaux d'écran ---------- */
+/* v0.5 : sites toujours proposés (calculs séparés par la Partie Kevin) ; « Ferme » = toute la ferme (K2) */
+const SITES_PILOTAGE = ['Ferme', 'Bréhand', 'Plessala'];
+function sitesDe(M) { const d = (M && M.sites && M.sites.length ? M.sites : [...new Set(((M && M.lignes) || []).map(l => l.site))]).filter(Boolean); return SITES_PILOTAGE.concat(d.filter(x => !SITES_PILOTAGE.includes(x))); }
+function blocSites(R, etat, o) {
+  const M = R.mca; if (!M || M.absent) return '';
+  const sites = sitesDe(M), defaut = etat.siteDefaut || M.site_defaut || 'Ferme';
+  if (!etat.site || !sites.includes(etat.site)) etat.site = sites.includes(defaut) ? defaut : sites[0];
+  return `<div class="card kevin-sites"><div class="chips" role="group" aria-label="Site">${sites.map(s => `<button class="chip" data-kevin-site="${o.esc(s)}" aria-pressed="${s === etat.site}">${o.esc(s === 'Ferme' ? 'Toute la ferme' : s)}</button>`).join('')}</div>
+    <p class="mut">Chiffres calculés séparément pour chaque site (Partie Kevin).</p></div>`;
+}
 function blocMca(R, etat, o) {
   const {esc, fr} = o, M = R.mca || R.lait;   // R.lait : nutritionniste (lait seulement, K1)
   if (!M) return '';
   if (M.absent) return `<div class="card"><h3>MCA</h3><p class="mut">Onglet MCA_mois absent du Sheet.</p></div>`;
-  const sites = (M.sites && M.sites.length ? M.sites : [...new Set(M.lignes.map(l => l.site))]).filter(Boolean);
+  const sites = R.mca ? sitesDe(M) : (M.sites && M.sites.length ? M.sites : [...new Set(M.lignes.map(l => l.site))]).filter(Boolean);
   const defaut = etat.siteDefaut || M.site_defaut || 'Ferme';   // K2 : toute la ferme par défaut
   if (!etat.site || !sites.includes(etat.site)) etat.site = sites.includes(defaut) ? defaut : sites[0];
   const L = M.lignes.filter(l => l.site === etat.site).sort((a, b) => a.mois < b.mois ? -1 : 1).slice(-12);
   const der = L[L.length - 1], avant = L[L.length - 2];
-  const puces = sites.length > 1 ? `<div class="chips" role="group" aria-label="Site">${sites.map(s => `<button class="chip" data-kevin-site="${esc(s)}" aria-pressed="${s === etat.site}">${esc(s)}</button>`).join('')}</div>` : '';
-  if (!der) return `<div class="card"><h3>MCA</h3>${puces}<p class="mut">Pas de mois pour ce site.</p></div>`;
+  const puces = !R.mca && sites.length > 1 ? `<div class="chips" role="group" aria-label="Site">${sites.map(s => `<button class="chip" data-kevin-site="${esc(s)}" aria-pressed="${s === etat.site}">${esc(s)}</button>`).join('')}</div>` : '';
+  const nomSite = etat.site === 'Ferme' ? 'toute la ferme' : etat.site;
+  if (!der) return `<div class="card"><h3>MCA – ${esc(nomSite)}</h3>${puces}<p class="mut">Pas encore de chiffres pour ${esc(nomSite)} dans la Partie Kevin (le calcul de ce site est à ajouter par Claude Arvorik dans MCA_mois).</p></div>`;
   const ecart = (k) => { const a = nombre(der[k]), b = avant && nombre(avant[k]); if (a === null || b === null || !b) return ''; const p = (a - b) / Math.abs(b) * 100; return `<small class="${p <= -5 ? 'kevin-bas' : ''}">${p >= 0 ? '+' : '−'}${fr(Math.abs(p), 1)} % vs ${esc(moisLong(avant.mois))}</small>`; };
-  const tuile = (titre, k, unite, dec) => nombre(der[k]) === null ? '' : `<div class="tile"><span>${esc(titre)}</span><b>${fr(der[k], dec)}</b><span>${esc(unite)}</span>${ecart(k)}</div>`;
-  const tuiles = M.seulement_lait
-    ? tuile('Lait livré', 'lait_livre_l', 'litres', 0) + tuile('VL traites (moyenne)', 'nb_vl_moyen', 'vaches', 0)
-    : tuile('MCA réelle', 'mca_reelle_eur_1000l', '€ / 1 000 L', 0) + tuile('MCA prix constant', 'mca_prix_constant_eur_1000l', '€ / 1 000 L', 0)
-      + tuile('MCA par vache', 'mca_eur_vl_jour', '€ / VL / jour', 2) + tuile('Coût alimentaire', 'cout_alim_eur_1000l', '€ / 1 000 L', 0)
-      + tuile('Lait livré', 'lait_livre_l', 'litres', 0) + tuile('VL traites (moyenne)', 'nb_vl_moyen', 'vaches', 0);
-  const lait = M.seulement_lait ? `<table><thead><tr><th>Mois</th><th class="num">Lait livré (L)</th><th class="num">VL</th></tr></thead><tbody>${L.map(l => `<tr><td>${esc(moisLong(l.mois))}</td><td class="num">${nombre(l.lait_livre_l) === null ? '—' : fr(l.lait_livre_l)}</td><td class="num">${nombre(l.nb_vl_moyen) === null ? '—' : fr(l.nb_vl_moyen)}</td></tr>`).join('')}</tbody></table>` : '';
-  return `<div class="card"><h3>${M.seulement_lait ? 'Lait livré' : 'MCA'} – ${esc(moisLong(der.mois))}</h3>${puces}
-    <div class="tiles kevin-tuiles">${tuiles}</div>
-    ${M.seulement_lait ? lait : `<h3 class="kevin-sous">12 derniers mois</h3>${courbe(L, o)}`}</div>`;
+  const tuile = (titre, k, unite, dec, cls) => nombre(der[k]) === null ? '' : `<div class="tile ${cls || ''}"><span>${esc(titre)}</span><b>${fr(der[k], dec)}</b><span>${esc(unite)}</span>${ecart(k)}</div>`;
+  if (M.seulement_lait) {
+    const lait = `<table><thead><tr><th>Mois</th><th class="num">Lait livré (L)</th><th class="num">VL</th></tr></thead><tbody>${L.map(l => `<tr><td>${esc(moisLong(l.mois))}</td><td class="num">${nombre(l.lait_livre_l) === null ? '—' : fr(l.lait_livre_l)}</td><td class="num">${nombre(l.nb_vl_moyen) === null ? '—' : fr(l.nb_vl_moyen)}</td></tr>`).join('')}</tbody></table>`;
+    return `<div class="card"><h3>Lait livré – ${esc(moisLong(der.mois))}</h3>${puces}<div class="tiles kevin-tuiles">${tuile('Lait livré', 'lait_livre_l', 'litres', 0) + tuile('VL traites (moyenne)', 'nb_vl_moyen', 'vaches', 0)}</div>${lait}</div>`;
+  }
+  /* v0.5 : MCA prix payé et MCA prix de base constant CÔTE À CÔTE, puis coût alimentaire €/1 000 L */
+  const a = nombre(der.mca_reelle_eur_1000l), b = nombre(der.mca_prix_constant_eur_1000l), dif = a !== null && b !== null ? a - b : null;
+  const cote = `<div class="kevin-cote">${tuile('MCA prix payé', 'mca_reelle_eur_1000l', '€ / 1 000 L', 0, 'kevin-paye')}${tuile('MCA prix de base constant', 'mca_prix_constant_eur_1000l', '€ / 1 000 L', 0, 'kevin-base')}</div>
+    ${dif === null ? '' : `<p class="mut kevin-dif">Écart dû au prix du lait (payé − base) : <b>${dif >= 0 ? '+' : '−'}${fr(Math.abs(dif))} €</b> / 1 000 L</p>`}`;
+  const autres = tuile('Coût alimentaire', 'cout_alim_eur_1000l', '€ / 1 000 L', 0, 'kevin-cout') + tuile('MCA par vache', 'mca_eur_vl_jour', '€ / VL / jour', 2) + tuile('Lait livré', 'lait_livre_l', 'litres', 0) + tuile('VL traites (moyenne)', 'nb_vl_moyen', 'vaches', 0);
+  const num = (v, d) => nombre(v) === null ? '—' : fr(v, d || 0);
+  const table = `<details class="kevin-details" open><summary>Mois par mois</summary><table class="kevin-table-mca"><thead><tr><th>Mois</th><th class="num">MCA prix payé</th><th class="num">MCA prix de base</th><th class="num">Écart</th><th class="num">Coût alim.</th></tr></thead><tbody>`
+    + L.slice().reverse().map(l => { const x = nombre(l.mca_reelle_eur_1000l), y = nombre(l.mca_prix_constant_eur_1000l); return `<tr><td>${esc(moisLong(l.mois))}</td><td class="num">${num(x)}</td><td class="num">${num(y)}</td><td class="num">${x !== null && y !== null ? (x - y >= 0 ? '+' : '−') + fr(Math.abs(x - y)) : '—'}</td><td class="num">${num(l.cout_alim_eur_1000l)}</td></tr>`; }).join('')
+    + '</tbody></table><p class="mut">€ / 1 000 L.</p></details>';
+  return `<div class="card"><h3>MCA – ${esc(nomSite)} – ${esc(moisLong(der.mois))}</h3>${puces}
+    ${cote}<div class="tiles kevin-tuiles">${autres}</div>
+    <h3 class="kevin-sous">12 derniers mois</h3>${courbe(L, o, true)}${table}</div>`;
 }
-function blocCoutLot(R, o) {
-  const {esc, fr} = o, C = R.cout_lot;
-  if (!C) return '';
-  if (C.absent || !C.lignes.length) return `<div class="card"><h3>Coût par lot</h3><p class="mut">${C.absent ? 'Onglet Cout_lot_jour absent.' : 'Pas encore de coût par lot.'}</p></div>`;
+/* v0.5 : stocks et commandes à passer (base de la ferme, quantités seulement, jamais de prix) */
+function blocStocks() { return window.ARVORIK.modules.stocks && typeof window.ARVORIK.modules.stocks.alertes === 'function' ? '<div class="card kevin-stocks" data-kevin-stocks><h3>Stocks et commandes à passer</h3><p class="mut">Lecture des stocks…</p></div>' : ''; }
+async function remplirStocks(el, ctx, o) {
+  const z = el.querySelector('[data-kevin-stocks]'); if (!z) return;
+  let L = [];
+  try { L = await window.ARVORIK.modules.stocks.alertes(ctx); } catch (e) { z.innerHTML = `<h3>Stocks et commandes à passer</h3><div class="alert w">${o.esc(e.message)}</div>`; return; }
+  if (!z.isConnected) return;
+  const cmd = L.filter(a => a.titre === 'Commande d\'aliment'), autres = L.filter(a => a.titre !== 'Commande d\'aliment');
+  const cls = n => ({rouge: 'b', orange: 'w', jaune: 'i'}[n] || 'i');
+  z.innerHTML = `<h3>Stocks et commandes à passer</h3>
+    ${cmd.length ? cmd.map(a => `<div class="alert ${cls(a.niveau)} kevin-bord-${o.esc(a.niveau)}">${o.esc(a.texte)}</div>`).join('') : '<div class="alert o">Rien à commander pour l\'instant.</div>'}
+    ${autres.length ? `<details class="kevin-details"><summary>Autres points stocks (${autres.length})</summary>${autres.map(a => `<div class="alert ${cls(a.niveau)}">${o.esc(a.titre)} : ${o.esc(a.texte)}</div>`).join('')}</details>` : ''}
+    <div class="btns"><button class="btn" data-kevin-aller="stocks">Ouvrir les stocks</button></div>`;
+  const b = z.querySelector('[data-kevin-aller]'); if (b && ctx && typeof ctx.aller === 'function') b.addEventListener('click', () => ctx.aller('stocks')); else if (b) b.remove();
+}
+/* v0.5 : site choisi : « Ferme » = tous les lots ; Plessala = lots du site Plessala ; Bréhand = les autres (Plémy, Maguelo compris) */
+function lotDuSite(l, site) { const p = /plessala/i.test(String(l.site || '') + ' ' + String(l.lot || '')); return !site || site === 'Ferme' ? true : /plessala/i.test(site) ? p : !p; }
+function blocCoutLot(R, o, site) {
+  const {esc, fr} = o, C0 = R.cout_lot;
+  if (!C0) return '';
+  if (C0.absent || !C0.lignes.length) return `<div class="card"><h3>Coût par lot</h3><p class="mut">${C0.absent ? 'Onglet Cout_lot_jour absent.' : 'Pas encore de coût par lot.'}</p></div>`;
+  const C = Object.assign({}, C0, {lignes: C0.lignes.filter(l => lotDuSite(l, site))});
+  if (!C.lignes.length) return `<div class="card"><h3>Coût par lot – ${esc(site)}</h3><p class="mut">Pas de lot pour ${esc(site)} dans la Partie Kevin.</p></div>`;
   const partiel = C.lignes.some(l => String(l.complet || '').toLowerCase() === 'non');
-  return `<div class="card"><h3>Coût par lot – ${esc(dateFr(C.date))}</h3>
+  return `<div class="card"><h3>Coût par lot – ${esc(dateFr(C.date))}${site && site !== 'Ferme' ? ' – ' + esc(site) : ''}</h3>
     ${C.du_jour ? '' : `<p class="mut">Pas encore de chiffre aujourd'hui : derniers connus.</p>`}
     <table><thead><tr><th>Lot</th><th class="num">€ HT / animal / j</th><th class="num">€ HT / lot / j</th></tr></thead><tbody>
     ${C.lignes.map(l => `<tr><td>${esc(l.lot)}<small class="kevin-site">${esc(l.site || '')}${nombre(l.animaux) !== null ? ' · ' + fr(l.animaux) + ' an.' : ''}${String(l.complet || '').toLowerCase() === 'non' ? ' · <b>coût partiel</b>' : ''}</small></td>
@@ -335,6 +373,7 @@ function monter(el, ctx, cfgEcran) {
       el.querySelector('[data-kevin="oublier"]').addEventListener('click', () => { jeton.oublier(); R = null; charger(); });
       el.querySelectorAll('[data-kevin-site]').forEach(b => b.addEventListener('click', () => { etat.site = b.dataset.kevinSite; dessiner(); }));
       if (R.mca && !R.mca.seulement_lait) brancherCourbe(el, R.mca.lignes.filter(l => l.site === etat.site).sort((a, b) => a.mois < b.mois ? -1 : 1).slice(-12), o);
+      remplirStocks(el, ctx, o);
     };
     dessiner();
   }
@@ -349,7 +388,7 @@ window.ARVORIK.modules.kevin = {
   icone: ICONE,
   groupe: 'kevin',
   roles: ['kevin'],
-  tuile() { return {titre: 'Partie Kevin', sous: 'MCA, coûts, alertes – lus en direct', etat: 'ok'}; },   // aucun chiffre sur l'accueil
+  tuile() { return {titre: 'Partie Kevin', sous: 'MCA, coût alimentaire, commandes – lus en direct', etat: 'ok'}; },   // aucun chiffre sur l'accueil
   rendre(el, ctx) {
     DEMO.regler('kevin');
     const reg = (k, d) => { try { return ctx && typeof ctx.reglage === 'function' ? ctx.reglage(k, d) : d; } catch (e) { return d; } };
@@ -358,7 +397,7 @@ window.ARVORIK.modules.kevin = {
       titre: 'Partie Kevin', cleDeLaBase: true, params: {alertes_jours: jours},
       corps: (R, etat, o) => { etat.siteDefaut = reg('kevin.mca_site', 'Ferme');   // K2
         const lien = R.liens && /^https:\/\//.test(R.liens.tableau || '') ? R.liens.tableau : '';
-        return blocMca(R, etat, o) + blocAlertes(R, o, jours) + blocCoutLot(R, o) + blocPropositions(R, o) + blocRations(R, o) + blocJournalKevin(R, o)
+        return blocSites(R, etat, o) + blocMca(R, etat, o) + blocStocks() + blocAlertes(R, o, jours) + blocCoutLot(R, o, etat.site) + blocPropositions(R, o) + blocRations(R, o) + blocJournalKevin(R, o)
           + `<div class="card"><h3>Tableau de bord privé</h3><p class="mut">Factures, prix, contrats : sur ton compte arvorik.bzh seulement.</p>
              ${lien ? `<a class="btn p kevin-lien" href="${o.esc(lien)}" target="_blank" rel="noopener noreferrer">Ouvrir le tableau de bord</a>` : '<p class="mut">Lien pas encore réglé (propriété PK_TABLEAU_URL de la Partie Kevin).</p>'}</div>`; }
     });
