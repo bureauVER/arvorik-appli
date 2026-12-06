@@ -234,10 +234,14 @@ t('Stocks.gs : silo couloir relevé, réglages réservés à Kevin', () => {
   assert.strictEqual(e3.silos.find(s => s.id === 'silo_prepa').delai_livraison_j, 3);
 });
 t('Stocks.gs v0.5 : effectifs lus dans le dernier export Horizon (CSV), prévision = ration validée × effectif', () => {
-  const csv = '\uFEFFDate,Bréhand – Vache en lait,Bréhand – Tarie,Bréhand – Génisse,Plessala – Vache en lait\n' + J(-2) + ',190,30,200,20\n' + J(-1) + ',200,30,200,24\n' + J(5) + ',1,1,1,1';
+  /* colonnes exactes de l'export (Troupeau – Catégorie, tiret demi-cadratin), Totaux et Source ; la dernière ligne = aujourd'hui */
+  const cats = ['Vache en lait', 'Tarie', 'Génisse', 'Veau', 'Mâle'], tete = ['Date'].concat(...['Bréhand', 'Plémy', 'Plessala', 'Total'].map(t => cats.map(c => t + ' – ' + c)), ['Source']);
+  const ligne = (d, vl) => [d, vl, 30, 200, 40, 5, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, vl + 24, 30, 200, 40, 5, 'Horizon (export test)'].join(',');
+  const csv = '\uFEFF' + tete.join(',') + '\n' + ligne(J(-2), 190) + '\n' + ligne(J(-1), 195) + '\n' + ligne(J(0), 200);
   extraFichiers.push({getName: () => J(-1) + ' – Effectifs par catégorie et troupeau, jour par jour (Horizon) – v1', getLastUpdated: () => new Date(), getMimeType: () => 'text/csv', getId: () => 'eff', getBlob: () => ({getDataAsString: () => csv})});
   const E1 = G('stocksEffectifsHorizon_()');
-  assert.strictEqual(E1.erreur, ''); assert.strictEqual(E1.date, J(-1), 'dernier jour connu (pas un jour futur)');
+  assert.strictEqual(E1.erreur, ''); assert.strictEqual(E1.date, J(0), 'dernière ligne = aujourd\'hui');
+  assert.strictEqual(E1.valeurs['Plessala – Vache en lait'], 24); assert(!('Source' in E1.valeurs), 'colonne Source ignorée');
   assert.strictEqual(E1.valeurs['Bréhand – Vache en lait'], 200);
   G(`mel_rationValidee_ = function () { return {date: '${J(0)}', source: 'ration validée (test)', lots: {VL_BREHAND: {animaux: 100, aliments: {A083: 100, A027: 500}}}}; }`);
   const e = G('mod_stocks_etat_(kev, {})');

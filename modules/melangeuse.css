@@ -81,3 +81,6 @@ textarea.mg-champ{font:400 16px Inter,system-ui,sans-serif;padding:10px 14px}
 .ra .ra-change td{background:#EAF2FB}.ra .ra-total td{font-weight:700}
 .ra .ra-ms{display:flex;gap:6px;align-items:center}
 .ra .ra-com{margin:8px 0}
+/* téléphone : les tableaux de l'écran Ration défilent dans leur carte, la page ne dépasse pas */
+.ra .ra-tab{display:block;max-width:100%;overflow-x:auto}
+@media (max-width:600px){.ra .ra-ms{flex-direction:column;align-items:stretch}.ra .ra-tab input.mg-champ{max-width:90px}}

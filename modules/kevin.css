@@ -50,3 +50,5 @@
 .kevin .kevin-stocks .alert{border-left:6px solid transparent}
 .kevin .kevin-stocks .kevin-bord-rouge{border-left-color:#C8102E}.kevin .kevin-stocks .kevin-bord-orange{border-left-color:#E07A00}
 .kevin .kevin-cote .tile small{display:block;font-size:12px;color:var(--mut)}
+.kevin .kevin-table-mca{display:block;max-width:100%;overflow-x:auto}
+@media (max-width:600px){.kevin .kevin-table-mca th,.kevin .kevin-table-mca td{padding:4px 3px;font-size:13px}.kevin .kevin-cote .tile b{font-size:24px}}
