@@ -1,28 +1,35 @@
-/* Arvorik v0.3 – socle. Suit les maquettes validées (Main.dc.html) :
-   fond #F4F6F3, cartes blanches, vert #1E6B45 pour l'action, orange #B45309 « à faire », rouge #B91C1C « alerte ».
-   Police Inter (ou système). Gros boutons (52 px au moins) : lisible avec des gants et au soleil.
-   Classes communes utilisables par les modules : .card .btn(.p .ok .bad .w) .alert(.o .w .b .i) .chips/.chip .kv .mut
-   .champ .tiles/.tile .badge table label. Les modules préfixent leurs propres classes par leur nom. */
+/* Arvorik v0.5 – socle, « Style A » (proche de Lely Horizon, pour que personne ne soit perdu) :
+   fond gris clair, cartes blanches, rouge #C8102E (marque, boutons principaux), barre rouge en bas avec un gros « + » rond
+   au centre (nouvelle saisie), menu à gauche (tiroir), micro (assistant) à droite. Ordinateur (≥ 1024 px) : menu fixe à gauche.
+   Couleurs des listes (bord gauche) : rouge = urgent, orange = en retard, jaune = à faire, vert = fait, bleu = en cours.
+   Gros boutons (44 px au moins, 52 px pour les actions) : lisible avec des gants et au soleil.
+   Classes communes utilisables par les modules : .card .btn(.p .ok .bad .w .petit) .alert(.o .w .b .i) .chips/.chip .kv .mut
+   .champ .tiles/.tile .badge table label ; v0.5 : .li(.li-rouge .li-orange .li-jaune .li-vert .li-bleu) .compteur .tableau
+   .grille. Les modules préfixent leurs propres classes par leur nom. */
 :root{color-scheme:light;
-  --bg:#F4F6F3;--card:#FFFFFF;--ink:#17211B;--mut:#4A5650;
-  --line:#D5DBD6;--soft:#EEF0EE;
-  --act:#1E6B45;--actbg:#E3F1E8;--actink:#154D32;
-  --warn:#B45309;--warnbg:#FFF1DE;--warnink:#8A3B07;
-  --bad:#B91C1C;--badbg:#FDE8E8;
-  --ok:#1E6B45;--okbg:#E3F1E8;
-  --info:#1D4E89;--infobg:#E6EEF9}
+  --bg:#EEF0F2;--card:#FFFFFF;--ink:#1D2125;--mut:#555E66;
+  --line:#D7DBDF;--soft:#F1F3F5;
+  --act:#C8102E;--actbg:#FBE8EB;--actink:#8E0B20;
+  --warn:#C2570C;--warnbg:#FFF0E2;--warnink:#8A3B07;
+  --bad:#C8102E;--badbg:#FDE8EB;
+  --ok:#2E7D32;--okbg:#E5F3E6;
+  --info:#1F6FB2;--infobg:#E5EFFA;
+  --jaune:#D9A400;--jaunebg:#FFF7D1;--jauneink:#5E4700;
+  --rouge:#C8102E;--orange:#E8710A;--vert:#2E7D32;--bleu:#1F6FB2}
 @supports (color:light-dark(#000,#fff)){:root{color-scheme:light dark;
-  --bg:light-dark(#F4F6F3,#121513);--card:light-dark(#FFFFFF,#1C201D);--ink:light-dark(#17211B,#ECEEE9);--mut:light-dark(#4A5650,#A3ABA5);
-  --line:light-dark(#D5DBD6,#2C322E);--soft:light-dark(#EEF0EE,#252A26);
-  --act:light-dark(#1E6B45,#6CC195);--actbg:light-dark(#E3F1E8,#173320);--actink:light-dark(#154D32,#A6DEC0);
-  --warn:light-dark(#B45309,#F59E4B);--warnbg:light-dark(#FFF1DE,#3A2513);--warnink:light-dark(#8A3B07,#F8C38A);
-  --bad:light-dark(#B91C1C,#F87171);--badbg:light-dark(#FDE8E8,#3B1717);
-  --ok:light-dark(#1E6B45,#6CC195);--okbg:light-dark(#E3F1E8,#173320);
-  --info:light-dark(#1D4E89,#8DB7EA);--infobg:light-dark(#E6EEF9,#16263B)}}
+  --bg:light-dark(#EEF0F2,#121416);--card:light-dark(#FFFFFF,#1E2124);--ink:light-dark(#1D2125,#ECEEF0);--mut:light-dark(#555E66,#A7AFB6);
+  --line:light-dark(#D7DBDF,#30353A);--soft:light-dark(#F1F3F5,#272B2F);
+  --act:light-dark(#C8102E,#FF5C70);--actbg:light-dark(#FBE8EB,#3A1A1F);--actink:light-dark(#8E0B20,#FFB3BD);
+  --warn:light-dark(#C2570C,#F59E4B);--warnbg:light-dark(#FFF0E2,#3A2513);--warnink:light-dark(#8A3B07,#F8C38A);
+  --bad:light-dark(#C8102E,#FF5C70);--badbg:light-dark(#FDE8EB,#3B1719);
+  --ok:light-dark(#2E7D32,#6CC195);--okbg:light-dark(#E5F3E6,#173320);
+  --info:light-dark(#1F6FB2,#8DB7EA);--infobg:light-dark(#E5EFFA,#16263B);
+  --jaune:light-dark(#D9A400,#F2C94C);--jaunebg:light-dark(#FFF7D1,#3A3214);--jauneink:light-dark(#5E4700,#F6DC8A);
+  --rouge:light-dark(#C8102E,#FF5C70);--orange:light-dark(#E8710A,#F59E4B);--vert:light-dark(#2E7D32,#6CC195);--bleu:light-dark(#1F6FB2,#8DB7EA)}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
-.app{max-width:560px;margin:0 auto;min-height:100vh;padding:0 0 calc(84px + env(safe-area-inset-bottom))}
+.app{max-width:560px;margin:0 auto;min-height:100vh;padding:0 0 calc(96px + env(safe-area-inset-bottom))}
 select,input,textarea,button{font:inherit;font-size:16px}
 
 /* haut de l'appli : en-tête, bandeau, onglets (collés en haut) */
@@ -218,3 +225,107 @@ button.tuile{appearance:none}
 .adm-hist .ty{display:inline-block;font-size:11px;font-weight:700;padding:1px 6px;border-radius:8px;background:var(--line);margin-left:4px}
 .adm-hist .ty.ecriture{background:#d9eee3;color:#1E6B45}.adm-hist .ty.connexion{background:#fdecd3;color:#B45309}
 .adm-pers .adm-ligne{flex-wrap:wrap}.adm-pers .adm-ligne .t{flex:1 1 100%}.adm-pers .adm-ligne select{flex:1}
+
+/* =====================================================================
+   v0.5 – Style A : en-tête, barre rouge du bas avec « + » rond, tiroir (menu à gauche), feuille « Nouvelle saisie »,
+   listes à bord coloré, compteur, tableaux ; ordinateur (≥ 1024 px) : menu fixe à gauche, tuiles, tableaux.
+   ===================================================================== */
+.haut{box-shadow:0 1px 0 var(--line)}
+header h1{color:var(--act)}
+.btn-haut{display:none;min-height:44px;padding:6px 14px;border-radius:999px;border:0;background:var(--act);color:#fff;font-weight:700;cursor:pointer;align-items:center;gap:6px}
+.btn-haut svg{width:20px;height:20px}
+.btn-haut.micro{background:var(--card);color:var(--act);border:2px solid var(--act)}
+
+/* barre du bas : Menu · Ma journée · ( + ) · Messages · Assistant */
+nav#barre{background:var(--act);border-top:0;box-shadow:0 -2px 10px rgba(0,0,0,.12)}
+nav#barre .in{grid-template-columns:1fr 1fr 88px 1fr 1fr;align-items:end}
+nav#barre button{color:rgba(255,255,255,.86);min-height:64px;position:relative}
+nav#barre button[aria-current=true]{color:#fff;font-weight:800}
+nav#barre button[aria-current=true]::after{content:"";position:absolute;left:28%;right:28%;bottom:6px;height:3px;border-radius:2px;background:#fff}
+nav#barre .rond{justify-self:center;width:72px;height:72px;min-height:72px;margin:-26px 0 6px;border-radius:50%;background:#fff;color:var(--act);
+  border:4px solid var(--act);box-shadow:0 4px 12px rgba(0,0,0,.25);display:flex;align-items:center;justify-content:center;padding:0}
+nav#barre .rond svg{width:38px;height:38px;margin:0}
+nav#barre .rond:active{transform:scale(.96)}
+nav#barre .pt{position:absolute;top:6px;left:calc(50% + 6px);min-width:18px;height:18px;line-height:18px;border-radius:9px;background:#fff;color:var(--act);font-size:11px;font-weight:800;padding:0 4px}
+nav#barre .pt.hide{display:none}
+nav#barre button:focus-visible{outline:3px solid #fff;outline-offset:-3px}
+
+/* tiroir (menu à gauche) */
+.voile{position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:20}
+.tiroir{position:fixed;top:0;bottom:0;left:0;width:min(86vw,320px);background:var(--card);z-index:21;transform:translateX(-102%);
+  transition:transform .2s ease-out;display:flex;flex-direction:column;box-shadow:2px 0 16px rgba(0,0,0,.2);visibility:hidden}
+.tiroir.ouvert{transform:none;visibility:visible}
+.tiroir-tete{background:var(--act);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px;display:flex;align-items:center;gap:10px}
+.tiroir-tete b{display:block;font-size:20px}.tiroir-tete small{opacity:.9}
+.tiroir-tete .t{flex:1}
+.tiroir-tete button{min-height:44px;min-width:44px;border-radius:999px;border:2px solid #fff;background:transparent;color:#fff;font-weight:800;cursor:pointer}
+#menuListe{overflow-y:auto;flex:1;padding:6px 0 calc(16px + env(safe-area-inset-bottom))}
+.mn-groupe{font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);padding:14px 16px 4px}
+.mn{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 16px;border:0;background:none;color:var(--ink);font:600 16px Inter,system-ui,sans-serif;text-align:left;cursor:pointer;border-left:4px solid transparent}
+.mn svg{width:22px;height:22px;flex:none;color:var(--mut)}
+.mn span{flex:1}
+.mn.sous{padding-left:28px;font-weight:500;min-height:44px}
+.mn[aria-current=true]{background:var(--actbg);border-left-color:var(--act);color:var(--actink);font-weight:800}
+.mn[aria-current=true] svg{color:var(--act)}
+.mn .pt{min-width:20px;height:20px;line-height:20px;border-radius:10px;background:var(--act);color:#fff;font-size:12px;font-weight:800;padding:0 6px;text-align:center}
+.mn:focus-visible{outline:3px solid var(--act);outline-offset:-3px}
+
+/* feuille « Nouvelle saisie » (bouton +) */
+.feuille{position:fixed;inset:0;z-index:22;background:rgba(0,0,0,.42);display:flex;align-items:flex-end;justify-content:center}
+.feuille.hide{display:none}
+.feuille-in{background:var(--bg);width:100%;max-width:560px;max-height:82vh;overflow-y:auto;border-radius:20px 20px 0 0;padding:14px 12px calc(16px + env(safe-area-inset-bottom))}
+.feuille-in h3{display:flex;align-items:center;gap:8px;margin:2px 4px 10px}
+.feuille-in .tuile{min-height:64px}
+.feuille-in .tuile .ic{background:var(--actbg);color:var(--act)}
+
+/* listes à bord coloré (rouge urgent, orange en retard, jaune à faire, vert fait, bleu en cours) */
+.li{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;min-height:56px}
+.li .t{flex:1}.li .t b{display:block;font-size:16px;line-height:1.25}.li .t small{display:block;color:var(--mut);font-size:13px;margin-top:2px}
+.li .btn{min-height:44px;padding:6px 12px;flex:none}
+.li-rouge{border-left-color:var(--rouge)}.li-orange{border-left-color:var(--orange)}.li-jaune{border-left-color:var(--jaune)}
+.li-vert{border-left-color:var(--vert)}.li-bleu{border-left-color:var(--bleu)}
+.li-vert .t b{color:var(--mut);text-decoration:line-through}
+.etiq{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 8px;margin:2px 4px 0 0;background:var(--soft);color:var(--ink)}
+.etiq.rouge{background:var(--rouge);color:#fff}.etiq.orange{background:var(--warnbg);color:var(--warnink)}.etiq.jaune{background:var(--jaunebg);color:var(--jauneink)}
+.etiq.vert{background:var(--okbg);color:var(--ok)}.etiq.bleu{background:var(--infobg);color:var(--info)}
+.compteur{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:12px}
+.compteur .n{font:800 30px/1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.compteur .n small{font-size:16px;color:var(--mut);font-weight:700}
+.compteur .barre{flex:1;height:12px;border-radius:6px;background:var(--soft);overflow:hidden}
+.compteur .barre i{display:block;height:100%;background:var(--vert);border-radius:6px}
+.tableau{overflow-x:auto}.tableau table{min-width:560px}
+.tableau th{font-size:13px;color:var(--mut);font-weight:700;white-space:nowrap}
+.grille{display:grid;gap:12px}
+
+/* tuiles de l'accueil : bord coloré comme les listes */
+.tuile{border-left:6px solid var(--line)}
+.tuile.a_faire{border:1px solid var(--line);border-left:6px solid var(--jaune)}.tuile.a_faire .ic{background:var(--jaunebg);color:var(--jauneink)}.tuile.a_faire .pil{background:var(--jaunebg);color:var(--jauneink)}
+.tuile.alerte{border:1px solid var(--line);border-left:6px solid var(--rouge)}
+.tuile.ok{border-left-color:var(--vert)}
+#tuilesTitre.hide{display:none}
+
+/* écran « semaine de test » et accueil */
+.bonjour h2{color:var(--ink)}
+
+/* ordinateur : piloter (menu fixe à gauche, tuiles, tableaux) */
+@media (min-width:1024px){
+  .app{max-width:none;margin:0;padding:0 0 24px 280px}
+  .tiroir{transform:none;visibility:visible;width:280px;box-shadow:none;border-right:1px solid var(--line);z-index:4}
+  .tiroir-tete button{display:none}
+  .voile{display:none}
+  nav#barre{display:none}
+  .btn-haut{display:inline-flex}
+  main{max-width:1240px;padding:16px 24px}
+  header{padding:12px 24px}
+  .subnav{padding:4px 24px 10px}
+  .tuiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+  .feuille{align-items:center}
+  .feuille-in{border-radius:20px;max-width:640px}
+  .feuille-in .tuiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grille.deux{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .grille.trois{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (prefers-reduced-motion:reduce){.tiroir{transition:none}}
+nav#barre.hide,.tiroir.hide{display:none}   /* écran de connexion, semaine de test : ni barre ni menu */
+.maj-serveur{border-left:6px solid var(--bleu)}.maj-serveur h3{color:var(--info)}.maj-serveur p{margin:6px 0}
+.adm-json{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:110px}

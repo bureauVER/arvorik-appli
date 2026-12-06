@@ -1,5 +1,5 @@
 /* =====================================================================
-   API Arvorik v0.4 (06/12/2026) : l'appli téléphone lit et écrit la base de la ferme.
+   API Arvorik v0.5 (06/12/2026) : l'appli téléphone lit et écrit la base de la ferme.
    À coller comme fichier « Api » dans le script de la BASE (copie de la mélangeuse), avec les fichiers
    des modules (apps-script/<Nom>.gs). Ne jamais l'installer dans la vraie mélangeuse.
    - Tout passe par POST (texte JSON) {cle, action, ...} ; GET ?action=jour&cle=... marche encore (v0.2).
@@ -13,9 +13,14 @@
      l'ancien lien personnel reste en secours tant que le réglage acces.ancien_lien = oui.
    - v0.4 : HISTORIQUE COMPLET : chaque appel (lecture comprise) = une ligne dans « Journal appli » (qui, appareil, heure,
      module, action, objet, lecture/écriture, photo). On n'efface jamais : seulement des ajouts, archivage par mois.
+   - v0.5 : SEMAINE DE TEST (réglage acces.semaine_test, défaut « Kevin ; Xavier ») ; RESPONSABLES (réglage equipe.responsables,
+     défaut « Xavier ») ; heures de travail par personne (journee.heures_travail) : les messages automatiques (messageApi_ avec
+     {heures: true}) restent invisibles hors des heures de la personne ; alertes (alerteApi_ : rouge = message, orange/jaune =
+     liste) ; file « À valider » générique (une écriture avec _a_valider = un résumé → Xavier valide dans l'écran Équipe).
+     Modules Journee.gs (Ma journée, résumé du matin 7 h 30, report du soir), Consignes.gs, Equipe.gs.
    - AUCUN PRIX dans cette base : les chiffres financiers vivent dans la Partie Kevin (compte arvorik.bzh).
    ===================================================================== */
-var API_VERSION = "0.4.0";
+var API_VERSION = "0.5.0";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";
@@ -40,7 +45,7 @@ var PERSONNES_ENTETES = ["Prénom", "Rôle", "Adresse mail", "Actif", "Remarque"
 var JOURNAL_ENTETES = ["Horodatage", "Prénom", "Action", "Détail", "Rôle", "Appareil", "Module", "Type", "Objet", "Photo"];
 var LEGACY_ECRITURES = ["pesee", "temps", "question6h", "validation", "refus", "tache"];
 var REQ_API = null;   // appel en cours : le journal de la requête (une seule ligne par appel, voir api_)
-var ROLES_API = ["salarie", "chauffeur", "kevin", "nutritionniste"];
+var ROLES_API = ["salarie", "chauffeur", "kevin", "nutritionniste", "responsable"];   // v0.5 : « responsable » = chef d'équipe (un salarié de plus)
 var ROLES_DEFAUT_API = ["salarie", "chauffeur", "kevin"];   // module sans mod_<nom>_roles_ : pas les nutritionnistes
 var SOCLE_ACTIONS = {};   // rempli plus bas
 var GLOBAL_API = this;
@@ -93,6 +98,8 @@ function api_(e, body) {
       u = utilisateurApi_(cleU);
       if (!u) { var ex = new Error(raisonRefusCleApi_(cleU)); ex.reconnecter = true; throw ex; }
       REQ_API.u = u;
+      u.responsable = estResponsableApi_(u);
+      if (!accesSemaineTestApi_(u.prenom, u.role)) { var exT = new Error(messageSemaineTestApi_()); exT.semaineTest = true; throw exT; }
       if (p._ecriture && p._id && dejaFaitApi_(p._id)) {
         out = { doublon: true };
         journalAppelApi_(u, a, p, "renvoi déjà reçu (pas refait)");
@@ -101,6 +108,12 @@ function api_(e, body) {
         if (typeof out === "string") throw new Error(out);   // verrou occupé : message de avecVerrou_
         if (out === null || out === undefined) out = {};
         if (Object.prototype.toString.call(out) === "[object Array]") out = { donnees: out };
+        /* v0.5 : file « À valider » générique : une écriture d'un module avec _a_valider (résumé) faite par un salarié
+           (pas Kevin ni un responsable) est ajoutée à la liste que Xavier valide dans l'écran Équipe */
+        if (p._ecriture && p._a_valider && !LEGACY_API[a] && !SOCLE_ACTIONS[a] && !u.responsable) {
+          try { out.aValider = aValiderApi_(u, { module: moduleDeApi_(a), action: a, resume: p._a_valider, lien: p._a_valider_lien, ref: out.id || p._id, objet: objetApi_(a, p) }); }
+          catch (xv) { if (REQ_API) REQ_API.details.push("à valider : " + texteCourtApi_(xv.message, 100)); }
+        }
         if (p._ecriture && p._id) marquerFaitApi_(p._id);
         journalAppelApi_(u, a, p, "");
       }
@@ -109,6 +122,7 @@ function api_(e, body) {
   } catch (err) {
     out = { ok: false, erreur: String((err && err.message) || err) };
     if (err && err.reconnecter) out.reconnecter = true;
+    if (err && err.semaineTest) out.semaineTest = true;
     if (!AUTH_ACTIONS[a]) { try { journalAppelApi_(u || { prenom: "?", role: "", appareil: cleU ? "clé refusée" : "sans clé" }, a, p, "REFUSÉ : " + out.erreur); } catch (x) {} }
     else if (REQ_API && !REQ_API.authNote) { try { var pa = personneParMailApi_(p.mail); journalAuthApi_(pa ? pa.prenom : "?", p.appareil, "refusé : " + out.erreur); } catch (x) {} }
   }
@@ -531,7 +545,7 @@ function droitModuleApi_(u, mod) {
   var f = GLOBAL_API["mod_" + mod + "_roles_"];
   var roles = (typeof f === "function") ? f() : ROLES_DEFAUT_API;
   if (roles.length === 1 && roles[0] === "kevin") return false;   // groupe « kevin »
-  return roles.indexOf(u.role) >= 0;
+  return roles.indexOf(u.role) >= 0 || (u.role === "responsable" && roles.indexOf("salarie") >= 0);
 }
 function ecrireDroitApi_(prenom, mod, voit) {
   var sh = ongletApi_(API_DROITS, ["Module"]);
@@ -587,20 +601,29 @@ function reglageEcrireApi_(cle, valeur) {
 function reglagesEnObjetApi_() { var o = {}; reglagesApi_().forEach(function (x) { o[x.cle] = x.valeur; }); return o; }
 
 /* ---------- messages : onglet « Messages » (Id | Horodatage | De | À | Texte | Lien | Lu par | Module) ---------- */
-var MESSAGES_ENTETES = ["Id", "Horodatage", "De", "À", "Texte", "Lien", "Lu par", "Module"];
+var MESSAGES_ENTETES = ["Id", "Horodatage", "De", "À", "Texte", "Lien", "Lu par", "Module", "Visible dès"];
+/* v0.5 : colonne 9 « Visible dès » : un message automatique envoyé hors des heures de travail de la personne n'apparaît
+   (et ne la prévient) qu'au début de ses heures. L'onglet d'une base v0.4 reçoit l'en-tête au premier message différé. */
+function ongletMessagesApi_() {
+  var sh = ongletApi_(API_MESSAGES, MESSAGES_ENTETES);
+  if (sh.getRange(1, 9).getValue() === "") sh.getRange(1, 9).setValue("Visible dès").setFontWeight("bold");
+  return sh;
+}
 function messagesPourApi_(u) {
   var sh = SpreadsheetApp.getActive().getSheetByName(API_MESSAGES);
   if (!sh || sh.getLastRow() < 2) return { liste: [], nonLus: 0 };
-  var n = Math.min(sh.getLastRow() - 1, 500), v = sh.getRange(sh.getLastRow() - n + 1, 1, n, 8).getValues(), liste = [];
+  var n = Math.min(sh.getLastRow() - 1, 500), v = sh.getRange(sh.getLastRow() - n + 1, 1, n, 9).getValues(), liste = [], maintenant = new Date();
   for (var i = v.length - 1; i >= 0 && liste.length < 40; i--) {
     var r = v[i], a = String(r[3]), de = String(r[2]);
-    if (!(de === u.prenom || a === u.prenom || a === "tous" || a === u.role || (a === "salarie" && u.role === "chauffeur"))) continue;
+    if (!(de === u.prenom || a === u.prenom || a === "tous" || a === u.role || (a === "salarie" && (u.role === "chauffeur" || u.role === "responsable")))) continue;
+    var vis = r[8] instanceof Date ? r[8] : (r[8] ? new Date(r[8]) : null);
+    if (vis && !isNaN(vis.getTime()) && vis > maintenant && de !== u.prenom) continue;   // v0.5 : hors des heures de travail de la personne
     var lus = String(r[6] || "").split(",").map(function (x) { return x.trim(); });
     liste.push({ id: String(r[0]), de: de, a: a, texte: String(r[4]), lien: String(r[5] || ""), quand: quandApi_(r[1]), lu: de === u.prenom || lus.indexOf(u.prenom) >= 0 });
   }
   return { liste: liste, nonLus: liste.filter(function (m) { return !m.lu; }).length };
 }
-function envoyerMessageApi_(u, p) {
+function envoyerMessageApi_(u, p, visibleDes) {
   var texte = texteCourtApi_(p.texte, 1000).trim();
   if (!texte) throw new Error("Message vide.");
   var a = String(p.a || "kevin").trim();
@@ -615,12 +638,25 @@ function envoyerMessageApi_(u, p) {
   if (u.role === "nutritionniste" && a !== "kevin") throw new Error("Les nutritionnistes écrivent à Kevin.");
   var id = String(p._id || Utilities.getUuid()).slice(0, 40), lien = String(p.lien || "");
   if (lien && !/^[a-z0-9_]+(\?[\w=&%.-]*)?$/.test(lien)) lien = "";
-  ongletApi_(API_MESSAGES, MESSAGES_ENTETES).appendRow([id, new Date(), u.prenom, a, texte, lien, "", texteCourtApi_(p.module, 40)]);
-  return { message: { id: id, de: u.prenom, a: a, texte: texte, lien: lien, quand: quandApi_(new Date()), lu: true } };
+  /* v0.5 : p.heures = true (messages automatiques, envoyés par un module) : invisible hors des heures de travail de la personne */
+  if (!(visibleDes instanceof Date) && p.heures === true) visibleDes = visibleDesPourApi_(a, new Date());
+  var ligne = [id, new Date(), u.prenom, a, texte, lien, "", texteCourtApi_(p.module, 40)];
+  if (visibleDes instanceof Date) { ligne.push(visibleDes); ongletMessagesApi_().appendRow(ligne); }
+  else ongletApi_(API_MESSAGES, MESSAGES_ENTETES).appendRow(ligne);
+  return { message: { id: id, de: u.prenom, a: a, texte: texte, lien: lien, quand: quandApi_(new Date()), lu: true }, visibleDes: visibleDes instanceof Date ? visibleDes : null };
 }
-/* Pour les fichiers des modules : message automatique (ex. au chauffeur). */
-function messageApi_(de, a, texte, lien, module) {
-  return envoyerMessageApi_({ prenom: de || "Appli", role: "kevin" }, { a: a, texte: texte, lien: lien || "", module: module || "" });
+/* Pour les fichiers des modules : message automatique (ex. au chauffeur).
+   v0.5 : opts.heures = true → si la personne (a = prénom ou « kevin ») est hors de ses heures de travail, le message reste
+   invisible jusqu'au début de ses heures (pas de notification la nuit). Renvoie {message, visibleDes}. */
+function messageApi_(de, a, texte, lien, module, opts) {
+  return envoyerMessageApi_({ prenom: de || "Appli", role: "kevin" }, { a: a, texte: texte, lien: lien || "", module: module || "", heures: !!(opts && opts.heures) });
+}
+/* destinataire (prénom, ou « kevin ») hors de ses heures de travail → date du début de ses heures ; sinon null (groupes : null) */
+function visibleDesPourApi_(a, d) {
+  var qui = String(a || "");
+  if (qui === "kevin") { var k = personnesApi_(false).filter(function (x) { return x.role === "kevin"; })[0]; qui = k ? k.prenom : ""; }
+  if (!qui || ["tous", "salarie", "chauffeur", "nutritionniste"].indexOf(qui) >= 0) return null;
+  return dansHeuresTravailApi_(qui, d) ? null : prochainDebutTravailApi_(qui, d);
 }
 function marquerLuApi_(u, p) {
   var sh = SpreadsheetApp.getActive().getSheetByName(API_MESSAGES);
@@ -789,6 +825,10 @@ AUTH_ACTIONS["auth.demander"] = function (p) {
     if (!pers || !pers.actif) {
       journalAuthApi_("?", p.appareil, "code demandé pour une adresse inconnue (" + masquerMailApi_(mail) + ")");
       throw new Error("Cette adresse n'est pas dans la liste de la ferme. Demande à Kevin de l'ajouter (Administration › Personnes).");
+    }
+    if (!accesSemaineTestApi_(pers.prenom, pers.role)) {
+      journalAuthApi_(pers.prenom, p.appareil, "code refusé : semaine de test");
+      throw new Error(messageSemaineTestApi_());
     }
     if (e.bloque) throw new Error("Trop de codes faux : attends " + minutesRestantApi_(e.bloque) + " min avant de redemander un code.");
     if (e.envois.length >= AUTH_ENVOIS_MAX) throw new Error("Code déjà envoyé " + AUTH_ENVOIS_MAX + " fois : regarde tes mails (et le dossier spam), ou attends 15 min.");
@@ -991,9 +1031,176 @@ function journalInstallerDeclencheur() {
   return "déclencheur posé : le 2 de chaque mois vers 3 h";
 }
 
+/* =====================================================================
+   v0.5 : SEMAINE DE TEST, RESPONSABLES, HEURES DE TRAVAIL, ALERTES, FILE « À VALIDER »
+   ===================================================================== */
+function listePrenomsApi_(v) {
+  return (Object.prototype.toString.call(v) === "[object Array]" ? v : String(v === null || v === undefined ? "" : v).split(/\s*[;,]\s*/))
+    .map(function (x) { return String(x).trim(); }).filter(String);
+}
+/* Semaine de test : réglage acces.semaine_test = prénoms qui peuvent ouvrir l'appli (défaut « Kevin ; Xavier ») ;
+   « non » ou « tous » = ouvert à tout le monde. Kevin passe toujours. Le téléphone d'une personne tenue à l'écart reste
+   reconnu (rien n'est effacé) : elle voit « Semaine de test » ; ses saisies hors réseau restent dans son téléphone. */
+var SEMAINE_TEST_DEFAUT = "Kevin ; Xavier";
+function semaineTestListeApi_() {
+  var v = String(reglageApi_("acces.semaine_test", SEMAINE_TEST_DEFAUT)).trim();
+  if (!v || /^(non|tous|aucun|aucune|off|false|0)$/i.test(v)) return null;
+  return listePrenomsApi_(v);
+}
+function accesSemaineTestApi_(prenom, role) {
+  if (role === "kevin") return true;
+  var l = semaineTestListeApi_();
+  if (!l) return true;
+  return l.some(function (x) { return clePersApi_(x) === clePersApi_(prenom); });
+}
+function messageSemaineTestApi_() {
+  var l = semaineTestListeApi_() || [];
+  return "Semaine de test : l'appli est ouverte à " + (l.join(" et ") || "Kevin") + " seulement. Kevin te dira quand elle s'ouvre pour toi.";
+}
+/* Responsables (chef d'équipe) : réglage equipe.responsables (défaut « Xavier »). Kevin a toujours les mêmes droits. */
+function responsablesApi_() {
+  return listePrenomsApi_(reglageApi_("equipe.responsables", "Xavier")).map(function (x) { var p = personneApi_(x); return p ? p.prenom : x; });
+}
+function estResponsableApi_(u) {
+  if (!u) return false;
+  if (u.role === "kevin" || u.role === "responsable") return true;
+  return responsablesApi_().some(function (x) { return clePersApi_(x) === clePersApi_(u.prenom); });
+}
+function responsableSeulApi_(u) { if (!estResponsableApi_(u)) throw new Error("Réservé à Kevin et au responsable d'équipe."); }
+
+/* Heures de travail par personne : réglage journee.heures_travail = JSON {"defaut": "05:30-20:00", "Xavier": "06:00-19:00"}.
+   Chacun peut changer les siennes (Ma journée › Mes heures). Hors de ces heures : pas de message automatique visible. */
+var HEURES_DEFAUT = "05:30-20:00";
+function heuresTravailTableApi_() {
+  var v = reglageApi_("journee.heures_travail", "");
+  if (v && typeof v === "object") return v;
+  try { var o = JSON.parse(String(v || "{}")); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; }
+}
+function lireHeuresApi_(t) {
+  var m = /^(\d{1,2})\s*[:h]\s*(\d{2})\s*-\s*(\d{1,2})\s*[:h]\s*(\d{2})$/i.exec(String(t || "").trim());
+  if (!m || +m[1] > 23 || +m[3] > 24 || +m[2] > 59 || +m[4] > 59) return null;
+  var p2 = function (n) { return (n < 10 ? "0" : "") + n; };
+  return { debut: +m[1] * 60 + +m[2], fin: +m[3] * 60 + +m[4], texte: p2(+m[1]) + ":" + m[2] + "-" + p2(+m[3]) + ":" + m[4] };
+}
+function heuresTravailApi_(prenom) {
+  var o = heuresTravailTableApi_(), v = "";
+  for (var k in o) if (k !== "defaut" && clePersApi_(k) === clePersApi_(prenom)) v = o[k];
+  return lireHeuresApi_(v) || lireHeuresApi_(o.defaut) || lireHeuresApi_(HEURES_DEFAUT);
+}
+function minutesDuJourApi_(d) { return Number(Utilities.formatDate(d, tzApi_(), "H")) * 60 + Number(Utilities.formatDate(d, tzApi_(), "m")); }
+function dansHeuresTravailApi_(prenom, d) {
+  var h = heuresTravailApi_(prenom), m = minutesDuJourApi_(d || new Date());
+  return h.debut <= h.fin ? (m >= h.debut && m < h.fin) : (m >= h.debut || m < h.fin);
+}
+/* début des prochaines heures de travail (aujourd'hui si on est avant, sinon demain) */
+function prochainDebutTravailApi_(prenom, d) {
+  d = d || new Date();
+  var h = heuresTravailApi_(prenom), m = minutesDuJourApi_(d);
+  var x = new Date(d.getTime() + (h.debut - m) * 60000 - d.getSeconds() * 1000 - d.getMilliseconds());
+  if (m >= h.debut) x = new Date(x.getTime() + 86400000);
+  return x;
+}
+
+/* Niveaux : rouge = urgent, orange = en retard, jaune = à faire, vert = fait, bleu = en cours */
+var NIVEAUX_API = { rouge: "rouge", b: "rouge", urgent: "rouge", alerte: "rouge", orange: "orange", w: "orange", retard: "orange", attention: "orange", jaune: "jaune", a_faire: "jaune",
+  bleu: "bleu", i: "bleu", info: "bleu", en_cours: "bleu", vert: "vert", o: "vert", ok: "vert", fait: "vert" };
+function niveauApi_(n) { return NIVEAUX_API[String(n || "").toLowerCase()] || "jaune"; }
+/* destinataires : un prénom, « responsables », « kevin », « tous », un rôle, ou une liste « a ; b » */
+function destinatairesApi_(pour) {
+  var out = [], ajouter = function (x) { if (x && !out.some(function (y) { return clePersApi_(y) === clePersApi_(x); })) out.push(x); };
+  var actives = personnesApi_(false);
+  listePrenomsApi_(pour || "responsables").forEach(function (q) {
+    if (q === "responsables") responsablesApi_().forEach(ajouter);
+    else if (q === "tous") actives.forEach(function (x) { if (x.role !== "nutritionniste") ajouter(x.prenom); });
+    else if (ROLES_API.indexOf(q) >= 0) actives.forEach(function (x) { if (x.role === q || (q === "salarie" && x.role === "responsable")) ajouter(x.prenom); });
+    else { var p = personneApi_(q); ajouter(p ? p.prenom : q); }
+  });
+  return out;
+}
+
+/* ALERTES stockées (onglet « Alertes ») : pour les fichiers des modules.
+   alerteApi_({niveau, pour, texte, lien, module, id}) : rouge → message à chaque destinataire (dans ses heures de travail) ;
+   orange / jaune → liste seulement (Ma journée, Équipe, résumé du matin). id = dédoublonnage (même id encore ouvert : rien). */
+var API_ALERTES = "Alertes";
+var ALERTES_ENTETES = ["Id", "Horodatage", "Niveau", "Pour", "Texte", "Lien", "Module", "Statut", "Vu par", "Vu le"];
+function alertesLignesApi_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_ALERTES);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var n = Math.min(sh.getLastRow() - 1, 1000), d0 = sh.getLastRow() - n + 1, v = sh.getRange(d0, 1, n, 10).getValues();
+  return v.map(function (r, i) { return { id: String(r[0]), quand: r[1], niveau: niveauApi_(r[2]), pour: String(r[3]), texte: String(r[4]), lien: String(r[5] || ""), module: String(r[6] || ""), statut: String(r[7] || ""), ligne: d0 + i }; });
+}
+function alerteApi_(o) {
+  o = o || {};
+  var texte = texteCourtApi_(o.texte, 500).trim();
+  if (!texte) throw new Error("Alerte sans texte.");
+  var niveau = niveauApi_(o.niveau), pour = String(o.pour || "responsables"), id = String(o.id || Utilities.getUuid()).slice(0, 80);
+  if (o.id && alertesLignesApi_().some(function (a) { return a.id === id && a.statut === "ouverte"; })) return { id: id, doublon: true };
+  var lien = String(o.lien || ""); if (lien && !/^[a-z0-9_]+(\?[\w=&%.-]*)?$/.test(lien)) lien = "";
+  ongletApi_(API_ALERTES, ALERTES_ENTETES).appendRow([id, new Date(), niveau, pour, texte, lien, texteCourtApi_(o.module, 40), "ouverte", "", ""]);
+  var messages = 0;
+  if (niveau === "rouge") destinatairesApi_(pour).forEach(function (q) { messageApi_("Appli", q, "URGENT : " + texte, lien, o.module || "", { heures: true }); messages++; });
+  return { id: id, messages: messages };
+}
+/* alertes ouvertes pour une personne (Kevin : toutes) */
+function alertesPourApi_(u) {
+  var L = alertesLignesApi_().filter(function (a) { return a.statut === "ouverte"; });
+  if (u.role === "kevin") return L;
+  return L.filter(function (a) { return destinatairesApi_(a.pour).some(function (q) { return clePersApi_(q) === clePersApi_(u.prenom); }); });
+}
+function alerteFermerApi_(u, id) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_ALERTES); if (!sh) return false;
+  var a = alertesLignesApi_().filter(function (x) { return x.id === String(id) && x.statut === "ouverte"; })[0];
+  if (!a) return false;
+  if (u && u.role !== "kevin" && !estResponsableApi_(u) && !destinatairesApi_(a.pour).some(function (q) { return clePersApi_(q) === clePersApi_(u.prenom); })) throw new Error("Cette alerte n'est pas pour toi.");
+  sh.getRange(a.ligne, 8, 1, 3).setValues([["vue", (u && u.prenom) || "Appli", new Date()]]);
+  return true;
+}
+
+/* FILE « À VALIDER » (onglet « À valider ») : saisies des salariés que Xavier (responsable) ou Kevin valide.
+   Un module y met une saisie en ajoutant _a_valider: "résumé" à son écriture (et _a_valider_lien: "module?cle=valeur"),
+   ou depuis son fichier .gs avec aValiderApi_(u, {module, resume, lien, ref}). À la décision, la base appelle
+   mod_<module>_valide_(u, {id, ref, module, action, resume, prenom}, "valide" | "refuse", remarque) si le module l'a. */
+var API_A_VALIDER = "À valider";
+var A_VALIDER_ENTETES = ["Id", "Horodatage", "Prénom", "Module", "Action", "Objet", "Résumé", "Lien", "Statut", "Décidé par", "Décidé le", "Remarque", "Réf"];
+function aValiderApi_(u, o) {
+  o = o || {};
+  var id = "v" + Utilities.getUuid().replace(/-/g, "").slice(0, 12), mod = String(o.module || "").replace(/[^a-z0-9_]/g, "").slice(0, 40);
+  var lien = String(o.lien || mod); if (!/^[a-z0-9_]+(\?[\w=&%.-]*)?$/.test(lien)) lien = mod;
+  var resume = typeof o.resume === "string" ? o.resume : (o.objet || "saisie");
+  ongletApi_(API_A_VALIDER, A_VALIDER_ENTETES).appendRow([id, new Date(), u.prenom, mod, texteCourtApi_(o.action, 60), texteCourtApi_(o.objet, 100), texteCourtApi_(resume, 300), lien, "à valider", "", "", "", texteCourtApi_(o.ref, 60)]);
+  return id;
+}
+function aValiderLignesApi_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_A_VALIDER);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var n = Math.min(sh.getLastRow() - 1, 1500), d0 = sh.getLastRow() - n + 1, v = sh.getRange(d0, 1, n, 13).getValues();
+  return v.map(function (r, i) { return { id: String(r[0]), quand: quandApi_(r[1]), prenom: String(r[2]), module: String(r[3]), action: String(r[4]), objet: String(r[5]), resume: String(r[6]), lien: String(r[7] || ""),
+    statut: String(r[8] || ""), decidePar: String(r[9] || ""), decideLe: quandApi_(r[10]), remarque: String(r[11] || ""), ref: String(r[12] || ""), ligne: d0 + i }; });
+}
+function aValiderCompteApi_() { return aValiderLignesApi_().filter(function (x) { return x.statut === "à valider"; }).length; }
+function aValiderListeApi_(tout) {
+  var L = aValiderLignesApi_().reverse();
+  var a = L.filter(function (x) { return x.statut === "à valider"; }), b = tout ? L.filter(function (x) { return x.statut !== "à valider"; }).slice(0, 40) : [];
+  return a.concat(b).map(function (x) { var y = {}; for (var k in x) if (k !== "ligne") y[k] = x[k]; return y; });
+}
+function aValiderDeciderApi_(u, id, decision, remarque) {
+  responsableSeulApi_(u);
+  if (["valide", "refuse"].indexOf(decision) < 0) throw new Error("Décision : valide ou refuse.");
+  var x = aValiderLignesApi_().filter(function (l) { return l.id === String(id); })[0];
+  if (!x) throw new Error("Saisie introuvable.");
+  if (x.statut !== "à valider") throw new Error("Déjà décidé par " + (x.decidePar || "quelqu'un") + ".");
+  if (decision === "refuse" && !String(remarque || "").trim()) throw new Error("Dis pourquoi (quelques mots) : la personne le lira.");
+  SpreadsheetApp.getActive().getSheetByName(API_A_VALIDER).getRange(x.ligne, 9, 1, 4).setValues([[decision === "valide" ? "validé" : "refusé", u.prenom, new Date(), texteCourtApi_(remarque, 300)]]);
+  var f = GLOBAL_API["mod_" + x.module + "_valide_"];
+  if (typeof f === "function") { try { f(u, { id: x.id, ref: x.ref, module: x.module, action: x.action, resume: x.resume, prenom: x.prenom }, decision, String(remarque || "")); } catch (e) { journalApi_(u, "validation", x.module + " : " + e.message); } }
+  if (decision === "refuse") messageApi_(u.prenom, x.prenom, "Ta saisie « " + texteCourtApi_(x.resume, 120) + " » n'est pas validée : " + texteCourtApi_(remarque, 300), x.lien, "equipe", { heures: true });
+  journalApi_(u, decision === "valide" ? "validé" : "refusé", x.prenom + " · " + x.module + " · " + texteCourtApi_(x.resume, 120));
+  return { id: x.id, statut: decision === "valide" ? "validé" : "refusé" };
+}
+
 /* ---------- actions du socle ---------- */
 SOCLE_ACTIONS["socle.demarrer"] = function (u, p) {
-  var out = { utilisateur: { prenom: u.prenom, role: u.role }, droits: droitsApi_()[u.prenom] || {}, reglages: reglagesEnObjetApi_(),
+  var out = { utilisateur: { prenom: u.prenom, role: u.role, responsable: estResponsableApi_(u) }, droits: droitsApi_()[u.prenom] || {}, reglages: reglagesEnObjetApi_(),
            personnes: personnesApi_(false).map(function (x) { return { prenom: x.prenom, role: x.role }; }), messages: messagesPourApi_(u),
            acces: { appareil: u.appareil || "", ancienLien: u.appareil === "ancien lien personnel" } };
   if (typeof mel_chauffeurInfo_ === "function") {   // rôles du jour lus dans le planning de Kevin (facultatif, en cache 10 min)
@@ -1006,7 +1213,7 @@ SOCLE_ACTIONS["socle.personnes_simple"] = function (u, p) { return { personnes: 
 SOCLE_ACTIONS["messages.envoyer"] = function (u, p) { return envoyerMessageApi_(u, p); };
 SOCLE_ACTIONS["messages.lu"] = function (u, p) { return verrouApi_(function () { return marquerLuApi_(u, p); }); };
 SOCLE_ACTIONS["messages.chauffeur"] = function (u, p) {
-  if (["kevin", "salarie", "chauffeur"].indexOf(u.role) < 0) throw new Error("Pas autorisé.");
+  if (["kevin", "salarie", "responsable", "chauffeur"].indexOf(u.role) < 0) throw new Error("Pas autorisé.");
   var pr = String(p.prenom || "").trim();
   if (pr && !personnesApi_(false).some(function (x) { return x.prenom === pr; })) throw new Error("Personne inconnue : " + pr);
   ecrireReglageApi_(u, "messages.chauffeur_du_jour", pr, "Chauffeur du jour (prénom) : reçoit les messages « au chauffeur »", "messages");
@@ -1078,6 +1285,13 @@ SOCLE_ACTIONS["socle.appareil_retirer"] = function (u, p) {
     return {};
   });
 };
+/* v0.5 : alerte ROUGE d'un module du téléphone (alertes(ctx)) qui n'a pas envoyé son message lui-même :
+   enregistrée une seule fois par id (quel que soit le téléphone), message aux responsables et à Kevin dans leurs heures. */
+SOCLE_ACTIONS["socle.alerte"] = function (u, p) {
+  var mod = String(p.module || "").replace(/[^a-z0-9_]/g, "");
+  if (!mod || !droitModuleApi_(u, mod)) throw new Error("Pas autorisé.");
+  return alerteApi_({ niveau: "rouge", pour: "responsables ; kevin", texte: texteCourtApi_(p.texte, 300), lien: p.lien, module: mod, id: "tel:" + texteCourtApi_(p.id, 70) });
+};
 /* ouverture d'un écran sans autre appel : « qui a regardé quoi » (la ligne du journal est écrite par api_) */
 SOCLE_ACTIONS["socle.vu"] = function (u, p) { return {}; };
 SOCLE_ACTIONS["socle.historique"] = function (u, p) { return historiqueApi_(u, p); };
@@ -1096,7 +1310,11 @@ SOCLE_ACTIONS["socle.reglage_ecrire"] = function (u, p) {
   kevinSeulApi_(u);
   var v = String(p.valeur === undefined ? "" : p.valeur);
   if (/€|\beur\b|prix|montant|co[uû]t/i.test(v)) throw new Error("Pas de prix dans les réglages de la ferme : c'est dans la Partie Kevin.");
-  verrouApi_(function () { ecrireReglageApi_(u, String(p.cle || ""), v, p.description, p.module); });
+  /* v0.5 : un réglage JSON (veaux.plan_lacte, veaux.consignes_excel, journee.postes…) n'est plus coupé à 1 000 caractères ;
+     il doit rester du JSON valable (sinon rien n'est changé) */
+  var json = /^\s*[\[{]/.test(v);
+  if (json) { try { JSON.parse(v); } catch (e) { throw new Error("JSON pas valable : rien n'est changé."); } }
+  verrouApi_(function () { ecrireReglageApi_(u, String(p.cle || ""), v, p.description, p.module, json ? 45000 : 1000); });
   journalApi_(u, "réglage", p.cle + " = " + v);
   return {};
 };

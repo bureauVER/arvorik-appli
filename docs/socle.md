@@ -1,13 +1,108 @@
-# Socle de l'appli Arvorik – v0.4
+# Socle de l'appli Arvorik – v0.5
 
-Le socle = `index.html`, `app.js`, `integres.js`, `style.css`, `sw.js`, `config.js`, `apps-script/Api.gs`.
+Le socle = `index.html`, `app.js`, `integres.js`, `style.css`, `sw.js`, `config.js`, `apps-script/Api.gs`
+(+ v0.5 : modules du socle `journee`, `consignes`, `equipe` et leurs fichiers `apps-script/Journee.gs`, `Consignes.gs`, `Equipe.gs`).
 Les modules ne touchent pas ces fichiers. Ils ajoutent `modules/<nom>.js` (+ `.css`), `apps-script/<Nom>.gs`, `docs/<nom>.md`.
 
 Règles qui ne changent pas : aucun prix côté ferme ; aucun mot de passe, clé ou lien personnel dans un fichier ;
 photos et images santé jamais sur GitHub (servies par l'API, Drive).
 
 
-## 0. Nouveau en v0.4 (décisions de Kevin du 06/12, 14 h)
+## 0. Nouveau en v0.5 (décisions de Kevin du 06/12, 19 h 30)
+
+### Style A (proche de Lely Horizon)
+- Fond gris clair, cartes blanches, rouge `#C8102E` (marque, boutons principaux `.btn.p`, onglet courant).
+- **Barre rouge du bas** (téléphone) : Menu · Ma journée · gros **« + »** rond au centre (nouvelle saisie) · Messages · Assistant (micro).
+- **Menu à gauche** (`#menu`, tiroir) : Ma journée, Consignes, Équipe, puis les écrans par groupe (Alimentation, Veaux, Santé,
+  Autres écrans, Partie Kevin), Messages, Administration, Cette appli. Les groupes gardent leurs petits onglets en haut.
+- **Ordinateur (≥ 1024 px)** : menu fixe à gauche, pas de barre du bas, « Nouvelle saisie » et « Assistant » en haut ; tuiles en grille.
+- **Listes à bord coloré** (classes communes) : `.li` + `.li-rouge` (urgent), `.li-orange` (en retard), `.li-jaune` (à faire),
+  `.li-vert` (fait), `.li-bleu` (en cours) ; étiquettes `.etiq(.rouge .orange .jaune .vert .bleu)` ; `.compteur` (faits / total) ;
+  `.tableau` (tableau qui défile sur téléphone) ; `.grille.deux|.trois` (colonnes sur ordinateur). Boutons ≥ 44 px (52 px pour agir).
+- Les écrans v0.2 restent accessibles par leur adresse (`#alim`, `#veaux`, `#sante`, `#plus`, `#m/<module>`).
+
+### « + » : nouvelle saisie (selon le rôle)
+- Le socle liste les saisies des modules **visibles** par la personne : propriété de module `saisies` = tableau ou fonction `(ctx) →`
+  `[{titre, sous, params, icone, roles}]` ; toucher une saisie = `ctx.aller(module, {...params, saisie: 1})`.
+- Module sans `saisies` : une entrée par défaut pour `refus`, `melangeuse`, `sante` (`{nouveau: 1}`), `veaux`, `stocks`, `gnr` (`{onglet: 'plein'}`),
+  `pharmacie`. `saisies: []` = aucune.
+
+### Micro → assistant
+- Le clic appelle **directement** `ARVORIK.assistant.ouvrir(ctx)` (sinon `ARVORIK.modules.assistant.ouvrir`) : geste de la personne,
+  sinon le navigateur refuse le micro. Pas d'assistant chargé : bandeau « Assistant pas encore installé. » (pas d'erreur).
+- Micro caché aux nutritionnistes et à ceux pour qui Kevin a décoché le module `assistant`.
+
+### « Ma journée » = l'accueil (module `journee`, `accueil: true`)
+- Tâches de la personne (`journee.jour`, Journee.gs) : **postes** du planning de Kevin (`roles_planning.json`, lu par Melangeuse.gs ;
+  changement de chauffeur fait dans l'appli pris en compte), **tâches de chaque poste** (réglage `journee.postes`), **tâches récurrentes**
+  (réglage `journee.recurrentes`, reprises des tâches v0.2), **reportées d'hier** (orange), **consignes reçues**. Compteur « faits / total ».
+- Un poste que personne ne tient aujourd'hui (ou planning illisible) : ses tâches deviennent des tâches « équipe » (tout le monde les voit,
+  n'importe qui les coche) : rien ne se perd.
+- Tâche `auto: true` (refus, mélangeuse) : cochée toute seule quand la tuile du module dit `ok`.
+- **Alertes** : alertes de la base (onglet Alertes + `mod_<module>_alertes_(u, {})` des fichiers .gs, tableau ou `{alertes: […]}`)
+  + **`alertes(ctx)` de chaque module visible** sur le téléphone (avec le ctx du module ; Promise, peut échouer : ignorée).
+  Forme acceptée : `{id, niveau | couleur, texte | titre, sous, lien, messageEnvoye}` ; niveaux `rouge|orange|jaune|bleu|vert`
+  (aussi `urgent`, `retard`, `attention`, `a_faire`, `en_cours`, `info`, `b|w|i|o`). Module sans `alertes()` : sa tuile « alerte » devient une ligne orange.
+  `lien` = `module?cle=valeur&cle2=…` : **tous** les paramètres arrivent dans `ctx.params`.
+- **Rouge = message, orange/jaune = liste seulement.** Une alerte rouge d'un module sans `messageEnvoye: true` part une fois à la base
+  (`socle.alerte`, dédoublonnée par id sur tous les téléphones) : message aux responsables et à Kevin dans leurs heures de travail.
+- **Mes heures de travail** (dans Ma journée, ou réglage JSON `journee.heures_travail`, défaut 05:30-20:00) : un message automatique
+  hors des heures d'une personne reste invisible jusqu'au début de ses heures (colonne « Visible dès » de l'onglet Messages).
+  Les messages envoyés par un module (`ctx.messages.envoyer`) sont automatiques (`heures: false` pour l'empêcher) ; ceux écrits dans
+  l'écran Messages partent tout de suite.
+- **Soir** (`journeeSoir`, vers 20 h 30) : chaque tâche pas faite → reportée au lendemain (orange « reportée d'hier ») ET message aux
+  responsables (Xavier) ; les consignes pas faites restent (orange) et sont signalées. Personnes hors semaine de test ignorées.
+- **Matin** (`journeeResumeMatin`, vers 7 h 30, pour le réglage `journee.resume_pour` = « Xavier ; Kevin ») : message dans l'appli
+  (rouge dedans, orange non) + **BROUILLON** de mail (`GmailApp.createDraft`), **jamais d'envoi**. Le brouillon est dans la boîte Gmail du
+  compte qui a posé les déclencheurs (celui qui lance `journeeInstallerDeclencheurs`), adressé à Xavier / Kevin (onglet Personnes).
+- `journeeInstallerDeclencheurs()` : **à lancer une fois par Kevin** depuis l'éditeur Apps Script (réglages `journee.heure_resume`, `journee.heure_soir`).
+- Pour Assistant.gs : `journee_tachesPour_(u, jour)` → `[{prenom, texte, fait, reportee, etat, module, poste}]`.
+
+### Consignes (module `consignes`, tout le monde)
+- Photo (facultative) + message **écrit ou dicté** (`ctx.dicter`, Web Speech API ; sans elle, on écrit) + personne + jour ; « urgent » = rouge + message.
+- Pour : un prénom, `tous`, `salarie` (salariés et chauffeurs), `chauffeur` (le chauffeur du jour). La consigne arrive dans Ma journée ce jour-là ;
+  pas faite → elle reste (orange) ; l'auteur suit « Données par moi » ; Xavier et Kevin voient « Toutes ».
+- Action `consignes.creer {pour | a, texte, jour, photo?, urgent?, source?}` (file hors réseau, anti-doublon) ; `consignes.liste`, `.fait`, `.annuler`, `.photo`.
+- Ouvrir pré-rempli : `ctx.aller('consignes', {nouveau: 1, pour, texte, jour})`.
+
+### Équipe (module `equipe`, Xavier et Kevin, pensé ordinateur)
+- Qui fait quoi aujourd'hui (planning), avancement de chacun, retards, tâches de l'équipe, alertes ; **À valider**.
+- Module visible pour Kevin et les **responsables** : propriété de module `responsables: true` (+ case cochée par Kevin pour quelqu'un d'autre).
+
+### Responsables (chef d'équipe)
+- Réglage `equipe.responsables` (défaut « Xavier ») et/ou rôle **`responsable`** dans Personnes (= un salarié pour les écrans).
+- `ctx.utilisateur.responsable` (vrai aussi pour Kevin) ; `ctx.utilisateur.role` peut valoir `responsable` ; `estResponsableApi_(u)`,
+  `responsableSeulApi_(u)`, `responsablesApi_()` côté .gs.
+
+### File « À valider » (générique)
+- Un module met une saisie à valider en ajoutant à son écriture `_a_valider: "résumé"` (et `_a_valider_lien: "module?cle=valeur"`) :
+  si l'auteur n'est ni Kevin ni un responsable, la base l'ajoute à l'onglet « À valider » (réponse : `aValider: id`).
+  Ou côté .gs : `aValiderApi_(u, {module, resume, lien, ref})`.
+- Xavier (ou Kevin) valide ou refuse (avec quelques mots → message à l'auteur) dans Équipe › À valider ; la base appelle
+  `mod_<module>_valide_(u, {id, ref, module, action, resume, prenom}, "valide" | "refuse", remarque)` si le module l'a.
+
+### Alertes côté .gs
+- `alerteApi_({niveau, pour, texte, lien, module, id})` : rouge → message à chaque destinataire (dans ses heures) ; orange/jaune → liste
+  (Ma journée, Équipe, résumé). `pour` : prénom, `responsables`, `kevin`, `tous`, un rôle, ou « a ; b ». Même id encore ouvert : rien.
+
+### Semaine de test
+- Réglage `acces.semaine_test` (défaut « Kevin ; Xavier ») : seules ces personnes ouvrent l'appli (Kevin toujours). « non » ou « tous » = ouvert.
+  Les autres : écran « Semaine de test » (téléphone gardé, pas de reconnexion), pas de code mail envoyé ; leurs saisies hors réseau restent
+  sur le téléphone. En démo, la règle ne joue que si le réglage est posé dans la démo.
+
+### Base pas encore à jour (appli v0.5, API v0.4)
+- Une action inconnue de la base (« Action inconnue ») n'est **pas une panne** : l'écran montre la carte
+  « Cette partie attend la mise à jour du serveur (v0.5). En attendant : … » (jamais « Cet écran a un problème », pas d'erreur console) ;
+  l'action n'est plus redemandée avant le prochain démarrage ; une saisie en file pour cette action reste sur le téléphone.
+- Pour les modules : `ctx.actionAbsente(e)`, `ctx.carteMajServeur(texteEnAttendant)`, `ctx.versionServeur()` ; propriété de module
+  `enAttendant: "…"` (texte de la carte si `rendre` échoue pour cette raison).
+- Ma journée en attente : tâches calculées sur le téléphone avec le planning déjà lu par la base v0.4 (`ctx.rolesDuJour()`), coches des
+  tâches v0.2 envoyées par l'action `tache`, les autres gardées sur le téléphone ; alertes des modules qui marchent.
+  Consignes en attente : envoyées en message. Équipe en attente : qui fait quoi.
+- **Attention aux noms d'actions** : `jour`, `pesee`, `temps`, `question6h`, `validation`, `refus`, `tache` sont des actions v0.2 (jamais préfixées) :
+  appeler `ctx.api('<module>.jour')` en entier.
+
+## 0 bis. v0.4 (décisions de Kevin du 06/12, 14 h)
 
 ### Connexion par code reçu par mail
 - Première ouverture : écran « Connexion ». La personne tape SON adresse mail → `auth.demander {mail, appareil}` → la base
@@ -60,7 +155,13 @@ ARVORIK.modules.gnr = {
   reglages: {tolerance: {defaut: 2, titre: 'Écart toléré (%)'}},   // facultatif : montrés à Kevin dans Administration
   tuile(ctx) { return {titre, sous, etat: 'a_faire' | 'ok' | 'alerte', badge}; },   // ou null ; peut être async
   rendre(el, ctx) { … },            // peut être async ; el = une <section> neuve à chaque ouverture
-  demo: {'<action>': (donnees, ctx) => reponse}   // mode démo ; clé « action » ou « gnr.action »
+  demo: {'<action>': (donnees, ctx) => reponse},  // mode démo ; clé « action » ou « gnr.action »
+  // v0.5 (facultatifs)
+  saisies: [{titre, sous, params}],   // ou (ctx) => […] : entrées du bouton « + »
+  alertes(ctx) { return [{id, niveau, texte, lien}]; },   // pour Ma journée (peut être async)
+  responsables: true,               // visible par Kevin et les responsables seulement (Équipe)
+  accueil: true,                    // affiché comme accueil (journee) : ni tuile ni entrée de menu
+  enAttendant: 'texte'              // carte « attend la mise à jour du serveur » si une action manque
 };
 ```
 
@@ -104,11 +205,20 @@ les mêmes rôles par défaut (sinon : salarie, chauffeur, kevin). Une case coch
 | `ctx.lireChiffre(photo)` | Promise `{texte, nombre, confiance}` (+ `erreur`) : Tesseract.js chargé à la demande depuis cdn.jsdelivr.net ; `nombre: null` si rien lu (le salarié tape le chiffre). Ne rejette jamais. |
 | `ctx.reglage(cle, defaut)` | valeur choisie par Kevin, sinon `defaut`. Converti selon le type du défaut (nombre, oui/non, liste « a ; b », objet JSON). Clé sans point → préfixée (`'tolerance'` → `'gnr.tolerance'`). |
 | `ctx.reglageEcrire(cle, valeur)` | Kevin seulement (sinon erreur). Même règle de préfixe. |
-| `ctx.messages.envoyer({a, texte, lien})` | `a` = prénom, `kevin`, `chauffeur` (le chauffeur du jour s'il est choisi), `salarie` (salariés et chauffeurs), `tous`. `lien` = `module` ou `module?cle=valeur`. Hors réseau : gardé. |
+| `ctx.messages.envoyer({a, texte, lien, heures})` | `a` = prénom, `kevin`, `chauffeur` (le chauffeur du jour s'il est choisi), `salarie` (salariés et chauffeurs), `tous`. `lien` = `module` ou `module?cle=valeur`. Hors réseau : gardé. |
 | `ctx.messages.nonLus()` | nombre de messages non lus |
 | `ctx.personnes()` | `[{prenom, role}]` des personnes actives (listes de chauffeurs, etc.) |
 | `ctx.enLigne()`, `ctx.enAttente()` | réseau ? nombre de saisies en attente |
 | `ctx.voit(nom)` | l'utilisateur voit-il ce module ? |
+| `ctx.utilisateur.responsable` | v0.5 : responsable d'équipe (réglage `equipe.responsables`, rôle `responsable`) ; vrai pour Kevin |
+| `ctx.alertesModules()` | v0.5 : Promise des alertes de tous les modules visibles (`alertes(ctx)`), niveaux normalisés, rouges d'abord |
+| `ctx.tuileModule(nom)` | v0.5 : Promise de la tuile d'un autre module visible (ou null) |
+| `ctx.saisies()` | v0.5 : Promise des saisies du bouton « + » pour la personne |
+| `ctx.niveau(n)` | v0.5 : `rouge|orange|jaune|bleu|vert` à partir de n'importe quel nom de niveau |
+| `ctx.dicteePossible()`, `ctx.dicter({surPartiel, arret, lang})` | v0.5 : dictée (Web Speech API) ; Promise du texte ; rejette si pas possible ou micro refusé |
+| `ctx.ordinateur()` | v0.5 : écran ≥ 1024 px |
+| `ctx.responsables()` | v0.5 : prénoms du réglage `equipe.responsables` |
+| `ctx.actionAbsente(e)`, `ctx.carteMajServeur(t)`, `ctx.versionServeur()` | v0.5 : base encore v0.4 (voir §0) |
 
 Évènements du document : `arvorik:tuile` `{module}` (émis par un module dont la `tuile()` synchrone a de nouvelles données : le socle redessine sa tuile), `arvorik:envoye` `{action, _id, reponse}` quand une saisie en attente est partie,
 `arvorik:refuse` `{action, _id, erreur}` quand l'API l'a refusée (le bandeau prévient aussi).
@@ -171,6 +281,8 @@ Une image rangée directement sous le nom demandé est toujours prise aussi. Cat
   - `photoApi_(u, {base64, type}, module, nom)` → id du fichier Drive (dossier du réglage `photos.dossier`, sous-dossier « module AAAA-MM ») ;
   - `messageApi_(de, a, texte, lien, module)` : message automatique (ex. au chauffeur) ;
   - `journalApi_(u, action, detail)` ; `verrouApi_(fn)` ; `kevinSeulApi_(u)`.
+  - v0.5 : `alerteApi_(o)`, `aValiderApi_(u, o)`, `estResponsableApi_(u)`, `responsableSeulApi_(u)`, `responsablesApi_()`,
+    `messageApi_(de, a, texte, lien, module, {heures: true})`, `dansHeuresTravailApi_(prenom, date)`, `accesSemaineTestApi_(prenom, role)`.
 - Rôle `nutritionniste` : chaque appel (sauf la relève des messages) est noté dans « Journal appli » (qui, quoi, heure à la seconde).
 
 ### Actions du socle
@@ -193,6 +305,10 @@ Une image rangée directement sous le nom demandé est toujours prise aussi. Cat
 | `socle.vu` | tous | v0.4 : écran ouvert (une ligne d'historique) |
 | `socle.photos` | Kevin | 200 dernières lignes de Photos |
 | `socle.journal` | Kevin | Journal appli (filtre `nutritionnistes`) |
+| `socle.alerte` | qui voit le module | v0.5 : alerte rouge d'un module du téléphone → onglet Alertes + message (une fois par id) |
+| `journee.jour`, `.fait`, `.heures`, `.alerte_vue` | salariés, responsables, chauffeurs, Kevin | v0.5 : Ma journée |
+| `consignes.creer`, `.liste`, `.fait`, `.annuler`, `.photo` | idem | v0.5 : consignes |
+| `equipe.jour`, `.a_valider`, `.valider` | Kevin, responsables | v0.5 : Équipe, file « À valider » |
 
 ## 5. Onglets créés dans la base de la ferme
 
@@ -204,6 +320,11 @@ Une image rangée directement sous le nom demandé est toujours prise aussi. Cat
 | Photos | Id · Horodatage · Prénom · Module · Étape · Référence · Fichier Drive · Raison sans photo · Exemple choisi · Chiffre lu · Chiffre retenu |
 | Images | Id · Catégorie · Titre · Fichier Drive (id ou lien Drive, ou lien https d'une image libre) · Source · Actif (`non…` = retirée) · Licence · Valeur · Légende · Type · bloque_accord_editeur (colonnes lues par leur nom ; remplies par `imagesImporter()` d'`apps-script/Images.gs`, voir `logiciel/outils/images_vers_drive.md`) |
 | Journal appli | Horodatage · Prénom · Action · Détail · Rôle (colonne Rôle ajoutée) |
+| Messages (v0.5) | + colonne 9 « Visible dès » (messages automatiques hors des heures de travail) |
+| Ma journée | Horodatage · Jour · Prénom (ou `poste:…`, `équipe`) · Tâche · Titre · Événement (`fait`, `annule`, `reportee`) · Par · Détail |
+| Consignes | Id · Horodatage · De · Pour · Jour · Texte · Photo · Urgent · Statut · Fait par · Fait le · Remarque |
+| Alertes | Id · Horodatage · Niveau · Pour · Texte · Lien · Module · Statut · Vu par · Vu le |
+| À valider | Id · Horodatage · Prénom · Module · Action · Objet · Résumé · Lien · Statut · Décidé par · Décidé le · Remarque · Réf |
 
 Les clés personnelles restent dans les propriétés du script (`API_CLES`), jamais dans un onglet.
 Images : préparer des JPEG d'environ 800 px (≤ 300 Ko, réglage `images.taille_max_ko`) ; au-delà, l'API envoie la miniature de Drive.
@@ -220,6 +341,13 @@ Sources : PLM et Bovin malade en usage interne avec la source citée ; images li
 | `images.taille_max_ko` | 300 | taille max envoyée telle quelle |
 | `images.bovin_malade_autorise` | non | images du livre « Le bovin malade » (`bloque_accord_editeur = oui`) servies seulement à « oui » (accord écrit de l'éditeur) |
 | `messages.chauffeur_du_jour` | vide (= tous les chauffeurs) | reçoit les messages « au chauffeur » |
+| `acces.semaine_test` | Kevin ; Xavier | v0.5 : qui ouvre l'appli pendant la semaine de test (« non » = tout le monde) |
+| `equipe.responsables` | Xavier | v0.5 : responsables d'équipe (Équipe, À valider, tâches reportées) |
+| `journee.postes`, `journee.recurrentes` | vide (= proposés) | v0.5 : tâches des postes du planning, tâches récurrentes (JSON) |
+| `journee.heures_travail` | vide (= 05:30-20:00) | v0.5 : heures de travail par personne (JSON) |
+| `journee.resume_pour`, `journee.heure_resume`, `journee.heure_soir` | Xavier ; Kevin · 07:30 · 20:30 | v0.5 : résumé du matin, report du soir |
+
+Réglage JSON (commence par `{` ou `[`) : plus coupé à 1 000 caractères (45 000), et refusé s'il n'est pas du JSON valable.
 
 Kevin les change dans Administration › Réglages (vide = défaut). Les réglages déclarés par les modules apparaissent aussi.
 
@@ -259,8 +387,16 @@ ou (pour `pesee`) quand le module `melangeuse` est installé.
 4. Tester : `node --check` ; `node tests/test_api_gs.js` ; `node tests/images_gs_test.js` ; `python3 tests/test_socle.py` ; `python3 tests/test_api_reelle.py` ;
    `python3 tests/parcours_demo.py <captures>` (parcours complet de l'appli intégrée, 390 × 844) ; `python3 tests/photo_socle_playwright.py <captures>`.
 5. Paquet de déploiement (ordre des fichiers .gs, propriétés de script, guide « mise en ligne ») : `logiciel/deploiement/` (hors dépôt).
+6. **v0.5** : ajouter `Journee.gs`, `Consignes.gs`, `Equipe.gs` (avec Api.gs v0.5 et Melangeuse.gs) ; manifeste : scope `https://mail.google.com/`
+   (GmailApp, brouillons seulement) ; Kevin lance une fois `journeeInstallerDeclencheurs()` (résumé 7 h 30, soir 20 h 30) et autorise Gmail.
+   L'appli v0.5 peut être publiée avant : voir « Base pas encore à jour ». Tests v0.5 : `node tests/journee_gs_test.js`,
+   `python3 tests/repli_v04_playwright.py` (faux serveur v0.4 : `node tests/faux_serveur_api.js v04`).
 
 ## 11. Ce qui reste
+
+- v0.5 : à valider par Kevin : tâches de chaque poste et heures « avant » (`journee.postes`, aucune heure limite par défaut), heures de travail par
+  défaut (05:30-20:00), heure du report du soir (20:30). Les brouillons du matin sont dans la boîte du compte qui pose les déclencheurs.
+  Pas de notification « push » (téléphone verrouillé) : l'appli prévient quand elle est ouverte (bandeau, badge).
 
 - Lecture des chiffres : Tesseract (anglais, chiffres seulement) lit mal les afficheurs 7 segments ; à essayer sur une vraie photo de pesée et de thermomètre.
   Pas testé ici avec la vraie bibliothèque (cdn.jsdelivr.net bloqué dans l'environnement de test : remplacé par un faux lecteur).

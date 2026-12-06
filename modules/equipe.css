@@ -1,0 +1,19 @@
+/* Arvorik v0.5 – Équipe (Xavier, Kevin) : tuiles et tableaux, pensé pour l'ordinateur. */
+.eq-sous{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 2px 8px}
+.eq-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.eq-tile{border-left:6px solid var(--line)}
+.eq-tile.eq-rouge{border-left-color:var(--rouge)}.eq-tile.eq-orange{border-left-color:var(--orange)}.eq-tile.eq-jaune{border-left-color:var(--jaune)}.eq-tile.eq-vert{border-left-color:var(--vert)}
+.eq-table td{vertical-align:top;padding:8px 6px}
+.eq-table td .etiq{margin-bottom:2px}
+.eq-hors td{color:var(--mut)}
+.eq-av{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.compteur-mini{display:inline-block;width:80px;height:10px;border-radius:5px;background:var(--soft);overflow:hidden}
+.compteur-mini i{display:block;height:100%;background:var(--vert)}
+.eq-act{white-space:nowrap}.eq-act .btn{margin:2px}
+.eq-act .btn.ok{background:var(--vert);border-color:var(--vert);color:#fff}
+.eq-refus{margin-top:12px;padding:12px;border-radius:12px;background:var(--badbg)}
+.eq-refus.hide{display:none}
+@media (min-width:1024px){
+  .eq-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .eq-grille{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

@@ -1,7 +1,9 @@
-"""Test headless du socle Arvorik v0.3 (mode démo).
+"""Test headless du socle Arvorik v0.5 (mode démo).
 Lance un petit serveur local, ouvre index.html en démo avec les modules d'exemple (tests/modules/),
-parcourt les 5 onglets, Plus, Messages, l'Administration (5 sous-onglets), Cette appli,
+parcourt les groupes (menu à gauche), Plus, Messages, l'Administration (5 sous-onglets), Cette appli,
 la file hors réseau, le composant photo, et vérifie qu'il n'y a AUCUNE erreur console.
+v0.5 : barre rouge du bas (Menu, Ma journée, « + », Messages, Assistant), menu (tiroir), feuille « Nouvelle saisie »,
+micro sans assistant, alertes des modules (ctx.alertesModules), ordinateur (≥ 1024 px : menu fixe), semaine de test.
 Usage : python3 tests/test_socle.py   (Playwright + Chromium ou Google Chrome)"""
 import http.server, os, socketserver, sys, threading, struct, zlib, base64, tempfile
 from playwright.sync_api import sync_playwright
@@ -76,21 +78,46 @@ def main():
         note(not any('Refus du matin' in t for t in tuiles), 'accueil : plus de tuile Refus v0.2 (remplacée par le module refus)')
         note(any('Santé' in t for t in tuiles), 'accueil : tuile Vaches à voir (écran intégré v0.2 gardé)')
         note(page.is_visible('#bKevin'), 'bouton Partie Kevin visible pour Kevin')
-        note(page.locator('#barre button').count() == 5, 'barre du bas : 5 boutons')
+        note(page.locator('#barre button').count() == 5 and page.locator('#barre #bPlus.rond').count() == 1, 'barre du bas : 5 boutons dont le « + » rond au centre')
+        fond = page.evaluate("getComputedStyle(document.querySelector('#barre')).backgroundColor")
+        note(fond == 'rgb(200, 16, 46)', f'Style A : barre du bas rouge #C8102E ({fond})')
+        petits = page.evaluate("[...document.querySelectorAll('#barre button, .btn, .chip, .tuile')].filter(b => b.offsetParent && b.getBoundingClientRect().height < 44).map(b => b.textContent.trim().slice(0, 20))")
+        note(not petits, f'boutons d\'au moins 44 px ({petits[:5]})')
+        # menu à gauche (tiroir)
+        note(not page.is_visible('#menu.ouvert'), 'menu fermé au départ (téléphone)')
+        page.click('#bMenu'); page.wait_for_timeout(300)
+        items = page.locator('#menuListe [data-mn]').evaluate_all('l => l.map(b => b.dataset.mn)')
+        note(page.is_visible('#menu.ouvert') and 'accueil' in items and 'm/exemple' in items and 'admin' in items and 'm/kevin_exemple' in items, f'menu ouvert : Ma journée, écrans, Administration ({len(items)} entrées)')
+        page.click('#menuListe [data-mn="m/exemple"]'); page.wait_for_timeout(400)
+        note(not page.is_visible('#menu.ouvert') and 'Exemple' in page.inner_text('#v-module'), 'menu : un écran choisi → menu refermé, écran ouvert')
+        page.click('#bMenu'); page.wait_for_timeout(200); page.click('#voile', position={'x': 370, 'y': 400}); page.wait_for_timeout(300)
+        note(not page.is_visible('#menu.ouvert'), 'menu : toucher à côté le referme')
         for v, attendu in [('alim', 'Tableau du jour'), ('veaux', 'Exemple'), ('sante', 'Vaches'), ('plus', 'Plus'), ('accueil', 'Bonjour')]:
-            page.click(f'#barre button[data-v={v}]')
+            page.evaluate(f"location.hash = '{v}'")
             page.wait_for_timeout(350)
-            note(attendu in page.inner_text('main'), f'onglet {v} : « {attendu} » affiché')
+            note(attendu in page.inner_text('main'), f'groupe {v} : « {attendu} » affiché')
+        note(page.get_attribute('#barre button[data-v=accueil]', 'aria-current') == 'true', 'barre du bas : « Ma journée » allumé sur l\'accueil')
+        # « + » : nouvelle saisie selon le rôle
+        page.click('#bPlus'); page.wait_for_timeout(400)
+        feuille = page.inner_text('#feuilleListe')
+        note(page.is_visible('#feuille') and 'Noter un veau (exemple)' in feuille, f'« + » : feuille des saisies ({feuille[:60]!r})')
+        page.click('#feuilleListe [data-saisie]'); page.wait_for_timeout(500)
+        note(page.is_hidden('#feuille') and 'Exemple' in page.inner_text('#v-module'), '« + » : la saisie choisie ouvre son écran')
+        # micro : assistant pas encore installé
+        page.click('#bMicro'); page.wait_for_timeout(300)
+        note('Assistant pas encore installé' in page.inner_text('#bandeau'), 'micro : « assistant pas encore installé » (module assistant absent)')
+        al = [a for a in page.evaluate("ARVORIK.socle.alertes()") if a['module'] == 'exemple']
+        note(len(al) == 2 and al[0]['niveau'] == 'rouge' and al[1]['niveau'] == 'jaune' and al[0]['module'] == 'exemple', f'alertes(ctx) des modules, niveaux normalisés ({[a["niveau"] for a in al]})')
         # sous-onglets Alimentation
-        page.click('#barre button[data-v=alim]'); page.wait_for_timeout(300)
+        page.evaluate("location.hash = 'alim'"); page.wait_for_timeout(300)
         sous = page.locator('#sousNav button').all_inner_texts()
         note(not ({'Pesée', '6 h', 'Valider'} & set(sous)) and 'Tableau du jour' in page.inner_text('main'), f'Alimentation : écrans v0.2 Refus/Pesée/6 h/Valider retirés, Tableau gardé ({sous})')
         # Plus, Partie Kevin, Administration
-        page.click('#barre button[data-v=plus]'); page.wait_for_timeout(300)
+        page.evaluate("location.hash = 'plus'"); page.wait_for_timeout(300)
         note(page.is_visible('#plusKevin') and 'Partie Kevin (exemple)' in page.inner_text('#plusKevin'), 'Plus : groupe Partie Kevin visible pour Kevin')
         page.click('#bKevin'); page.wait_for_timeout(300)
         note('Écran réservé à Kevin' in page.inner_text('#v-module'), 'Partie Kevin : module du groupe kevin ouvert')
-        page.click('#barre button[data-v=plus]'); page.wait_for_timeout(200)
+        page.evaluate("location.hash = 'plus'"); page.wait_for_timeout(200)
         page.click('[data-h2=admin]'); page.wait_for_timeout(400)
         note('Matteo' in page.inner_text('#adminCorps'), 'Administration › Personnes')
         for a in ['droits', 'reglages', 'photos', 'historique', 'personnes']:
@@ -111,9 +138,13 @@ def main():
         kb = page.locator('input[data-p="Vitalac"][data-m="kevin_exemple"]')
         note(kb.count() == 1 and not kb.is_checked(), 'Droits : Partie Kevin proposée pour le nutritionniste, décochée par défaut')
         kb.check(); page.wait_for_timeout(400)
+        # v0.5 : un écran d'un autre groupe que « kevin » (ex. ration, groupe alim) coché pour un nutritionniste
+        eb = page.locator('input[data-p="Vitalac"][data-m="exemple"]')
+        note(eb.count() == 1 and not eb.is_checked(), 'Droits : un écran hors Partie Kevin est proposé pour le nutritionniste, décoché par défaut')
+        eb.check(); page.wait_for_timeout(400)
         # réglages : modifier le seuil d'exemple
         page.click('#adminOnglets [data-a=reglages]'); page.wait_for_timeout(300)
-        note('exemple.seuil_temperature' in page.inner_text('#adminCorps') and 'photos.mode' in page.inner_text('#adminCorps'), 'Réglages : réglages déclarés listés')
+        note('exemple.seuil_temperature' in page.inner_text('#adminCorps') and 'photos.mode' in page.inner_text('#adminCorps') and 'acces.semaine_test' in page.inner_text('#adminCorps') and 'equipe.responsables' in page.inner_text('#adminCorps'), 'Réglages : réglages déclarés listés (dont semaine de test, responsables)')
         page.fill('[data-cle="exemple.seuil_temperature"] input', '39'); page.click('[data-cle="exemple.seuil_temperature"] button'); page.wait_for_timeout(300)
         r = page.evaluate("ARVORIK.socle.reglage('exemple.seuil_temperature', 39.5)")
         note(r == 39, f'Réglage modifié par Kevin lu par ctx.reglage : {r}')
@@ -126,7 +157,7 @@ def main():
         page.select_option('#msgA', 'Matteo'); page.fill('#msgTexte', 'Charge la mélangeuse à 10 h.'); page.click('#bMsgEnvoyer'); page.wait_for_timeout(300)
         note('Message envoyé' in page.inner_text('#msgInfo'), 'Messages : envoi à Matteo')
         # Cette appli
-        page.click('#barre button[data-v=plus]'); page.wait_for_timeout(200); page.click('[data-h2=appli]'); page.wait_for_timeout(300)
+        page.evaluate("location.hash = 'plus'"); page.wait_for_timeout(200); page.click('[data-h2=appli]'); page.wait_for_timeout(300)
         note('intégré' in page.inner_text('#infoModules') and 'chargé' in page.inner_text('#infoModules'), 'Cette appli : statut des modules')
         # file hors réseau
         ctx.set_offline(True); page.wait_for_timeout(200)
@@ -172,7 +203,11 @@ def main():
         # ---- Matteo (chauffeur) ----
         ouvrir('Matteo')
         note(not page.is_visible('#bKevin'), 'Matteo : pas de bouton Partie Kevin')
-        page.click('#barre button[data-v=plus]'); page.wait_for_timeout(300)
+        page.click('#bMenu'); page.wait_for_timeout(300)
+        items = page.locator('#menuListe [data-mn]').evaluate_all('l => l.map(b => b.dataset.mn)')
+        note('admin' not in items and 'm/kevin_exemple' not in items, 'Matteo : ni Administration ni Partie Kevin dans le menu')
+        page.click('#menuFermer'); page.wait_for_timeout(200)
+        page.evaluate("location.hash = 'plus'"); page.wait_for_timeout(300)
         note(not page.is_visible('#plusKevin') and 'Administration' not in page.inner_text('#plusAppli'), 'Matteo : ni Partie Kevin ni Administration')
         page.goto(page.url.split('#')[0] + '#m/kevin_exemple'); page.wait_for_timeout(400)
         note('Écran réservé' not in page.inner_text('main'), 'Matteo : lien direct vers un module kevin refusé')
@@ -182,15 +217,37 @@ def main():
         ouvrir('Vitalac')
         tu = page.locator('#tuilesAccueil .tuile').all_inner_texts()
         note(any('Stocks (exemple)' in t for t in tu) and not any('Refus' in t for t in tu), f'Nutritionniste : voit seulement ce qui lui est ouvert ({tu})')
-        page.click('#barre button[data-v=plus]'); page.wait_for_timeout(300)
+        page.evaluate("location.hash = 'plus'"); page.wait_for_timeout(300)
         note(page.is_visible('#plusKevin') and 'Partie Kevin (exemple)' in page.inner_text('#plusKevin'), 'Nutritionniste : la Partie Kevin cochée par Kevin apparaît')
+        note(not page.is_visible('#bMicro'), 'Nutritionniste : pas de micro (assistant)')
+        page.evaluate("location.hash = 'm/exemple'"); page.wait_for_timeout(500)
+        note('Exemple' in page.inner_text('#v-module') and 'pas accès' not in page.inner_text('body'), 'Nutritionniste : l\'écran coché par Kevin (hors Partie Kevin) s\'ouvre')
         for v in ['alim', 'veaux', 'sante', 'plus', 'accueil']:
-            page.click(f'#barre button[data-v={v}]'); page.wait_for_timeout(250)
+            page.evaluate(f"location.hash = '{v}'"); page.wait_for_timeout(250)
+        # ---- ordinateur (≥ 1024 px) : menu fixe à gauche, pas de barre du bas, « + » et micro en haut ----
+        page.set_viewport_size({'width': 1280, 'height': 860})
+        ouvrir('Kevin'); page.wait_for_timeout(300)
+        boite = page.locator('#menu').bounding_box()
+        note(page.is_visible('#menuListe') and boite and boite['x'] == 0 and page.is_hidden('#barre') and page.is_visible('#bSaisieHaut') and page.is_visible('#bMicroHaut'), 'ordinateur : menu fixe à gauche, « Nouvelle saisie » et micro en haut, pas de barre du bas')
+        page.click('#bSaisieHaut'); page.wait_for_timeout(300)
+        note(page.is_visible('#feuille'), 'ordinateur : « Nouvelle saisie » ouvre la liste des saisies')
+        page.keyboard.press('Escape'); page.wait_for_timeout(200)
+        note(page.is_hidden('#feuille'), 'Échap referme la liste des saisies')
+        page.set_viewport_size({'width': 390, 'height': 844})
+        # ---- semaine de test (démo : réglage posé par Kevin) ----
+        page.evaluate("ARVORIK.socle.api('socle.reglage_ecrire', {cle: 'acces.semaine_test', valeur: 'Kevin ; Xavier', _ecriture: true})"); page.wait_for_timeout(300)
+        page.goto(f'{base}index.html?demo=Matteo&modules={MODS}&dossier=tests/modules/#accueil')
+        try: page.wait_for_selector('#v-vide:not(.hide)', timeout=10000)
+        except Exception: pass
+        note(page.is_visible('#v-vide') and 'Semaine de test' in page.inner_text('#v-vide') and 'Kevin et Xavier' in page.inner_text('#v-vide') and page.is_hidden('#barre'), 'semaine de test : Matteo voit « Semaine de test » (Kevin et Xavier seulement) ')
+        ouvrir('Xavier')
+        note('Bonjour Xavier' in page.inner_text('#bonjour'), 'semaine de test : Xavier ouvre l\'appli')
+        page.evaluate("ARVORIK.socle.demoEtat.reglages['acces.semaine_test'] = ''; sessionStorage.setItem('arvorik_demo', JSON.stringify(ARVORIK.socle.demoEtat))")
         # ---- service worker : cache sans données ----
         page.goto(f'{base}index.html?demo=Kevin&modules='); page.wait_for_timeout(1500)
         cles = page.evaluate("caches.keys()")
-        note(cles == ['arvorik-v0.4.0'], f'Service worker : cache {cles}')
-        urls = page.evaluate("caches.open('arvorik-v0.4.0').then(c => c.keys()).then(k => k.map(r => r.url))")
+        note(cles == ['arvorik-v0.5.0'], f'Service worker : cache {cles}')
+        urls = page.evaluate("caches.open('arvorik-v0.5.0').then(c => c.keys()).then(k => k.map(r => r.url))")
         note(all('?' not in u and not u.endswith('.json') for u in urls) and any(u.endswith('app.js') for u in urls), f'Service worker : {len(urls)} fichiers, aucun avec paramètre ni JSON')
         nav.close()
     srv.shutdown()

@@ -69,6 +69,7 @@ ok(!v.manquent.length && v.attente.length === 1, 'export pas à jour : on attend
 
 /* ---------- 4. bout à bout par l'API (faux Google) ---------- */
 g.personnes([{prenom: 'Kevin', role: 'kevin'}, {prenom: 'Xavier', role: 'salarie'}, {prenom: 'Matteo', role: 'salarie'}, {prenom: 'Elise', role: 'salarie'}]);
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces")');   // socle v0.5 : semaine de test coupée ici (testée dans journee_gs_test.js)
 g.props.API_CLES = JSON.stringify({K: {prenom: 'Kevin', role: 'kevin'}, X: {prenom: 'Xavier', role: 'salarie'}, M: {prenom: 'Matteo', role: 'salarie'}, E: {prenom: 'Elise', role: 'salarie'}});
 const fichiersHz = [];
 const dossierHz = {nom: 'Horizon – Traitements saisis', getId: () => 'D_HZ', getFiles: () => { const l = fichiersHz.slice(); return {hasNext: () => l.length > 0, next: () => l.shift()}; }};

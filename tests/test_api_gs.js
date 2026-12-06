@@ -72,12 +72,14 @@ function mod_exemple_lire_(u, p) { return [1, 2, 3]; }
 let nOk = 0, nKo = 0;
 const ok = (c, m) => { if (c) nOk++; else nKo++; console.log((c ? 'OK   ' : 'ECHEC ') + m); };
 const appel = (cle, action, d = {}) => JSON.parse(G.doPost({postData: {contents: JSON.stringify({...d, _cle: cle, action, ...('cle' in d ? {} : {cle})})}}).s);
-props.API_CLES = JSON.stringify({KEV: {prenom: 'Kevin', role: 'admin', actif: true}, MAT: {prenom: 'Matteo', role: 'chauffeur', actif: true}, ALE: {prenom: 'Alexis', role: 'salarie', actif: true}, NUT: {prenom: 'Vitalac', role: 'nutritionniste', actif: true}});
+props.API_CLES = JSON.stringify({KEV: {prenom: 'Kevin', role: 'admin', actif: true}, MAT: {prenom: 'Matteo', role: 'chauffeur', actif: true}, ALE: {prenom: 'Alexis', role: 'salarie', actif: true}, NUT: {prenom: 'Vitalac', role: 'nutritionniste', actif: true}})
+/* v0.5 : la semaine de test (acces.semaine_test, défaut Kevin ; Xavier) est testée dans journee_gs_test.js ; ici, appli ouverte à tous (comme en v0.4) */
+vm.runInContext('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces")', G);;
 
 let r = appel('X', 'socle.demarrer');
 ok(!r.ok && /Lien personnel/.test(r.erreur), 'clé inconnue refusée');
 r = appel('KEV', 'socle.demarrer');
-ok(r.ok && r.utilisateur.role === 'kevin' && r.personnes.length === 4 && r.version === '0.4.0', 'socle.demarrer (ancien rôle admin → kevin)');
+ok(r.ok && r.utilisateur.role === 'kevin' && r.personnes.length === 4 && r.version === '0.5.0', 'socle.demarrer (ancien rôle admin → kevin)');
 r = appel('KEV', 'inconnu.truc');
 ok(!r.ok && /Action inconnue/.test(r.erreur), 'action de module inconnue');
 r = appel('MAT', 'socle.personnes');

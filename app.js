@@ -1,10 +1,13 @@
-/* Appli Arvorik v0.4 – SOCLE.
+/* Appli Arvorik v0.5 – SOCLE.
    Charge les modules (config.js › modules), donne à chacun un « ctx » (contrat : docs/socle.md),
    gère les comptes et les rôles, les droits cochés par Kevin, les réglages, les messages,
    la file d'attente hors réseau (IndexedDB), les photos (ctx.photo, ctx.photoEtape), les images de comparaison,
    la lecture des chiffres (Tesseract.js chargé à la demande) et le mode démo.
    v0.4 : connexion par code reçu par mail (jeton d'appareil gardé sur ce téléphone, révocable par Kevin ; l'ancien lien
    personnel reste en secours), historique complet côté base (chaque écran ouvert est signalé : « qui a regardé quoi »).
+   v0.5 : « Style A » (barre rouge en bas : Menu · Ma journée · gros « + » rond (nouvelle saisie) · Messages · Assistant (micro) ;
+   tiroir à gauche, fixe sur ordinateur) ; accueil = « Ma journée » (module journee) ; ctx.alertesModules() (alertes(ctx) des modules),
+   ctx.dicter() (dictée, Web Speech API), ctx.utilisateur.responsable (réglage equipe.responsables) ; semaine de test (acces.semaine_test).
    Règle : aucun prix ici. Les chiffres de la Partie Kevin ne sont jamais gardés (ni localStorage, ni IndexedDB, ni cache). */
 (() => {
 'use strict';
@@ -23,9 +26,23 @@ const aujourdhui = () => { const d = new Date(); return d.getFullYear() + '-' + 
 const uid = () => (self.crypto && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
 const attendre = ms => new Promise(r => setTimeout(r, ms));
 const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} }};
-const ROLES = {salarie: 'Salarié', chauffeur: 'Chauffeur', kevin: 'Kevin (administrateur)', nutritionniste: 'Nutritionniste'};
+const ROLES = {salarie: 'Salarié', responsable: 'Responsable d\'équipe', chauffeur: 'Chauffeur', kevin: 'Kevin (administrateur)', nutritionniste: 'Nutritionniste'};
 const ROLES_DEFAUT = ['salarie', 'chauffeur', 'kevin'];   // un module sans « roles » : tout le monde sauf les nutritionnistes
-const GROUPES = {alim: 'Alimentation', veaux: 'Veaux', sante: 'Santé', plus: 'Plus', kevin: 'Partie Kevin'};
+const GROUPES = {alim: 'Alimentation', veaux: 'Veaux', sante: 'Santé', plus: 'Plus', kevin: 'Partie Kevin', journee: 'Ma journée'};
+/* v0.5 : niveaux des listes à bord coloré (rouge urgent, orange en retard, jaune à faire, vert fait, bleu en cours) */
+const NIVEAUX = {rouge: 'rouge', b: 'rouge', urgent: 'rouge', alerte: 'rouge', red: 'rouge', orange: 'orange', w: 'orange', retard: 'orange', en_retard: 'orange', attention: 'orange',
+  jaune: 'jaune', a_faire: 'jaune', bleu: 'bleu', i: 'bleu', info: 'bleu', en_cours: 'bleu', vert: 'vert', o: 'vert', ok: 'vert', fait: 'vert'};
+const niveauNorm = n => NIVEAUX[String(n || '').toLowerCase()] || 'jaune';
+/* v0.5 : saisies proposées par le bouton « + » pour les modules qui ne déclarent pas « saisies » */
+const SAISIES_DEFAUT = {
+  refus: [{titre: 'Refus du matin', sous: 'tous les lots, avant la mélangeuse'}],
+  melangeuse: [{titre: 'Mélangeuse', sous: 'chargements et pesées du jour'}],
+  sante: [{titre: 'Vache ou veau malade', sous: 'Qu\'est-ce qui ne va pas ?', params: {nouveau: 1}}],
+  veaux: [{titre: 'Veaux', sous: 'buvées, colostrum, veau malade'}],
+  stocks: [{titre: 'Stocks', sous: 'photo de jauge, livraison'}],
+  gnr: [{titre: 'Plein de GNR', sous: 'carnet des pleins', params: {onglet: 'plein'}}],
+  pharmacie: [{titre: 'Pharmacie', sous: 'stock des médicaments'}]
+};
 const LEGACY = ['jour', 'pesee', 'temps', 'question6h', 'validation', 'refus', 'tache'];   // actions v0.2, sans préfixe
 const SOCLE_PREFIXES = ['socle', 'messages', 'photos', 'images', 'auth'];
 const ICONES = {
@@ -33,7 +50,8 @@ const ICONES = {
   admin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
   appli: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>',
   module: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>',
-  photo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M8 6l2-3h4l2 3"/></svg>'
+  photo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M8 6l2-3h4l2 3"/></svg>',
+  journee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 2v4M16 2v4M8 12l2.5 2.5L16 9"/></svg>'
 };
 
 /* ---------- mode démo, clé personnelle ---------- */
@@ -47,7 +65,7 @@ const MODE_CONNEXION = DEMO ? 'démo' : store.get('arvorik_jeton') ? 'code mail'
 const BASE_APPLI = location.origin + location.pathname.replace(/index\.html$/, '');
 
 /* ---------- état ---------- */
-let U = {prenom: '', role: ''};          // utilisateur
+let U = {prenom: '', role: '', responsable: false};   // utilisateur (responsable : réglage equipe.responsables, v0.5)
 let DROITS = {};                          // {module: true|false} cochés par Kevin pour cet utilisateur
 let REGLAGES = {};                        // {cle: valeur (texte)}
 let PERSONNES = [];                       // [{prenom, role}]
@@ -66,6 +84,15 @@ const DERNIER = {};                       // dernier module ouvert par groupe
 class ErreurReseau extends Error {}
 class ErreurApi extends Error { constructor(m, r) { super(m); this.reponse = r; } }
 const occupee = e => /op[ée]ration est en cours|en cours, r[ée]essa/i.test(String(e && e.message));
+/* v0.5 : l'appli peut être en ligne AVANT que Kevin recopie les nouveaux fichiers .gs (API encore v0.4).
+   Une action que la base ne connaît pas (« Action inconnue ») n'est pas une panne : l'écran montre une carte
+   « Cette partie attend la mise à jour du serveur (v0.5) » (jamais « Cet écran a un problème », pas d'erreur console),
+   et l'action n'est plus redemandée jusqu'au prochain démarrage de l'appli. */
+const ACTIONS_ABSENTES = new Set();
+const actionAbsente = e => !!e && (!!(e.reponse && e.reponse.actionAbsente) || /Action inconnue/i.test(String(e.message || '')));
+const carteMajServeur = enAttendant => `<div class="card maj-serveur"><h3>Cette partie attend la mise à jour du serveur (v0.5)</h3>
+  <p>En attendant : ${esc(enAttendant || 'utilise les autres écrans, ils marchent.')}</p>
+  <p class="mut">Kevin recopie les nouveaux fichiers dans l'Apps Script de la base : ensuite, cet écran marchera tout seul.</p></div>`;
 
 /* ---------- IndexedDB (file d'attente, images de comparaison) ---------- */
 const IDB = (() => {
@@ -107,6 +134,7 @@ async function reprendreFileV02() {
 /* la clé part dans « _cle » ; « cle » aussi (API v0.2) sauf si le module a son propre champ « cle » */
 function corps(action, donnees) { const b = {...donnees, _cle: CLE, action}; if (!('cle' in donnees)) b.cle = CLE; return b; }
 async function transport(action, donnees = {}) {
+  if (ACTIONS_ABSENTES.has(action)) throw new ErreurApi('Action inconnue : ' + action + ' (serveur pas encore à jour)', {ok: false, actionAbsente: true});
   if (DEMO) { await attendre(80); return demoRepondre(action, donnees); }
   const ctrl = self.AbortController ? new AbortController() : null, t = setTimeout(() => ctrl && ctrl.abort(), 60000);
   let r;
@@ -117,6 +145,7 @@ async function transport(action, donnees = {}) {
   if (j && j.version) API_VERSION = j.version;
   if (!j || !j.ok) {
     if (j && j.reconnecter && U.prenom) deconnecter(j.erreur);      // appareil retiré par Kevin, ou ancien lien coupé
+    if (j && /^Action inconnue/i.test(String(j.erreur || ''))) { ACTIONS_ABSENTES.add(action); j.actionAbsente = true; }
     throw new ErreurApi((j && j.erreur) || 'Erreur inconnue', j);
   }
   return j;
@@ -163,7 +192,8 @@ async function viderFile() {
         await fileAttente.retirer(it._id);
         document.dispatchEvent(new CustomEvent('arvorik:envoye', {detail: {action: it.action, _id: it._id, reponse: r}}));
       } catch (e) {
-        if (e instanceof ErreurReseau || occupee(e)) break;   // on réessaiera plus tard
+        if (e instanceof ErreurReseau || occupee(e) || (e.reponse && e.reponse.semaineTest)) break;   // on réessaiera plus tard (semaine de test : gardée)
+        if (actionAbsente(e)) continue;                        // serveur pas encore à jour : la saisie reste sur le téléphone
         await fileAttente.retirer(it._id);                     // refusée par la base : on ne bloque pas la file
         bandeau('Saisie hors réseau refusée (' + it.action + ') : ' + e.message, 'b');
         document.dispatchEvent(new CustomEvent('arvorik:refuse', {detail: {action: it.action, _id: it._id, erreur: e.message}}));
@@ -213,10 +243,14 @@ declarerReglage('images.bovin_malade_autorise', false, 'Images du livre « Le bo
 declarerReglage('images.taille_max_ko', 300, 'Images de comparaison : taille maximale envoyée telle quelle (au-delà : miniature)', 'images');
 declarerReglage('messages.chauffeur_du_jour', '', 'Chauffeur du jour (prénom) : reçoit les messages « au chauffeur »', 'messages');
 declarerReglage('acces.ancien_lien', true, 'Anciens liens personnels (?cle=) : « oui » = ils marchent encore (transition), « non » = coupés, connexion par code mail seulement', 'acces');
+declarerReglage('acces.semaine_test', ['Kevin', 'Xavier'], 'Semaine de test : prénoms qui peuvent ouvrir l\'appli (séparés par ;). « non » ou « tous » = tout le monde. Kevin passe toujours', 'acces');
+declarerReglage('equipe.responsables', ['Xavier'], 'Responsables (chef d\'équipe) : valident les saisies « à valider », voient l\'écran Équipe, reçoivent les tâches reportées (séparés par ;)', 'equipe');
 declarerReglage('journal.archive_lignes', 20000, 'Historique : au-delà de ce nombre de lignes, les mois finis sont rangés dans un classeur par mois (rien n\'est effacé)', 'journal');
 
 /* ---------- droits ---------- */
-function roleVoit(mod) { return (Array.isArray(mod.roles) && mod.roles.length ? mod.roles : ROLES_DEFAUT).includes(U.role); }
+/* v0.5 : rôle « responsable » (chef d'équipe, si Kevin le choisit dans Personnes) = un salarié pour les écrans */
+const roleDans = (roles, role) => roles.includes(role) || (role === 'responsable' && roles.includes('salarie'));
+function roleVoit(mod) { return roleDans(Array.isArray(mod.roles) && mod.roles.length ? mod.roles : ROLES_DEFAUT, U.role); }
 /* Groupe « kevin » (chiffres de la Partie Kevin) : Kevin toujours ; JAMAIS un salarié ni un chauffeur, même coché ;
    un nutritionniste seulement si le module l'autorise (roles) ET que Kevin l'a coché pour lui. */
 function voit(nom, u = U, droits = DROITS) {
@@ -226,7 +260,8 @@ function voit(nom, u = U, droits = DROITS) {
   if (mod.groupe === 'kevin') return u.role === 'nutritionniste' && roles.includes('nutritionniste') && droits[nom] === true;
   const d = droits[nom];
   if (d === true || d === false) return d;
-  return roles.includes(u.role);
+  if (mod.responsables === true) return !!u.responsable;   // v0.5 : écran des responsables (Équipe) : Kevin + réglage equipe.responsables
+  return roleDans(roles, u.role);
 }
 const visibles = () => ORDRE.filter(n => voit(n));
 
@@ -275,7 +310,7 @@ function construireModules(ordreConfig) {
 function ctxPour(nom, params) {
   return {
     module: nom, demo: DEMO, version: CFG.version,
-    utilisateur: {prenom: U.prenom, role: U.role, droits: visibles()},
+    utilisateur: {prenom: U.prenom, role: U.role, responsable: !!U.responsable, droits: visibles()},
     params: params || {},
     api: (action, donnees) => api(action, donnees, nom),
     esc, fr, num, heure, aujourdhui: aujourdhui(),
@@ -292,8 +327,100 @@ function ctxPour(nom, params) {
     enLigne: () => navigator.onLine,
     enAttente: () => nAttente,
     voit: n => voit(n),
-    rolesDuJour: () => ROLES_JOUR ? JSON.parse(JSON.stringify(ROLES_JOUR)) : null
+    rolesDuJour: () => ROLES_JOUR ? JSON.parse(JSON.stringify(ROLES_JOUR)) : null,
+    /* v0.5 */
+    alertesModules: o => alertesModules(nom, o),
+    tuileModule: n => tuileModule(n),
+    saisies: () => saisiesPossibles(),
+    niveau: n => niveauNorm(n),
+    dicteePossible: () => dicteePossible(),
+    dicter: o => dicter(o || {}),
+    ordinateur: () => estOrdinateur(),
+    responsables: () => listeResponsables(),
+    /* v0.5 : base pas encore à jour (API v0.4) */
+    versionServeur: () => API_VERSION,
+    actionAbsente: e => actionAbsente(e),
+    carteMajServeur: t => carteMajServeur(t)
   };
+}
+const estOrdinateur = () => !!(self.matchMedia && matchMedia('(min-width: 1024px)').matches);
+const nrmPrenom = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/h/g, '').replace(/(.)\1/g, '$1').trim();
+function listeResponsables() { const r = reglage('equipe.responsables', ['Xavier']); return (Array.isArray(r) ? r : String(r).split(/\s*;\s*/)).map(x => String(x).trim()).filter(Boolean); }
+
+/* ---------- v0.5 : alertes des modules (alertes(ctx) → [{niveau, texte, lien, id}]) ----------
+   Les modules sans alertes() : leur tuile « alerte » devient une ligne orange (à regarder). */
+async function alertesModules(sauf, o = {}) {
+  const l = visibles().filter(n => n !== sauf && !MODS[n].accueil && MODS[n].groupe !== 'kevin');
+  const res = await Promise.all(l.map(async n => {
+    const m = MODS[n], c = ctxPour(n, PARAMS[n]);
+    try {
+      if (typeof m.alertes === 'function') {
+        const r = await Promise.race([Promise.resolve(m.alertes(c)), attendre(5000).then(() => [])]);
+        /* formats acceptés : {niveau | couleur, texte | titre, sous, lien, id, messageEnvoye} (stocks, santé, pharmacie, veaux) */
+        return (Array.isArray(r) ? r : []).filter(a => a && (a.texte || a.titre)).map(a => ({module: n, titreModule: m.titre || n, niveau: niveauNorm(a.couleur || a.niveau),
+          texte: String(a.texte || a.titre), titre: a.texte && a.titre ? String(a.titre) : '', sous: String(a.sous || ''), lien: String(a.lien || n), id: String(a.id || ''), messageEnvoye: !!a.messageEnvoye}));
+      }
+      if (o.tuiles === false || typeof m.tuile !== 'function') return [];
+      const t = await Promise.race([Promise.resolve(m.tuile(c)), attendre(4000).then(() => null)]);
+      return t && t.etat === 'alerte' ? [{module: n, titreModule: m.titre || n, niveau: 'orange', texte: (t.titre || m.titre || n) + (t.sous ? ' : ' + t.sous : ''), lien: n, id: 'tuile_' + n, tuile: true}] : [];
+    } catch (e) { if (!actionAbsente(e)) console.error('Alertes ' + n + ' :', e); return []; }
+  }));
+  const ordre = {rouge: 0, orange: 1, jaune: 2, bleu: 3, vert: 4};
+  const tout = res.flat().sort((a, b) => ordre[a.niveau] - ordre[b.niveau]);
+  signalerRouges(tout);
+  return tout;
+}
+/* rouge = message (orange, jaune : liste seulement) : une alerte rouge d'un module qui n'a pas déjà envoyé son message
+   (messageEnvoye) part une fois à la base (socle.alerte) : elle l'enregistre (une seule fois par id, quel que soit le téléphone)
+   et prévient les responsables et Kevin dans leurs heures de travail. */
+const ROUGES_SIGNALEES = new Set();
+function signalerRouges(l) {
+  if (DEMO && !U.prenom) return;
+  const cle = 'arvorik_rouges_' + aujourdhui();
+  let deja = []; try { deja = JSON.parse(store.get(cle) || '[]'); } catch (e) {}
+  l.filter(a => a.niveau === 'rouge' && a.id && !a.messageEnvoye && !a.tuile).forEach(a => {
+    const id = (a.module + ':' + a.id).slice(0, 80);
+    if (ROUGES_SIGNALEES.has(id) || deja.includes(id)) return;
+    ROUGES_SIGNALEES.add(id); deja.push(id); store.set(cle, JSON.stringify(deja.slice(-200)));
+    api('socle.alerte', {id, niveau: 'rouge', texte: (a.titre ? a.titre + ' : ' : '') + a.texte, lien: a.lien, module: a.module, _ecriture: true}).catch(() => {});
+  });
+}
+
+/* ctx.tuileModule(nom) : la tuile d'un autre module visible (avec son propre ctx), ou null */
+async function tuileModule(n) {
+  const m = MODS[n]; if (!m || !voit(n) || typeof m.tuile !== 'function') return null;
+  try { return await Promise.race([Promise.resolve(m.tuile(ctxPour(n, PARAMS[n]))), attendre(4000).then(() => null)]) || null; }
+  catch (e) { if (!actionAbsente(e)) console.error('Tuile ' + n + ' :', e); return null; }
+}
+
+/* ---------- v0.5 : dictée (Web Speech API, si le téléphone l'a) ---------- */
+const dicteePossible = () => !!(self.SpeechRecognition || self.webkitSpeechRecognition);
+function dicter(o) {
+  return new Promise((res, rej) => {
+    const R = self.SpeechRecognition || self.webkitSpeechRecognition;
+    if (!R) { rej(new Error('Dictée pas possible sur ce téléphone : écris le message.')); return; }
+    let r; try { r = new R(); } catch (e) { rej(new Error('Dictée pas possible : ' + e.message)); return; }
+    r.lang = o.lang || 'fr-FR'; r.interimResults = typeof o.surPartiel === 'function'; r.maxAlternatives = 1; r.continuous = false;
+    let fini = false, texte = '';
+    r.onresult = e => { texte = Array.from(e.results).map(x => x[0].transcript).join(' '); if (typeof o.surPartiel === 'function') o.surPartiel(texte); };
+    r.onerror = e => { if (fini) return; fini = true; rej(new Error(e.error === 'not-allowed' || e.error === 'service-not-allowed' ? 'Micro refusé : autorise le micro pour l\'appli.' : e.error === 'no-speech' ? 'Rien entendu : recommence.' : 'Dictée impossible (' + e.error + ').')); };
+    r.onend = () => { if (fini) return; fini = true; res(texte.trim()); };
+    try { r.start(); } catch (e) { fini = true; rej(new Error('Dictée impossible : ' + e.message)); return; }
+    if (typeof o.arret === 'function') o.arret(() => { try { r.stop(); } catch (x) {} });
+  });
+}
+
+/* ---------- v0.5 : saisies du bouton « + » (selon le rôle : seulement les modules visibles) ---------- */
+async function saisiesPossibles() {
+  const out = [];
+  for (const n of visibles()) {
+    const m = MODS[n]; if (m.groupe === 'kevin' || m.accueil) continue;
+    let l;
+    try { l = typeof m.saisies === 'function' ? await m.saisies(ctxPour(n, PARAMS[n])) : m.saisies; } catch (e) { console.error('Saisies ' + n + ' :', e); l = null; }
+    if (!Array.isArray(l)) l = SAISIES_DEFAUT[n] || [];
+    l.forEach(x => { if (x && (!Array.isArray(x.roles) || x.roles.includes(U.role))) out.push({module: n, titre: String(x.titre || m.titre || n), sous: String(x.sous || ''), params: x.params || {}, icone: x.icone || m.icone || ''}); });
+  }
+  return out;
 }
 
 /* ---------- bandeau ---------- */
@@ -313,6 +440,7 @@ function majBandeau() {
   $('#bReseau').innerHTML = (off || nAttente) ? `<div class="off" id="enAttente">${off ? 'Pas de réseau. ' : ''}${nAttente ? nAttente + ' en attente d\'envoi.' : 'Tes saisies seront envoyées au retour du réseau.'}</div>` : '';
   const nl = MSG.liste.filter(m => !m.lu && m.de !== U.prenom);
   const b = $('#badgeMsg'); b.textContent = MSG.nonLus; b.classList.toggle('hide', !MSG.nonLus);
+  const b2 = $('#badgeMsgBas'); if (b2) { b2.textContent = MSG.nonLus; b2.classList.toggle('hide', !MSG.nonLus); }
   const m = nl[0];
   $('#bCourrier').innerHTML = m ? `<div class="courrier">${ICONES.messages}<div class="t"><b>Message de ${esc(m.de)}</b><span>${esc(m.texte)}</span></div><button type="button" data-lu="${esc(m.id)}">Lu</button>${m.lien ? `<button type="button" data-ouvrir="${esc(m.lien)}">Ouvrir</button>` : ''}</div>` : '';
 }
@@ -321,7 +449,10 @@ function majBandeau() {
 async function envoyerMessage(m, nomModule) {
   const texte = String((m && m.texte) || '').trim();
   if (!texte) throw new Error('Message vide.');
-  const r = await api('messages.envoyer', {a: String(m.a || 'kevin'), texte: texte.slice(0, 1000), lien: String(m.lien || ''), module: nomModule || '', _ecriture: true});
+  /* v0.5 : un message envoyé par un module (automatique) attend les heures de travail de la personne ; heures: false pour l'empêcher.
+     Un message écrit dans l'écran Messages part tout de suite. */
+  const heures = m.heures === false ? false : (m.heures === true || !!nomModule);
+  const r = await api('messages.envoyer', {a: String(m.a || 'kevin'), texte: texte.slice(0, 1000), lien: String(m.lien || ''), module: nomModule || '', heures, _ecriture: true});
   if (r.message) { MSG.liste.unshift(r.message); }
   return r;
 }
@@ -351,7 +482,7 @@ function destinataires() {
 function rendreMessages() {
   $('#msgA').innerHTML = destinataires().map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
   const cd = reglage('messages.chauffeur_du_jour', ''), mc = $('#msgChauffeur');
-  mc.classList.toggle('hide', !['kevin', 'salarie', 'chauffeur'].includes(U.role));
+  mc.classList.toggle('hide', !['kevin', 'salarie', 'responsable', 'chauffeur'].includes(U.role));
   mc.innerHTML = `<label for="msgCd">Chauffeur du jour (reçoit les messages « au chauffeur »)</label><select id="msgCd" class="champ"><option value="">Tous les chauffeurs</option>${PERSONNES.filter(p => p.role !== 'nutritionniste').map(p => `<option${p.prenom === cd ? ' selected' : ''}>${esc(p.prenom)}</option>`).join('')}</select>`;
   $('#msgCd').addEventListener('change', async e => {
     try { await api('messages.chauffeur', {prenom: e.target.value, _ecriture: true}); REGLAGES['messages.chauffeur_du_jour'] = e.target.value; bandeau('Chauffeur du jour : ' + (e.target.value || 'tous'), 'o'); rendreMessages(); }
@@ -658,7 +789,7 @@ function photoEtape(el, o, nomModule) {
 let vueCourante = 'accueil', moduleCourant = null;
 function groupeDe(v) {
   if (MODS[v]) { const g = MODS[v].groupe; return g === 'kevin' ? 'plus' : (GROUPES[g] ? g : 'plus'); }
-  return {accueil: 'accueil', alim: 'alim', veaux: 'veaux', sante: 'sante'}[v] || 'plus';
+  return {accueil: 'accueil', alim: 'alim', veaux: 'veaux', sante: 'sante', messages: 'messages'}[v] || 'plus';
 }
 function modulesDuGroupe(g) { return visibles().filter(n => (MODS[n].groupe || 'plus') === g); }
 function naviguer(h, params) {
@@ -682,7 +813,7 @@ function sousNav(g, actif, titre) {
     sn.innerHTML = `<button type="button" data-h="plus">‹ Plus</button><button type="button" aria-current="true" data-h="${actif ? 'm/' + esc(actif) : esc(location.hash.slice(1))}">${esc(actif ? (MODS[actif].titre || actif) : titre)}</button>`;
     sn.classList.remove('hide'); return;
   }
-  if (['alim', 'veaux', 'sante'].includes(g)) l = modulesDuGroupe(g);
+  if (['alim', 'veaux', 'sante'].includes(g)) l = modulesDuGroupe(g);   // groupe « journee » (Équipe, Consignes), messages : pas d'onglets
   sn.classList.toggle('hide', l.length < 2);
   sn.innerHTML = l.map(n => `<button type="button" data-h="m/${esc(n)}" aria-current="${n === actif}">${esc(MODS[n].titre || n)}</button>`).join('');
 }
@@ -716,9 +847,16 @@ function afficher(h) {
     if (h === 'admin') rendreAdmin();
     if (h === 'appli') rendreAppli();
   }
-  $$('#barre button').forEach(b => b.setAttribute('aria-current', b.dataset.v === g));
+  majCourant(h);
   $('#bKevin').setAttribute('aria-current', !!(moduleCourant && MODS[moduleCourant].groupe === 'kevin'));
   signalerVu(h);
+}
+/* v0.5 : bouton courant de la barre du bas (Ma journée, Messages) et du menu (tiroir) */
+let courant = 'accueil';
+function majCourant(h) {
+  courant = h;
+  $$('#barre button[data-v]').forEach(b => b.setAttribute('aria-current', String(b.dataset.v === h)));
+  rendreMenu();
 }
 /* historique « qui a regardé quoi » : chaque écran ouvert est signalé à la base (une ligne du journal), sans attendre la réponse.
    Hors réseau : rien (on ne remplit pas la file d'attente avec des consultations). */
@@ -736,7 +874,7 @@ function vueVide(g) {
   $('#videTitre').textContent = GROUPES[g] || 'Rien ici';
   $('#videTexte').textContent = 'Pas d\'écran ici pour toi. Si tu en as besoin, demande à Kevin.';
   sousNav('', null); montrerVue('v-vide');
-  $$('#barre button').forEach(b => b.setAttribute('aria-current', b.dataset.v === g));
+  majCourant(g);
 }
 async function rendreModule(n) {
   const hote = $('#v-module'), sec = document.createElement('section');
@@ -744,11 +882,88 @@ async function rendreModule(n) {
   hote.replaceChildren(sec);
   try { await MODS[n].rendre(sec, ctxPour(n, PARAMS[n])); }
   catch (e) {
+    if (actionAbsente(e)) { sec.insertAdjacentHTML('beforeend', carteMajServeur(MODS[n].enAttendant || '')); return; }
     console.error('Module ' + n + ' :', e);
     sec.insertAdjacentHTML('beforeend', `<div class="card mod-erreur"><h3>Cet écran a un problème</h3><p>${esc(e.message || e)}</p><p class="mut">Préviens Kevin. Les autres écrans marchent.</p></div>`);
   }
 }
-$$('#barre button').forEach(b => b.addEventListener('click', () => naviguer(b.dataset.v)));
+$$('#barre button[data-v]').forEach(b => b.addEventListener('click', () => { menuOuvrir(false); naviguer(b.dataset.v); }));
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-action]'); if (!b || !U.prenom) return;
+  const a = b.dataset.action;
+  if (a === 'menu') menuOuvrir(!$('#menu').classList.contains('ouvert'));
+  else if (a === 'saisie') { menuOuvrir(false); ouvrirSaisies(); }
+  else if (a === 'micro') { menuOuvrir(false); ouvrirAssistant(); }
+});
+
+/* ---------- v0.5 : menu (tiroir à gauche ; fixe sur ordinateur) ---------- */
+function menuOuvrir(o) {
+  const m = $('#menu'); if (!m) return;
+  m.classList.toggle('ouvert', !!o);
+  m.setAttribute('aria-hidden', String(!o && !estOrdinateur()));
+  $('#voile').classList.toggle('hide', !o);
+  const bm = $('#bMenu'); if (bm) bm.setAttribute('aria-expanded', String(!!o));
+  if (o) { rendreMenu(); const f = m.querySelector('.mn[aria-current=true]') || m.querySelector('.mn'); if (f) f.focus(); }
+}
+function rendreMenu() {
+  const L = $('#menuListe'); if (!L || !U.prenom) return;
+  $('#menuQui').textContent = U.prenom + ' · ' + ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role);
+  const item = (h, titre, icone, sous, badge) => `<button type="button" class="mn${sous ? ' sous' : ''}" data-mn="${esc(h)}" aria-current="${courant === h}">${icone || ICONES.module}<span>${esc(titre)}</span>${badge ? `<b class="pt">${esc(badge)}</b>` : ''}</button>`;
+  const mod = n => item('m/' + n, MODS[n].titre || n, MODS[n].icone, true);
+  let h = item('accueil', 'Ma journée', ICONES.journee);
+  modulesDuGroupe('journee').filter(n => !MODS[n].accueil).forEach(n => { h += item('m/' + n, MODS[n].titre || n, MODS[n].icone); });
+  ['alim', 'veaux', 'sante', 'plus'].forEach(g => {
+    const l = modulesDuGroupe(g).filter(n => !MODS[n].accueil); if (!l.length) return;
+    h += `<div class="mn-groupe">${esc(g === 'plus' ? 'Autres écrans' : GROUPES[g])}</div>` + l.map(mod).join('');
+  });
+  const k = modulesDuGroupe('kevin');
+  if (k.length) h += `<div class="mn-groupe">Partie Kevin</div>` + k.map(mod).join('');
+  h += `<div class="mn-groupe">Appli</div>` + item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '')
+    + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, nAttente || '');
+  L.innerHTML = h;
+}
+$('#menuListe') && $('#menuListe').addEventListener('click', e => { const b = e.target.closest('[data-mn]'); if (!b) return; if (!estOrdinateur()) menuOuvrir(false); naviguer(b.dataset.mn); });
+$('#voile') && $('#voile').addEventListener('click', () => menuOuvrir(false));
+$('#menuFermer') && $('#menuFermer').addEventListener('click', () => menuOuvrir(false));
+document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if ($('#menu') && $('#menu').classList.contains('ouvert')) menuOuvrir(false); if ($('#feuille') && !$('#feuille').classList.contains('hide')) feuilleFermer(); });
+if (self.matchMedia) { const mq = matchMedia('(min-width: 1024px)'); const f = () => { const m = $('#menu'); if (m) m.setAttribute('aria-hidden', String(!mq.matches && !m.classList.contains('ouvert'))); }; mq.addEventListener ? mq.addEventListener('change', f) : mq.addListener(f); }
+
+/* ---------- v0.5 : « + » nouvelle saisie (menu des saisies possibles selon le rôle) ---------- */
+let SAISIES = [];
+async function ouvrirSaisies() {
+  const f = $('#feuille'), L = $('#feuilleListe');
+  L.innerHTML = '<div class="card"><p class="mut">Chargement…</p></div>';
+  f.classList.remove('hide');
+  SAISIES = await saisiesPossibles();
+  L.innerHTML = SAISIES.length ? SAISIES.map((x, i) => `<button type="button" class="tuile" data-saisie="${i}"><span class="ic">${x.icone || ICONES.module}</span><span class="tx"><b>${esc(x.titre)}</b>${x.sous ? `<span>${esc(x.sous)}</span>` : ''}</span></button>`).join('')
+    : '<div class="card"><p>Pas de saisie possible pour toi ici. Demande à Kevin.</p></div>';
+  const b = L.querySelector('[data-saisie]'); if (b) b.focus();
+}
+function feuilleFermer() { $('#feuille').classList.add('hide'); }
+$('#feuille') && $('#feuille').addEventListener('click', e => {
+  if (e.target.id === 'feuille' || e.target.id === 'feuilleFermer') { feuilleFermer(); return; }
+  const b = e.target.closest('[data-saisie]'); if (!b) return;
+  const x = SAISIES[+b.dataset.saisie]; feuilleFermer();
+  if (x) aller(x.module, {...x.params, saisie: 1});
+});
+
+/* ---------- v0.5 : micro → assistant (module assistant), s'il est installé ----------
+   Appelé DIRECTEMENT dans le clic (geste de la personne : sinon le navigateur refuse le micro).
+   Micro caché aux nutritionnistes et à ceux pour qui Kevin a décoché l'assistant. */
+function micro() {
+  const cache = U.role === 'nutritionniste' || (!!MODS.assistant && !voit('assistant'));
+  const b = $('#bMicro'); if (b) b.style.visibility = cache ? 'hidden' : '';
+  const h = $('#bMicroHaut'); if (h) h.classList.toggle('hide', cache);
+  return !cache;
+}
+function ouvrirAssistant() {
+  if (!micro()) return;
+  const ctx = ctxPour('assistant', {depuis: moduleCourant || vueCourante});
+  const as = (A.assistant && typeof A.assistant.ouvrir === 'function') ? A.assistant : (A.modules.assistant && typeof A.modules.assistant.ouvrir === 'function' ? A.modules.assistant : null);
+  if (!as) { bandeau('Assistant pas encore installé.', 'i'); return; }   // message court, pas d'erreur
+  try { const r = as.ouvrir(ctx); if (r && typeof r.catch === 'function') r.catch(e => bandeau('Assistant : ' + e.message)); }
+  catch (e) { console.error('Assistant :', e); bandeau('Assistant : ' + e.message); }
+}
 $('#bKevin').addEventListener('click', () => naviguer('kevin'));
 addEventListener('hashchange', () => afficher(location.hash.slice(1)));
 
@@ -765,8 +980,12 @@ async function rendreAccueil() {
   const d = new Date();
   $('#dateJour').textContent = d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'}).replace(/^./, c => c.toUpperCase()) + ' · ' + heure(d).replace(':', ' h ');
   $('#bonjour').textContent = 'Bonjour ' + U.prenom;
-  $('#accueilSous').textContent = U.role === 'nutritionniste' ? 'Ce que Kevin a ouvert pour toi' : U.role === 'kevin' ? 'La ferme ce matin' : 'Tes tâches du matin, dans l\'ordre';
-  const l = visibles().filter(n => typeof MODS[n].tuile === 'function');
+  $('#accueilSous').textContent = U.role === 'nutritionniste' ? 'Ce que Kevin a ouvert pour toi' : 'Ma journée';
+  /* v0.5 : l'accueil est « Ma journée » (module journee, déclaré avec accueil: true) ; les tuiles des écrans viennent dessous */
+  const jr = !!(MODS.journee && MODS.journee.accueil && voit('journee'));
+  $('#tuilesTitre').classList.toggle('hide', !jr);
+  const pj = jr ? rendreJourneeAccueil(jeton) : (($('#journeeAccueil').replaceChildren()), null);
+  const l = visibles().filter(n => typeof MODS[n].tuile === 'function' && !MODS[n].accueil);
   const box = $('#tuilesAccueil');
   if (!box.children.length || box.dataset.qui !== U.prenom) box.innerHTML = l.map(n => `<div class="tuile charge"><span class="ic">${MODS[n].icone || ICONES.module}</span><span class="tx"><b>${esc(MODS[n].titre || n)}</b><span>…</span></span></div>`).join('');
   box.dataset.qui = U.prenom;
@@ -774,11 +993,28 @@ async function rendreAccueil() {
     try {
       const t = await Promise.race([Promise.resolve(MODS[n].tuile(ctxPour(n, PARAMS[n]))), attendre(4000).then(() => ({titre: MODS[n].titre, sous: 'pas de réponse pour l\'instant'}))]);
       return t ? tuileHtml(n, t) : '';
-    } catch (e) { console.error('Tuile ' + n + ' :', e); return tuileHtml(n, {titre: MODS[n].titre || n, sous: 'écran en panne', etat: 'alerte', badge: '!'}); }
+    } catch (e) {
+      if (actionAbsente(e)) return tuileHtml(n, {titre: MODS[n].titre || n, sous: 'attend la mise à jour du serveur (v0.5)', etat: ''});
+      console.error('Tuile ' + n + ' :', e); return tuileHtml(n, {titre: MODS[n].titre || n, sous: 'écran en panne', etat: 'alerte', badge: '!'});
+    }
   }));
   if (jeton !== rendreAccueilJeton) return;
   box.innerHTML = res.join('') || `<div class="card"><p>${U.role === 'nutritionniste' ? 'Kevin n\'a encore rien ouvert pour toi.' : 'Rien à faire pour l\'instant.'}</p></div>`;
-  if (A.tachesAccueil) { try { await A.tachesAccueil($('#carteTaches'), ctxPour('taches')); } catch (e) { console.error(e); } }
+  if (jr) $('#carteTaches').classList.add('hide');   // « Ma journée » remplace la carte v0.2 « Mes tâches du jour »
+  else if (A.tachesAccueil) { try { await A.tachesAccueil($('#carteTaches'), ctxPour('taches')); } catch (e) { console.error(e); } }
+  if (pj) await pj;
+}
+async function rendreJourneeAccueil(jeton) {
+  const zone = $('#journeeAccueil');
+  const sec = document.createElement('section'); sec.className = 'mod mod-journee'; sec.dataset.module = 'journee';
+  if (zone.firstElementChild && zone.dataset.qui === U.prenom) { const ancien = zone.firstElementChild; sec.style.minHeight = ancien.offsetHeight + 'px'; }
+  zone.dataset.qui = U.prenom; zone.replaceChildren(sec);
+  try { await MODS.journee.rendre(sec, ctxPour('journee', PARAMS.journee)); sec.style.minHeight = ''; }
+  catch (e) {
+    if (actionAbsente(e)) { if (jeton === rendreAccueilJeton) sec.innerHTML = carteMajServeur('les écrans ci-dessous marchent.'); return; }
+    console.error('Module journee :', e);
+    if (jeton === rendreAccueilJeton) sec.innerHTML = `<div class="card mod-erreur"><h3>Ma journée a un problème</h3><p>${esc(e.message || e)}</p><p class="mut">Préviens Kevin. Les écrans ci-dessous marchent.</p></div>`;
+  }
 }
 document.addEventListener('click', e => { const t = e.target.closest('[data-aller]'); if (t) { e.preventDefault(); aller(t.dataset.aller); } });
 /* évènement « arvorik:tuile » {module} : un module a de nouvelles données (sa tuile() est synchrone) → redessiner sa tuile */
@@ -788,7 +1024,7 @@ document.addEventListener('arvorik:tuile', e => {
   Promise.resolve().then(() => MODS[n].tuile(ctxPour(n, PARAMS[n]))).then(t => {
     const b = document.querySelector(`#tuilesAccueil [data-aller="${CSS.escape(n)}"]`); if (!b) return;
     if (!t) b.remove(); else b.outerHTML = tuileHtml(n, t);
-  }).catch(err => console.error('Tuile ' + n + ' :', err));
+  }).catch(err => { if (!actionAbsente(err)) console.error('Tuile ' + n + ' :', err); });
 });
 
 /* ---------- Plus ---------- */
@@ -892,7 +1128,7 @@ async function adminDroits(C) {
   const proposable = (p, n) => MODS[n].groupe !== 'kevin' || p.role === 'nutritionniste';
   if (droitsVue.mode === 'personne' && !pers.some(p => p.prenom === droitsVue.choix)) droitsVue.choix = pers[0] ? pers[0].prenom : '';
   if (droitsVue.mode === 'module' && !mods.includes(droitsVue.choix)) droitsVue.choix = mods[0] || '';
-  const effectif = (p, n) => voit(n, p, table[p.prenom] || {});
+  const effectif = (p, n) => voit(n, {...p, responsable: p.role === 'responsable' || listeResponsables().some(x => nrmPrenom(x) === nrmPrenom(p.prenom))}, table[p.prenom] || {});
   const explicite = (p, n) => table[p.prenom] && (table[p.prenom][n] === true || table[p.prenom][n] === false);
   let lignes = '';
   if (droitsVue.mode === 'personne') {
@@ -924,10 +1160,14 @@ async function adminReglages(C) {
   C.innerHTML = Object.keys(parModule).sort().map(m => `<div class="card"><h3>${esc((MODS[m] && MODS[m].titre) || m)}</h3>${parModule[m].sort((a, b) => a.cle.localeCompare(b.cle)).map(x => {
     const reg = REGISTRE[x.cle], def = reg ? texteReglage(reg.defaut) : '', defT = reg && reg.defautTexte ? reg.defautTexte : (def !== '' ? 'par défaut : ' + def : '');
     return `<div class="adm-reg" data-cle="${esc(x.cle)}"><label for="rg-${esc(x.cle)}">${esc(x.description || (reg && reg.titre) || x.cle)}</label><small class="mut">${esc(x.cle)}${defT ? ' · ' + esc(defT) : ''}${x.modifie_par ? ' · changé par ' + esc(x.modifie_par) + ' le ' + esc(x.modifie_le || '') : ''}</small>
-      <div class="adm-reg-l"><input id="rg-${esc(x.cle)}" class="champ" value="${esc(x.valeur)}" placeholder="${esc(def || (reg && reg.defautTexte) || '')}"><button class="btn petit p" type="button">OK</button></div></div>`;
+      <div class="adm-reg-l">${/^\s*[\[{]/.test(x.valeur || '') || String(x.valeur || '').length > 120
+        ? `<textarea id="rg-${esc(x.cle)}" class="champ adm-json" rows="4" spellcheck="false">${esc(x.valeur)}</textarea>`
+        : `<input id="rg-${esc(x.cle)}" class="champ" value="${esc(x.valeur)}" placeholder="${esc(def || (reg && reg.defautTexte) || '')}">`}<button class="btn petit p" type="button">OK</button></div></div>`;
   }).join('')}</div>`).join('') + '<p class="mut">Vide = valeur par défaut (option « proposé » du formulaire). Jamais de prix ici.</p>';
   C.querySelectorAll('.adm-reg').forEach(d => d.querySelector('button').addEventListener('click', async () => {
-    const cle = d.dataset.cle, valeur = d.querySelector('input').value.trim();
+    const cle = d.dataset.cle, valeur = d.querySelector('input, textarea').value.trim();
+    /* v0.5 : un réglage JSON (plan lacté, tâches de Ma journée…) doit rester du JSON valable ; il n'est plus coupé à 1 000 caractères */
+    if (/^[\[{]/.test(valeur)) { try { JSON.parse(valeur); } catch (e) { bandeau('JSON pas valable : rien n\'est changé (' + e.message + ').'); return; } }
     try { await api('socle.reglage_ecrire', {cle, valeur, description: (REGISTRE[cle] && REGISTRE[cle].titre) || '', module: (REGISTRE[cle] && REGISTRE[cle].module) || '', _ecriture: true}); REGLAGES[cle] = valeur; bandeau('Réglage enregistré.', 'o'); }
     catch (x) { bandeau(x.message); }
   }));
@@ -987,7 +1227,7 @@ const DEMO_ETAT = {
   droits: {},
   reglages: {},
   messages: [
-    {id: 'd1', date: Date.now() - 50 * 60000, de: 'Kevin', a: 'tous', texte: 'Version 0.4 de l\'appli : dites-moi ce qui ne va pas.', lien: '', luPar: []},
+    {id: 'd1', date: Date.now() - 50 * 60000, de: 'Kevin', a: 'tous', texte: 'Version 0.5 de l\'appli (semaine de test) : dites-moi ce qui ne va pas.', lien: '', luPar: []},
     {id: 'd2', date: Date.now() - 20 * 60000, de: 'Xavier', a: 'kevin', texte: 'La 4521 boite de l\'arrière gauche, je l\'ai notée.', lien: 'sante', luPar: []}
   ],
   photos: [{id: 'p1', date: Date.now() - 90 * 60000, prenom: 'Alexis', module: 'sante', cle: 'temperature', ref: '4521', fichier: '', raison: 'Animal dangereux', exemple: '', chiffreLu: '', chiffreRetenu: 39.2}],
@@ -1037,7 +1277,16 @@ async function demoRepondre0(action, d) {
     if (DEMO_ETAT.journal.length > 400) DEMO_ETAT.journal.length = 400;
   }
   switch (action) {
-    case 'socle.demarrer': return {ok: true, utilisateur: {prenom: u.prenom, role: u.role}, droits: DEMO_ETAT.droits[u.prenom] || {}, reglages: {...DEMO_ETAT.reglages}, personnes: DEMO_ETAT.personnes.filter(p => p.actif !== false).map(p => ({prenom: p.prenom, role: p.role})), messages: demoMessagesPour(u), version: 'démo'};
+    case 'socle.demarrer': {
+      /* démo : la semaine de test ne s'applique que si le réglage est posé dans la démo (Administration › Réglages) */
+      const st = DEMO_ETAT.reglages['acces.semaine_test'];
+      if (st && !/^(non|tous|aucun)$/i.test(String(st).trim()) && u.role !== 'kevin' && !String(st).split(/\s*;\s*/).some(x => nrmPrenom(x) === nrmPrenom(u.prenom)))
+        throw new ErreurApi('Semaine de test : l\'appli est ouverte à ' + String(st).split(/\s*;\s*/).join(' et ') + ' seulement. Kevin te dira quand elle s\'ouvre pour toi.', {ok: false, semaineTest: true});
+      const resp = String(DEMO_ETAT.reglages['equipe.responsables'] || 'Xavier').split(/\s*;\s*/);
+      return {ok: true, utilisateur: {prenom: u.prenom, role: u.role, responsable: u.role === 'kevin' || resp.some(x => nrmPrenom(x) === nrmPrenom(u.prenom))}, droits: DEMO_ETAT.droits[u.prenom] || {}, reglages: {...DEMO_ETAT.reglages},
+        personnes: DEMO_ETAT.personnes.filter(p => p.actif !== false).map(p => ({prenom: p.prenom, role: p.role})), messages: demoMessagesPour(u), version: 'démo',
+        rolesDuJour: {chauffeur: 'Matteo', roles: {refus: ['Kevin'], melangeuse: ['Matteo'], vaches: ['Xavier', 'Elise'], veaux: ['Kerian']}, source: 'planning (démo)'}};
+    }
     case 'socle.messages': return {ok: true, ...demoMessagesPour(u)};
     case 'socle.personnes_simple': return {ok: true, personnes: DEMO_ETAT.personnes.filter(p => p.actif !== false).map(p => ({prenom: p.prenom, role: p.role}))};
     case 'messages.envoyer': {
@@ -1051,6 +1300,13 @@ async function demoRepondre0(action, d) {
     case 'socle.appareils': kevin(); return {ok: true, appareils: DEMO_ETAT.appareils || []};
     case 'socle.appareil_retirer': { kevin(); const a = (DEMO_ETAT.appareils || []).find(x => x.id === d.id); if (!a) throw new ErreurApi('Appareil inconnu.'); a.actif = false; return {ok: true}; }
     case 'socle.vu': return {ok: true};
+    case 'socle.alerte': {
+      DEMO_ETAT.alertesRouges = DEMO_ETAT.alertesRouges || [];
+      if (DEMO_ETAT.alertesRouges.includes(d.id)) return {ok: true, doublon: true};
+      DEMO_ETAT.alertesRouges.push(d.id);
+      ['Xavier', 'Kevin'].forEach(q => DEMO_ETAT.messages.push({id: 'r' + uid().slice(0, 8), date: Date.now(), de: 'Appli', a: q, texte: 'URGENT : ' + d.texte, lien: d.lien || '', luPar: []}));
+      return {ok: true, messages: 2};
+    }
     case 'socle.historique': {
       kevin();
       const jour = t => { const x = new Date(t); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
@@ -1108,8 +1364,14 @@ function nomAppareil() {
 const cx = {mail: ''};
 function cxMsg(t, niveau = 'b') { $('#cxMsg').innerHTML = t ? `<div class="alert ${esc(niveau)}">${esc(t)}</div>` : ''; }
 function cxEtape(n) { $('#cxEtape1').classList.toggle('hide', n !== 1); $('#cxEtape2').classList.toggle('hide', n !== 2); }
+/* v0.5 : semaine de test (réglage acces.semaine_test) : la personne n'a pas encore accès ; son téléphone reste reconnu */
+function ecranSemaineTest(msg) {
+  $('#videTitre').textContent = 'Semaine de test';
+  $('#videTexte').textContent = msg || 'L\'appli est en test cette semaine. Kevin te dira quand elle s\'ouvre pour toi.';
+  montrerVue('v-vide'); $('#sousTitre').textContent = ''; $('#barre').classList.add('hide'); $('#menu').classList.add('hide');
+}
 function ecranCle(msg) {
-  montrerVue('v-cle'); $('#sousTitre').textContent = ''; $('#barre').classList.add('hide');
+  montrerVue('v-cle'); $('#sousTitre').textContent = ''; $('#barre').classList.add('hide'); $('#menu') && $('#menu').classList.add('hide');
   $('#bKevin') && $('#bKevin').classList.add('hide');
   cxEtape(1); cxMsg(msg || '');
 }
@@ -1154,8 +1416,10 @@ $('#cleOk') && $('#cleOk').addEventListener('click', () => {
 });
 function appliquerProfil(r) {
   const role = r.utilisateur.role === 'admin' ? 'kevin' : r.utilisateur.role;
-  U = {prenom: r.utilisateur.prenom, role};
+  U = {prenom: r.utilisateur.prenom, role, responsable: false};
   DROITS = r.droits || {}; REGLAGES = r.reglages || {}; PERSONNES = r.personnes || [];
+  /* v0.5 : responsable (chef d'équipe) : donné par la base, sinon réglage equipe.responsables ; Kevin l'est toujours */
+  U.responsable = role === 'kevin' || role === 'responsable' || (typeof r.utilisateur.responsable === 'boolean' ? r.utilisateur.responsable : listeResponsables().some(x => nrmPrenom(x) === nrmPrenom(U.prenom)));
   ROLES_JOUR = r.rolesDuJour || null;
   if (r.messages) MSG = {liste: r.messages.liste || [], nonLus: r.messages.nonLus || 0};
   if (!DEMO) store.set('arvorik_profil', JSON.stringify({utilisateur: U, droits: DROITS, reglages: REGLAGES, personnes: PERSONNES}));   // pas de prix, pas de chiffres
@@ -1169,6 +1433,7 @@ async function demarrer() {
   try { appliquerProfil(await transport('socle.demarrer', {appli: BASE_APPLI})); }
   catch (e) {
     if ((e.reponse && e.reponse.reconnecter) || /Lien personnel|plus reconnu|ancien lien/i.test(e.message)) { deconnecter(e.message); return; }
+    if (e.reponse && e.reponse.semaineTest) { ecranSemaineTest(e.message); return; }
     let p = null; try { p = JSON.parse(store.get('arvorik_profil') || 'null'); } catch (x) {}
     if (e instanceof ErreurApi && /Action inconnue/.test(e.message)) {           // API encore en v0.2 : on garde les écrans v0.2
       try { const j = await transport('jour', {}); p = {utilisateur: j.utilisateur, droits: {}, reglages: {}, personnes: []}; } catch (x) { bandeau(x.message); }
@@ -1177,7 +1442,8 @@ async function demarrer() {
   }
   $('#qui').textContent = U.prenom;
   $('#bKevin').classList.toggle('hide', U.role !== 'kevin');
-  $('#barre').classList.remove('hide');
+  $('#barre').classList.remove('hide'); $('#menu').classList.remove('hide');
+  menuOuvrir(false); rendreMenu(); micro();
   $('#sousTitre').textContent = ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role) + ' · v' + (CFG.version || '');
   await majCompteur();
   afficher(location.hash.slice(1) || 'accueil');
@@ -1197,6 +1463,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localho
 
 /* pour les tests et les écrans intégrés */
 A.socle = {version: CFG.version, demo: DEMO, ctx: ctxPour, aller, api: (a, d) => api(a, d), bandeau, photo, lireChiffre, images, extraireNombre, reglage: (c, d) => reglage(c, d),
+  menu: menuOuvrir, saisies: saisiesPossibles, alertes: () => alertesModules(''), assistant: ouvrirAssistant,
   utilisateur: () => ({...U}), modules: () => ({...MODS}), visibles, enAttente: () => nAttente, viderFile, file: () => fileAttente.lister(), demoEtat: DEMO ? DEMO_ETAT : null};
 document.addEventListener('DOMContentLoaded', demarrer);
 })();

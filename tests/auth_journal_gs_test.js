@@ -24,6 +24,8 @@ g.personnes([
   {prenom: 'Tom', role: 'salarie', mail: 'tom@ferme-test.invalid'},
   {prenom: 'Zoé', role: 'salarie', mail: 'zoe@ferme-test.invalid', actif: false}
 ]);
+/* v0.5 : la semaine de test (acces.semaine_test, défaut Kevin ; Xavier) est testée dans journee_gs_test.js ; ici, appli ouverte à tous */
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces")');
 
 /* ---------- 1. connexion par code mail ---------- */
 let r = g.appel('', 'auth.demander', {mail: 'inconnu@ferme-test.invalid', appareil: 'Test'});
@@ -179,6 +181,7 @@ ok(r.ok && r.lignes.length === 2 && r.lignes.some(l => l.prenom === 'Léa'), 'hi
 const g2 = F.creer().charger(['apps-script/Api.gs']);
 g2.props.API_CLES = JSON.stringify({MATTEOANCIENLIEN01: {prenom: 'Matteo', role: 'salarie', actif: true}});
 g2.personnes([{prenom: 'Mathéo', role: 'chauffeur', mail: 'm@ferme-test.invalid'}]);
+g2.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces")');
 r = g2.appel('MATTEOANCIENLIEN01', 'socle.demarrer');
 ok(r.ok && r.utilisateur.prenom === 'Mathéo' && r.utilisateur.role === 'chauffeur' && r.personnes.length === 1, '« Matteo » (ancien lien) = « Mathéo » (onglet Personnes) : une seule personne, orthographe de l\'onglet');
 

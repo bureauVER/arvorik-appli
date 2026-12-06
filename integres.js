@@ -3,7 +3,8 @@
    Restent (aucun module équivalent pour l'instant) :
    - tableau     (Alimentation, Kevin) : indicateurs du jour (aucun prix)
    - vaches_voir (Santé) : liste du passage santé de 5 h 30, lecture seule
-   + la carte « Mes tâches du jour » de l'accueil, et les réponses du mode démo des actions v0.2 « jour » et « tache ». */
+   + la carte « Mes tâches du jour » de l'accueil (v0.5 : seulement si le module « Ma journée » n'est pas là),
+   et les réponses du mode démo des actions v0.2 « jour » et « tache ». */
 (() => {
 'use strict';
 const A = window.ARVORIK = window.ARVORIK || {};
