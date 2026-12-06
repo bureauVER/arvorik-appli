@@ -175,6 +175,8 @@ function dessiner() {
 function bandeauValidation(P, s) {
   const v = P.validation || {};
   if (v.etat === 'validee') return `<div class="mg-note ok"><b>Ration validée par ${esc0(v.par)} à ${hFr(v.a)}.</b>${v.compoChangee ? ' Attention : la ration a changé dans la mélangeuse depuis.' : ''}</div>`;
+  if (v.etat === 'attente' && kevin(CTX)) return `<div class="mg-note w"><b>Tu n'as pas encore validé la ration</b> (limite ${hFr(s.limite)}). Après ${hFr(s.limite)} sans validation : ${s.sansValidation === 'attendre' ? 'le chauffeur attend ton feu vert' : 'ration de la veille'}.
+    <div style="margin-top:8px"><button class="mg-btn" id="mg-vers-valider">Valider la ration</button></div></div>`;
   if (v.etat === 'attente') return `<div class="mg-note w"><b>Kevin n'a pas encore validé la ration</b> (limite ${hFr(s.limite)}). Après ${hFr(s.limite)} sans validation : ${s.sansValidation === 'attendre' ? 'on attend son feu vert' : 'ration de la veille'}.</div>`;
   if (v.etat === 'veille') return `<div class="mg-note w"><b>Pas de validation avant ${hFr(s.limite)} : on charge la ration de la veille, ajustée aux refus</b>${v.dateRation ? ' (validée le ' + esc0(v.dateRation) + ')' : ''}.</div>`;
   if (v.etat === 'attendre') return `<div class="mg-note b"><b>Attends le feu vert de Kevin.</b> Pas de validation de la ration ce matin.</div>`;
@@ -234,6 +236,7 @@ function dessinerChargement(c) {
   c.querySelector('.mg-puces').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; if (E.ch && !E.ch.fini && E.ch.tournee !== b.dataset.t) { msg('Finis d\'abord le chargement en cours (' + E.ch.tournee + ').', 'w'); return; } E.tournee = b.dataset.t; dessiner(); });
   c.querySelector('#mg-moi')?.addEventListener('click', () => choisirChauffeur(prenom()));
   c.querySelector('#mg-vers-bouses')?.addEventListener('click', () => { E.onglet = 'bouses'; E.bouses.lot = lotB; dessiner(); });
+  c.querySelector('#mg-vers-valider')?.addEventListener('click', () => { E.onglet = 'valider'; dessiner(); });
   c.querySelector('#mg-choix')?.addEventListener('change', e => { if (e.target.value) choisirChauffeur(e.target.value); });
   c.querySelectorAll('[data-fr]').forEach(b => b.addEventListener('click', () => { E.frChoix = b.dataset.fr; E.frFacteur = fr.facteur; demarrer(t, b.dataset.fr === 'oui' ? fr.facteur : 1, b.dataset.fr === 'oui' ? 'ajusté aux refus' : 'mélangeuse gardée'); }));
 
@@ -530,7 +533,7 @@ function demoPlan() {
   if (!D.mel) {
     const L = (code, aliment, cible, ms, lot, avant) => Object.assign({code, aliment, cible, ms}, lot ? {lot} : {}, avant ? {avant} : {});
     D.mel = {
-      chauffeur: 'Léa', chauffeurSource: 'planning', roles: {melangeuse: ['Léa'], refus: ['Paul'], vaches: ['Paul']}, rolesSource: 'planning (démo)',
+      chauffeur: ((D.planning || {}).melangeuse || ['Léa'])[0], chauffeurSource: 'planning', roles: D.planning || {melangeuse: ['Léa'], refus: ['Paul'], vaches: ['Paul']}, rolesSource: 'planning (démo)',
       vaches: 100, pct: 0.9, rumination: 560, bousesFeuille: 'normales',
       personnes: ['Kevin', 'Léa', 'Paul', 'Marc'],
       tempsRef: {VL: {chargement: 20, melange: 6, n: 0, source: 'démo'}, PREMIX: {chargement: 15, melange: 6, n: 0, source: 'démo'}, PLEMY: {chargement: 10, melange: 5, n: 0, source: 'démo'}},

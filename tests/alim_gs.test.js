@@ -182,6 +182,18 @@ PROPS.setProperty('PLANNING_FICHIER', 'f-roles_planning.json');
 run(`CacheService.getScriptCache().remove("mel_planning_" + "${auj}")`);
 assert.deepStrictEqual(run(`mel_planningRoles_("${auj}")`).roles.refus, ['Theo']);
 assert.throws(() => run(`mod_melangeuse_chauffeur_(U.lea, {prenom:'Paul'})`), /Seul Kevin/);
+/* v0.5 : formats voisins de roles_planning.json acceptés (rôles avec accents, liste de jours, texte « A et B », objets) */
+const formats = [
+  {version: 1, jours: {'2026-12-08': {melangeuse: ['Kevin'], refus: ['Kevin'], vaches: ['Paul']}}},
+  {jours: [{date: '2026-12-08', 'Mélangeuse': 'Kevin', 'Refus': 'Kevin', vaches: 'Paul et Théo'}]},
+  {'2026-12-08': {roles: {melangeuse: [{prenom: 'Kevin'}], refus: 'Kevin'}}},
+  [{date: '08/12/2026', melangeuse: 'Kevin', refus: ['Kevin']}]
+];
+formats.forEach((f, i) => {
+  const r = run(`mel_planningRolesDuJour_(mel_planningExtraire_(${JSON.stringify(JSON.stringify(f))}), "2026-12-08", MEL_PLANNING_ROLES_DEFAUT, mel_planningNoms_())`);
+  assert.deepStrictEqual([r.melangeuse, r.refus], [['Kevin'], ['Kevin']], 'format roles_planning n° ' + (i + 1) + ' : Kevin mélangeuse + refus le 08/12');
+  if (i === 1) assert.deepStrictEqual(r.vaches, ['Paul', 'Theo']);
+});
 
 /* 5. refus (R1, R2, R4, R5) puis lecture côté mélangeuse (R13) */
 const j0 = run('mod_refus_jour_(U.paul, {})');
@@ -245,6 +257,33 @@ const p4 = run(`mod_melangeuse_valider_(U.kevin, {decision:'Validée', commentai
 assert.strictEqual(p4.validation.etat, 'validee');
 assert.strictEqual(p4.validation.compoChangee, false);
 assert.ok(/mel_reglage_\("melangeuse\.heure_limite", "08:30"\)/.test(fs.readFileSync(path.join(racine, 'apps-script/Melangeuse.gs'), 'utf8')), 'limite par défaut 8 h 30 (R8)');
+
+/* 8. v0.5 « mardi 08/12 » : Kevin fait les refus ET la mélangeuse (rôles lus dans roles_planning.json) */
+{
+  const CHF = BASE.getSheetByName('Chauffeur du jour');   // le choix manuel d'aujourd'hui (Léa) passerait avant le planning : on le retire
+  const LC = CHF._lignes(), iDate = LC[0].indexOf('date');
+  for (let i = LC.length - 1; i > 0; i--) if (String(LC[i][iDate]).replace(/^'/, '') === auj) LC.splice(i, 1);
+  FICHIERS_DRIVE['roles_planning.json'] = JSON.stringify({version: 1, jours: {[auj]: {melangeuse: ['Kevin'], refus: ['Kevin'], vaches: ['Paul']}}});
+  const jk = run('mod_refus_jour_(U.kevin, {})');
+  assert.deepStrictEqual([jk.chauffeur, jk.roles.refus, jk.roles.melangeuse], ['Kevin', ['Kevin'], ['Kevin']], 'refus : Kevin chauffeur et refus du jour (planning)');
+  run(`mod_refus_enregistrer_(U.kevin, {id:'RK1', lot:'VL_BREHAND', heure:'06:45', kgRestant:700, consoKgH:200, resteMin:210, fin:'10:15', chauffe:'non', gratte:'oui', cas:3,
+    consigne:'Laisse les refus', impose:true, message:'Ne charge pas avant 9 h 49.', pasAvant:'09:49', typeChauffeur:'pas_avant', photos:{}, raisons:{entree:'Urgence', fond:'Urgence'}, exemples:{}})`);
+  const pk = run('mod_melangeuse_plan_(U.kevin, {})');
+  assert.deepStrictEqual([pk.chauffeur, pk.chauffeurSource], ['Kevin', 'planning'], 'mélangeuse : Kevin chauffeur du jour (planning)');
+  assert.strictEqual(pk.refus.VL_BREHAND.fin, '10:15', 'la mélangeuse de Kevin voit ses propres refus');
+  const pv = run('mod_melangeuse_valider_(U.kevin, {decision:"Validée", commentaire:"mardi"})');
+  assert.strictEqual(pv.validation.etat, 'validee');
+  const tv = pk.tournees.find(t => /^VL/.test(t.id));
+  ctx.TV = vm.runInContext('(' + JSON.stringify(tv) + ')', ctx);
+  tv.lignes.forEach((l, i) => run(`mod_melangeuse_pesee_(U.kevin, {id:'CK', tournee:TV.id, ordre:${i + 1}, code:'${l.code}', aliment:TV.lignes[${i}].aliment, lot:'', cible:${l.cible}, net:${Math.round(l.cible)}, ecart:0, tolerance:2, lecture:'net', horsTolerance:false, heure:'09:5${i % 10}', photo:null, raison:'Urgence'})`));
+  ctx.FINK = {id: 'CK', tournee: tv.id, date: auj, debut: '09:50', finChargement: '10:10', fin: '10:16', dureeChargementMin: 20, dureeMelangeMin: 6, dureeTotaleMin: 26, horsTolerance: 0,
+    etapes: [], lignes: tv.lignes.map((l, i) => ({ordre: i + 1, code: l.code, aliment: l.aliment, lot: '', ms: l.ms, net: Math.round(l.cible)})), repartition: tv.repartition, animauxLots: tv.animauxLots, jours: tv.jours || 1};
+  const pf = run('mod_melangeuse_fin_(U.kevin, FINK)');
+  assert.ok(pf.faits[tv.id] && pf.faits[tv.id].chauffeur === 'Kevin', 'tournée VL faite par Kevin');
+  const CJ = BASE.getSheetByName('Consommations_jour')._lignes(), eJ = CJ[0];
+  assert.ok(CJ.some(r => r[eJ.indexOf('id_chargement')] === 'CK' && r[eJ.indexOf('code_lot')] === 'VL_BREHAND'), 'consommations VL écrites (lues par les stocks)');
+  console.log('Mardi 08/12 (simulé) : Kevin refus + mélangeuse : OK (planning, refus, validation, pesées, fin, consommations).');
+}
 
 /* Kevin voit les photos ; pas le chauffeur */
 assert.throws(() => run(`mod_refus_photo_(U.lea, {id:'photo1'})`), /réservées/);

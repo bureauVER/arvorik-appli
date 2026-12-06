@@ -147,6 +147,9 @@ function prochainLot(s) {
 function consoDe(code, s) { return s.conso[code] || ((etat.jour && etat.jour.consoH) || {})[code] || null; }
 function tempsDe(lot) { return ((etat.jour && etat.jour.tempsRef) || {})[lot.tournee] || null; }
 function roleTxt(r) { return Array.isArray(r) ? r.join(', ') : (r || ''); }
+/* prénoms comparés sans accents ni « h » ni lettres doublées (règle du socle : Mathéo = Matteo) */
+const normPrenom = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/h/g, '').replace(/(.)\1+/g, '$1').trim();
+function estMoi(prenom) { const moi = CTX && CTX.utilisateur && CTX.utilisateur.prenom; return !!(prenom && moi && normPrenom(prenom) === normPrenom(moi)); }
 
 function rendre(el, ctx) {
   CTX = ctx; EL = el; el.classList.add('rf');
@@ -270,7 +273,10 @@ async function voirConsigne(s) {
     etat.jour = await api('enregistrer', donnees) || etat.jour; etat.envoi = 'ok'; signaler();
   } catch (e) { etat.envoi = 'Pas envoyé : ' + e.message; }
   d.messageEnvoye = false;
-  if (s.lotsMessage.includes(lot.code) && CTX.messages && CTX.messages.envoyer) {
+  /* v0.5 : la même personne fait les refus et la mélangeuse (ex. Kevin le mardi 08/12) : pas de message à soi-même,
+     la consigne pour la mélangeuse s'affiche ici et dans le bandeau de la mélangeuse (lu dans la base). */
+  d.chauffeurSoi = estMoi(etat.jour && etat.jour.chauffeur);
+  if (s.lotsMessage.includes(lot.code) && !d.chauffeurSoi && CTX.messages && CTX.messages.envoyer) {
     /* chauffeur du jour : celui du planning (ou choisi dans l'appli) ; sinon le socle prévient « le chauffeur » */
     const ch = etat.jour && etat.jour.chauffeur, a = ch && !CTX.demo ? ch : 'chauffeur';
     try { await CTX.messages.envoyer({a, texte: d.chauffeur.texte, lien: 'melangeuse'}); d.messageEnvoye = true; } catch (e) { d.messageErreur = e.message; }
@@ -295,7 +301,7 @@ function dessinerConsigne(c, s) {
     </div>
     ${lot.code === 'VL_BREHAND' ? `<div class="rf-note ok">Fin des refus vers ${hFr(d.fin)} : la ration de la mélangeuse s'ajuste toute seule.</div>` : ''}
     ${s.lotsMessage.includes(lot.code) ? `<div class="rf-msg"><div class="rf-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1D4E89" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg></div>
-      <div><div class="rf-mut">${d.messageEnvoye ? 'Envoyé tout seul à ' + esc0(chauffeur) + ' (mélangeuse)' : d.messageErreur ? 'Message pas parti : ' + esc0(d.messageErreur) : 'Message pour ' + esc0(chauffeur) + ' (mélangeuse)'}</div>
+      <div><div class="rf-mut">${d.chauffeurSoi ? 'Pour toi : c\'est toi qui charges la mélangeuse aujourd\'hui' : d.messageEnvoye ? 'Envoyé tout seul à ' + esc0(chauffeur) + ' (mélangeuse)' : d.messageErreur ? 'Message pas parti : ' + esc0(d.messageErreur) : 'Message pour ' + esc0(chauffeur) + ' (mélangeuse)'}</div>
       <div class="rf-mt">${esc0(d.chauffeur.texte)}</div></div></div>` : ''}
     ${d.gratt && d.gratt.niveau !== 'ok' && d.gratt.niveau !== 'inconnu' ? `<div class="rf-alerte"><div class="rf-ic w"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 16H3z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg></div>
       <div><div class="rf-at">${d.gratt.niveau === 'consigne' ? `Auge ${nomAuge} à gratter aujourd'hui` : `Auge ${nomAuge} à gratter demain au plus tard`}</div>
@@ -383,7 +389,9 @@ const D = A.demoAlim = A.demoAlim || {};
 function demoJour() {
   if (!D.refus) {
     const ilYa = j => { const d = new Date(); d.setDate(d.getDate() - j); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1); };
-    D.refus = {chauffeur: 'Léa', chauffeurSource: 'planning', rolesSource: 'planning (démo)', roles: {melangeuse: ['Léa'], refus: ['Paul'], vaches: ['Paul']},
+    /* D.planning (facultatif, posé par une page de test) : rôles du jour de la démo, ex. {melangeuse: ['Kevin'], refus: ['Kevin']} */
+    const roles = D.planning || {melangeuse: ['Léa'], refus: ['Paul'], vaches: ['Paul']};
+    D.refus = {chauffeur: (roles.melangeuse || [''])[0], chauffeurSource: 'planning', rolesSource: 'planning (démo)', roles,
       consoH: {VL_BREHAND: 250, PREPA: 30, TAR_MAGUELO: 40, GEN_HANGAR: 90, GEN_PLEMY: 60},
       tempsRef: {VL: {chargement: 20, melange: 6, source: 'démo'}, PREMIX: {chargement: 15, melange: 6, source: 'démo'}, PLEMY: {chargement: 10, melange: 5, source: 'démo'}},
       lots: {
@@ -424,6 +432,6 @@ A.modules.refus = {
   },
   tuile, rendre, demo,
   /* pour les tests et pour la mélangeuse */
-  decider, etatGrattage, reglagesDe: reglages, heuresTxt, phraseReste, CONSIGNES, LOTS
+  decider, etatGrattage, reglagesDe: reglages, heuresTxt, phraseReste, CONSIGNES, LOTS, normPrenom
 };
 })();

@@ -345,10 +345,10 @@ function mel_norm_(s) {
 function mel_planningExtraire_(texte) {
   texte = String(texte || "");
   var t0 = texte.replace(/^\s+/, "");
-  if (t0.charAt(0) === "{") {
-    var o = JSON.parse(t0);
-    if (!o || typeof o.jours !== "object") throw new Error("JSON du planning sans « jours ».");
-    return { format: "json", jours: o.jours };
+  if (t0.charAt(0) === "{" || t0.charAt(0) === "[") {
+    var o = JSON.parse(t0), jours = mel_planningJoursJson_(o);
+    if (!jours) throw new Error("JSON du planning sans « jours ».");
+    return { format: "json", jours: jours };
   }
   var cst = function (nom) {
     var i = texte.indexOf("const " + nom + " = ");
@@ -361,13 +361,39 @@ function mel_planningExtraire_(texte) {
   if (!j14 || (!taches && !usages)) throw new Error("page du planning non reconnue (J14, TACHES ou USAGES absents).");
   return { format: "html", j14: j14, taches: taches || [], usages: usages || [] };
 }
+/* v0.5 : formats JSON acceptés (roles_planning.json écrit par la conversation du planning) :
+   {jours: {"AAAA-MM-JJ": {role: [prénoms]}}} (documenté) ; {jours: [{date, role: [...]}]} ; {"AAAA-MM-JJ": {...}} à la racine ;
+   [{date, ...}] ; un jour peut ranger ses rôles sous « roles ». → {"AAAA-MM-JJ": {...}} ou null. */
+function mel_planningJoursJson_(o) {
+  if (!o || typeof o !== "object") return null;
+  var src = Array.isArray(o) ? o : (o.jours !== undefined ? o.jours : o), out = {}, n = 0;
+  var dateDe = function (x) { var m = String(x || "").match(/(\d{4}-\d{2}-\d{2})|(\d{2})\/(\d{2})\/(\d{4})/); return m ? (m[1] || (m[4] + "-" + m[3] + "-" + m[2])) : ""; };
+  var ranger = function (d, v) { if (!d || !v || typeof v !== "object") return; out[d] = v.roles && typeof v.roles === "object" ? v.roles : v; n++; };
+  if (Array.isArray(src)) src.forEach(function (x) { if (x && typeof x === "object") ranger(dateDe(x.date || x.jour || x.iso), x); });
+  else if (src && typeof src === "object") for (var k in src) if (dateDe(k)) ranger(dateDe(k), src[k]);
+  return n || (o.jours && typeof o.jours === "object") ? out : null;
+}
+/* Prénoms d'un rôle : tableau, texte (« Kevin, Alexis », « Kevin + Alexis », « Kevin et Alexis ») ou objets {prenom}. */
+function mel_planningPrenoms_(v) {
+  var l = Array.isArray(v) ? v : [v], out = [];
+  l.forEach(function (x) {
+    if (x && typeof x === "object") x = x.prenom || x.nom || x.qui || "";
+    String(x || "").split(/\s*(?:,|;|\/|\+|\bet\b)\s*/).forEach(function (p) { p = p.trim(); if (p) out.push(p); });
+  });
+  return out;
+}
 /* Rôles d'une date : {role: [prénoms, du plus cité au moins cité]}. */
 function mel_planningRolesDuJour_(data, dateIso, carte, nomAppli) {
   nomAppli = nomAppli || function (x) { return x; };
   var out = {}, role;
   if (data.format === "json") {
     var j = data.jours[dateIso] || {};
-    for (role in j) { var v = Array.isArray(j[role]) ? j[role] : [j[role]]; out[role] = v.filter(function (x) { return x; }).map(function (x) { return nomAppli(x); }); }
+    for (role in j) {
+      if (/^(date|jour|iso|roles)$/i.test(role)) continue;
+      var cle = mel_norm_(role).replace(/ /g, "_");   // « Mélangeuse » → melangeuse
+      var noms = mel_planningPrenoms_(j[role]).map(function (x) { return nomAppli(x); });
+      if (noms.length) out[cle] = (out[cle] || []).concat(noms.filter(function (x) { return (out[cle] || []).indexOf(x) < 0; }));
+    }
     return out;
   }
   var d = -1;
