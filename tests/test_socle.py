@@ -138,6 +138,10 @@ def main():
         kb = page.locator('input[data-p="Vitalac"][data-m="kevin_exemple"]')
         note(kb.count() == 1 and not kb.is_checked(), 'Droits : Partie Kevin proposée pour le nutritionniste, décochée par défaut')
         kb.check(); page.wait_for_timeout(400)
+        # v0.5 : un écran d'un autre groupe que « kevin » (ex. ration, groupe alim) coché pour un nutritionniste
+        eb = page.locator('input[data-p="Vitalac"][data-m="exemple"]')
+        note(eb.count() == 1 and not eb.is_checked(), 'Droits : un écran hors Partie Kevin est proposé pour le nutritionniste, décoché par défaut')
+        eb.check(); page.wait_for_timeout(400)
         # réglages : modifier le seuil d'exemple
         page.click('#adminOnglets [data-a=reglages]'); page.wait_for_timeout(300)
         note('exemple.seuil_temperature' in page.inner_text('#adminCorps') and 'photos.mode' in page.inner_text('#adminCorps') and 'acces.semaine_test' in page.inner_text('#adminCorps') and 'equipe.responsables' in page.inner_text('#adminCorps'), 'Réglages : réglages déclarés listés (dont semaine de test, responsables)')
@@ -215,6 +219,9 @@ def main():
         note(any('Stocks (exemple)' in t for t in tu) and not any('Refus' in t for t in tu), f'Nutritionniste : voit seulement ce qui lui est ouvert ({tu})')
         page.evaluate("location.hash = 'plus'"); page.wait_for_timeout(300)
         note(page.is_visible('#plusKevin') and 'Partie Kevin (exemple)' in page.inner_text('#plusKevin'), 'Nutritionniste : la Partie Kevin cochée par Kevin apparaît')
+        note(not page.is_visible('#bMicro'), 'Nutritionniste : pas de micro (assistant)')
+        page.evaluate("location.hash = 'm/exemple'"); page.wait_for_timeout(500)
+        note('Exemple' in page.inner_text('#v-module') and 'pas accès' not in page.inner_text('body'), 'Nutritionniste : l\'écran coché par Kevin (hors Partie Kevin) s\'ouvre')
         for v in ['alim', 'veaux', 'sante', 'plus', 'accueil']:
             page.evaluate(f"location.hash = '{v}'"); page.wait_for_timeout(250)
         # ---- ordinateur (≥ 1024 px) : menu fixe à gauche, pas de barre du bas, « + » et micro en haut ----

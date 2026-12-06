@@ -92,7 +92,18 @@ const idC = r.consigne.id;
 r = g.appel(E, 'consignes.creer', {pour: 'Xavier', jour: dem, texte: 'Penser au colostrum de la 2e', dicte: true, _ecriture: true, _id: 'c2'});
 ok(r.ok, 'Elise (salariée) crée une consigne dictée pour Xavier, demain : tout le monde peut');
 r = g.appel(E, 'consignes.creer', {pour: 'Personne', texte: 'x y', _ecriture: true, _id: 'c3'});
-ok(!r.ok && /Choisis la personne/.test(r.erreur), 'consigne : personne inconnue refusée');
+ok(!r.ok && /Personne inconnue : Personne/.test(r.erreur), 'consigne : personne inconnue refusée (phrase courte)');
+/* demandes de l'assistant : {a, texte, jour, source}, « chauffeur » = chauffeur du jour, « salarie » = salariés et chauffeurs */
+reglage('messages.chauffeur_du_jour', 'Matteo');
+r = g.appel(X, 'consignes.creer', {a: 'chauffeur', texte: 'Charge le prémix en premier', jour: auj, source: 'assistant', _ecriture: true, _id: 'c6'});
+ok(r.ok && r.consigne.pour === 'Matteo' && g.feuilles.Consignes.d.slice(-1)[0][11] === 'par assistant', 'consignes.creer {a: "chauffeur", source: "assistant"} → le chauffeur du jour (Matteo), source notée');
+r = g.appel(X, 'consignes.creer', {a: 'chauffeur', texte: 'Charge le prémix en premier', jour: auj, source: 'assistant', _ecriture: true, _id: 'c6'});
+ok(r.ok && r.doublon && g.feuilles.Consignes.d.filter(l => l[5] === 'Charge le prémix en premier').length === 1, 'consigne renvoyée par la file hors réseau (même _id) : pas de doublon');
+r = g.appel(K, 'consignes.creer', {a: 'salarie', texte: 'Fermer le portail du bas', jour: auj, _ecriture: true, _id: 'c7'});
+const voitSal = q => g.appel(q, 'journee.jour', {}).taches.some(t => t.titre === 'Fermer le portail du bas');
+ok(r.ok && voitSal(M) && voitSal(E) && !voitSal(K), 'consigne « salarie » : dans la journée des salariés et chauffeurs, pas de Kevin');
+const tj = g.executer('journee_tachesPour_({prenom: "Matteo", role: "chauffeur"}, "' + auj + '")');
+ok(Array.isArray(tj) && tj.some(t => t.texte === 'Chargements de la mélangeuse' && t.prenom === 'Matteo' && 'fait' in t && 'reportee' in t), 'journee_tachesPour_(u, jour) pour Assistant.gs : [{prenom, texte, fait, reportee}]');
 r = g.appel(M, 'journee.jour', {});
 const tc = r.taches.find(t => t.id === 'c:' + idC);
 ok(tc && tc.photo && tc.de === 'Kevin' && tc.origine === 'consigne', 'la consigne apparaît dans Ma journée de Matteo (photo, de Kevin)');
@@ -136,7 +147,7 @@ ok(!r.ok && /Déjà décidé/.test(r.erreur), 'une saisie n\'est décidée qu\'u
 /* ---------- équipe ---------- */
 r = g.appel(X, 'equipe.jour', {});
 const pm = r.ok && r.personnes.find(p => p.prenom === 'Matteo');
-ok(r.ok && pm && pm.postes[0].id === 'melangeuse' && pm.faits === 2 && pm.total === 2, `Équipe : Matteo, poste Mélangeuse, ${pm && pm.faits} / ${pm && pm.total} (sa tâche + sa consigne)`);
+ok(r.ok && pm && pm.postes[0].id === 'melangeuse' && pm.faits === 2 && pm.total === 4, `Équipe : Matteo, poste Mélangeuse, ${pm && pm.faits} / ${pm && pm.total} (sa tâche, sa consigne faites ; 2 consignes à faire)`);
 ok(r.planning.roles.some(x => x.id === 'refus' && x.qui[0] === 'Kevin') && r.equipe.some(t => t.id === 'bottes'), 'Équipe : qui fait quoi (planning) et tâches de l\'équipe');
 ok(!g.appel(M, 'equipe.jour', {}).ok, 'Équipe : refusé à Matteo');
 
@@ -188,6 +199,10 @@ ok(g.appel(X, 'socle.messages', {}).liste.length === nVis, 'hors des heures : Xa
 g.executer('messageApi_("Appli", "Xavier", "message sans réglage d\'heures (test)", "", "journee")');
 ok(g.appel(X, 'socle.messages', {}).liste.length === nVis + 1, 'message ordinaire (personne → personne) : toujours visible');
 ok(g.feuilles.Messages.d[0][8] === 'Visible dès', 'onglet Messages : colonne « Visible dès »');
+r = g.appel(K, 'messages.envoyer', {a: 'Xavier', texte: 'alerte stock (module, test)', module: 'stocks', heures: true, _ecriture: true, _id: 'mh1'});
+ok(r.ok && r.visibleDes && g.appel(X, 'socle.messages', {}).liste.length === nVis + 1, 'message d\'un module (heures: true) : attend les heures de travail de Xavier');
+r = g.appel(K, 'messages.envoyer', {a: 'Xavier', texte: 'message écrit par Kevin (test)', _ecriture: true, _id: 'mh2'});
+ok(r.ok && !r.visibleDes && g.appel(X, 'socle.messages', {}).liste.length === nVis + 2, 'message écrit dans l\'écran Messages : tout de suite');
 
 console.log(`\n${nOk} OK, ${nKo} échec(s)`);
 process.exit(nKo ? 1 : 0);

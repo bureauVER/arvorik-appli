@@ -638,24 +638,25 @@ function envoyerMessageApi_(u, p, visibleDes) {
   if (u.role === "nutritionniste" && a !== "kevin") throw new Error("Les nutritionnistes écrivent à Kevin.");
   var id = String(p._id || Utilities.getUuid()).slice(0, 40), lien = String(p.lien || "");
   if (lien && !/^[a-z0-9_]+(\?[\w=&%.-]*)?$/.test(lien)) lien = "";
+  /* v0.5 : p.heures = true (messages automatiques, envoyés par un module) : invisible hors des heures de travail de la personne */
+  if (!(visibleDes instanceof Date) && p.heures === true) visibleDes = visibleDesPourApi_(a, new Date());
   var ligne = [id, new Date(), u.prenom, a, texte, lien, "", texteCourtApi_(p.module, 40)];
   if (visibleDes instanceof Date) { ligne.push(visibleDes); ongletMessagesApi_().appendRow(ligne); }
   else ongletApi_(API_MESSAGES, MESSAGES_ENTETES).appendRow(ligne);
-  return { message: { id: id, de: u.prenom, a: a, texte: texte, lien: lien, quand: quandApi_(new Date()), lu: true } };
+  return { message: { id: id, de: u.prenom, a: a, texte: texte, lien: lien, quand: quandApi_(new Date()), lu: true }, visibleDes: visibleDes instanceof Date ? visibleDes : null };
 }
 /* Pour les fichiers des modules : message automatique (ex. au chauffeur).
    v0.5 : opts.heures = true → si la personne (a = prénom ou « kevin ») est hors de ses heures de travail, le message reste
    invisible jusqu'au début de ses heures (pas de notification la nuit). Renvoie {message, visibleDes}. */
 function messageApi_(de, a, texte, lien, module, opts) {
-  var vis = null;
-  if (opts && opts.heures) {
-    var qui = String(a || "");
-    if (qui === "kevin") { var k = personnesApi_(false).filter(function (x) { return x.role === "kevin"; })[0]; qui = k ? k.prenom : ""; }
-    if (qui && ["tous", "salarie", "chauffeur", "nutritionniste"].indexOf(qui) < 0 && !dansHeuresTravailApi_(qui, new Date())) vis = prochainDebutTravailApi_(qui, new Date());
-  }
-  var r = envoyerMessageApi_({ prenom: de || "Appli", role: "kevin" }, { a: a, texte: texte, lien: lien || "", module: module || "" }, vis);
-  r.visibleDes = vis;
-  return r;
+  return envoyerMessageApi_({ prenom: de || "Appli", role: "kevin" }, { a: a, texte: texte, lien: lien || "", module: module || "", heures: !!(opts && opts.heures) });
+}
+/* destinataire (prénom, ou « kevin ») hors de ses heures de travail → date du début de ses heures ; sinon null (groupes : null) */
+function visibleDesPourApi_(a, d) {
+  var qui = String(a || "");
+  if (qui === "kevin") { var k = personnesApi_(false).filter(function (x) { return x.role === "kevin"; })[0]; qui = k ? k.prenom : ""; }
+  if (!qui || ["tous", "salarie", "chauffeur", "nutritionniste"].indexOf(qui) >= 0) return null;
+  return dansHeuresTravailApi_(qui, d) ? null : prochainDebutTravailApi_(qui, d);
 }
 function marquerLuApi_(u, p) {
   var sh = SpreadsheetApp.getActive().getSheetByName(API_MESSAGES);

@@ -5,6 +5,8 @@ chaque écran de Plus, chaque onglet interne des modules. Échoue s'il y a une e
 v0.4 : + parcours « première connexion par code mail » contre le VRAI Api.gs (faux serveur Node, faux MailApp :
 tests/faux_serveur_api.js) : adresse, code, code faux, connexion, blocage après 5 codes faux, Kevin (Personnes,
 Historique, retrait d'un téléphone) ; et contrôle que CHAQUE appel à l'API (lecture comprise) a fait UNE ligne de journal.
+v0.5 : navigation par le menu à gauche (les groupes s'ouvrent par leur adresse #alim, #veaux…), barre rouge du bas
+(menu, « + » nouvelle saisie, micro), Ma journée (accueil), Consignes, Équipe ; captures ordinateur (1280 px) pour Kevin et Xavier.
 Usage : python3 tests/parcours_demo.py [dossier des captures]"""
 import json, os, re, subprocess, sys, pathlib, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -15,8 +17,8 @@ CAPT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path('/tmp/ar
 CAPT.mkdir(parents=True, exist_ok=True)
 FAUX_TESSERACT = """window.Tesseract = {createWorker: async () => ({
   setParameters: async () => {}, recognize: async () => ({data: {text: '39.2', confidence: 80}})})};"""
-PERSONNES = ['Kevin', 'Matteo', 'Xavier', 'Vitalac', 'Vitalac+coche']   # Vitalac+coche : Kevin lui a ouvert la Partie Kevin
-SANS_EURO = {'Matteo', 'Xavier', 'Vitalac'}   # Vitalac+coche : chiffres de la Partie Kevin permis (cochés par Kevin)
+PERSONNES = ['Kevin', 'Matteo', 'Xavier', 'Elise', 'Vitalac', 'Vitalac+coche']   # Vitalac+coche : Kevin lui a ouvert la Partie Kevin
+SANS_EURO = {'Matteo', 'Xavier', 'Elise', 'Vitalac'}   # Vitalac+coche : chiffres de la Partie Kevin permis (cochés par Kevin)
 ONGLETS_INTERNES = '#v-module .rf-onglets [data-o], #v-module .mg-onglets [data-o], #v-module .repro-onglet[data-o], #v-module .stk-onglets [data-o], #v-module [data-onglet]'
 
 
@@ -60,9 +62,16 @@ def main():
             page.wait_for_selector('#v-accueil:not(.hide)', timeout=15000)
             page.wait_for_timeout(1500)
             capture('accueil')
-            # barre du bas : chaque onglet, et chaque sous-onglet
+            note(page.locator('#barre #bPlus').count() == 1, f'{qui} › barre rouge du bas avec le « + »')
+            if demo != 'Vitalac':
+                note('/' in page.inner_text('#journeeAccueil .compteur'), f'{qui} › Ma journée : compteur faits / total')
+            page.click('#bMenu'); capture('menu')
+            page.click('#menuFermer'); page.wait_for_timeout(300)
+            page.click('#bPlus'); page.wait_for_selector('#feuilleListe [data-saisie], #feuilleListe .card'); capture('nouvelle saisie')
+            page.click('#feuilleFermer'); page.wait_for_timeout(300)
+            # groupes : chaque groupe, et chaque sous-onglet
             for v in ['alim', 'veaux', 'sante']:
-                page.click(f'#barre button[data-v={v}]'); page.wait_for_timeout(600)
+                page.evaluate(f"location.hash = '{v}'"); page.wait_for_timeout(600)
                 sous = page.locator('#sousNav:not(.hide) button').all_inner_texts()
                 if not sous:
                     capture(v)
@@ -70,7 +79,7 @@ def main():
                     page.click(f'#sousNav button:has-text("{t}")')
                     capture(f'{v} {t}')
                     internes(page, capture, f'{v} {t}')
-            page.click('#barre button[data-v=plus]'); page.wait_for_timeout(600)
+            page.evaluate("location.hash = 'plus'"); page.wait_for_timeout(600)
             capture('plus')
             entrees = page.locator('#v-plus [data-h2]').evaluate_all('l => l.map(b => [b.dataset.h2, b.innerText.split("\\n")[0]])')
             for h, titre in entrees:
@@ -95,6 +104,15 @@ def main():
             for m in mods:
                 page.evaluate(f"location.hash = 'm/{m}'"); page.wait_for_timeout(500)
                 capture(f'module {m}')
+            if qui in ('Kevin', 'Xavier'):   # ordinateur (piloter) : menu fixe, tuiles, tableaux
+                page.set_viewport_size({'width': 1280, 'height': 860})
+                for h in ['accueil', 'm/equipe', 'm/consignes']:
+                    page.evaluate(f"location.hash = '{h}'"); page.wait_for_timeout(1200)
+                    f = CAPT / f'{qui}_ordinateur_{h.replace("/", "_")}.png'; page.screenshot(path=str(f))
+                    note('Cet écran a un problème' not in page.inner_text('body') and page.evaluate('document.documentElement.scrollWidth') <= 1280, f'{qui} › ordinateur {h} : sans erreur, rien ne dépasse')
+                page.evaluate("location.hash = 'm/equipe'"); page.wait_for_timeout(1000)
+                note('Avancement de chacun' in page.inner_text('#v-module') and page.is_visible('#menuListe'), f'{qui} › Équipe sur ordinateur : tableau d\'avancement, menu fixe')
+                page.set_viewport_size({'width': 390, 'height': 844})
             note(not erreurs, f'{qui} : aucune erreur console' + ('' if not erreurs else ' : ' + ' | '.join(erreurs[:6])))
             resume[qui]['ecrans'] = len(vus)
             print(f'{qui} : {len(vus)} écrans, modules visibles : {", ".join(mods)} ; erreurs console : {len(erreurs)}')
@@ -111,7 +129,7 @@ def parcours_connexion(nav, base, note):
     proc = subprocess.Popen(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faux_serveur_api.js')], stdout=subprocess.PIPE, text=True)
     api = 'http://127.0.0.1:%d' % json.loads(proc.stdout.readline())['port']
     lire = lambda chemin: json.loads(urllib.request.urlopen(api + urllib.parse.quote(chemin, safe='/?=&')).read().decode())
-    config = ('self.ARVORIK_CONFIG = {apiUrl: "%s/exec", version: "0.4.0", modules: [], tesseract: "", kevinApiUrl: ""};' % api)
+    config = ('self.ARVORIK_CONFIG = {apiUrl: "%s/exec", version: "0.5.0", modules: [], tesseract: "", kevinApiUrl: ""};' % api)
     appels = []
     n = [0]
 
@@ -151,7 +169,6 @@ def parcours_connexion(nav, base, note):
         note('Bonjour Léa' in page.inner_text('#v-accueil'), 'connexion : bon code → accueil de Léa')
         note(re.match(r'^ap_[a-f0-9]{64}$', page.evaluate("localStorage.getItem('arvorik_jeton') || ''")) is not None, 'connexion : jeton d\'appareil gardé sur le téléphone')
         capture(page, 'connectee accueil')
-        page.click('#barre button[data-v=plus]'); page.wait_for_timeout(500)
         page.evaluate("location.hash = 'appli'"); page.wait_for_timeout(800)
         note('code mail' in page.inner_text('#infoConnexion'), 'Cette appli : « connecté par code mail »')
         capture(page, 'cette appli connexion')

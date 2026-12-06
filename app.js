@@ -84,6 +84,15 @@ const DERNIER = {};                       // dernier module ouvert par groupe
 class ErreurReseau extends Error {}
 class ErreurApi extends Error { constructor(m, r) { super(m); this.reponse = r; } }
 const occupee = e => /op[ée]ration est en cours|en cours, r[ée]essa/i.test(String(e && e.message));
+/* v0.5 : l'appli peut être en ligne AVANT que Kevin recopie les nouveaux fichiers .gs (API encore v0.4).
+   Une action que la base ne connaît pas (« Action inconnue ») n'est pas une panne : l'écran montre une carte
+   « Cette partie attend la mise à jour du serveur (v0.5) » (jamais « Cet écran a un problème », pas d'erreur console),
+   et l'action n'est plus redemandée jusqu'au prochain démarrage de l'appli. */
+const ACTIONS_ABSENTES = new Set();
+const actionAbsente = e => !!e && (!!(e.reponse && e.reponse.actionAbsente) || /Action inconnue/i.test(String(e.message || '')));
+const carteMajServeur = enAttendant => `<div class="card maj-serveur"><h3>Cette partie attend la mise à jour du serveur (v0.5)</h3>
+  <p>En attendant : ${esc(enAttendant || 'utilise les autres écrans, ils marchent.')}</p>
+  <p class="mut">Kevin recopie les nouveaux fichiers dans l'Apps Script de la base : ensuite, cet écran marchera tout seul.</p></div>`;
 
 /* ---------- IndexedDB (file d'attente, images de comparaison) ---------- */
 const IDB = (() => {
@@ -125,6 +134,7 @@ async function reprendreFileV02() {
 /* la clé part dans « _cle » ; « cle » aussi (API v0.2) sauf si le module a son propre champ « cle » */
 function corps(action, donnees) { const b = {...donnees, _cle: CLE, action}; if (!('cle' in donnees)) b.cle = CLE; return b; }
 async function transport(action, donnees = {}) {
+  if (ACTIONS_ABSENTES.has(action)) throw new ErreurApi('Action inconnue : ' + action + ' (serveur pas encore à jour)', {ok: false, actionAbsente: true});
   if (DEMO) { await attendre(80); return demoRepondre(action, donnees); }
   const ctrl = self.AbortController ? new AbortController() : null, t = setTimeout(() => ctrl && ctrl.abort(), 60000);
   let r;
@@ -135,6 +145,7 @@ async function transport(action, donnees = {}) {
   if (j && j.version) API_VERSION = j.version;
   if (!j || !j.ok) {
     if (j && j.reconnecter && U.prenom) deconnecter(j.erreur);      // appareil retiré par Kevin, ou ancien lien coupé
+    if (j && /^Action inconnue/i.test(String(j.erreur || ''))) { ACTIONS_ABSENTES.add(action); j.actionAbsente = true; }
     throw new ErreurApi((j && j.erreur) || 'Erreur inconnue', j);
   }
   return j;
@@ -182,6 +193,7 @@ async function viderFile() {
         document.dispatchEvent(new CustomEvent('arvorik:envoye', {detail: {action: it.action, _id: it._id, reponse: r}}));
       } catch (e) {
         if (e instanceof ErreurReseau || occupee(e) || (e.reponse && e.reponse.semaineTest)) break;   // on réessaiera plus tard (semaine de test : gardée)
+        if (actionAbsente(e)) continue;                        // serveur pas encore à jour : la saisie reste sur le téléphone
         await fileAttente.retirer(it._id);                     // refusée par la base : on ne bloque pas la file
         bandeau('Saisie hors réseau refusée (' + it.action + ') : ' + e.message, 'b');
         document.dispatchEvent(new CustomEvent('arvorik:refuse', {detail: {action: it.action, _id: it._id, erreur: e.message}}));
@@ -322,7 +334,11 @@ function ctxPour(nom, params) {
     dicteePossible: () => dicteePossible(),
     dicter: o => dicter(o || {}),
     ordinateur: () => estOrdinateur(),
-    responsables: () => listeResponsables()
+    responsables: () => listeResponsables(),
+    /* v0.5 : base pas encore à jour (API v0.4) */
+    versionServeur: () => API_VERSION,
+    actionAbsente: e => actionAbsente(e),
+    carteMajServeur: t => carteMajServeur(t)
   };
 }
 const estOrdinateur = () => !!(self.matchMedia && matchMedia('(min-width: 1024px)').matches);
@@ -338,12 +354,12 @@ async function alertesModules(sauf, o = {}) {
     try {
       if (typeof m.alertes === 'function') {
         const r = await Promise.race([Promise.resolve(m.alertes(c)), attendre(5000).then(() => [])]);
-        return (Array.isArray(r) ? r : []).filter(a => a && (a.texte || a.titre)).map(a => ({module: n, titreModule: m.titre || n, niveau: niveauNorm(a.niveau), texte: String(a.texte || a.titre), lien: String(a.lien || n), id: String(a.id || '')}));
+        return (Array.isArray(r) ? r : []).filter(a => a && (a.texte || a.titre)).map(a => ({module: n, titreModule: m.titre || n, niveau: niveauNorm(a.niveau), texte: String(a.texte || a.titre), titre: a.texte && a.titre ? String(a.titre) : '', lien: String(a.lien || n), id: String(a.id || '')}));
       }
       if (o.tuiles === false || typeof m.tuile !== 'function') return [];
       const t = await Promise.race([Promise.resolve(m.tuile(c)), attendre(4000).then(() => null)]);
       return t && t.etat === 'alerte' ? [{module: n, titreModule: m.titre || n, niveau: 'orange', texte: (t.titre || m.titre || n) + (t.sous ? ' : ' + t.sous : ''), lien: n, id: 'tuile_' + n, tuile: true}] : [];
-    } catch (e) { console.error('Alertes ' + n + ' :', e); return []; }
+    } catch (e) { if (!actionAbsente(e)) console.error('Alertes ' + n + ' :', e); return []; }
   }));
   const ordre = {rouge: 0, orange: 1, jaune: 2, bleu: 3, vert: 4};
   return res.flat().sort((a, b) => ordre[a.niveau] - ordre[b.niveau]);
@@ -353,7 +369,7 @@ async function alertesModules(sauf, o = {}) {
 async function tuileModule(n) {
   const m = MODS[n]; if (!m || !voit(n) || typeof m.tuile !== 'function') return null;
   try { return await Promise.race([Promise.resolve(m.tuile(ctxPour(n, PARAMS[n]))), attendre(4000).then(() => null)]) || null; }
-  catch (e) { console.error('Tuile ' + n + ' :', e); return null; }
+  catch (e) { if (!actionAbsente(e)) console.error('Tuile ' + n + ' :', e); return null; }
 }
 
 /* ---------- v0.5 : dictée (Web Speech API, si le téléphone l'a) ---------- */
@@ -412,7 +428,10 @@ function majBandeau() {
 async function envoyerMessage(m, nomModule) {
   const texte = String((m && m.texte) || '').trim();
   if (!texte) throw new Error('Message vide.');
-  const r = await api('messages.envoyer', {a: String(m.a || 'kevin'), texte: texte.slice(0, 1000), lien: String(m.lien || ''), module: nomModule || '', _ecriture: true});
+  /* v0.5 : un message envoyé par un module (automatique) attend les heures de travail de la personne ; heures: false pour l'empêcher.
+     Un message écrit dans l'écran Messages part tout de suite. */
+  const heures = m.heures === false ? false : (m.heures === true || !!nomModule);
+  const r = await api('messages.envoyer', {a: String(m.a || 'kevin'), texte: texte.slice(0, 1000), lien: String(m.lien || ''), module: nomModule || '', heures, _ecriture: true});
   if (r.message) { MSG.liste.unshift(r.message); }
   return r;
 }
@@ -842,6 +861,7 @@ async function rendreModule(n) {
   hote.replaceChildren(sec);
   try { await MODS[n].rendre(sec, ctxPour(n, PARAMS[n])); }
   catch (e) {
+    if (actionAbsente(e)) { sec.insertAdjacentHTML('beforeend', carteMajServeur(MODS[n].enAttendant || '')); return; }
     console.error('Module ' + n + ' :', e);
     sec.insertAdjacentHTML('beforeend', `<div class="card mod-erreur"><h3>Cet écran a un problème</h3><p>${esc(e.message || e)}</p><p class="mut">Préviens Kevin. Les autres écrans marchent.</p></div>`);
   }
@@ -906,11 +926,20 @@ $('#feuille') && $('#feuille').addEventListener('click', e => {
   if (x) aller(x.module, {...x.params, saisie: 1});
 });
 
-/* ---------- v0.5 : micro → assistant (module assistant), s'il est installé ---------- */
+/* ---------- v0.5 : micro → assistant (module assistant), s'il est installé ----------
+   Appelé DIRECTEMENT dans le clic (geste de la personne : sinon le navigateur refuse le micro).
+   Micro caché aux nutritionnistes et à ceux pour qui Kevin a décoché l'assistant. */
+function micro() {
+  const cache = U.role === 'nutritionniste' || (!!MODS.assistant && !voit('assistant'));
+  const b = $('#bMicro'); if (b) b.style.visibility = cache ? 'hidden' : '';
+  const h = $('#bMicroHaut'); if (h) h.classList.toggle('hide', cache);
+  return !cache;
+}
 function ouvrirAssistant() {
+  if (!micro()) return;
   const ctx = ctxPour('assistant', {depuis: moduleCourant || vueCourante});
   const as = (A.assistant && typeof A.assistant.ouvrir === 'function') ? A.assistant : (A.modules.assistant && typeof A.modules.assistant.ouvrir === 'function' ? A.modules.assistant : null);
-  if (!as) { bandeau('Assistant pas encore installé.', 'i'); return; }
+  if (!as) { bandeau('Assistant pas encore installé.', 'i'); return; }   // message court, pas d'erreur
   try { const r = as.ouvrir(ctx); if (r && typeof r.catch === 'function') r.catch(e => bandeau('Assistant : ' + e.message)); }
   catch (e) { console.error('Assistant :', e); bandeau('Assistant : ' + e.message); }
 }
@@ -943,7 +972,10 @@ async function rendreAccueil() {
     try {
       const t = await Promise.race([Promise.resolve(MODS[n].tuile(ctxPour(n, PARAMS[n]))), attendre(4000).then(() => ({titre: MODS[n].titre, sous: 'pas de réponse pour l\'instant'}))]);
       return t ? tuileHtml(n, t) : '';
-    } catch (e) { console.error('Tuile ' + n + ' :', e); return tuileHtml(n, {titre: MODS[n].titre || n, sous: 'écran en panne', etat: 'alerte', badge: '!'}); }
+    } catch (e) {
+      if (actionAbsente(e)) return tuileHtml(n, {titre: MODS[n].titre || n, sous: 'attend la mise à jour du serveur (v0.5)', etat: ''});
+      console.error('Tuile ' + n + ' :', e); return tuileHtml(n, {titre: MODS[n].titre || n, sous: 'écran en panne', etat: 'alerte', badge: '!'});
+    }
   }));
   if (jeton !== rendreAccueilJeton) return;
   box.innerHTML = res.join('') || `<div class="card"><p>${U.role === 'nutritionniste' ? 'Kevin n\'a encore rien ouvert pour toi.' : 'Rien à faire pour l\'instant.'}</p></div>`;
@@ -958,6 +990,7 @@ async function rendreJourneeAccueil(jeton) {
   zone.dataset.qui = U.prenom; zone.replaceChildren(sec);
   try { await MODS.journee.rendre(sec, ctxPour('journee', PARAMS.journee)); sec.style.minHeight = ''; }
   catch (e) {
+    if (actionAbsente(e)) { if (jeton === rendreAccueilJeton) sec.innerHTML = carteMajServeur('les écrans ci-dessous marchent.'); return; }
     console.error('Module journee :', e);
     if (jeton === rendreAccueilJeton) sec.innerHTML = `<div class="card mod-erreur"><h3>Ma journée a un problème</h3><p>${esc(e.message || e)}</p><p class="mut">Préviens Kevin. Les écrans ci-dessous marchent.</p></div>`;
   }
@@ -970,7 +1003,7 @@ document.addEventListener('arvorik:tuile', e => {
   Promise.resolve().then(() => MODS[n].tuile(ctxPour(n, PARAMS[n]))).then(t => {
     const b = document.querySelector(`#tuilesAccueil [data-aller="${CSS.escape(n)}"]`); if (!b) return;
     if (!t) b.remove(); else b.outerHTML = tuileHtml(n, t);
-  }).catch(err => console.error('Tuile ' + n + ' :', err));
+  }).catch(err => { if (!actionAbsente(err)) console.error('Tuile ' + n + ' :', err); });
 });
 
 /* ---------- Plus ---------- */
@@ -1378,7 +1411,7 @@ async function demarrer() {
   $('#qui').textContent = U.prenom;
   $('#bKevin').classList.toggle('hide', U.role !== 'kevin');
   $('#barre').classList.remove('hide'); $('#menu').classList.remove('hide');
-  menuOuvrir(false); rendreMenu();
+  menuOuvrir(false); rendreMenu(); micro();
   $('#sousTitre').textContent = ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role) + ' · v' + (CFG.version || '');
   await majCompteur();
   afficher(location.hash.slice(1) || 'accueil');

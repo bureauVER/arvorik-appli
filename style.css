@@ -327,3 +327,4 @@ nav#barre button:focus-visible{outline:3px solid #fff;outline-offset:-3px}
 }
 @media (prefers-reduced-motion:reduce){.tiroir{transition:none}}
 nav#barre.hide,.tiroir.hide{display:none}   /* écran de connexion, semaine de test : ni barre ni menu */
+.maj-serveur{border-left:6px solid var(--bleu)}.maj-serveur h3{color:var(--info)}.maj-serveur p{margin:6px 0}

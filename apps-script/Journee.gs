@@ -161,7 +161,8 @@ function jr_tachesDuJour_(c) {
 function jr_consignesPour_(c, prenom) {
   if (typeof cs_pourPersonne_ !== "function") return [];
   return cs_pourPersonne_(c.consignes, prenom, c.iso).map(function (x) {
-    return { id: "c:" + x.id, owner: x.pour === "tous" ? "tous" : prenom, titre: x.texte, sous: "consigne de " + x.de + (x.pour === "tous" ? " pour tout le monde" : "") + (x.jour < c.iso ? " (du " + jr_frCourt_(x.jour) + ")" : ""),
+    var grp = x.pour === "tous" || x.pour === "salarie";
+    return { id: "c:" + x.id, owner: grp ? x.pour : prenom, titre: x.texte, sous: "consigne de " + x.de + (x.pour === "tous" ? " pour tout le monde" : x.pour === "salarie" ? " pour les salariés" : "") + (x.jour < c.iso ? " (du " + jr_frCourt_(x.jour) + ")" : ""),
       module: "consignes", params: { id: x.id }, avant: "", origine: "consigne", poste: "", posteTitre: "", reporteeDe: x.jour < c.iso ? x.jour : "",
       fait: x.fait ? { par: x.faitPar, a: x.faitHeure } : null, de: x.de, photo: !!x.photo, urgent: !!x.urgent, consigne: x.id };
   });
@@ -265,6 +266,14 @@ function mod_journee_alerte_vue_(u, p) {
   return {};
 }
 
+/* Pour Assistant.gs (« je fais quoi aujourd'hui ? ») : tâches d'une personne pour un jour (AAAA-MM-JJ ou Date ; défaut aujourd'hui).
+   → [{prenom, texte, fait, reportee, etat, module, poste}] ; aucun prix. */
+function journee_tachesPour_(u, jour) {
+  var iso = jour instanceof Date ? jr_iso_(jour) : (jr_isoValide_(jour) || jr_iso_(new Date()));
+  var r = jr_tachesPour_(jr_contexte_(iso), u.prenom);
+  return r.taches.map(function (t) { return { prenom: u.prenom, texte: t.titre, fait: !!t.fait, reportee: !!t.reporteeDe, etat: t.etat, module: t.module, poste: t.posteTitre || (t.owner === "équipe" ? "équipe" : "") }; });
+}
+
 /* ---------- soir : report des tâches pas faites + message aux responsables ---------- */
 /* propriétaire → prénoms concernés (dans la semaine de test) */
 function jr_quiDe_(c, t, pers) {
@@ -294,7 +303,7 @@ function journeeSoir(e) {
     pers.forEach(function (p) {
       jr_consignesPour_(c, p.prenom).forEach(function (t) {
         if (t.fait || vues[t.id]) return; vues[t.id] = 1;
-        noter(t.owner === "tous" ? "Tout le monde" : p.prenom, "consigne : " + texteCourtApi_(t.titre, 80));
+        noter(t.owner === "tous" ? "Tout le monde" : t.owner === "salarie" ? "Les salariés" : p.prenom, "consigne : " + texteCourtApi_(t.titre, 80));
       });
     });
     if (lignes.length) { var sh = jr_onglet_(); sh.getRange(sh.getLastRow() + 1, 1, lignes.length, JR_ENTETES.length).setValues(lignes); }

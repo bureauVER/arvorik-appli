@@ -6,6 +6,9 @@
      vert = fait, bleu = en cours (tâche ouverte et pas encore finie).
    - Une tâche « auto » (refus, mélangeuse) se coche toute seule quand l'écran du module dit que c'est fait (sa tuile est « ok »).
    - Mes heures de travail : pas de message automatique en dehors.
+   - Base pas encore à jour (API v0.4, sans journee.*) : « mode attente » : carte « attend la mise à jour du serveur »,
+     tâches calculées sur le téléphone à partir du planning (ctx.rolesDuJour(), déjà lu par la base v0.4) et des réglages ;
+     coches des tâches v0.2 (refus, buvées, bottes…) envoyées par l'action v0.2 « tache », les autres gardées sur le téléphone.
    Aucun prix, aucune donnée vache. Mode démo : moteur de démo partagé (ARVORIK.demoJournee) avec consignes et équipe. */
 (() => {
 'use strict';
@@ -48,19 +51,25 @@ function ligneTache(ctx, t) {
     <div class="jr-b">
       ${t.photo ? `<button class="btn petit" type="button" data-voirphoto="${esc(t.consigne || '')}">Photo</button>` : ''}
       ${ouvrir && !t.fait ? `<button class="btn petit" type="button" data-ouvrir-t="${esc(t.id)}">Ouvrir</button>` : ''}
-      ${t.fait ? `<button class="btn petit" type="button" data-defaire="${esc(t.id)}" aria-label="Pas encore fait">Annuler</button>`
+      ${t.fait ? (t.fait.base && J && J.attente ? '' : `<button class="btn petit" type="button" data-defaire="${esc(t.id)}" aria-label="Pas encore fait">Annuler</button>`)
         : `<button class="btn petit ok" type="button" data-fait="${esc(t.id)}" aria-label="Fait : ${esc(t.titre)}">✓ Fait</button>`}
     </div></div>`;
 }
 function ligneAlerte(ctx, a) {
   const {esc} = ctx, n = ctx.niveau(a.niveau);
-  return `<div class="li li-${n} jr-a"><div class="t"><b>${esc(a.texte)}</b><small>${esc([a.titreModule || a.module || '', a.quand || ''].filter(Boolean).join(' · '))}</small></div>
+  return `<div class="li li-${n} jr-a"><div class="t"><b>${esc(a.texte)}</b><small>${esc([a.titre || '', a.titreModule || a.module || '', a.quand || ''].filter(Boolean).join(' · '))}</small></div>
     <div class="jr-b">${a.lien ? `<button class="btn petit" type="button" data-lien="${esc(a.lien)}">Voir</button>` : ''}${a.stockee && a.id ? `<button class="btn petit" type="button" data-vu="${esc(a.id)}">Vu</button>` : ''}</div></div>`;
 }
 
 async function charger(ctx) {
-  const r = await ctx.api('journee.jour', {});
-  if (r && r.taches) J = r;
+  if (J && J.attente) { J = await journeeAttente(ctx); return J; }
+  try {
+    const r = await ctx.api('journee.jour', {});
+    if (r && r.taches) J = r;
+  } catch (e) {
+    if (!ctx.actionAbsente(e)) throw e;
+    J = await journeeAttente(ctx);     // base v0.4 : tâches calculées ici, à partir du planning déjà lu par la base
+  }
   return J;
 }
 
@@ -73,6 +82,7 @@ async function verifierAuto(ctx, redessiner) {
     const tu = await ctx.tuileModule(t.module);
     if (!tu || tu.etat !== 'ok') continue;
     try {
+      if (J.attente) { J = await faitAttente(ctx, t.id, true); redessiner(); continue; }
       const r = await ctx.api('journee.fait', {tache: t.id, auto: 'écran ' + (tu.titre || t.module) + (tu.sous ? ' : ' + tu.sous : ''), _ecriture: true});
       if (r && r.taches) J = r; else t.fait = {par: ctx.utilisateur.prenom, a: ctx.heure(), auto: true}, t.etat = 'fait';
       redessiner();
@@ -92,6 +102,7 @@ function dessiner(el, ctx, alertesTel) {
   const aFaire = T.filter(t => !t.fait && t.origine !== 'consigne'), consignes = T.filter(t => !t.fait && t.origine === 'consigne'), fait = T.filter(t => t.fait);
   const postes = J.postes || [];
   el.innerHTML = `<div class="jr">
+    ${J.attente ? ctx.carteMajServeur('tes tâches viennent du planning (roles_planning.json) ; les coches des tâches habituelles (refus, buvées, bottes…) partent dans la base, les autres restent sur ce téléphone. Pas encore de consignes, d\'alertes de la base ni de report du soir.') : ''}
     <div class="compteur" role="status" aria-label="${faits} faits sur ${total}"><span class="n">${faits}<small> / ${total}</small></span><span class="barre"><i style="width:${pct}%"></i></span><span class="mut">${faits === total && total ? 'tout est fait' : 'faits'}</span></div>
     <p class="jr-postes">${postes.length ? 'Aujourd\'hui (planning) : ' + postes.map(p => `<span class="etiq bleu">${esc(p.titre)}</span>`).join(' ')
       : J.planning && J.planning.lu ? 'Pas de poste pour toi dans le planning aujourd\'hui.' : `<span class="etiq orange">Planning pas lu</span> ${esc((J.planning && J.planning.erreur) || '')} : les tâches des postes sont pour toute l'équipe.`}</p>
@@ -104,11 +115,11 @@ function dessiner(el, ctx, alertesTel) {
       ${ctx.voit('consignes') ? '<button class="btn" type="button" data-consigne>+ Donner une consigne</button>' : ''}
       <button class="btn" type="button" data-actualiser>Actualiser</button>
     </div>
-    <details class="card jr-heures"><summary>Mes heures de travail : <b>${esc((J.heures || '').replace('-', ' – '))}</b></summary>
+    ${J.attente ? '' : `<details class="card jr-heures"><summary>Mes heures de travail : <b>${esc((J.heures || '').replace('-', ' – '))}</b></summary>
       <p class="mut">En dehors, l'appli ne t'envoie pas de message automatique (il t'attend au début de tes heures).</p>
       <div class="grille deux"><label>Début<input type="time" name="debut" value="${esc((J.heures || '05:30-20:00').split('-')[0])}"></label>
       <label>Fin<input type="time" name="fin" value="${esc((J.heures || '05:30-20:00').split('-')[1])}"></label></div>
-      <div class="btns"><button class="btn p" type="button" data-heures>Enregistrer mes heures</button></div></details>
+      <div class="btns"><button class="btn p" type="button" data-heures>Enregistrer mes heures</button></div></details>`}
     <div class="jr-msg" role="status"></div>
   </div>`;
 }
@@ -125,6 +136,7 @@ function brancher(el, ctx, redessiner) {
       t.fait = fait ? {par: ctx.utilisateur.prenom, a: ctx.heure()} : null; t.etat = fait ? 'fait' : (t.reporteeDe ? 'retard' : t.urgent ? 'urgent' : 'a_faire');
       redessiner();
       try {
+        if (J.attente) { J = await faitAttente(ctx, id, fait); redessiner(); return; }
         const r = await ctx.api('journee.fait', {tache: id, fait, _ecriture: true});
         if (r && r.taches) { J = r; redessiner(); }
         if (r && r.enAttente) msg('Pas de réseau : c\'est noté sur le téléphone, ça partira au retour du réseau.', 'w');
@@ -164,6 +176,72 @@ function brancher(el, ctx, redessiner) {
   });
 }
 
+/* ======================= calcul des tâches sur le téléphone (démo, et base pas encore à jour) =======================
+   Même règle que Journee.gs : tâches des postes du planning (un poste sans titulaire → tâches de l'équipe),
+   tâches récurrentes du jour, consignes à part. */
+const POSTES_DEFAUT = {
+  refus: {titre: 'Refus', taches: [{id: 'refus', titre: 'Refus de tous les lots', sous: 'avant de charger la mélangeuse', module: 'refus', auto: true}]},
+  melangeuse: {titre: 'Mélangeuse', taches: [{id: 'melangeuse', titre: 'Chargements de la mélangeuse', sous: 'plan du jour, pesées', module: 'melangeuse', auto: true}]},
+  vaches: {titre: 'Vaches', taches: [{id: 'vaches_revoir', titre: 'Vaches à revoir', sous: 'liste du matin et soins à suivre', module: 'sante'}]},
+  veaux: {titre: 'Veaux', taches: [{id: 'veaux_matin', titre: 'Buvées des veaux, matin', module: 'veaux'}, {id: 'veaux_soir', titre: 'Buvées des veaux, soir', module: 'veaux'}]}
+};
+const RECUR_DEFAUT = [{id: 'bottes', titre: 'Bottes coupées', sous: 'foin, paille : nombre et ration en remarque'},
+  {id: 'aliments_sol', titre: 'Aliments stockés au sol', sous: 'nettoyer, repousser, remettre en tas', jours: [1, 4, 6]},
+  {id: 'inventaire', titre: 'Inventaire du stock', sous: 'le mercredi', jours: [3], module: 'stocks'},
+  {id: 'releve_silos', titre: 'Relevé du front des silos', sous: 'trait sur le mur, mètres avancés', jours: [3], module: 'stocks', params: {onglet: 'releve'}}];
+/* tâches v0.2 de la base (action « tache », onglet « Tâches faites ») : leurs coches vont dans la base même en v0.4 */
+const V02 = {refus: 'refus', veaux_matin: 'buvee_matin', veaux_soir: 'buvee_soir', bottes: 'bottes', aliments_sol: 'aliments_sol', inventaire: 'inventaire', releve_silos: 'releve_silos'};
+const nrmP = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/h/g, '').replace(/(.)\1/g, '$1').trim();
+const hmMaintenant = () => new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
+function etatLocal(t) { return t.fait ? 'fait' : t.urgent ? 'urgent' : t.reporteeDe ? 'retard' : (t.avant && hmMaintenant() > t.avant ? 'retard' : 'a_faire'); }
+/* toutes les tâches du jour (hors consignes), avec leur propriétaire (poste:…, équipe) */
+function tachesLocales(roles, postes, recur, faits, reportees) {
+  const js = new Date().getDay(), L = [], vu = {};
+  const tient = p => Array.isArray(roles[p]) && roles[p].length > 0;
+  const aj = t => { if (vu[t.id]) return; vu[t.id] = 1; L.push(t); };
+  Object.keys(postes || {}).forEach(p => ((postes[p] || {}).taches || []).forEach(t => { if (t && t.id && (!Array.isArray(t.jours) || t.jours.includes(js)))
+    aj({...t, owner: tient(p) ? 'poste:' + p : 'équipe', origine: 'poste', poste: p, posteTitre: (postes[p] || {}).titre || p, avant: t.avant || '', params: t.params || {}}); }));
+  (Array.isArray(recur) ? recur : []).forEach(t => { if (t && t.id && (!Array.isArray(t.jours) || t.jours.includes(js)))
+    aj({...t, owner: t.qui ? String(t.qui) : t.poste && tient(t.poste) ? 'poste:' + t.poste : 'équipe', origine: 'recurrente', poste: t.poste || '', posteTitre: t.poste && postes[t.poste] ? postes[t.poste].titre : '', avant: t.avant || '', params: t.params || {}}); });
+  (reportees || []).forEach(id => { const t = L.find(x => x.id === id); if (t) t.reporteeDe = hier(new Date().toISOString().slice(0, 10)); });
+  L.forEach(t => { t.fait = (faits || {})[t.id] || null; });
+  return L;
+}
+function tachesLocalesPour(prenom, roles, L) {
+  const po = Object.keys(roles || {}).filter(k => (roles[k] || []).some(x => nrmP(x) === nrmP(prenom)));
+  const l = L.filter(t => t.owner === 'équipe' || (t.owner.startsWith('poste:') && po.includes(t.owner.slice(6))) || nrmP(t.owner) === nrmP(prenom)).map(t => ({...t}));
+  l.forEach(t => { t.etat = etatLocal(t); });
+  const o = {urgent: 0, retard: 1, a_faire: 2, fait: 3};
+  return {postes: po, taches: l.sort((a, b) => o[a.etat] - o[b.etat] || (a.owner === 'équipe') - (b.owner === 'équipe'))};
+}
+
+/* ---------- mode attente (base v0.4) : coches gardées sur le téléphone (+ action v0.2 « tache ») ---------- */
+const cleLocale = ctx => 'arvorik_journee_' + ctx.aujourdhui + '_' + ctx.utilisateur.prenom;
+const faitsLocaux = ctx => { try { return JSON.parse(localStorage.getItem(cleLocale(ctx)) || '{}'); } catch (e) { return {}; } };
+const garderLocaux = (ctx, f) => { try { localStorage.setItem(cleLocale(ctx), JSON.stringify(f)); } catch (e) {} };
+async function journeeAttente(ctx) {
+  const rj = ctx.rolesDuJour() || {}, roles = rj.roles || {};
+  const postes = ctx.reglage('journee.postes', POSTES_DEFAUT), recur = ctx.reglage('journee.recurrentes', RECUR_DEFAUT);
+  const faits = {...faitsLocaux(ctx)};
+  try {   // coches v0.2 déjà dans la base (faites aussi par les autres)
+    const j = await ctx.api('jour', {});
+    (j.taches || []).forEach(t => { const id = Object.keys(V02).find(k => V02[k] === t.id); if (id && t.fait && !faits[id]) faits[id] = {par: t.fait.par, a: t.fait.a, base: true}; });
+  } catch (e) { /* pas grave : coches du téléphone seulement */ }
+  const L = tachesLocales(roles, postes && typeof postes === 'object' ? postes : POSTES_DEFAUT, recur, faits, []);
+  const r = tachesLocalesPour(ctx.utilisateur.prenom, roles, L);
+  const lu = Object.keys(roles).length > 0;
+  return {date: ctx.aujourdhui, heure: ctx.heure(), prenom: ctx.utilisateur.prenom, attente: true,
+    postes: r.postes.map(k => ({id: k, titre: postes[k] && postes[k].titre ? postes[k].titre : k.charAt(0).toUpperCase() + k.slice(1)})), taches: r.taches,
+    planning: {lu, source: rj.source || '', erreur: lu ? '' : 'planning pas lu par la base'}, alertes: [], heures: ''};
+}
+async function faitAttente(ctx, id, fait) {
+  const f = faitsLocaux(ctx);
+  if (fait) { f[id] = {par: ctx.utilisateur.prenom, a: ctx.heure()}; if (V02[id]) { try { await ctx.api('tache', {id: V02[id], _ecriture: true}); f[id].base = true; } catch (e) { /* gardé sur le téléphone */ } } }
+  else delete f[id];
+  garderLocaux(ctx, f);
+  return journeeAttente(ctx);
+}
+
 /* ======================= moteur de démo (partagé avec consignes et équipe) ======================= */
 const DEMO_ROLES = {refus: ['Kevin'], melangeuse: ['Matteo'], vaches: ['Xavier', 'Elise'], veaux: ['Kerian']};
 const DEMO_POSTES = {
@@ -190,20 +268,13 @@ const DJ = A.demoJournee = A.demoJournee || (() => {
       {id: 'vd2', quand: 'hier 17:40', prenom: 'Elise', module: 'veaux', resume: 'Veau niche 4 : réhydratant commencé', lien: 'veaux', statut: 'à valider'}],
     alertes: [{id: 'ad1', niveau: 'orange', pour: 'responsables', texte: 'Stock de minéral : commande à passer dans 3 jours (démo)', lien: 'stocks', module: 'stocks', quand: 'ce matin'}]};
   const garder = () => { try { sessionStorage.setItem('arvorik_demo_journee', JSON.stringify(E)); } catch (e) {} };
-  const titulaires = p => DEMO_ROLES[p] || [];
-  const toutes = () => {
-    const js = new Date().getDay(), L = [], vu = {};
-    const aj = t => { if (vu[t.id]) return; vu[t.id] = 1; L.push(t); };
-    Object.keys(DEMO_POSTES).forEach(p => DEMO_POSTES[p].taches.forEach(t => aj({...t, owner: titulaires(p).length ? 'poste:' + p : 'équipe', origine: 'poste', poste: p, posteTitre: DEMO_POSTES[p].titre, avant: t.avant || '', params: {}})));
-    DEMO_RECUR.forEach(t => { if (!t.jours || t.jours.includes(js)) aj({...t, owner: 'équipe', origine: 'recurrente', poste: '', posteTitre: '', avant: '', params: t.id === 'inventaire' ? {onglet: 'releve'} : {}}); });
-    const vs = L.find(t => t.id === 'veaux_soir'); if (vs) vs.reporteeDe = hier(auj());   // démo : buvée du soir pas cochée hier
-    L.forEach(t => { t.fait = E.faits[t.id] || null; });
-    return L;
-  };
+  const toutes = () => tachesLocales(DEMO_ROLES, DEMO_POSTES, DEMO_RECUR, E.faits, ['veaux_soir']);   // démo : buvée du soir pas cochée hier
   const etat = t => t.fait ? 'fait' : t.urgent ? 'urgent' : t.reporteeDe ? 'retard' : (t.avant && hm() > t.avant ? 'retard' : 'a_faire');
-  const consignesPour = p => E.consignes.filter(c => (c.pour === 'tous' || n(c.pour) === n(p)) && c.statut !== 'annulée' && c.jour <= auj() && (c.statut !== 'fait' || c.faitJour === auj()))
+  const roleDe = p => { const x = ((A.socle && A.socle.ctx ? A.socle.ctx('journee').personnes() : []) || []).find(y => n(y.prenom) === n(p)); return x ? x.role : ''; };
+  const consignesPour = p => E.consignes.filter(c => (c.pour === 'tous' || (c.pour === 'salarie' && ['salarie', 'chauffeur'].includes(roleDe(p))) || n(c.pour) === n(p)) && c.statut !== 'annulée' && c.jour <= auj() && (c.statut !== 'fait' || c.faitJour === auj()))
     .map(c => ({id: 'c:' + c.id, owner: c.pour, titre: c.texte, sous: 'consigne de ' + c.de + (c.jour < auj() ? ' (du ' + fr(c.jour) + ')' : ''), module: 'consignes', params: {id: c.id}, origine: 'consigne', reporteeDe: c.jour < auj() ? c.jour : '',
       fait: c.statut === 'fait' ? {par: c.faitPar, a: c.faitHeure} : null, de: c.de, photo: !!c.photo, urgent: !!c.urgent, consigne: c.id, avant: '', posteTitre: ''}));
+  const titulaires = p => DEMO_ROLES[p] || [];
   const postesDe = p => Object.keys(DEMO_ROLES).filter(k => titulaires(k).some(x => n(x) === n(p)));
   const tachesPour = p => {
     const po = postesDe(p);

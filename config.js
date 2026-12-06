@@ -5,14 +5,14 @@
    - version : à augmenter à CHAQUE mise en ligne (le service worker change alors de cache et le téléphone se met à jour).
      Mettre le même numéro dans sw.js (VERSION).
    - modules : liste des modules, dans l'ordre des tuiles de l'accueil. Le socle charge modules/<nom>.js.
-     v0.5 : journee (accueil « Ma journée »), consignes, equipe (Xavier et Kevin).
+     v0.5 : journee (accueil « Ma journée »), consignes, equipe (Xavier et Kevin), assistant (bouton micro, pas de tuile).
      Écrire « nom+css » pour charger aussi modules/<nom>.css.
    - tesseract : bibliothèque de lecture des chiffres sur photo, chargée seulement quand on en a besoin.
    Aucun prix, aucun mot de passe, aucune clé ici : ce fichier est public. */
 self.ARVORIK_CONFIG = {
   apiUrl: "https://script.google.com/macros/s/AKfycbwcGqu-NXALIEXoYdJeH5pTJIUE61h7eWxQOiZTm03KcSsUcgS7yisf5xCc_CCcnt9Rcw/exec",
   version: "0.5.0",
-  modules: ["journee+css", "consignes+css", "equipe+css", "refus+css", "melangeuse+css", "sante+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "kevin+css"],
+  modules: ["journee+css", "consignes+css", "equipe+css", "assistant+css", "refus+css", "melangeuse+css", "sante+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "kevin+css"],
   tesseract: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
   /* kevinApiUrl : adresse /exec de l'API « Partie Kevin » (compte arvorik.bzh, voir docs/deploiement_partie_kevin.md).
      Vide = démo (chiffres inventés « exemple »). L'adresse seule ne donne rien : il faut un jeton personnel. */

@@ -1,6 +1,7 @@
 /* =====================================================================
    Consignes.gs – module « Consignes » (v0.5, 06/12/2026).
-   Une consigne = photo (facultative) + message (écrit ou dicté) + personne (ou « tous ») + jour.
+   Une consigne = photo (facultative) + message (écrit ou dicté) + personne (ou « tous », « salarie » = salariés et
+   chauffeurs, « chauffeur » = le chauffeur du jour) + jour.
    TOUT LE MONDE peut en créer (salariés, chauffeurs, Kevin ; pas les nutritionnistes).
    Elle apparaît dans « Ma journée » de la personne ce jour-là ; pas faite le soir → elle reste (orange, « du JJ/MM »)
    et le responsable (Xavier) est prévenu par le report du soir (Journee.gs).
@@ -28,10 +29,14 @@ function cs_lignes_() {
 }
 /* consignes d'une personne pour un jour : celles du jour + celles d'avant pas encore faites (30 jours au plus) ;
    une consigne faite reste visible (en vert) le jour où elle a été faite. */
-function cs_pourPersonne_(L, prenom, iso) {
+function cs_pourMoi_(x, prenom, role) {
+  return x.pour === "tous" || (x.pour === "salarie" && (role === "salarie" || role === "chauffeur")) || clePersApi_(x.pour) === clePersApi_(prenom);
+}
+function cs_pourPersonne_(L, prenom, iso, role) {
   var limite = cs_decaler_(iso, -30);
+  if (role === undefined) { var pp = personneApi_(prenom); role = pp ? pp.role : ""; }
   return (L || []).filter(function (x) {
-    if (!(x.pour === "tous" || clePersApi_(x.pour) === clePersApi_(prenom))) return false;
+    if (!cs_pourMoi_(x, prenom, role)) return false;
     if (x.statut === "annulée" || x.jour > iso || x.jour < limite) return false;
     if (x.fait) return x.faitLe && cs_iso_(x.faitLe) === iso;
     return true;
@@ -39,35 +44,43 @@ function cs_pourPersonne_(L, prenom, iso) {
 }
 function cs_public_(x, u) {
   return { id: x.id, quand: quandApi_(x.quand), de: x.de, pour: x.pour, jour: x.jour, texte: x.texte, photo: !!x.photo, urgent: x.urgent, statut: x.statut,
-    fait: x.fait, faitPar: x.faitPar, faitHeure: x.faitHeure, remarque: x.remarque, moi: clePersApi_(x.pour) === clePersApi_(u.prenom) || x.pour === "tous", deMoi: clePersApi_(x.de) === clePersApi_(u.prenom) };
+    fait: x.fait, faitPar: x.faitPar, faitHeure: x.faitHeure, remarque: x.remarque, moi: cs_pourMoi_(x, u.prenom, u.role), deMoi: clePersApi_(x.de) === clePersApi_(u.prenom) };
 }
 function cs_peutVoir_(x, u) {
-  return estResponsableApi_(u) || x.pour === "tous" || clePersApi_(x.pour) === clePersApi_(u.prenom) || clePersApi_(x.de) === clePersApi_(u.prenom);
+  return estResponsableApi_(u) || cs_pourMoi_(x, u.prenom, u.role) || clePersApi_(x.de) === clePersApi_(u.prenom);
 }
 
-/* {pour: prénom | "tous", jour: AAAA-MM-JJ, texte, photo?: {base64, type}, urgent?: bool, dicte?: bool} */
+/* {pour (ou a) : prénom | "tous" | "salarie" | "chauffeur", jour: AAAA-MM-JJ, texte, photo?: {base64, type}, urgent?: bool,
+    dicte?: bool, source?: "assistant"} ; par la file hors réseau (_ecriture, _id : pas de doublon) */
 function mod_consignes_creer_(u, p) {
   var texte = texteCourtApi_(p.texte, 1000).trim();
   if (texte.length < 2) throw new Error("Écris (ou dicte) la consigne.");
-  var pour = String(p.pour || "").trim();
-  if (pour !== "tous") {
+  var pour = String(p.pour || p.a || "").trim();
+  if (!pour) throw new Error("Choisis la personne (ou « Tout le monde »).");
+  if (pour === "chauffeur") {   // chauffeur du jour : choix du jour → planning → réglage
+    var cd = ""; try { cd = typeof mel_chauffeurDuJour_ === "function" ? mel_chauffeurDuJour_() : ""; } catch (x) { cd = ""; }
+    pour = cd || String(reglageApi_("messages.chauffeur_du_jour", "") || "");
+    if (!pour) throw new Error("Pas de chauffeur du jour connu : choisis la personne.");
+  }
+  if (pour !== "tous" && pour !== "salarie") {
     var pp = personneApi_(pour);
-    if (!pp || !pp.actif || pp.role === "nutritionniste") throw new Error("Choisis la personne (ou « Tout le monde »).");
+    if (!pp || !pp.actif || pp.role === "nutritionniste") throw new Error("Personne inconnue : " + texteCourtApi_(pour, 40) + ".");
     pour = pp.prenom;
   }
   var auj = cs_iso_(new Date()), jour = /^\d{4}-\d{2}-\d{2}$/.test(String(p.jour || "")) ? String(p.jour) : auj;
   if (jour < cs_decaler_(auj, -1) || jour > cs_decaler_(auj, 60)) throw new Error("Jour pas possible : entre hier et dans 2 mois.");
   var id = "c" + Utilities.getUuid().replace(/-/g, "").slice(0, 12);
   var photo = p.photo && p.photo.base64 ? photoApi_(u, p.photo, "consignes", "consigne_" + pour) : "";
-  ongletApi_(CS_ONGLET, CS_ENTETES).appendRow([id, new Date(), u.prenom, pour, jour, texte, photo, p.urgent ? "oui" : "", "à faire", "", "", p.dicte ? "dictée" : ""]);
+  var rem = [p.source ? "par " + texteCourtApi_(String(p.source).replace(/[^\wÀ-ÿ -]/g, ""), 30) : "", p.dicte ? "dictée" : ""].filter(String).join(", ");
+  ongletApi_(CS_ONGLET, CS_ENTETES).appendRow([id, new Date(), u.prenom, pour, jour, texte, photo, p.urgent ? "oui" : "", "à faire", "", "", rem]);
   if (p.urgent) alerteApi_({ niveau: "rouge", pour: pour, texte: "Consigne urgente de " + u.prenom + " : " + texteCourtApi_(texte, 300), lien: "accueil", module: "consignes", id: "consigne_" + id });
   journalApi_(u, "consigne", "pour " + pour + " le " + jour + (photo ? ", avec photo" : "") + (p.urgent ? ", urgente" : ""));
   return { consigne: { id: id, de: u.prenom, pour: pour, jour: jour, texte: texte, photo: !!photo, urgent: !!p.urgent, statut: "à faire" } };
 }
 function mod_consignes_liste_(u, p) {
   var L = cs_lignes_(), auj = cs_iso_(new Date()), resp = estResponsableApi_(u), depuis = cs_decaler_(auj, -14);
-  var pourMoi = cs_pourPersonne_(L, u.prenom, auj).map(function (x) { return cs_public_(x, u); });
-  var aVenir = L.filter(function (x) { return x.jour > auj && x.statut !== "annulée" && (x.pour === "tous" || clePersApi_(x.pour) === clePersApi_(u.prenom)); }).map(function (x) { return cs_public_(x, u); });
+  var pourMoi = cs_pourPersonne_(L, u.prenom, auj, u.role).map(function (x) { return cs_public_(x, u); });
+  var aVenir = L.filter(function (x) { return x.jour > auj && x.statut !== "annulée" && cs_pourMoi_(x, u.prenom, u.role); }).map(function (x) { return cs_public_(x, u); });
   var parMoi = L.filter(function (x) { return clePersApi_(x.de) === clePersApi_(u.prenom) && x.jour >= depuis; }).reverse().slice(0, 60).map(function (x) { return cs_public_(x, u); });
   var toutes = resp ? L.filter(function (x) { return x.jour >= depuis; }).reverse().slice(0, 150).map(function (x) { return cs_public_(x, u); }) : [];
   var personnes = personnesApi_(false).filter(function (x) { return x.role !== "nutritionniste"; }).map(function (x) { return x.prenom; });

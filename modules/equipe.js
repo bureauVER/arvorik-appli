@@ -3,7 +3,8 @@
    - Aujourd'hui : qui fait quoi (planning), avancement de chacun (faits / total), retards (reportées d'hier, heure passée),
      tâches communes de l'équipe, alertes.
    - À valider : saisies des salariés marquées « à valider » par leur module (file générique de la base, Api.gs) :
-     Valider, ou Refuser avec quelques mots (la personne reçoit un message). apps-script/Equipe.gs. */
+     Valider, ou Refuser avec quelques mots (la personne reçoit un message). apps-script/Equipe.gs.
+   - Base pas encore à jour (API v0.4) : carte « attend la mise à jour du serveur » + qui fait quoi (planning déjà lu par la base). */
 (() => {
 'use strict';
 const A = window.ARVORIK = window.ARVORIK || {};
@@ -12,7 +13,7 @@ const IC = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 const COUL = {urgent: 'rouge', retard: 'orange', a_faire: 'jaune', fait: 'vert', en_cours: 'bleu'};
 const fr = iso => { const p = String(iso || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] : String(iso || ''); };
 
-let onglet = 'jour', D = null, V = null, voirTout = false;
+let onglet = 'jour', D = null, V = null, voirTout = false, attente = false;
 
 function tuileChiffre(ctx, titre, valeur, sous, coul) {
   return `<div class="tile eq-tile${coul ? ' eq-' + coul : ''}"><span>${ctx.esc(titre)}</span><b>${ctx.esc(valeur)}</b><span>${ctx.esc(sous || '')}</span></div>`;
@@ -61,7 +62,14 @@ function vueValider(ctx) {
     ${voirTout && b.length ? `<div class="card"><h3>Déjà décidées</h3><div class="tableau"><table class="eq-table"><tbody>${b.map(ligne).join('')}</tbody></table></div></div>` : ''}`;
 }
 
+function vueAttente(ctx) {
+  const {esc} = ctx, rj = ctx.rolesDuJour() || {}, roles = rj.roles || {}, k = Object.keys(roles);
+  return ctx.carteMajServeur('voici qui fait quoi aujourd\'hui (planning). L\'avancement de chacun, les retards et les saisies à valider arrivent avec la mise à jour.')
+    + `<div class="card"><h3>Qui fait quoi aujourd'hui</h3>${k.length ? `<div class="tableau"><table><thead><tr><th>Poste</th><th>Qui</th></tr></thead><tbody>${k.map(p => `<tr><td>${esc(p.charAt(0).toUpperCase() + p.slice(1))}</td><td>${esc((roles[p] || []).join(', '))}</td></tr>`).join('')}</tbody></table></div>` : '<div class="alert w">Planning pas lu par la base.</div>'}
+      <p class="mut">Source : ${esc(rj.source || 'planning de Kevin')} (lecture seule).</p></div>`;
+}
 function dessiner(el, ctx) {
+  if (attente) { el.innerHTML = '<h2>Équipe</h2>' + vueAttente(ctx); return; }
   const n = D ? D.aValider : (V ? V.filter(x => x.statut === 'à valider').length : 0);
   el.innerHTML = `<h2>Équipe</h2><p class="mut eq-sous">${D ? 'Aujourd\'hui ' + ctx.esc(fr(D.date)) + ' · mis à jour à ' + ctx.esc(D.heure) : ''} <button class="btn petit" type="button" data-actualiser>Actualiser</button></p>
     <div class="chips"><button type="button" class="chip" data-onglet="jour" aria-pressed="${onglet === 'jour'}">Aujourd'hui</button><button type="button" class="chip" data-onglet="valider" aria-pressed="${onglet === 'valider'}">À valider${n ? ' (' + n + ')' : ''}</button></div>
@@ -74,7 +82,7 @@ async function charger(ctx, el) {
     if (onglet === 'jour') D = await ctx.api('equipe.jour', {});
     else { const r = await ctx.api('equipe.a_valider', {tout: voirTout}); V = r.liste || []; if (D) D.aValider = V.filter(x => x.statut === 'à valider').length; }
     dessiner(el, ctx);
-  } catch (e) { dessiner(el, ctx); msg(e.message); }
+  } catch (e) { if (ctx.actionAbsente(e)) { attente = true; dessiner(el, ctx); return; } dessiner(el, ctx); msg(e.message); }
 }
 
 A.modules.equipe = {
