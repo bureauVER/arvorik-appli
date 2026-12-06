@@ -1,4 +1,25 @@
-# Module Mélangeuse (v0.4)
+# Module Mélangeuse (v0.5)
+
+## Nouveau en v0.5
+- **Prêt pour mardi 08/12** (Kevin fait les refus ET la mélangeuse) : chauffeur et rôles lus dans `roles_planning.json` ; formats acceptés : `{jours: {date: {role: [prénoms]}}}`,
+  `{jours: [{date, …}]}`, dates à la racine, `[{date, …}]`, rôles sous `roles`, noms de rôle avec accents (« Mélangeuse »), prénoms en texte (« A et B », « A, B ») ou objets `{prenom}`.
+  Kevin chauffeur voit « Tu n'as pas encore validé la ration » + bouton « Valider la ration ».
+- **Ration du jour calculée** (`mel_rationDuJour_`, Kevin seulement dans `melangeuse.plan › rationJour`) : feuille, puis
+  1. effectif VL d'Horizon (export du jour, 3 jours au plus ; colonne réglage `melangeuse.effectif_colonne`, défaut « Bréhand – Vache en lait ») : cibles VL × Horizon ÷ feuille ;
+  2. MS récentes : la dernière MS de l'appli (pesée d'un salarié ou saisie de Kevin) plus récente que l'analyse de la feuille, de moins de 14 jours (`melangeuse.ms_valide_jours`)
+     et différente d'au moins 0,5 point : mêmes kg de MS, kg brut × MS feuille ÷ MS nouvelle (écart > 5 points : « à vérifier ») ;
+  3. refus : la ration VL s'ajuste au chargement (R13, inchangé).
+  Rien n'est écrit dans la feuille mélangeuse (lecture seule).
+- **Valider** : si la ration calculée change quelque chose, deux boutons « Valider la ration calculée » / « Valider la feuille ». Calculée validée → `plan_json.choix = calculee` :
+  c'est elle que le chauffeur charge ce jour-là (et la « ration de la veille » du lendemain). Seul Kevin valide.
+- **`mel_rationValidee_()`** : dernière ration validée par lot (animaux, kg brut/jour par code) → module Stocks (jours restants).
+- **Écran « Ration »** (module `ration`, déclaré dans `modules/melangeuse.js`, ordinateur) : rôle `kevin` ; un nutritionniste seulement si Kevin coche « ration » pour lui (Administration › Droits).
+  - Ration du jour (Kevin) : effectif feuille / Horizon, changements, MS des fourrages avec « Nouvelle MS (%) » → recalcul, ration de base par VL (kg brut feuille / calculé), validation.
+  - Propositions : nutritionniste (ou Kevin) propose des kg de MS par animal et par jour pour un lot ; comparaison avec la ration actuelle (VL : Ration_100 ; autres lots : tournées du jour).
+    Un nutritionniste ne voit que les siennes. Commentaire avec un prix refusé. **Seul Kevin** accepte / refuse / « à revoir » (message à l'auteur).
+    Acceptée = à reporter par Kevin dans la feuille mélangeuse. Identifiant `P-AAAAMMJJ-XX-NN` (même n° que `Cout_propositions` de la Partie Kevin : le coût n'est montré qu'à Kevin, dans sa partie).
+  - Actions : `ration.etat`, `ration.ms` (Kevin), `ration.proposer` (Kevin, nutritionniste), `ration.decider` (Kevin) ; onglet `Propositions_ration`
+    (horodatage, id, date, prenom, role, lot, statut, ration_json, commentaire, decide_par, decide_le, decision_commentaire). `MS_fourrages` gagne une colonne `source`.
 
 Aucun prix dans ce module. Aucune donnée de la ferme dans le code, les docs ou les tests (démo et tests : valeurs fictives).
 Les vraies valeurs vont dans les réglages de la base et dans les propriétés du script.

@@ -782,7 +782,7 @@ A.modules.ration = {
   icone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M6 16l3-8 4 5 3-6 2 9"/></svg>',
   groupe: 'alim',
   roles: ['kevin'],   // nutritionnistes : seulement si Kevin les coche (Administration › Droits)
-  css: true,
+  // styles : modules/melangeuse.css (chargé avec la mélangeuse)
   tuile(ctx) { return kevin(ctx) ? {titre: 'Ration', sous: 'ration du jour, MS, propositions', etat: 'ok'} : {titre: 'Ration', sous: 'proposer une ration à Kevin', etat: 'ok'}; },
   rendre: raRendre,
   demo: {
