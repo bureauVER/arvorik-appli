@@ -6,7 +6,11 @@
    - Livraisons : le fichier le plus récent « Livraisons d'aliments (quantités) » du dossier 04 de Claude Arvorik
      (lecture seule). L'identifiant du dossier n'est PAS dans le code : propriété du script STOCKS_DOSSIER_LIVRAISONS
      (à défaut, recherche d'un dossier nommé « 04_Bons_de_livraison »). Les colonnes de prix éventuelles sont ignorées.
-   - Consommations : onglet Consommations_jour de la base (écrit par le module mélangeuse).
+   - Consommations : onglet Consommations_jour de la base (écrit par le module mélangeuse) = consommation RÉELLE (pesées).
+   - v0.5 : consommation PRÉVUE = ration validée (Melangeuse.gs › mel_rationValidee_) × effectif Horizon (dernier export
+     « Effectifs par catégorie et troupeau, jour par jour » du dossier 08_Reproduction_renouvellement, ou à défaut l'inventaire),
+     en LECTURE SEULE. Propriété facultative STOCKS_DOSSIER_EFFECTIFS (identifiant du dossier, jamais dans le code).
+   - v0.5 : un bon photographié dont la livraison n'est pas encore dans le fichier du soir compte en attendant.
    Onglets écrits dans la base : Stocks_releves, Stocks_releves_couloirs, Bons_livraison_photos, Stocks_calcules, Stocks_alertes.
    Photos : Drive, dossier « Arvorik – Photos (privé) / Stocks », jamais sur GitHub. Seul l'identifiant est noté.
    Tableau vivant : on ajoute des lignes, on n'efface jamais.
@@ -18,14 +22,23 @@ var STOCKS_ONGLET_CALC = "Stocks_calcules";
 var STOCKS_ONGLET_ALERTES = "Stocks_alertes";
 var STOCKS_ONGLET_CONSO = "Consommations_jour";
 var STOCKS_DOSSIER_NOM = "04_Bons_de_livraison";
+var STOCKS_DOSSIER_EFFECTIFS_NOM = "08_Reproduction_renouvellement";
 var STOCKS_PHOTOS_RACINE = "Arvorik – Photos (privé)";
 var STOCKS_ENTETES_CALC = ["date", "code_ferme", "id_stock", "stock_calcule_kg", "releve_kg", "ecart_kg", "jours_restants", "commander_avant_le", "date_maj"];
 
 /* MOTEUR-DEBUT : calcul des stocks. Ce bloc est copié tel quel dans apps-script/Stocks.gs (tests/stocks_test.js vérifie). */
 var STOCKS_DEFAUTS = {
-  marge_jours: 3,          // marge sur le délai de commande (décision de Kevin)
-  preavis_jours: 2,        // alerte « à commander » quelques jours avant la date limite (proposé)
-  conso_jours: 7,          // moyenne de consommation sur les 7 derniers jours connus (proposé)
+  marge_jours: 3,          // v0.5 : orange quand il reste délai + 3 jours, rouge quand il reste le délai (décision de Kevin)
+  preavis_jours: 2,        // plus utilisé depuis la v0.5 (gardé pour les anciens réglages)
+  conso_jours: 7,          // moyenne de consommation RÉELLE (pesées) sur les 7 derniers jours connus (proposé)
+  /* v0.5 : consommation prévue = ration validée × effectif Horizon. 'ration' : on prend la prévision quand elle existe,
+     sinon la moyenne réelle ; 'reel' : toujours la moyenne réelle des pesées. */
+  conso_source: 'ration',
+  /* v0.5 : lots de la ration → colonnes de l'export Horizon « Effectifs par catégorie et troupeau, jour par jour ».
+     Des lots qui ont les mêmes colonnes se partagent l'effectif Horizon au prorata de leurs animaux dans la ration.
+     Proposé, À CONFIRMER PAR KEVIN (Réglages). Un lot absent = effectif de la ration (feuille mélangeuse). */
+  effectifs_lots: {VL_BREHAND: ['Bréhand – Vache en lait'], PREPA: ['Bréhand – Tarie'], TAR_MAGUELO: ['Bréhand – Tarie'],
+    GEN_HANGAR: ['Bréhand – Génisse', 'Plémy – Génisse'], GEN_PLEMY: ['Bréhand – Génisse', 'Plémy – Génisse']},
   ecart_releve_pct: 10,    // relevé du mercredi : écart à vérifier au-delà de 10 % (proposé)
   ecart_bon_pct: 2,        // bon de livraison : écart toléré avec la livraison connue (proposé)
   ecart_couloir_pct: 20,   // silos couloirs : alerte au-delà de 20 % entre les deux calculs (décision de Kevin)
@@ -99,7 +112,45 @@ function stocksFusionner_(R) {
   var rc = {}; for (k in STOCKS_DEFAUTS.recoltes) rc[k] = STOCKS_DEFAUTS.recoltes[k];
   for (k in (R.recoltes || {})) if (R.recoltes[k]) rc[k] = R.recoltes[k];
   out.recoltes = rc;
+  var el = {}; for (k in STOCKS_DEFAUTS.effectifs_lots) el[k] = STOCKS_DEFAUTS.effectifs_lots[k].slice();
+  for (k in (R.effectifs_lots || {})) if (Array.isArray(R.effectifs_lots[k])) el[k] = R.effectifs_lots[k].filter(function (x) { return x; });
+  out.effectifs_lots = el;
   return out;
+}
+function stocksCleCol_(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); }
+
+/* v0.5 : consommation PRÉVUE par jour et par code ferme = ration validée × effectif Horizon.
+   ration : {date, source, lots: {LOT: {animaux, aliments: {CODE: kg brut par jour pour le lot}}}} (mélangeuse) ;
+   eff : {date, source, valeurs: {'Bréhand – Vache en lait': 208, …}} (dernier export Horizon ou inventaire).
+   Pour chaque lot : kg × (effectif Horizon ÷ animaux de la ration). → {parCode, lots, …} ou null sans ration. */
+function stocksPrevoir_(ration, eff, R) {
+  R = stocksFusionner_(R);
+  if (!ration || !ration.lots) return null;
+  var V = {}, k;
+  if (eff && eff.valeurs) for (k in eff.valeurs) { var n = Number(eff.valeurs[k]); if (!isNaN(n)) V[stocksCleCol_(k)] = n; }
+  var lots = {}, groupes = {}, parCode = {};
+  Object.keys(ration.lots).forEach(function (lot) {
+    var cols = (R.effectifs_lots[lot] || []).map(stocksCleCol_).filter(function (c) { return V[c] !== undefined; });
+    var g = cols.length ? cols.slice().sort().join('+') : '', an = Number(ration.lots[lot].animaux) || null;
+    lots[lot] = {animauxRation: an, colonnes: cols, groupe: g};
+    if (g) {
+      if (!groupes[g]) groupes[g] = {horizon: cols.reduce(function (s, c) { return s + V[c]; }, 0), ration: 0};
+      groupes[g].ration += an || 0;
+    }
+  });
+  Object.keys(lots).forEach(function (lot) {
+    var L = lots[lot], G = L.groupe ? groupes[L.groupe] : null, ok = !!(G && G.ration > 0 && L.animauxRation), f = ok ? G.horizon / G.ration : 1;
+    L.animauxHorizon = ok ? Math.round(L.animauxRation * f) : null;
+    L.source = L.animauxHorizon !== null ? 'horizon' : 'ration';
+    L.facteur = Math.round(f * 1000) / 1000;
+    L.aVerifier = L.source === 'horizon' && (f < 0.8 || f > 1.25);   // gros écart : correspondance des lots à vérifier
+    var al = ration.lots[lot].aliments || {};
+    for (var c in al) parCode[c] = (parCode[c] || 0) + Number(al[c]) * f;
+    delete L.groupe;
+  });
+  for (k in parCode) parCode[k] = Math.round(parCode[k]);
+  return {parCode: parCode, lots: lots, rationDate: ration.date || null, rationSource: ration.source || '',
+          effectifsDate: eff ? eff.date || null : null, effectifsSource: eff ? eff.source || '' : ''};
 }
 function stocksTri_(a, b) { var x = a.date + ' ' + (a.heure || ''), y = b.date + ' ' + (b.heure || ''); return x < y ? -1 : x > y ? 1 : 0; }
 
@@ -117,11 +168,22 @@ function stocksComparerBon_(bon, livraisons, codes, R) {
 }
 
 /* B : {livraisons:[{date,code,kg,bon,fournisseur}], consommations:[{date,code,kg}], releves:[{id,date,heure,kg,par,photo,raison}],
-        relevesCouloirs:[{id,date,heure,longueurRestante,hauteurFront,par,photo,raison}]}
-   R : réglages (STOCKS_DEFAUTS si vide). auj : 'AAAA-MM-JJ'. */
+        relevesCouloirs:[{id,date,heure,longueurRestante,hauteurFront,par,photo,raison}],
+        bons:[{date,id,code,kg}] (v0.5 : bons photographiés), prevision: résultat de stocksPrevoir_ (v0.5)}
+   R : réglages (STOCKS_DEFAUTS si vide). auj : 'AAAA-MM-JJ'.
+   v0.5 : stock = dernier relevé (photo de la jauge) + livraisons (fichier de Claude Arvorik ; à défaut le bon photographié)
+          − consommation RÉELLE (pesées de la mélangeuse). Jours restants à la consommation PRÉVUE (ration validée × effectif Horizon). */
 function stocksCalculer_(B, R, auj) {
   R = stocksFusionner_(R);
-  var liv = B.livraisons || [], cons = B.consommations || [], rel = (B.releves || []).slice().sort(stocksTri_), rc = (B.relevesCouloirs || []).slice().sort(stocksTri_);
+  var liv = (B.livraisons || []).slice(), cons = B.consommations || [], rel = (B.releves || []).slice().sort(stocksTri_), rc = (B.relevesCouloirs || []).slice().sort(stocksTri_);
+  var P = B.prevision || null, parCodeSilo = {};
+  R.silos.forEach(function (s) { (s.codes || []).forEach(function (c) { parCodeSilo[c] = s.codes; }); });
+  /* bon photographié dont la livraison n'est pas encore dans le fichier du soir : compté en attendant (source « bon ») */
+  (B.bons || []).forEach(function (b) {
+    var codes = parCodeSilo[b.code] || (b.code ? [b.code] : []);
+    if (!codes.length || !(Number(b.kg) > 0) || !b.date || b.date > auj) return;
+    if (stocksComparerBon_(b, B.livraisons || [], codes, R).statut === 'inconnue') liv.push({date: b.date, code: b.code, kg: Number(b.kg), source: 'bon', bon: b.nBon || ''});
+  });
   var demain = stocksJour_(auj, 1), mercredi = stocksMercredi_(auj), nj = stocksR_(R, 'conso_jours');
   var parJour = {}, jours = {};
   cons.forEach(function (c) { if (!c.code || !(c.kg >= 0)) return; parJour[c.code + '|' + c.date] = (parJour[c.code + '|' + c.date] || 0) + c.kg; jours[c.date] = true; });
@@ -132,6 +194,11 @@ function stocksCalculer_(B, R, auj) {
     var s = 0; joursConnus.forEach(function (d) { codes.forEach(function (c) { s += parJour[c + '|' + d] || 0; }); });
     return s / joursConnus.length;
   }
+  function consoPrevue(codes) {
+    if (!P || !P.parCode || !codes.some(function (c) { return P.parCode[c] !== undefined; })) return null;
+    return codes.reduce(function (s, c) { return s + (P.parCode[c] || 0); }, 0);
+  }
+  var parRation = R.conso_source !== 'reel';
   var alertes = [];
   var silos = R.silos.map(function (s) {
     var codes = s.codes && s.codes.length ? s.codes : [s.code];
@@ -145,7 +212,12 @@ function stocksCalculer_(B, R, auj) {
     var dernier = rs.length ? rs[rs.length - 1] : null;
     var avant = dernier ? rs.filter(function (r) { return r.date < dernier.date; }).pop() : null;
     o.livraisons7j = somme(liv, codes, stocksJour_(auj, -7), demain);
-    if (o.conso === 'melangeuse') o.consoJour = consoMoy(codes);
+    o.consoSource = null;
+    if (o.conso === 'melangeuse') {
+      o.consoReelle = consoMoy(codes); o.consoPrevue = consoPrevue(codes);
+      if (parRation && o.consoPrevue !== null) { o.consoJour = o.consoPrevue; o.consoSource = 'ration'; }
+      else if (o.consoReelle !== null) { o.consoJour = o.consoReelle; o.consoSource = 'reel'; }
+    }
     if (dernier) {
       o.dernierReleve = {date: dernier.date, heure: dernier.heure || '', kg: Number(dernier.kg), par: dernier.par || '', photo: !!dernier.photo, raison: dernier.raison || ''};
       o.releveSemaine = dernier.date >= mercredi;
@@ -158,23 +230,34 @@ function stocksCalculer_(B, R, auj) {
           alertes.push({id: 'releve-' + s.id + '-' + dernier.date, niveau: 'info', type: 'releve', objet: s.id,
             texte: s.nom + ' : relevé du ' + dernier.date.slice(8, 10) + '/' + dernier.date.slice(5, 7) + ' à ' + Math.round(dernier.kg) + ' kg, calculé ' + Math.round(calc) + ' kg (écart ' + o.dernierReleve.ecartPct + ' %). À vérifier.'});
       }
-      if (o.conso === 'melangeuse') o.stockCalcule = Math.round(Number(dernier.kg) + somme(liv, codes, dernier.date, demain) - somme(cons, codes, dernier.date, demain));
+      if (o.conso === 'melangeuse') {
+        o.stockCalcule = Math.round(Number(dernier.kg) + somme(liv, codes, dernier.date, demain) - somme(cons, codes, dernier.date, demain));
+        o.livreParBon = Math.round(somme(liv.filter(function (l) { return l.source === 'bon'; }), codes, dernier.date, demain)) || 0;
+      }
     }
     if (o.stockCalcule !== null && o.consoJour !== null) {
       if (o.consoJour > 0) {
+        /* v0.5 (Kevin) : orange quand il reste « délai + 3 jours » de stock, rouge quand il reste « le délai ».
+           dateLimite = rupture − délai (après : la livraison arrive trop tard) ; alerteDes = dateLimite − marge. */
         o.joursRestants = stocksArr_(Math.max(0, o.stockCalcule) / o.consoJour);
         o.rupture = stocksJour_(auj, Math.floor(o.joursRestants));
         o.delaiInconnu = o.delai_livraison_j === null;
-        o.commanderAvant = o.delaiInconnu ? null : stocksJour_(o.rupture, -(o.delai_livraison_j + stocksR_(R, 'marge_jours')));
-        var limite = o.delaiInconnu ? stocksJour_(o.rupture, -stocksR_(R, 'marge_jours')) : o.commanderAvant;   // délai inconnu : on prévient quand même, marge seule
-        o.niveau = limite <= auj ? 'urgent' : limite <= stocksJour_(auj, stocksR_(R, 'preavis_jours')) ? 'a_commander' : 'ok';
+        o.dateLimite = stocksJour_(o.rupture, -(o.delaiInconnu ? 0 : o.delai_livraison_j));
+        o.alerteDes = stocksJour_(o.dateLimite, -stocksR_(R, 'marge_jours'));
+        o.commanderAvant = o.delaiInconnu ? null : o.dateLimite;
+        o.niveau = o.dateLimite <= auj ? 'urgent' : o.alerteDes <= auj ? 'a_commander' : 'ok';
       } else o.niveau = 'ok';
+      var jj = function (d) { return d.slice(8, 10) + '/' + d.slice(5, 7); }, nj0 = Math.floor(o.joursRestants || 0);
+      var base0 = s.nom + ' : environ ' + nj0 + ' j de stock (' + Math.max(0, o.stockCalcule) + ' kg, ' + Math.round(o.consoJour || 0) + ' kg/j)';
       if ((o.niveau === 'urgent' || o.niveau === 'a_commander') && o.delaiInconnu)
-        alertes.push({id: 'cmd-' + s.id + '-' + o.rupture, niveau: o.niveau === 'urgent' ? 'urgent' : 'attention', type: 'commande', objet: s.id,
-          texte: s.nom + ' : environ ' + Math.floor(o.joursRestants) + ' j de stock (' + Math.max(0, o.stockCalcule) + ' kg), vide vers le ' + o.rupture.slice(8, 10) + '/' + o.rupture.slice(5, 7) + '. Délai de livraison inconnu : à saisir dans Réglages.'});
-      else if (o.niveau === 'urgent' || o.niveau === 'a_commander')
-        alertes.push({id: 'cmd-' + s.id + '-' + o.commanderAvant, niveau: o.niveau === 'urgent' ? 'urgent' : 'attention', type: 'commande', objet: s.id,
-          texte: s.nom + ' : environ ' + Math.floor(o.joursRestants) + ' j de stock (' + Math.max(0, o.stockCalcule) + ' kg). ' + (o.commanderAvant < auj ? 'Date limite dépassée (' : 'Commander avant le ') + o.commanderAvant.slice(8, 10) + '/' + o.commanderAvant.slice(5, 7) + (o.commanderAvant < auj ? ') : commander tout de suite.' : '.')});
+        alertes.push({id: 'cmd-' + s.id + '-' + o.rupture + '-' + o.niveau, niveau: o.niveau === 'urgent' ? 'urgent' : 'attention', type: 'commande', objet: s.id,
+          texte: base0 + ', vide vers le ' + jj(o.rupture) + '. Délai de livraison inconnu : à saisir dans Réglages.'});
+      else if (o.niveau === 'urgent')
+        alertes.push({id: 'cmd-' + s.id + '-' + o.dateLimite + '-urgent', niveau: 'urgent', type: 'commande', objet: s.id,
+          texte: base0 + ', vide vers le ' + jj(o.rupture) + '. Livraison en ' + o.delai_livraison_j + ' j' + (o.fournisseur ? ' (' + o.fournisseur + ')' : '') + ' : commander tout de suite.'});
+      else if (o.niveau === 'a_commander')
+        alertes.push({id: 'cmd-' + s.id + '-' + o.dateLimite + '-attention', niveau: 'attention', type: 'commande', objet: s.id,
+          texte: base0 + '. Commander avant le ' + jj(o.dateLimite) + ' (livraison en ' + o.delai_livraison_j + ' j' + (o.fournisseur ? ', ' + o.fournisseur : '') + ').'});
       if (o.stockCalcule < 0)
         alertes.push({id: 'neg-' + s.id + '-' + auj, niveau: 'info', type: 'releve', objet: s.id, texte: s.nom + ' : le stock calculé est négatif. Une livraison manque ou le relevé est à refaire.'});
     }
@@ -217,7 +300,8 @@ function stocksCalculer_(B, R, auj) {
             texte: c.nom + ' : les deux calculs diffèrent de ' + Math.round(o.ecartPct) + ' % (mesuré ' + Math.round(tR) + ' t MS, récolté – distribué ' + Math.round(c2r) + ' t MS). Densité ou relevé à vérifier.'});
       }
     }
-    var cj = consoMoy(codes);
+    var cjP = parRation ? consoPrevue(codes) : null, cj = cjP !== null ? cjP : consoMoy(codes);
+    o.consoSource = cj === null ? null : cjP !== null ? 'ration' : 'reel';
     if (cj !== null && ms) o.consoJourTms = Math.round(cj * ms / 10) / 100;
     var reste = o.calc1 !== null ? o.calc1 : o.calc2;
     o.restantTms = reste;
@@ -255,7 +339,7 @@ function stocksCalculer_(B, R, auj) {
     report.push(t);
   });
 
-  return {aujourdhui: auj, mercredi: mercredi, joursConso: joursConnus.length, silos: silos, couloirs: couloirs, report: report, alertes: alertes,
+  return {aujourdhui: auj, mercredi: mercredi, joursConso: joursConnus.length, silos: silos, couloirs: couloirs, report: report, alertes: alertes, prevision: P,
           releveAFaire: silos.filter(function (s) { return !s.releveSemaine; }).length + couloirs.filter(function (c) { return c.largeur_m && c.densite && !c.ferme && !c.releveSemaine; }).length};
 }
 /* MOTEUR-FIN */
@@ -323,7 +407,7 @@ function mod_stocks_bon_(u, p) {
 function mod_stocks_reglages_(u, p) {
   if (!stocksEstKevin_(u)) throw new Error("Seul Kevin change les réglages des stocks.");
   var N = p.reglages || {}, D = STOCKS_DEFAUTS, out = {};
-  ["marge_jours", "preavis_jours", "conso_jours", "ecart_releve_pct", "ecart_bon_pct", "ecart_couloir_pct", "analyse_t_ms"].forEach(function (k) {
+  ["marge_jours", "conso_jours", "ecart_releve_pct", "ecart_bon_pct", "ecart_couloir_pct", "analyse_t_ms"].forEach(function (k) {
     out[k] = stocksNombre_(N[k] === undefined ? D[k] : N[k], 0, 1000, k);
   });
   out.report_min_t_ms = stocksNombre_(N.report_min_t_ms === undefined ? D.report_min_t_ms : N.report_min_t_ms, -5000, 5000, "report_min_t_ms");
@@ -334,6 +418,10 @@ function mod_stocks_reglages_(u, p) {
   var rc = N.recoltes || D.recoltes;
   Object.keys(rc).slice(0, 10).forEach(function (f) { var v = String(rc[f] || "").trim(); if (/^(\d{4}-)?\d{2}-\d{2}$/.test(v)) out.recoltes[stocksTexte_(f, 20)] = v; });
   out.conso_jours = Math.max(1, Math.round(out.conso_jours));
+  out.conso_source = N.conso_source === "reel" ? "reel" : "ration";   // v0.5
+  out.effectifs_lots = {};   // v0.5 : lot → colonnes de l'export Horizon des effectifs
+  var el = N.effectifs_lots || D.effectifs_lots;
+  Object.keys(el).slice(0, 20).forEach(function (lot) { if (/^[A-Z0-9_]{2,30}$/.test(lot)) out.effectifs_lots[lot] = (Array.isArray(el[lot]) ? el[lot] : String(el[lot] || "").split(/\s*[;+]\s*/)).map(function (x) { return stocksTexte_(x, 60).trim(); }).filter(String).slice(0, 6); });
   out.silos = (N.silos || D.silos).map(function (s) {
     return {id: stocksTexte_(s.id, 30), nom: stocksTexte_(s.nom, 80), codes: (s.codes || []).map(function (c) { return stocksTexte_(c, 8).toUpperCase(); }).filter(String),
             lieu: stocksTexte_(s.lieu, 30), capacite_kg: stocksNombreOuVide_(s.capacite_kg, 0, 100000),
@@ -358,7 +446,7 @@ function mod_stocks_reglages_(u, p) {
 function stocksQuotidien() {
   var E = stocksEtat_({prenom: "automatique", role: "systeme"}, {ecrireTout: true});
   if (typeof envoyerMessageApi_ === "function")
-    (E.alertes || []).filter(function (a) { return a.nouvelle && a.niveau !== "info"; }).forEach(function (a) {
+    (E.alertes || []).filter(function (a) { return a.nouvelle && a.niveau === "urgent"; }).forEach(function (a) {   // v0.5 : rouge = message, orange = liste
       envoyerMessageApi_({prenom: "Appli"}, {a: "kevin", texte: "Stocks : " + a.texte, lien: "stocks"});
     });
   return E.alertes.length + " alerte(s)";
@@ -369,11 +457,15 @@ function stocksEtat_(u, opt) {
   opt = opt || {};
   var tz = stocksTz_(), auj = stocksAuj_(tz), R = stocksReglages_();
   var L = opt.livraisons || stocksLivraisons_();
-  var B = {livraisons: L.lignes, consommations: stocksConsommations_(tz), releves: stocksLireReleves_(tz), relevesCouloirs: stocksLireCouloirs_(tz)};
+  var PV = stocksPrevisionServeur_(R);
+  var B = {livraisons: L.lignes, consommations: stocksConsommations_(tz), releves: stocksLireReleves_(tz), relevesCouloirs: stocksLireCouloirs_(tz),
+           bons: stocksBonsPourCalcul_(tz), prevision: PV.prevision};
   var E = stocksCalculer_(B, R, auj);
   E.maj = Utilities.formatDate(new Date(), tz, "dd/MM/yyyy HH:mm");
   E.livraisonsFichier = L.fichier;
+  E.effectifs = PV.effectifs ? {date: PV.effectifs.date, source: PV.effectifs.source, fichier: PV.effectifs.fichier} : null;
   if (L.erreur) E.alertes.push({id: "fichier-" + auj, niveau: "info", type: "livraison", texte: L.erreur});
+  PV.erreurs.forEach(function (t, i) { E.alertes.push({id: "prevision-" + i + "-" + auj, niveau: "info", type: "prevision", texte: t}); });
   var noms = {};
   (R.silos || []).forEach(function (s) { (s.codes || []).forEach(function (c) { noms[c] = s.nom; }); });
   var de7 = stocksJour_(auj, -7);
@@ -385,6 +477,69 @@ function stocksEtat_(u, opt) {
   stocksMarquerAlertes_(E.alertes);
   if (opt.ecrireTout || opt.ecrireIds || stocksPremierCalculDuJour_(auj)) stocksEcrireCalcules_(E, auj, opt.ecrireTout || !opt.ecrireIds ? null : opt.ecrireIds, B.releves, B.relevesCouloirs, R);
   return E;
+}
+
+/* ---------- v0.5 : consommation prévue = ration validée × effectif Horizon ---------- */
+function stocksPrevisionServeur_(R) {
+  var out = {prevision: null, effectifs: null, erreurs: []}, ration = null;
+  try { if (typeof mel_rationValidee_ === "function") ration = mel_rationValidee_(); }
+  catch (e) { out.erreurs.push("Ration validée illisible (" + String(e.message || e).slice(0, 120) + ") : jours restants à la consommation réelle."); }
+  out.effectifs = stocksEffectifsHorizon_();
+  if (out.effectifs.erreur) out.erreurs.push(out.effectifs.erreur);
+  if (ration) out.prevision = stocksPrevoir_(ration, out.effectifs.date ? out.effectifs : null, R);
+  return out;
+}
+/* Dernier export Horizon « Effectifs par catégorie et troupeau, jour par jour » (colonnes « Troupeau – Catégorie »),
+   sinon le dernier inventaire Horizon (Etat de production). LECTURE SEULE. → {date, source, fichier, valeurs, erreur} */
+function stocksEffectifsHorizon_() {
+  var c = CacheService.getScriptCache(), k = "stocks_effectifs_v1", s = c.get(k);
+  if (s) { try { return JSON.parse(s); } catch (x) {} }
+  var out = {date: null, source: "", fichier: null, valeurs: {}, erreur: ""}, tz = stocksTz_(), auj = stocksAuj_(tz);
+  try {
+    var dossier = null, id = PropertiesService.getScriptProperties().getProperty("STOCKS_DOSSIER_EFFECTIFS");
+    if (id) dossier = DriveApp.getFolderById(id);
+    else { var it = DriveApp.getFoldersByName(STOCKS_DOSSIER_EFFECTIFS_NOM); if (it.hasNext()) dossier = it.next(); }
+    if (!dossier) throw new Error("dossier « " + STOCKS_DOSSIER_EFFECTIFS_NOM + " » introuvable (propriété STOCKS_DOSSIER_EFFECTIFS)");
+    var eff = null, inv = null, files = dossier.getFiles();
+    var plusRecent = function (a, b) { if (!a) return b; var da = (a.getName().match(/^\d{4}-\d{2}-\d{2}/) || [""])[0], db = (b.getName().match(/^\d{4}-\d{2}-\d{2}/) || [""])[0];
+      return db > da || (db === da && b.getLastUpdated() > a.getLastUpdated()) ? b : a; };
+    while (files.hasNext()) {
+      var f = files.next(), n = stocksCle_(f.getName());
+      if (n.indexOf("effectifs_par_categorie") >= 0) eff = plusRecent(eff, f);
+      else if (n.indexOf("inventaire") >= 0) inv = plusRecent(inv, f);
+    }
+    if (eff) {
+      var t = stocksTableFichier_(eff), h = null, der = null;
+      for (var i = 0; i < t.length; i++) {
+        if (!h) { if (stocksCle_(t[i][0]) === "date") h = t[i]; continue; }
+        var d = stocksIso_(t[i][0], tz);
+        if (d && d <= auj && (!der || d >= der.d)) der = {d: d, r: t[i]};
+      }
+      if (!h || !der) throw new Error("export « " + eff.getName() + " » sans colonne Date ou sans jour");
+      h.forEach(function (x, j) { var v = stocksNum_(der.r[j]); if (j > 0 && x && v !== null) out.valeurs[String(x).trim()] = v; });
+      out.date = der.d; out.fichier = eff.getName(); out.source = "Horizon, effectifs du " + der.d.slice(8, 10) + "/" + der.d.slice(5, 7);
+    } else if (inv) {
+      var T = stocksTableFichier_(inv), H = (T[0] || []).map(stocksCle_), ce = H.indexOf("etat_de_production");
+      if (ce < 0) throw new Error("inventaire « " + inv.getName() + " » sans colonne « Etat de production »");
+      var cat = {en_lactation: "Bréhand – Vache en lait", tarissement: "Bréhand – Tarie", genisses: "Bréhand – Génisse"};   // l'inventaire ne couvre que Bréhand
+      for (var r = 1; r < T.length; r++) { var cc = cat[stocksCle_(T[r][ce])]; if (cc) out.valeurs[cc] = (out.valeurs[cc] || 0) + 1; }
+      out.date = (inv.getName().match(/^\d{4}-\d{2}-\d{2}/) || [Utilities.formatDate(inv.getLastUpdated(), tz, "yyyy-MM-dd")])[0];
+      out.fichier = inv.getName(); out.source = "inventaire Horizon du " + out.date.slice(8, 10) + "/" + out.date.slice(5, 7);
+    } else throw new Error("aucun export « Effectifs par catégorie et troupeau » ni inventaire dans le dossier");
+    if (stocksNbJours_(out.date, auj) > 7) out.erreur = "Effectifs Horizon du " + out.date.slice(8, 10) + "/" + out.date.slice(5, 7) + " (plus de 7 jours) : l'export du jour manque.";
+  } catch (e) { out = {date: null, source: "", fichier: null, valeurs: {}, erreur: "Effectifs Horizon : " + e.message + ". Effectif de la ration utilisé."}; }
+  try { c.put(k, JSON.stringify(out), 1800); } catch (x) {}
+  return out;
+}
+/* Google Sheet (1er onglet) ou CSV (virgule ou point-virgule). LECTURE SEULE. */
+function stocksTableFichier_(f) {
+  var mime = f.getMimeType();
+  if (mime === MimeType.GOOGLE_SHEETS) return SpreadsheetApp.openById(f.getId()).getSheets()[0].getDataRange().getValues();
+  if (/csv|text\/plain/.test(mime)) {
+    var txt = f.getBlob().getDataAsString("UTF-8").replace(/^\uFEFF/, ""), l1 = txt.split("\n")[0];
+    return Utilities.parseCsv(txt, (l1.split(";").length > l1.split(",").length) ? ";" : ",");
+  }
+  throw new Error("format non lu (" + mime + ") : demander un Google Sheet ou un CSV");
 }
 
 /* ---------- lecture des livraisons (fichier de Claude Arvorik, lecture seule) ---------- */
@@ -475,6 +630,12 @@ function stocksLireCouloirs_(tz) {
             longueurRestante: stocksNum_(r[i("longueur_restante_m")]), hauteurFront: stocksNum_(r[i("hauteur_front_m")]), par: String(r[i("prenom")] || ""),
             photo: !!r[i("photo_id")], raison: String(r[i("raison_sans_photo")] || "")};
   }).filter(function (r) { return r.date && r.longueurRestante !== null; });
+}
+/* v0.5 : bons des 60 derniers jours pour le calcul (comptés seulement si la livraison manque dans le fichier du soir) */
+function stocksBonsPourCalcul_(tz) {
+  var T = stocksTable_(STOCKS_ONGLET_BONS), h = T.h, i = function (n) { return h.indexOf(n); }, de = stocksJour_(stocksAuj_(tz), -60);
+  return T.v.map(function (r) { return {date: stocksIso_(r[i("date_bon")], tz), id: String(r[i("id_stock")]), code: String(r[i("code_ferme")] || "").toUpperCase(), kg: stocksNum_(r[i("kg")]), nBon: String(r[i("n_bon")] || "")}; })
+    .filter(function (b) { return b.date && b.date >= de && b.code && b.kg > 0; });
 }
 function stocksLireBons_(tz, R, livraisons) {
   var T = stocksTable_(STOCKS_ONGLET_BONS), h = T.h, i = function (n) { return h.indexOf(n); };

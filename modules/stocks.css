@@ -36,3 +36,8 @@
 .stocks .stk-report b{white-space:nowrap}
 .stocks .stk-reg input[type=date]{min-width:10em}
 .stocks .stk-tete>div{min-width:0}.stocks .stk-tete b{overflow-wrap:anywhere}.stocks .stk-gros{flex:none}
+/* v0.5 : consommation prévue (ration validée × effectif Horizon) */
+.stocks .stk-tab{width:100%;border-collapse:collapse;font-size:14px}
+.stocks .stk-tab th,.stocks .stk-tab td{padding:6px 4px;border-bottom:1px solid #E3E6E4;text-align:left}
+.stocks .stk-tab .num{text-align:right;font-variant-numeric:tabular-nums}
+.stocks .stk-averif td{background:#FFF4E5}

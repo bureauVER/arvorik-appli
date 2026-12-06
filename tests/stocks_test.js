@@ -45,8 +45,8 @@ t('v0.4 : S1 silo 8 = 9 500 kg, S2 délais par fournisseur, silos n°2 et n°3 P
 });
 t('démo : délais du fournisseur (Le Gouessant 2 j, Vitalac 4 j) ; kaolin sans fournisseur = délai inconnu', () => {
   assert.strictEqual(S('silo_prepa').delai_livraison_j, 2); assert.strictEqual(S('silo_prepa').delaiSource, 'fournisseur');
-  assert.strictEqual(S('silo_prepa').niveau, 'urgent'); assert.strictEqual(S('silo_prepa').commanderAvant, M.moteur.jour(S('silo_prepa').rupture, -5));
-  assert.strictEqual(S('silo_atelier').delai_livraison_j, 4); assert.strictEqual(S('silo_atelier').commanderAvant, M.moteur.jour(S('silo_atelier').rupture, -7));
+  assert.strictEqual(S('silo_prepa').commanderAvant, M.moteur.jour(S('silo_prepa').rupture, -2), 'v0.5 : commander avant = rupture − délai');
+  assert.strictEqual(S('silo_atelier').delai_livraison_j, 4); assert.strictEqual(S('silo_atelier').commanderAvant, M.moteur.jour(S('silo_atelier').rupture, -4));
   assert.strictEqual(S('kaolin').delai_livraison_j, null);
   assert.strictEqual(S('silo8').niveau, 'ok'); assert.strictEqual(S('silo8').capacite_kg, 9500); assert(S('silo8').pctPlein > 0);
   assert.strictEqual(S('robots').stockCalcule, null);
@@ -72,6 +72,54 @@ t('moteur S4 : stock de report = ce qui restera à la prochaine récolte (date r
   assert.strictEqual(M.moteur.prochaineRecolte('05-01', '2026-12-09'), '2027-05-01'); assert.strictEqual(M.moteur.prochaineRecolte('2026-05-01', '2026-12-09'), '2027-05-01');
   assert(!('mois' in e.report[0]), 'plus de calcul en mois');
 });
+t('v0.5 : orange quand il reste délai + 3 j, rouge quand il reste le délai (Le Gouessant 2 j, Vitalac 4 j)', () => {
+  const auj0 = '2026-12-10', R = {silos: [{id: 'a', nom: 'A', codes: ['A1'], fournisseur: 'Le Gouessant'}, {id: 'b', nom: 'B', codes: ['B1'], fournisseur: 'Vitalac'}], couloirs: []};
+  const cons = []; for (let n = -7; n <= -1; n++) { cons.push({date: M.moteur.jour(auj0, n), code: 'A1', kg: 100}); cons.push({date: M.moteur.jour(auj0, n), code: 'B1', kg: 100}); }
+  const niveau = (code, kgStock) => { const e = M.moteur.calculer({consommations: cons, releves: [{id: code === 'A1' ? 'a' : 'b', date: auj0, kg: kgStock}]}, R, auj0); return e.silos.find(x => x.codes[0] === code).niveau; };
+  assert.deepStrictEqual([niveau('A1', 600), niveau('A1', 500), niveau('A1', 300), niveau('A1', 200)], ['ok', 'a_commander', 'a_commander', 'urgent'], 'Le Gouessant : 5 j orange, 2 j rouge');
+  assert.deepStrictEqual([niveau('B1', 800), niveau('B1', 700), niveau('B1', 500), niveau('B1', 400)], ['ok', 'a_commander', 'a_commander', 'urgent'], 'Vitalac : 7 j orange, 4 j rouge');
+  const e = M.moteur.calculer({consommations: cons, releves: [{id: 'a', date: auj0, kg: 200}]}, R, auj0);
+  assert(e.alertes.some(a => a.type === 'commande' && a.niveau === 'urgent' && /commander tout de suite/.test(a.texte)));
+  const R2 = JSON.parse(JSON.stringify(R)); R2.delais_fournisseurs = {'Le Gouessant': 5};
+  assert.strictEqual(M.moteur.calculer({consommations: cons, releves: [{id: 'a', date: auj0, kg: 500}]}, R2, auj0).silos[0].niveau, 'urgent', 'délai réglable (5 j)');
+});
+t('v0.5 : jours restants à la ration validée × effectif Horizon ; stock = relevé + livraisons − consommation réelle', () => {
+  const auj0 = '2026-12-10', R = {silos: [{id: 'a', nom: 'A', codes: ['A1'], fournisseur: 'Le Gouessant'}], couloirs: []};
+  const ration = {date: auj0, source: 'test', lots: {VL_BREHAND: {animaux: 100, aliments: {A1: 200}}, PREPA: {animaux: 10, aliments: {A1: 20}}, TAR_MAGUELO: {animaux: 30, aliments: {A1: 30}}}};
+  const eff = {date: auj0, valeurs: {'Bréhand – Vache en lait': 150, 'Bréhand – Tarie': 20}};
+  const P = M.moteur.prevoir(ration, eff, R);
+  assert.strictEqual(P.lots.VL_BREHAND.animauxHorizon, 150); assert.strictEqual(P.lots.PREPA.animauxHorizon, 5, 'taries réparties au prorata de la ration');
+  assert.strictEqual(P.parCode.A1, 300 + 10 + 15);
+  assert(P.lots.VL_BREHAND.aVerifier, 'écart de 50 % signalé');
+  const cons = []; for (let n = -7; n <= -1; n++) cons.push({date: M.moteur.jour(auj0, n), code: 'A1', kg: 100});
+  const B = {consommations: cons.concat([{date: auj0, code: 'A1', kg: 90}]), releves: [{id: 'a', date: auj0, kg: 3250}], livraisons: [{date: auj0, code: 'A1', kg: 1000}], prevision: P};
+  const s1 = M.moteur.calculer(B, R, auj0).silos[0];
+  assert.strictEqual(s1.stockCalcule, 3250 + 1000 - 90, 'consommation réelle du jour (pesées) retirée');
+  assert.deepStrictEqual([s1.consoSource, s1.consoJour, s1.consoReelle], ['ration', 325, 100]);
+  assert.strictEqual(s1.joursRestants, Math.round(4160 / 325 * 10) / 10);
+  const s2 = M.moteur.calculer(B, Object.assign({conso_source: 'reel'}, R), auj0).silos[0];
+  assert.deepStrictEqual([s2.consoSource, s2.consoJour], ['reel', 100]);
+  const s3 = M.moteur.calculer(Object.assign({}, B, {prevision: M.moteur.prevoir(ration, null, R)}), R, auj0).silos[0];
+  assert.strictEqual(s3.consoJour, 250, 'sans export Horizon : effectif de la ration');
+});
+t('v0.5 : bon photographié compté tant que la livraison manque dans le fichier du soir (pas deux fois)', () => {
+  const auj0 = '2026-12-10', R = {silos: [{id: 'a', nom: 'A', codes: ['A1'], fournisseur: 'Le Gouessant'}], couloirs: []};
+  const base0 = {releves: [{id: 'a', date: '2026-12-08', kg: 1000}], bons: [{date: '2026-12-09', id: 'a', code: 'A1', kg: 5000}]};
+  const s1 = M.moteur.calculer(base0, R, auj0).silos[0];
+  assert.deepStrictEqual([s1.stockCalcule, s1.livreParBon], [6000, 5000]);
+  const s2 = M.moteur.calculer(Object.assign({livraisons: [{date: '2026-12-09', code: 'A1', kg: 4980}]}, base0), R, auj0).silos[0];
+  assert.deepStrictEqual([s2.stockCalcule, s2.livreParBon], [5980, 0], 'le fichier fait foi');
+});
+const asynchrones = [];
+asynchrones.push((async () => {   // v0.5 : alertes(ctx) pour « Ma journée »
+  const ctxDe = role => ({utilisateur: {prenom: role === 'kevin' ? 'Kevin' : 'Matteo', role}, demo: true, api: () => Promise.resolve(M.demo.etat()), messages: {envoyer() {}}});
+  const k = await M.alertes(ctxDe('kevin')), sa = await M.alertes(ctxDe('salarie'));
+  assert(k.length && k[0].niveau === 'rouge' && k.some(a => a.niveau === 'orange' && a.titre === 'Commande d\'aliment'), 'Kevin : rouge puis orange');
+  assert(k.every(a => ['rouge', 'orange', 'jaune'].includes(a.niveau) && a.module === 'stocks' && a.lien && a.id && a.texte));
+  assert.deepStrictEqual(sa.map(a => a.niveau + ' ' + a.titre), ['jaune Relevé des stocks'], 'salarié : seulement le relevé du mercredi');
+  assert(!/€|prix/i.test(JSON.stringify(k.concat(sa))), 'aucun prix');
+  ok++; console.log('ok - v0.5 : alertes(ctx) pour « Ma journée » : Kevin rouge/orange (commandes), salarié seulement le relevé, jamais de prix');
+})());
 t('démo : un bon conforme, un bon en écart', () => {
   assert.strictEqual(M.demo.bon({id: 'silo8', date: '2026-12-07', kg: 8010}).bon.comparaison.statut, 'conforme');
   const b = M.demo.bon({id: 'silo8', date: '2026-12-08', kg: 7200}).bon.comparaison;
@@ -113,8 +161,9 @@ const livFichier = feuille('Livraisons', [
   [J(-3), 'A027', 'Le Gouessant', 'DUAL SOY', 8000, 'kg', 999, 'B1', 'livré : Bréhand'],
   [J(-2), 'A027', 'Le Gouessant', 'DUAL SOY', 25000, 'kg', 999, 'B2', 'livré : Belgique – ferme du père'],
   [J(-1), 'P25', 'France Granulation', 'Farine de paille', 4, 'big bags', 999, 'G1', '']]);
-const dossier = {getFiles() { const f = [{getName: () => J(-1) + " – Livraisons d’aliments (quantités) – v1", getLastUpdated: () => new Date(), getMimeType: () => 'application/vnd.google-apps.spreadsheet', getId: () => 'fichierLiv'}];
+const dossier = {getFiles() { const f = [{getName: () => J(-1) + " – Livraisons d’aliments (quantités) – v1", getLastUpdated: () => new Date(), getMimeType: () => 'application/vnd.google-apps.spreadsheet', getId: () => 'fichierLiv'}].concat(extraFichiers);
   return {hasNext: () => f.length > 0, next: () => f.shift()}; }};
+const extraFichiers = [];   // v0.5 : exports Horizon ajoutés par un test
 const crees = [];
 const dossierPhotos = {getFoldersByName() { return {hasNext: () => false}; }, createFolder() { return dossierPhotos; }, createFile(b) { crees.push(b); return {getId: () => 'photo' + crees.length}; }};
 const props = {};
@@ -125,7 +174,7 @@ const ctxGs = vm.createContext({
   SpreadsheetApp: {getActive: () => base, openById: id => ({getSheets: () => [livFichier]})},
   DriveApp: {getFolderById: () => dossier, getFoldersByName: () => ({hasNext: () => true, next: () => dossier}), getRootFolder: () => dossierPhotos},
   MimeType: {GOOGLE_SHEETS: 'application/vnd.google-apps.spreadsheet'},
-  Utilities: {formatDate: fmt, parseCsv: s => s.split('\n').map(l => l.split(',')), newBlob: (b, t, n) => ({b, t, n}), base64Decode: s => Buffer.from(s, 'base64')},
+  Utilities: {formatDate: fmt, parseCsv: (s, sep) => s.trim().split('\n').map(l => l.split(sep || ',')), newBlob: (b, t, n) => ({b, t, n}), base64Decode: s => Buffer.from(s, 'base64')},
   CacheService: {getScriptCache: () => ({get: () => null, put() {}})},
   PropertiesService: {getScriptProperties: () => ({getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }})},
   LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock() {}})}
@@ -184,4 +233,28 @@ t('Stocks.gs : silo couloir relevé, réglages réservés à Kevin', () => {
   assert.strictEqual(e3.reglages.report_min_t_ms, 20);
   assert.strictEqual(e3.silos.find(s => s.id === 'silo_prepa').delai_livraison_j, 3);
 });
-console.log(`\n${ok} tests OK`);
+t('Stocks.gs v0.5 : effectifs lus dans le dernier export Horizon (CSV), prévision = ration validée × effectif', () => {
+  const csv = '\uFEFFDate,Bréhand – Vache en lait,Bréhand – Tarie,Bréhand – Génisse,Plessala – Vache en lait\n' + J(-2) + ',190,30,200,20\n' + J(-1) + ',200,30,200,22\n' + J(5) + ',1,1,1,1';
+  extraFichiers.push({getName: () => J(-1) + ' – Effectifs par catégorie et troupeau, jour par jour (Horizon) – v1', getLastUpdated: () => new Date(), getMimeType: () => 'text/csv', getId: () => 'eff', getBlob: () => ({getDataAsString: () => csv})});
+  const E1 = G('stocksEffectifsHorizon_()');
+  assert.strictEqual(E1.erreur, ''); assert.strictEqual(E1.date, J(-1), 'dernier jour connu (pas un jour futur)');
+  assert.strictEqual(E1.valeurs['Bréhand – Vache en lait'], 200);
+  G(`mel_rationValidee_ = function () { return {date: '${J(0)}', source: 'ration validée (test)', lots: {VL_BREHAND: {animaux: 100, aliments: {A083: 100, A027: 500}}}}; }`);
+  const e = G('mod_stocks_etat_(kev, {})');
+  assert.strictEqual(e.prevision.lots.VL_BREHAND.animauxHorizon, 200);
+  const m = e.silos.find(x => x.id === 'silo_atelier');
+  assert.deepStrictEqual([m.consoSource, m.consoJour], ['ration', 200]);
+  assert(e.effectifs && /Horizon/.test(e.effectifs.source));
+  assert(!JSON.stringify(e).includes('999'), 'aucun prix');
+});
+t('Stocks.gs v0.5 : sans export des effectifs, inventaire Horizon (Etat de production)', () => {
+  extraFichiers.length = 0;
+  const inv = '"N° d\'animal";"Etat de production"\n"1";"En lactation"\n"2";"En lactation"\n"3";"Tarissement"\n"4";"Génisses"';
+  extraFichiers.push({getName: () => '2026-12-03 – Inventaire (Horizon) – v1', getLastUpdated: () => new Date(), getMimeType: () => 'text/csv', getId: () => 'inv', getBlob: () => ({getDataAsString: () => inv})});
+  const E2 = G('stocksEffectifsHorizon_()');
+  assert.deepStrictEqual([E2.valeurs['Bréhand – Vache en lait'], E2.valeurs['Bréhand – Tarie'], E2.date], [2, 1, '2026-12-03']);
+  assert(/inventaire/.test(E2.source));
+  extraFichiers.length = 0;
+  assert(/Effectifs Horizon/.test(G('stocksEffectifsHorizon_()').erreur));
+});
+Promise.all(asynchrones).then(() => console.log(`\n${ok} tests OK`), e => { console.error(e); process.exitCode = 1; });
