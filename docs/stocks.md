@@ -1,0 +1,179 @@
+# Module Stocks (v0.4)
+
+## Nouveau en v0.4 (réponses de Kevin du 06/12)
+- **S1** « silo VL 9 500 kg » = **silo 8 (Dual Soy)** : capacité 9 500 kg (jauge en % plein, saisie en % possible).
+- **S2** délais de livraison **par fournisseur** : Le Gouessant 2 j (confirmé par Kevin le 06/12 à 14 h : « le buisson » = Le Gouessant), Vitalac 4 j (Vitalac dit 3 à 4 j : 4 pour l'alerte). Réglables (Réglages › « Délais de livraison par fournisseur »). Chaque silo a un fournisseur (référentiel v2, à confirmer par Kevin) ; un délai saisi sur un silo passe avant. Kaolin : fournisseur inconnu → délai inconnu.
+- **S3** silos couloirs **n°2 (herbe) et n°3 Plémy** : Kevin saisit lui-même dimensions et date d'ouverture. Carte « À saisir par toi » en haut des Réglages, **cases vides** (rien de prérempli) ; tant qu'elles sont vides, le calcul de ces silos attend.
+- **S4** **stock de report = ce qui restera à la prochaine récolte** (plus de « mois de stock »). Pour chaque fourrage : stock restant − consommation par jour × jours jusqu'à la prochaine récolte. Date de récolte réglable par fourrage (proposé : maïs 25/09, herbe 01/05, chaque année). Alerte si le report passe sous le seuil (`report_min_t_ms`, 0 = il en manque) : « il manquera environ 94 t MS avant la récolte du 01/05/2027 (vide vers le 04/01) ».
+- Réglages enregistrés : une case vide d'un silo connu reprend la valeur par défaut (`stocksFusionner_`).
+
+Quantités seulement : aucun prix, aucun montant, ni dans le code, ni dans la base, ni sur le téléphone.
+
+## Ce que fait le module
+
+- **Stock calculé** de chaque silo d'aliment :
+  dernier relevé + livraisons depuis le relevé − consommations de la mélangeuse depuis le relevé.
+  - Livraisons : fichier le plus récent « Livraisons d'aliments (quantités) » déposé chaque soir par Claude Arvorik dans le dossier 04 (lecture seule).
+  - Consommations : onglet `Consommations_jour` de la base (écrit par le module mélangeuse).
+  - Convention : le relevé se fait le matin, avant la mélangeuse. Les livraisons et la consommation du jour du relevé comptent après le relevé.
+  - Sans relevé, pas de stock calculé : l'écran le dit (« Pas encore de relevé »).
+- **Jours restants** = stock ÷ consommation moyenne des 7 derniers jours connus.
+- **« Commander avant le… »** = date de rupture − délai de livraison du silo − 3 jours de marge.
+  - Orange « à commander » quand cette date arrive dans 2 jours ou moins.
+  - Rouge « à commander tout de suite » quand elle est passée.
+  - Stock bas = alerte seulement : rien n'est commandé.
+  - Message à Kevin une seule fois par alerte (onglet `Stocks_alertes`), quel que soit le téléphone qui la voit.
+  - Les salariés ne voient pas les alertes de commande, seulement le relevé à faire.
+- **Relevé du mercredi** (onglet « Relevé du mercredi », ouvert tout seul le mercredi).
+  - Photo presque obligatoire de la jauge ou du silo : `ctx.photoEtape`, galerie `stocks_jauges`, lecture du chiffre.
+  - Saisie en kg, en tonnes, en % plein (silos à capacité connue) ou en sacs (si Kevin donne le poids du sac dans Réglages).
+  - Écart affiché tout de suite entre le relevé et le calcul. Au-delà de 10 % : alerte « à vérifier » pour Kevin.
+- **Silos couloirs**, en t de MS, deux calculs :
+  1. mesuré le mercredi : longueur restante × largeur × hauteur du front × densité ;
+  2. récolté − distribué : tonnage pesé, ou à défaut capacité de conception (rien n'a été pesé en 2026), moins le distribué depuis l'ouverture.
+  - Un silo fermé compte pour sa récolte estimée.
+  - Alerte au-delà de 20 % d'écart entre les deux.
+  - Photo presque obligatoire du front (galerie `stocks_front_silo`).
+- **Stock de report** (S4) : ce qui restera de chaque fourrage (maïs, herbe) le jour de sa prochaine récolte, au rythme actuel. Alerte s'il en manque.
+- **Rappel d'analyse** : quand 60 t de MS sont distribuées depuis la dernière analyse d'un silo couloir.
+- **Bons de livraison** : le salarié qui trouve un bon le prend en photo.
+  - Il choisit l'aliment, confirme la quantité lue et la date.
+  - L'appli compare à la livraison connue du même aliment, à 3 jours près : conforme (±2 %), écart, ou « pas encore connue ».
+  - Une livraison pas encore connue est recomparée à chaque ouverture, quand le fichier du soir l'a.
+  - En cas d'écart, message à Kevin.
+- **Réglages** (onglet visible par Kevin seulement) : capacités, délais de livraison, codes ferme de chaque silo, dimensions, densités, dates d'ouverture et récoltes des silos couloirs, seuils d'alerte.
+- **Tuile d'accueil** :
+  - le mercredi : « Relevé des stocks : N silos à relever » ;
+  - sinon, pour Kevin : la première alerte ;
+  - sinon : « Rien à commander ».
+
+## Fichiers
+
+- `modules/stocks.js` : écran, tuile, mode démo, et le moteur de calcul (bloc `MOTEUR-DEBUT … MOTEUR-FIN`).
+- `modules/stocks.css` : classes `stk-…`.
+- `apps-script/Stocks.gs` : actions `mod_stocks_etat_`, `mod_stocks_releve_`, `mod_stocks_couloir_`, `mod_stocks_bon_`, `mod_stocks_reglages_`, plus `stocksQuotidien()` pour un déclencheur du soir. Le moteur y est copié tel quel.
+- `tests/stocks_test.js` (node) :
+  - vérifie que le moteur est identique dans les deux fichiers ;
+  - teste le scénario démo ;
+  - fait tourner Stocks.gs sur une base simulée.
+- `tests/stocks.html` : page de démo avec un socle simulé (`?role=kevin` pour la vue de Kevin).
+- `tests/stocks_playwright.py [captures]` : test navigateur 390 × 844 (aucune erreur console, parcours complet, saisie S3, report S4, délais S2).
+
+## Actions de l'API
+
+| Action | Données | Qui |
+|---|---|---|
+| `stocks.etat` | — | tous les rôles du module |
+| `stocks.releve` | `id, valeur, unite, kg, photo, raison, choixExemple, chiffreLu` | tous |
+| `stocks.couloir` | `id, longueurRestante, hauteurFront, photo, raison, choixExemple` | tous |
+| `stocks.bon` | `id` (ou `autre` + nom), `date, valeur, unite, kg, nBon, photo, raison, chiffreLu` | tous |
+| `stocks.reglages` | `reglages` | Kevin |
+
+Les écritures envoient `_ecriture: true` (file hors réseau du socle). Chaque action renvoie l'état complet.
+
+La base refuse un relevé ou un bon sans photo **et** sans raison.
+
+## Onglets de la base
+
+| Onglet | Colonnes |
+|---|---|
+| `Consommations_jour` (lu) | lues par leur nom : `date`, `code_ferme`, et `kg_brut` (ou `kg_brut_distribue`, `kg_distribue`, `kg`, `quantite_kg`) ; `code_lot` et les autres colonnes ignorés |
+| `Stocks_releves` | Horodatage, Date, Prénom, id_stock, code_ferme, valeur, unite, kg, photo_id, raison_sans_photo, choix_exemple, chiffre_lu |
+| `Stocks_releves_couloirs` | Horodatage, Date, Prénom, id_silo, code_ferme, longueur_restante_m, hauteur_front_m, photo_id, raison_sans_photo, choix_exemple |
+| `Bons_livraison_photos` | Horodatage, date_bon, Prénom, id_stock, code_ferme, aliment_autre, quantite_lue, unite, kg, n_bon, chiffre_lu, photo_id, raison_sans_photo, statut_a_l_envoi, livraison_connue_kg, ecart_pct |
+| `Stocks_calcules` (pour Claude Arvorik) | date, code_ferme, id_stock, stock_calcule_kg, releve_kg, ecart_kg, jours_restants, commander_avant_le, date_maj |
+| `Stocks_alertes` | date_heure, id, niveau, type, texte |
+
+Notes sur ces onglets :
+- **Stocks_calcules.**
+  - Une ligne par stock au premier calcul du jour, puis une ligne à chaque relevé.
+  - Tableau vivant : on n'efface jamais, la ligne la plus récente (`date_maj`) fait foi.
+  - Pour les silos couloirs, les quantités sont en kg bruts (t MS ÷ MS).
+- **Fichier des livraisons.**
+  - Colonnes lues par leur nom : `date`, `code_ferme`, et `quantite_kg`, ou `quantite_t`, ou `Quantité livrée` + `Unité` (t ou kg).
+  - Les big bags et les sacs ne sont pas convertis.
+  - Toute colonne dont le nom parle de prix, montant, € HT, TTC, TVA ou coût est ignorée (jamais lue).
+  - Les lignes livrées en Belgique sont écartées.
+- **Photos.**
+  - Rangées dans Drive, dans « Arvorik – Photos (privé) / Stocks / Relevés | Fronts des silos | Bons de livraison » du compte de la base.
+  - Seul l'identifiant est noté. Jamais sur GitHub, jamais réaffichées aux salariés.
+
+## Réglages : valeurs de départ (aucune valeur inventée)
+
+Gardés sous la clé `stocks.reglages`, via `reglageApi_` du socle s'il existe, sinon dans la propriété du script `STOCKS_REGLAGES`. Une case vide veut dire « à saisir par Kevin dans Réglages ».
+
+Paramètres des alertes :
+- Marge sur la commande : **3 jours** (décision de Kevin).
+- Silos couloirs : **20 %** (décision de Kevin).
+- Stock de report : alerte si ce qui restera à la récolte passe sous **0 t MS** (réglable) ; récoltes proposées maïs 25/09, herbe 01/05 (réglables).
+- Délais de livraison : Le Gouessant **2 j**, Vitalac **4 j** (décision de Kevin du 06/12).
+- Analyse de fourrage : **60 t MS** (cahier des charges).
+- Paramètres de calcul proposés, réglables : prévenir 2 jours avant la date limite, moyenne de consommation sur 7 jours, écart d'un relevé à vérifier au-delà de 10 %, écart d'un bon toléré à 2 %.
+
+Silos d'aliment :
+- Noms et codes : cahier des charges v2 et référentiel v2.
+  - silo 8 vis 1 = Dual Soy (A027) ;
+  - silo 9 vis 2 = ZeoBooster (A123) ;
+  - « silo paille côté prépa » = mélange orge/maïs (A016) ;
+  - « silo contre atelier » = minéral VTLC 1800 Frafat (A083) ;
+  - silo génisses (A115) ;
+  - kaolin (A135) ;
+  - silos des robots (A056, P02, P28, P39) : relevé seulement.
+- Capacités :
+  - silo génisses 9 000 kg et silo minéral 3 000 kg (cahier des charges) ;
+  - silo 8 (Dual Soy) = « silo VL » 9 500 kg (S1) ;
+  - les autres capacités sont vides.
+- **Délais de livraison** : par fournisseur (S2). Tant qu'un délai manque (kaolin), l'alerte prévient quand la date où le silo sera vide moins 3 jours approche. Elle dit « vide vers le … Délai de livraison inconnu : à saisir dans Réglages ».
+
+Silos couloirs, d'après « 2026-12-05 – Silos couloirs – v1 » (Claude Arvorik). MS d'après « Historique MS ferme – v1 », le référentiel v2 et les remarques du Sheet :
+
+| Silo | Code | Dimensions | Densité | Récolte estimée | MS | Dernière analyse | Ouverture |
+|---|---|---|---|---|---|---|---|
+| n°4 maïs 2026 (ouvert) | A130 | 44 × 9 m (murs 3 m, sommet 3,83 m) | 230 kg MS/m³ (hypothèse de conception) | 292 t MS (capacité de conception) | 39,6 % (20/11) | 20/11 | à saisir (avant le 27/10) |
+| n°2 herbe 2026 (ouvert) | A127 | **Kevin (S3)** | **Kevin** | à saisir | 20 % (05/12) | 12/10 (Vitalac) | **Kevin** (avant le 12/10) |
+| n°3 Plémy maïs 2025 (ouvert) | A132 | **Kevin (S3)** | **Kevin** | à saisir | 35,8 % (28/10) | 04/11 (Vitalac) | **Kevin** |
+| n°3 maïs 2026 (fermé) | — | 43 × 15 m | 230 | 522 t MS | — | — | fermé |
+| n°1 maïs 2026 (ensilage à confirmer) | — | 40 × 8,25 m | 230 | 237 t MS | — | — | fermé, **pas compté** dans le stock de report |
+
+Notes :
+- Le silo n°5 (méthaniseur), le silo « Bérenger » et les silos de Plessala ne sont pas suivis : ils relèvent d'une autre entité, ou c'est à confirmer.
+- **Hauteur du front obligatoire au relevé** : la hauteur moyenne n'est pas connue.
+- Sans date d'ouverture, le calcul « récolté − distribué » n'est pas fait. L'écran affiche « à saisir ».
+
+Démo seulement : l'ouverture du silo n°4 (26/10) est supposée saisie, pour montrer les alertes. Cette valeur n'existe pas dans les réglages réels.
+
+## Mise en service
+
+1. Copier `apps-script/Stocks.gs` dans le script de la base, à côté d'Api.gs.
+2. Dans les propriétés du script, ajouter `STOCKS_DOSSIER_LIVRAISONS` = identifiant du dossier 04 de Claude Arvorik. Il n'est pas écrit dans le code, qui est public.
+   - Le dossier doit être partagé en lecture avec le compte propriétaire de la base.
+   - Sans cette propriété, le script cherche un dossier nommé « 04_Bons_de_livraison ».
+3. Ajouter un déclencheur horaire sur `stocksQuotidien`, chaque soir après le dépôt du fichier de Claude Arvorik (vers 22 h).
+4. Faire un premier relevé de tous les silos : c'est le point de départ du calcul.
+
+## Besoins du socle
+
+- Router `stocks.<action>` vers `mod_stocks_<action>_(u, p)`.
+  - Ne pas entourer ces appels d'un verrou global : Stocks.gs prend son propre verrou pour écrire.
+  - Si le socle verrouille déjà, il faut un verrou réentrant.
+- Rôle de Kevin : `kevin`. `admin` (v0.2) est aussi accepté.
+- `ctx.api` en démo : appeler `demo['stocks.etat']` (les clés courtes `etat`, `releve`… existent aussi).
+  - Hors réseau, renvoyer une valeur vide ou `{enAttente: true}` : le module affiche « Gardé sur le téléphone ».
+- **Photos dans la file hors réseau** : une photo en base64 fait 200 à 400 ko. La file en localStorage (5 Mo) déborde vite : la garder en IndexedDB, ou envoyer la photo à part et passer son identifiant (le module accepte `photo` = identifiant Drive).
+- `ctx.photoEtape` doit renvoyer `photo` au format de `ctx.photo` (`{base64, type}`) ou un identifiant Drive.
+  - Catégories d'images de comparaison utilisées : `stocks_jauges`, `stocks_front_silo`, `bons_livraison`.
+- Côté serveur, si le socle les fournit, Stocks.gs les utilise (sinon il fait sans) :
+  - `reglageApi_(cle, defaut)` / `reglageEcrireApi_(cle, valeur)` ;
+  - `enregistrerPhotoApi_(photo, sousDossier, nom)` ;
+  - `envoyerMessageApi_(u, {a, texte, lien})`, pour les messages du déclencheur du soir ;
+  - `ongletApi_` et `journalApi_` (déjà dans Api.gs).
+- Le module `ctx.messages.envoyer` envoie le message à Kevin depuis le téléphone qui voit l'alerte en premier.
+- `modules/index.js` : `stocks` y est déjà.
+
+## Ce qui reste à faire
+
+- **Historique des consommations** : `Consommations_jour` démarre avec la mélangeuse v0.3. Pour le calcul « récolté − distribué » des silos couloirs, il faut reprendre le distribué depuis l'ouverture des silos (Historique rations du Sheet mélangeuse, en lecture). Sinon le calcul 2 sera trop haut au début.
+- **Consommation des robots** (concentré VL au robot) : à lire dans Horizon pour calculer le stock des silos des robots.
+- Poudre de lait, médicaments, produits de traite, aliments à plat : à ajouter comme « silos » dès qu'on a leur consommation (réglage par Kevin).
+- Brouillon de commande : pas dans ce module (Claude Arvorik fait les brouillons, rien n'est envoyé sans Kevin).
+- Le fichier des livraisons doit avoir la colonne `code_ferme`. Claude Arvorik l'a promise dès le référentiel v2.

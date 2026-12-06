@@ -1,21 +1,51 @@
 /* =====================================================================
-   API Arvorik v0.1 (03/12/2026) : l'appli téléphone lit et écrit la base.
-   À ajouter comme fichier « Api » au script de la BASE (copie de la mélangeuse).
-   Ne jamais l'installer dans la vraie mélangeuse pendant la phase d'essai.
-   - Lecture  : GET  ?action=jour&cle=...
-   - Écriture : POST (texte JSON) {cle, action:"pesee"|"temps"|"question6h"|"validation", ...}
-   - Chaque saisie passe par surModification_() : mêmes règles que sur la feuille
-     (heure notée, recalage, Historique rations).
-   - Les liens personnels (clés) sont dans les propriétés du script, jamais dans le code.
+   API Arvorik v0.4 (06/12/2026) : l'appli téléphone lit et écrit la base de la ferme.
+   À coller comme fichier « Api » dans le script de la BASE (copie de la mélangeuse), avec les fichiers
+   des modules (apps-script/<Nom>.gs). Ne jamais l'installer dans la vraie mélangeuse.
+   - Tout passe par POST (texte JSON) {cle, action, ...} ; GET ?action=jour&cle=... marche encore (v0.2).
+   - Actions v0.2 : jour, pesee, temps, question6h, validation, refus, tache.
+   - Actions du socle v0.3 : socle.*, messages.*, photos.enregistrer, images.liste (voir docs/socle.md).
+   - Actions des modules : « <module>.<action> » → fonction mod_<module>_<action>_(u, p) d'un fichier du module.
+     u = {prenom, role, droits}, p = données envoyées. Le module renvoie un objet ; ok:true est ajouté ici.
+   - Écriture (p._ecriture) : verrou + anti-doublon (p._id déjà reçu = pas refait, pour la file hors réseau).
+   - Les liens personnels (clés) sont dans les propriétés du script, jamais dans le code ni dans un onglet.
+   - v0.4 : connexion par code reçu par mail (actions auth.*, voir « IDENTIFICATION ») → jeton d'appareil révocable ;
+     l'ancien lien personnel reste en secours tant que le réglage acces.ancien_lien = oui.
+   - v0.4 : HISTORIQUE COMPLET : chaque appel (lecture comprise) = une ligne dans « Journal appli » (qui, appareil, heure,
+     module, action, objet, lecture/écriture, photo). On n'efface jamais : seulement des ajouts, archivage par mois.
+   - AUCUN PRIX dans cette base : les chiffres financiers vivent dans la Partie Kevin (compte arvorik.bzh).
    ===================================================================== */
-var API_VERSION = "0.2";
+var API_VERSION = "0.4.0";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";
 var API_ACCES = "Accès appli";
 var API_REFUS = "Refus";
+/* v0.3 : l'onglet « Refus » appartient au module refus (colonne code_lot) ; les saisies v0.2 (kg par lot) d'un téléphone
+   pas encore mis à jour vont dans « Refus v0.2 (kg) », jamais dans l'onglet du module. */
+function refusV02Nom_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_REFUS);
+  if (sh && sh.getLastColumn() > 0 && sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].indexOf("code_lot") >= 0) return "Refus v0.2 (kg)";
+  return API_REFUS;
+}
 var API_TACHES = "Tâches faites";
-var SANTE_FICHIER = "1T7JrnVsRovl89i3ffKvGf8r4bWfBJk1J";   // liste_vaches.json écrite par le passage santé de 5 h 30 (lecture seule)
+var API_DROITS = "Droits";
+var API_REGLAGES = "Reglages";
+var API_MESSAGES = "Messages";
+var API_PHOTOS = "Photos";
+var API_IMAGES = "Images";
+var API_PERSONNES = "Personnes";
+var API_ARCHIVES = "Historique archives";
+var PERSONNES_ENTETES = ["Prénom", "Rôle", "Adresse mail", "Actif", "Remarque"];
+var JOURNAL_ENTETES = ["Horodatage", "Prénom", "Action", "Détail", "Rôle", "Appareil", "Module", "Type", "Objet", "Photo"];
+var LEGACY_ECRITURES = ["pesee", "temps", "question6h", "validation", "refus", "tache"];
+var REQ_API = null;   // appel en cours : le journal de la requête (une seule ligne par appel, voir api_)
+var ROLES_API = ["salarie", "chauffeur", "kevin", "nutritionniste"];
+var ROLES_DEFAUT_API = ["salarie", "chauffeur", "kevin"];   // module sans mod_<nom>_roles_ : pas les nutritionnistes
+var SOCLE_ACTIONS = {};   // rempli plus bas
+var GLOBAL_API = this;
+/* liste_vaches.json écrite par le passage santé de 5 h 30 (lecture seule) : propriété de script SANTE_LISTE_FICHIER (jamais dans le code). */
+function santeListeFichier_() { return String(PropertiesService.getScriptProperties().getProperty("SANTE_LISTE_FICHIER") || "").trim(); }
 var LOTS_REFUS = ["VL", "Maguelo", "Prépavélage", "Génisses Bréhand", "Génisses Plémy"];
 var MELANGEUSE = ["Kevin", "Matteo", "Alexis"];
 var TOUS = [0, 1, 2, 3, 4, 5, 6];   // jours de la semaine (0 = dimanche)
@@ -36,47 +66,111 @@ function doPost(e) {
   return api_(e, body);
 }
 
+var LEGACY_API = {
+  jour: function (u, p) { return jourApi_(u); },
+  pesee: function (u, p) { return avecVerrou_(function () { return peseeApi_(u, p); }); },
+  temps: function (u, p) { return avecVerrou_(function () { return tempsApi_(u, p); }); },
+  question6h: function (u, p) { return question6hApi_(u, p); },
+  validation: function (u, p) { return validationApi_(u, p); },
+  refus: function (u, p) { return refusApi_(u, p); },
+  tache: function (u, p) { return tacheApi_(u, p); }
+};
+
 function api_(e, body) {
-  var p = {}, k, out;
+  var p = {}, k, out, u = null, a = "", cleU;
   var q = (e && e.parameter) || {};
   for (k in q) p[k] = q[k];
   for (k in (body || {})) p[k] = body[k];
+  REQ_API = { details: [], debut: new Date() };
   try {
-    var u = utilisateurApi_(p.cle);
-    if (!u) throw new Error("Lien personnel inconnu ou désactivé. Demande ton lien à Kevin.");
-    var a = p.action || "jour";
-    if (a === "jour") out = jourApi_(u);
-    else if (a === "pesee") out = avecVerrou_(function () { return peseeApi_(u, p); });
-    else if (a === "temps") out = avecVerrou_(function () { return tempsApi_(u, p); });
-    else if (a === "question6h") out = question6hApi_(u, p);
-    else if (a === "validation") out = validationApi_(u, p);
-    else if (a === "refus") out = refusApi_(u, p);
-    else if (a === "tache") out = tacheApi_(u, p);
-    else throw new Error("Action inconnue : " + a);
-    if (typeof out === "string") throw new Error(out);   // verrou occupé : message de avecVerrou_
+    a = String(p.action || "jour");
+    // clé personnelle : « _cle » (v0.3) ou « cle » (v0.2). Un champ « cle » différent appartient aux données du module.
+    cleU = p._cle || p.cle;
+    delete p._cle; if (p.cle === cleU) delete p.cle;   // la clé ne reste jamais dans les données (ni dans le journal)
+    if (AUTH_ACTIONS[a]) {                       // connexion par code mail : pas encore de clé
+      out = AUTH_ACTIONS[a](p);
+    } else {
+      u = utilisateurApi_(cleU);
+      if (!u) { var ex = new Error(raisonRefusCleApi_(cleU)); ex.reconnecter = true; throw ex; }
+      REQ_API.u = u;
+      if (p._ecriture && p._id && dejaFaitApi_(p._id)) {
+        out = { doublon: true };
+        journalAppelApi_(u, a, p, "renvoi déjà reçu (pas refait)");
+      } else {
+        out = routerApi_(u, a, p);
+        if (typeof out === "string") throw new Error(out);   // verrou occupé : message de avecVerrou_
+        if (out === null || out === undefined) out = {};
+        if (Object.prototype.toString.call(out) === "[object Array]") out = { donnees: out };
+        if (p._ecriture && p._id) marquerFaitApi_(p._id);
+        journalAppelApi_(u, a, p, "");
+      }
+    }
     out.ok = true;
   } catch (err) {
     out = { ok: false, erreur: String((err && err.message) || err) };
+    if (err && err.reconnecter) out.reconnecter = true;
+    if (!AUTH_ACTIONS[a]) { try { journalAppelApi_(u || { prenom: "?", role: "", appareil: cleU ? "clé refusée" : "sans clé" }, a, p, "REFUSÉ : " + out.erreur); } catch (x) {} }
+    else if (REQ_API && !REQ_API.authNote) { try { var pa = personneParMailApi_(p.mail); journalAuthApi_(pa ? pa.prenom : "?", p.appareil, "refusé : " + out.erreur); } catch (x) {} }
   }
+  REQ_API = null;
   out.version = API_VERSION;
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/* ---------- utilisateurs : clés personnelles ---------- */
+/* « module.action » → socle ou mod_<module>_<action>_ ; une action sans point = action v0.2 */
+function routerApi_(u, a, p) {
+  if (LEGACY_API[a]) return LEGACY_API[a](u, p);
+  var m = /^([a-z0-9_]+)\.([a-z0-9_]+)$/.exec(a);
+  if (!m) throw new Error("Action inconnue : " + a);
+  if (SOCLE_ACTIONS[a]) return SOCLE_ACTIONS[a](u, p);
+  var mod = m[1], f = GLOBAL_API["mod_" + mod + "_" + m[2] + "_"];
+  if (typeof f !== "function") throw new Error("Action inconnue : " + a);
+  if (!droitModuleApi_(u, mod)) throw new Error("Tu n'as pas accès à cet écran. Demande à Kevin.");
+  u.droits = droitsApi_()[u.prenom] || {};
+  if (p._ecriture) return verrouApi_(function () { return f(u, p); });
+  return f(u, p);
+}
+
+/* anti-doublon de la file hors réseau : une saisie renvoyée deux fois n'est faite qu'une fois (6 h) */
+function dejaFaitApi_(id) { return !!CacheService.getScriptCache().get("fait_" + String(id).slice(0, 200)); }
+function marquerFaitApi_(id) { CacheService.getScriptCache().put("fait_" + String(id).slice(0, 200), "1", 21600); }
+function verrouApi_(fn) {
+  var l = LockService.getScriptLock();
+  if (!l.tryLock(15000)) throw new Error("Une opération est en cours, réessaie dans un instant.");
+  try { return fn(); } finally { l.releaseLock(); }
+}
+
+/* ---------- utilisateurs : jeton d'appareil (v0.4) ou ancien lien personnel (clé) ---------- */
 function utilisateurApi_(cle) {
   if (!cle) return null;
-  var m = {};
-  try { m = JSON.parse(PropertiesService.getScriptProperties().getProperty("API_CLES") || "{}"); } catch (x) { m = {}; }
-  var u = m[String(cle)];
-  return (u && u.actif !== false) ? u : null;
+  cle = String(cle);
+  if (/^ap_/.test(cle)) return utilisateurAppareilApi_(cle);
+  if (!ancienLienActifApi_()) return null;
+  var m = clesApi_();
+  var x = m[cle];
+  if (!x || x.actif === false) return null;
+  var pers = personneApi_(x.prenom);
+  if (pers && !pers.actif) return null;
+  var role = pers ? pers.role : (x.role === "admin" ? "kevin" : x.role);
+  if (ROLES_API.indexOf(role) < 0) role = "salarie";
+  return { prenom: pers ? pers.prenom : x.prenom, role: role, actif: true, appareil: "ancien lien personnel" };
 }
+function raisonRefusCleApi_(cle) {
+  cle = String(cle || "");
+  if (!cle) return "Pas encore connecté : tape ton adresse mail pour recevoir un code.";
+  if (/^ap_/.test(cle)) return "Ce téléphone n'est plus reconnu (retiré par Kevin ou personne coupée). Reconnecte-toi avec ton adresse mail.";
+  if (!ancienLienActifApi_()) return "L'ancien lien personnel ne marche plus : connecte-toi avec ton adresse mail (code reçu par mail).";
+  return "Lien personnel inconnu ou désactivé. Connecte-toi avec ton adresse mail, ou demande à Kevin.";
+}
+/* réglage acces.ancien_lien : « oui » (défaut, transition) = les anciens liens ?cle= marchent encore ; « non » = coupés */
+function ancienLienActifApi_() { return reglageApi_("acces.ancien_lien", true) !== false; }
 
 /* À lancer une fois depuis l'éditeur (ou à relancer pour ajouter quelqu'un).
    Écrit les liens dans l'onglet « Accès appli ». Les clés existantes sont gardées. */
 function apiCreerLiens() {
   var URL_APPLI = "https://bureauver.github.io/arvorik-appli/";
   var gens = [
-    ["Kevin", "admin"], ["Matteo", "salarie"], ["Alexis", "salarie"], ["Kerian", "salarie"],
+    ["Kevin", "kevin"], ["Matteo", "salarie"], ["Alexis", "salarie"], ["Kerian", "salarie"],
     ["Elise", "salarie"], ["Xavier", "salarie"]
   ];
   var props = PropertiesService.getScriptProperties();
@@ -103,7 +197,7 @@ function apiCreerLiens() {
 function jourApi_(u) {
   var ss = SpreadsheetApp.getActive();
   var tz = ss.getSpreadsheetTimeZone();
-  var res = { utilisateur: { prenom: u.prenom, role: u.role, melangeuse: u.role === "admin" || MELANGEUSE.indexOf(u.prenom) >= 0 },
+  var res = { utilisateur: { prenom: u.prenom, role: u.role, melangeuse: u.role === "kevin" || u.role === "chauffeur" || MELANGEUSE.indexOf(u.prenom) >= 0 },
               maj: Utilities.formatDate(new Date(), tz, "dd/MM/yyyy HH:mm") };
   res.taches = tachesDuJourApi_(ss, tz);
   res.refus = refusDuJourApi_(ss, tz);
@@ -235,7 +329,7 @@ function question6hApi_(u, p) {
 }
 
 function validationApi_(u, p) {
-  if (u.role !== "admin") throw new Error("Seul Kevin valide la ration.");
+  if (u.role !== "kevin") throw new Error("Seul Kevin valide la ration.");
   var d = String(p.decision || "");
   if (["Validée", "À modifier", "Refusée"].indexOf(d) < 0) throw new Error("Décision inconnue.");
   var sh = ongletApi_(API_VALID, ["Horodatage", "Prénom", "Décision", "Proposition", "Commentaire"]);
@@ -262,7 +356,7 @@ function tachesDuJourApi_(ss, tz) {
   });
 }
 function refusDuJourApi_(ss, tz) {
-  var l = lignesDuJourApi_(ss, API_REFUS, tz);
+  var l = lignesDuJourApi_(ss, refusV02Nom_(), tz);
   if (!l.length) return null;
   var r = l[l.length - 1], lots = {};
   LOTS_REFUS.forEach(function (nom, i) { lots[nom] = r[3 + i]; });
@@ -280,7 +374,7 @@ function refusApi_(u, p) {
   LOTS_REFUS.forEach(function (nom) { ligne.push(nombreApi_(lots[nom], 5000, "Refus " + nom + " (kg)")); });
   ligne.push(nombreApi_(p.porcherie, 500, "Porcherie (heures)"));
   if (ligne.slice(3).every(function (x) { return x === ""; })) throw new Error("Rien à enregistrer : encode au moins un refus.");
-  ongletApi_(API_REFUS, ["Horodatage", "Date", "Prénom"].concat(LOTS_REFUS.map(function (n) { return n + " (kg)"; })).concat(["Porcherie (heures restantes)"])).appendRow(ligne);
+  ongletApi_(refusV02Nom_(), ["Horodatage", "Date", "Prénom"].concat(LOTS_REFUS.map(function (n) { return n + " (kg)"; })).concat(["Porcherie (heures restantes)"])).appendRow(ligne);
   journalApi_(u, "refus", ligne.slice(3).join(" | "));
   return jourApi_(u);
 }
@@ -299,7 +393,7 @@ function santeApi_() {
   if (s) return JSON.parse(s);
   var out;
   try {
-    var L = JSON.parse(DriveApp.getFileById(SANTE_FICHIER).getBlob().getDataAsString("UTF-8")), now = new Date();
+    var L = JSON.parse(DriveApp.getFileById(santeListeFichier_()).getBlob().getDataAsString("UTF-8")), now = new Date();
     out = { genere: L.genere_le || "", probleme: String(L.probleme || "").slice(0, 400), rappels: L.rappels || [], vaches: [], laitSepare: [] };
     (L.vaches || []).forEach(function (v) {
       var t = v.traitement || {};
@@ -321,6 +415,700 @@ function ongletApi_(nom, entetes) {
   if (!sh) { sh = ss.insertSheet(nom); sh.getRange(1, 1, 1, entetes.length).setValues([entetes]).setFontWeight("bold"); sh.setFrozenRows(1); }
   return sh;
 }
+
+/* =====================================================================
+   SOCLE v0.3 : profil, droits, réglages, messages, personnes, photos, images de comparaison
+   ===================================================================== */
+function kevinSeulApi_(u) { if (u.role !== "kevin") throw new Error("Réservé à Kevin."); }
+function tzApi_() { return SpreadsheetApp.getActive().getSpreadsheetTimeZone(); }
+function quandApi_(d) { return d instanceof Date ? Utilities.formatDate(d, tzApi_(), "dd/MM HH:mm") : String(d || ""); }
+function texteCourtApi_(v, n) { return String(v === null || v === undefined ? "" : v).slice(0, n || 500); }
+
+/* ---------- personnes (clés dans les propriétés du script) ---------- */
+function clesApi_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty("API_CLES") || "{}"); } catch (x) { return {}; } }
+function ecrireClesApi_(m) { PropertiesService.getScriptProperties().setProperty("API_CLES", JSON.stringify(m)); }
+/* v0.4 : onglet « Personnes » (Prénom | Rôle | Adresse mail | Actif | Remarque) : c'est lui qui dit QUI peut se connecter
+   par code mail (seules les adresses écrites ici sont acceptées). Les anciens liens (API_CLES) y sont recopiés par
+   personnesInstallerApi_(). Une case Rôle ou Actif remplie dans l'onglet passe avant API_CLES. Adresses : jamais dans le dépôt. */
+/* même personne malgré l'orthographe : « Mathéo » = « Matteo », « Élise » = « Elise » (sans accents, sans h, lettres doublées simples) */
+function clePersApi_(p) { return String(p || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/h/g, "").replace(/(.)\1/g, "$1").trim(); }
+function normMailApi_(m) { return String(m || "").trim().toLowerCase(); }
+function mailValideApi_(m) { return /^[^\s@<>(),;:"]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,24}$/.test(normMailApi_(m)); }
+function personnesFeuilleApi_() {
+  var c = CacheService.getScriptCache(), s = c.get("personnes_v04");
+  if (s) { try { return JSON.parse(s); } catch (x) {} }
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_PERSONNES), out = [];
+  if (sh && sh.getLastRow() > 1) {
+    var v = sh.getRange(1, 1, sh.getLastRow(), Math.max(sh.getLastColumn(), 4)).getDisplayValues(), col = imagesColonnesApi_(v[0]);
+    v.slice(1).forEach(function (r, i) {
+      var pr = col(r, "prenom"); if (!pr) return;
+      var act = col(r, "actif");
+      out.push({ prenom: pr, role: col(r, "role").toLowerCase(), mail: normMailApi_(col(r, "adresse_mail")), actif: act === "" ? null : !/^(non|faux|false|0)$/i.test(act), ligne: i + 2 });
+    });
+  }
+  c.put("personnes_v04", JSON.stringify(out), 120);
+  return out;
+}
+/* toutes les personnes : anciennes clés (API_CLES) + onglet Personnes (qui passe avant) → {prenom minuscule: {prenom, role, actif, mail}} */
+function personnesTableApi_() {
+  var m = clesApi_(), t = {};
+  for (var c in m) {
+    var x = m[c]; if (!x || !x.prenom) continue;
+    var k = clePersApi_(x.prenom);
+    if (t[k]) { if (x.actif !== false) t[k].actif = true; continue; }
+    t[k] = { prenom: x.prenom, role: x.role === "admin" ? "kevin" : x.role, actif: x.actif !== false, mail: "" };
+  }
+  personnesFeuilleApi_().forEach(function (f) {
+    var k = clePersApi_(f.prenom), x = t[k] || (t[k] = { prenom: f.prenom, role: "salarie", actif: true, mail: "" });
+    x.prenom = f.prenom;                                   // l'orthographe de l'onglet Personnes fait foi
+    if (f.role) x.role = f.role === "admin" ? "kevin" : f.role;
+    if (f.actif !== null) x.actif = f.actif;
+    if (f.mail) x.mail = f.mail;
+  });
+  for (var k2 in t) if (ROLES_API.indexOf(t[k2].role) < 0) t[k2].role = "salarie";
+  return t;
+}
+function personneApi_(prenom) { return personnesTableApi_()[clePersApi_(prenom)] || null; }
+function personnesApi_(tous) {
+  var t = personnesTableApi_(), out = [];
+  for (var k in t) { var x = t[k]; if (!tous && !x.actif) continue; out.push({ prenom: x.prenom, role: x.role, actif: x.actif }); }
+  return out.sort(function (a, b) { return a.prenom < b.prenom ? -1 : 1; });
+}
+/* crée l'onglet Personnes s'il manque et y recopie les personnes des anciens liens (sans adresse) */
+function personnesInstallerApi_() {
+  var sh = ongletApi_(API_PERSONNES, PERSONNES_ENTETES);
+  var deja = {}; personnesFeuilleApi_().forEach(function (f) { deja[clePersApi_(f.prenom)] = 1; });
+  var t = personnesTableApi_(), lignes = [];
+  for (var k in t) if (!deja[k]) lignes.push([t[k].prenom, t[k].role, "", t[k].actif ? "oui" : "non", "repris des liens personnels"]);
+  if (lignes.length) sh.getRange(sh.getLastRow() + 1, 1, lignes.length, PERSONNES_ENTETES.length).setValues(lignes);
+  CacheService.getScriptCache().remove("personnes_v04");
+  return sh;
+}
+/* À lancer une fois depuis l'éditeur (mise en ligne v0.4) : crée l'onglet Personnes avec les personnes des anciens liens.
+   Ensuite, coller les adresses (fichier hors dépôt) ou les taper dans Administration › Personnes. */
+function personnesInstaller() { personnesInstallerApi_(); return "onglet « " + API_PERSONNES + " » prêt : " + personnesFeuilleApi_().length + " personne(s)"; }
+/* écrit Rôle / Adresse mail / Actif d'une personne dans l'onglet Personnes (crée la ligne si besoin) */
+function ecrirePersonneFeuilleApi_(prenom, champs) {
+  var sh = personnesInstallerApi_(), f = personnesFeuilleApi_().filter(function (x) { return clePersApi_(x.prenom) === clePersApi_(prenom); })[0];
+  var tete = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 4)).getDisplayValues()[0];
+  var idx = {}; tete.forEach(function (h, i) { idx[String(h).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")] = i + 1; });
+  var lig = f ? f.ligne : sh.getLastRow() + 1;
+  if (!f) sh.getRange(lig, 1, 1, 4).setValues([[prenom, champs.role || "salarie", "", "oui"]]);
+  if (champs.role !== undefined && idx.role) sh.getRange(lig, idx.role).setValue(champs.role);
+  if (champs.mail !== undefined && idx.adresse_mail) sh.getRange(lig, idx.adresse_mail).setValue(champs.mail);
+  if (champs.actif !== undefined && idx.actif) sh.getRange(lig, idx.actif).setValue(champs.actif ? "oui" : "non");
+  CacheService.getScriptCache().remove("personnes_v04");
+}
+function lienAppliApi_(appli, cle) {
+  var base = String(appli || "");
+  if (!/^https:\/\/[^?#\s]+$/.test(base)) base = "https://bureauver.github.io/arvorik-appli/";
+  return base + "?cle=" + cle;
+}
+
+/* ---------- droits : onglet « Droits » (ligne 1 : Module | prénoms… ; cellule oui / non / vide = par défaut) ---------- */
+function droitsApi_() {
+  var c = CacheService.getScriptCache(), s = c.get("droits_v03");
+  if (s) return JSON.parse(s);
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_DROITS), t = {};
+  if (sh && sh.getLastRow() >= 1 && sh.getLastColumn() >= 2) {
+    var v = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getDisplayValues();
+    for (var j = 1; j < v[0].length; j++) {
+      var pr = String(v[0][j]).trim(); if (!pr) continue; t[pr] = {};
+      for (var i = 1; i < v.length; i++) {
+        var mod = String(v[i][0]).trim(), x = String(v[i][j]).trim().toLowerCase();
+        if (!mod) continue;
+        if (/^(oui|vrai|true|x|1)$/.test(x)) t[pr][mod] = true; else if (/^(non|faux|false|0)$/.test(x)) t[pr][mod] = false;
+      }
+    }
+  }
+  c.put("droits_v03", JSON.stringify(t), 120);
+  return t;
+}
+function droitModuleApi_(u, mod) {
+  if (u.role === "kevin") return true;
+  var d = (droitsApi_()[u.prenom] || {})[mod];
+  if (d === true || d === false) return d;
+  var f = GLOBAL_API["mod_" + mod + "_roles_"];
+  var roles = (typeof f === "function") ? f() : ROLES_DEFAUT_API;
+  if (roles.length === 1 && roles[0] === "kevin") return false;   // groupe « kevin »
+  return roles.indexOf(u.role) >= 0;
+}
+function ecrireDroitApi_(prenom, mod, voit) {
+  var sh = ongletApi_(API_DROITS, ["Module"]);
+  var n = Math.max(sh.getLastRow(), 1), l = Math.max(sh.getLastColumn(), 1);
+  var tete = sh.getRange(1, 1, 1, l).getDisplayValues()[0], col = tete.indexOf(prenom) + 1;
+  if (!col) { col = l + 1; sh.getRange(1, col).setValue(prenom).setFontWeight("bold"); }
+  var mods = n > 1 ? sh.getRange(2, 1, n - 1, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
+  var lig = mods.indexOf(mod) + 2;
+  if (lig < 2) { lig = n + 1; sh.getRange(lig, 1).setValue(mod); }
+  sh.getRange(lig, col).setValue(voit === true ? "oui" : voit === false ? "non" : "");
+  CacheService.getScriptCache().remove("droits_v03");
+}
+
+/* ---------- réglages : onglet « Reglages » (Clé | Valeur | Description | Module | Modifié par | Modifié le) ---------- */
+var REGLAGES_ENTETES = ["Clé", "Valeur", "Description", "Module", "Modifié par", "Modifié le"];
+function reglagesApi_() {
+  var c = CacheService.getScriptCache(), s = c.get("reglages_v03");
+  if (s) return JSON.parse(s);
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_REGLAGES), out = [];
+  if (sh && sh.getLastRow() > 1) {
+    sh.getRange(2, 1, sh.getLastRow() - 1, 6).getDisplayValues().forEach(function (r) {
+      if (r[0]) out.push({ cle: r[0], valeur: r[1], description: r[2], module: r[3], modifie_par: r[4], modifie_le: r[5] });
+    });
+  }
+  c.put("reglages_v03", JSON.stringify(out), 300);
+  return out;
+}
+/* Pour les fichiers des modules : reglageApi_("gnr.tolerance", 2) → la valeur choisie par Kevin, sinon le défaut. */
+function reglageApi_(cle, defaut) {
+  var r = reglagesApi_().filter(function (x) { return x.cle === cle; })[0];
+  if (!r || r.valeur === "") return defaut;
+  if (typeof defaut === "number") { var n = Number(String(r.valeur).replace(",", ".").replace(/\s/g, "")); return isNaN(n) ? defaut : n; }
+  if (typeof defaut === "boolean") return /^(oui|vrai|true|1|x)$/i.test(r.valeur);
+  return r.valeur;
+}
+function ecrireReglageApi_(u, cle, valeur, description, module, maxLong) {
+  if (!/^[a-z0-9_]+\.[a-z0-9_.]+$/.test(cle)) throw new Error("Clé de réglage invalide : " + cle);
+  var sh = ongletApi_(API_REGLAGES, REGLAGES_ENTETES), n = sh.getLastRow();
+  var cles = n > 1 ? sh.getRange(2, 1, n - 1, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
+  var lig = cles.indexOf(cle) + 2;
+  var ligne = [cle, texteCourtApi_(valeur, maxLong || 1000), texteCourtApi_(description, 300), texteCourtApi_(module || cle.split(".")[0], 40), u.prenom, new Date()];
+  if (lig < 2) sh.appendRow(ligne); else sh.getRange(lig, 1, 1, 6).setValues([ligne]);
+  CacheService.getScriptCache().remove("reglages_v03");
+}
+/* Pour les fichiers des modules (ex. Stocks.gs) : écrire un réglage depuis le serveur. Objet → JSON (jusqu'à 45 000 caractères).
+   « Modifié par » = la personne de l'appel en cours (Kevin), sinon « Appli ». */
+function reglageEcrireApi_(cle, valeur) {
+  var u = (REQ_API && REQ_API.u) || { prenom: "Appli", role: "kevin" };
+  var v = valeur !== null && typeof valeur === "object" ? JSON.stringify(valeur) : (valeur === undefined || valeur === null ? "" : String(valeur));
+  ecrireReglageApi_(u, cle, v, "", String(cle).split(".")[0], 45000);
+  return true;
+}
+function reglagesEnObjetApi_() { var o = {}; reglagesApi_().forEach(function (x) { o[x.cle] = x.valeur; }); return o; }
+
+/* ---------- messages : onglet « Messages » (Id | Horodatage | De | À | Texte | Lien | Lu par | Module) ---------- */
+var MESSAGES_ENTETES = ["Id", "Horodatage", "De", "À", "Texte", "Lien", "Lu par", "Module"];
+function messagesPourApi_(u) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_MESSAGES);
+  if (!sh || sh.getLastRow() < 2) return { liste: [], nonLus: 0 };
+  var n = Math.min(sh.getLastRow() - 1, 500), v = sh.getRange(sh.getLastRow() - n + 1, 1, n, 8).getValues(), liste = [];
+  for (var i = v.length - 1; i >= 0 && liste.length < 40; i--) {
+    var r = v[i], a = String(r[3]), de = String(r[2]);
+    if (!(de === u.prenom || a === u.prenom || a === "tous" || a === u.role || (a === "salarie" && u.role === "chauffeur"))) continue;
+    var lus = String(r[6] || "").split(",").map(function (x) { return x.trim(); });
+    liste.push({ id: String(r[0]), de: de, a: a, texte: String(r[4]), lien: String(r[5] || ""), quand: quandApi_(r[1]), lu: de === u.prenom || lus.indexOf(u.prenom) >= 0 });
+  }
+  return { liste: liste, nonLus: liste.filter(function (m) { return !m.lu; }).length };
+}
+function envoyerMessageApi_(u, p) {
+  var texte = texteCourtApi_(p.texte, 1000).trim();
+  if (!texte) throw new Error("Message vide.");
+  var a = String(p.a || "kevin").trim();
+  if (a === "chauffeur") {   // R7 : chauffeur du jour = choix du jour dans l'appli, sinon planning de Kevin (Melangeuse.gs), sinon réglage
+    var cd = "";
+    try { cd = typeof mel_chauffeurDuJour_ === "function" ? mel_chauffeurDuJour_() : ""; } catch (x) { cd = ""; }
+    cd = cd || reglageApi_("messages.chauffeur_du_jour", "");
+    if (cd) a = cd;
+  }
+  var ok = ["tous", "kevin", "salarie", "chauffeur", "nutritionniste"].indexOf(a) >= 0 || personnesApi_(false).some(function (x) { return x.prenom === a; });
+  if (!ok) throw new Error("Destinataire inconnu : " + a);
+  if (u.role === "nutritionniste" && a !== "kevin") throw new Error("Les nutritionnistes écrivent à Kevin.");
+  var id = String(p._id || Utilities.getUuid()).slice(0, 40), lien = String(p.lien || "");
+  if (lien && !/^[a-z0-9_]+(\?[\w=&%.-]*)?$/.test(lien)) lien = "";
+  ongletApi_(API_MESSAGES, MESSAGES_ENTETES).appendRow([id, new Date(), u.prenom, a, texte, lien, "", texteCourtApi_(p.module, 40)]);
+  return { message: { id: id, de: u.prenom, a: a, texte: texte, lien: lien, quand: quandApi_(new Date()), lu: true } };
+}
+/* Pour les fichiers des modules : message automatique (ex. au chauffeur). */
+function messageApi_(de, a, texte, lien, module) {
+  return envoyerMessageApi_({ prenom: de || "Appli", role: "kevin" }, { a: a, texte: texte, lien: lien || "", module: module || "" });
+}
+function marquerLuApi_(u, p) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_MESSAGES);
+  if (!sh || sh.getLastRow() < 2) return {};
+  var n = Math.min(sh.getLastRow() - 1, 500), d0 = sh.getLastRow() - n + 1, ids = sh.getRange(d0, 1, n, 1).getDisplayValues();
+  for (var i = ids.length - 1; i >= 0; i--) if (ids[i][0] === String(p.id)) {
+    var c = sh.getRange(d0 + i, 7), lus = String(c.getValue() || "").split(",").map(function (x) { return x.trim(); }).filter(String);
+    if (lus.indexOf(u.prenom) < 0) { lus.push(u.prenom); c.setValue(lus.join(", ")); }
+    break;
+  }
+  return {};
+}
+
+/* ---------- photos : dossier Drive (réglage photos.dossier), onglet « Photos » ; jamais sur GitHub ---------- */
+var PHOTOS_ENTETES = ["Id", "Horodatage", "Prénom", "Module", "Étape", "Référence", "Fichier Drive", "Raison sans photo", "Exemple choisi", "Chiffre lu", "Chiffre retenu"];
+function dossierPhotosApi_(sous) {
+  var nom = reglageApi_("photos.dossier", "Arvorik – photos appli");
+  var it = DriveApp.getFoldersByName(nom), d = it.hasNext() ? it.next() : DriveApp.createFolder(nom);
+  if (sous) { var it2 = d.getFoldersByName(sous); d = it2.hasNext() ? it2.next() : d.createFolder(sous); }
+  return d;
+}
+/* Pour les fichiers des modules : enregistre une photo {base64, type} et renvoie l'id du fichier Drive. */
+function photoApi_(u, photo, module, nom) {
+  if (!photo || !photo.base64) return "";
+  var bytes = Utilities.base64Decode(String(photo.base64));
+  if (bytes.length > 8 * 1024 * 1024) throw new Error("Photo trop lourde.");
+  var type = /^image\/(jpeg|png|webp)$/.test(photo.type) ? photo.type : "image/jpeg";
+  var fichier = Utilities.formatDate(new Date(), tzApi_(), "yyyy-MM-dd_HHmmss") + "_" + String(module || "appli").replace(/[^\w-]/g, "") + "_" + String(nom || "").replace(/[^\w-]/g, "").slice(0, 40) + "_" + String(u.prenom).replace(/[^\w-]/g, "") + (type === "image/png" ? ".png" : ".jpg");
+  var mois = Utilities.formatDate(new Date(), tzApi_(), "yyyy-MM");
+  return dossierPhotosApi_(String(module || "appli") + " " + mois).createFile(Utilities.newBlob(bytes, type, fichier)).getId();
+}
+function photosEnregistrerApi_(u, p) {
+  var mod = String(p.module || "appli").replace(/[^a-z0-9_]/g, "").slice(0, 40);
+  /* p.photoModule = true : la photo est gardée par le module lui-même (son action la range dans Drive) ;
+     ici, seulement la trace de l'étape (pour Administration › Photos), sans la photo. */
+  if (!p.photo && !p.raison && !p.photoModule) throw new Error("Ni photo ni raison.");
+  var id = String(p._id || Utilities.getUuid()).slice(0, 40);
+  var fichier = p.photo ? photoApi_(u, p.photo, mod, p.cle) : (p.photoModule ? "(photo gardée par le module)" : "");
+  ongletApi_(API_PHOTOS, PHOTOS_ENTETES).appendRow([id, new Date(), u.prenom, mod, texteCourtApi_(p.cle, 60), texteCourtApi_(p.ref, 60), fichier,
+    texteCourtApi_(p.raison, 200), texteCourtApi_(p.exemple, 120), p.chiffreLu === null || p.chiffreLu === undefined ? "" : p.chiffreLu, p.chiffreRetenu === null || p.chiffreRetenu === undefined ? "" : p.chiffreRetenu]);
+  return { id: id, fichier: fichier };
+}
+function photosListeApi_(u, p) {
+  kevinSeulApi_(u);
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_PHOTOS);
+  if (!sh || sh.getLastRow() < 2) return { lignes: [] };
+  var n = Math.min(sh.getLastRow() - 1, 200), v = sh.getRange(sh.getLastRow() - n + 1, 1, n, 11).getValues(), out = [];
+  for (var i = v.length - 1; i >= 0; i--) {
+    var r = v[i];
+    out.push({ id: String(r[0]), quand: quandApi_(r[1]), prenom: String(r[2]), module: String(r[3]), cle: String(r[4]), ref: String(r[5]), fichier: String(r[6] || ""),
+      lienDrive: idDriveApi_(r[6]) ? "https://drive.google.com/file/d/" + idDriveApi_(r[6]) + "/view" : "", raison: String(r[7] || ""), exemple: String(r[8] || ""), chiffreLu: r[9], chiffreRetenu: r[10] });
+  }
+  return { lignes: out };
+}
+
+/* ---------- images de comparaison : onglet « Images » ----------
+   Colonnes (lues par leur nom, l'ordre peut changer) : Id | Catégorie | Titre | Fichier Drive | Source | Actif
+   + (v0.3, apps-script/Images.gs) Licence | Valeur | Légende | Type | bloque_accord_editeur.
+   « Valeur » = réponse proposée quand le salarié touche l'image. Une ligne avec bloque_accord_editeur = oui
+   (images du livre « Le bovin malade ») n'est servie que si le réglage images.bovin_malade_autorise = oui. */
+var IMAGES_ENTETES = ["Id", "Catégorie", "Titre", "Fichier Drive", "Source", "Actif", "Licence", "Valeur", "Légende", "Type", "bloque_accord_editeur"];
+function idDriveApi_(x) { var s = String(x || "").trim(), m = /\/d\/([\w-]{20,})/.exec(s) || /[?&]id=([\w-]{20,})/.exec(s); return m ? m[1] : (/^[\w-]{20,}$/.test(s) ? s : ""); }
+function imagesColonnesApi_(tete) {
+  var n = function (x) { return String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, ""); };
+  var c = {}; tete.forEach(function (h, k) { c[n(h)] = k; });
+  return function (r, nom, defaut) { var k = c[nom]; return k === undefined ? (defaut || "") : String(r[k] === undefined ? "" : r[k]).trim(); };
+}
+function imagesBloqueesAutoriseesApi_() { return /^(oui|vrai|true|1)$/i.test(String(reglageApi_("images.bovin_malade_autorise", "non")).trim()); }
+function imagesListeApi_(u, p) {
+  var cat = String(p.categorie || "").trim();
+  if (!cat) throw new Error("Catégorie d'images manquante.");
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_IMAGES);
+  if (!sh) { ongletApi_(API_IMAGES, IMAGES_ENTETES); return { images: [] }; }
+  if (sh.getLastRow() < 2) return { images: [] };
+  var nc = Math.max(sh.getLastColumn(), 6), v = sh.getRange(1, 1, sh.getLastRow(), nc).getDisplayValues(), col = imagesColonnesApi_(v[0]);
+  var max = reglageApi_("images.taille_max_ko", 300) * 1024, cache = CacheService.getScriptCache(), out = [], bloqueesOk = imagesBloqueesAutoriseesApi_();
+  v.slice(1).forEach(function (r) {
+    if (col(r, "categorie").toLowerCase() !== cat.toLowerCase() || /^(non|faux|false|0)\b/i.test(col(r, "actif"))) return;
+    if (/^(oui|vrai|true|1|x)$/i.test(col(r, "bloque_accord_editeur")) && !bloqueesOk) return;   // accord écrit de l'éditeur pas encore reçu
+    var urlImg = "", f = col(r, "fichier_drive"), id = idDriveApi_(f);
+    if (id) {
+      var k = "img_" + id; urlImg = cache.get(k) || "";
+      if (!urlImg) {
+        try {
+          var file = DriveApp.getFileById(id), b = file.getBlob();
+          if (b.getBytes().length > max) b = file.getThumbnail();
+          urlImg = "data:" + (b.getContentType() || "image/jpeg") + ";base64," + Utilities.base64Encode(b.getBytes());
+          if (urlImg.length < 95000) cache.put(k, urlImg, 21600);
+        } catch (e) { urlImg = ""; }
+      }
+    } else if (/^https:\/\//.test(f)) urlImg = f;      // image libre de droits déjà en ligne
+    if (urlImg) out.push({ id: col(r, "id") || id, categorie: cat, titre: col(r, "titre"), url: urlImg, source: col(r, "source"),
+      licence: col(r, "licence"), valeur: col(r, "valeur"), legende: col(r, "legende"), type: col(r, "type") });
+  });
+  return { images: out };
+}
+
+/* ---------- journal ---------- */
+function journalListeApi_(u, p) {
+  kevinSeulApi_(u);
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_JOURNAL);
+  if (!sh || sh.getLastRow() < 2) return { lignes: [], parPersonne: [] };
+  var n = Math.min(sh.getLastRow() - 1, 2000), v = sh.getRange(sh.getLastRow() - n + 1, 1, n, 5).getValues();
+  var nutri = {}; personnesApi_(true).forEach(function (x) { if (x.role === "nutritionniste") nutri[x.prenom] = 1; });
+  var lignes = [], par = {};
+  for (var i = v.length - 1; i >= 0; i--) {
+    var r = v[i];
+    if (p.filtre === "nutritionnistes" && !(r[4] === "nutritionniste" || nutri[r[1]])) continue;
+    if (p.filtre === "nutritionnistes") par[r[1]] = (par[r[1]] || 0) + 1;
+    if (lignes.length < 150) lignes.push({ quand: r[0] instanceof Date ? Utilities.formatDate(r[0], tzApi_(), "dd/MM HH:mm:ss") : String(r[0]), prenom: String(r[1]), action: String(r[2]), detail: String(r[3]) });
+  }
+  return { lignes: lignes, parPersonne: Object.keys(par).map(function (k) { return { prenom: k, nb: par[k] }; }) };
+}
+
+/* =====================================================================
+   IDENTIFICATION v0.4 : première connexion par code reçu par mail (MailApp, gratuit)
+   1. auth.demander {mail} : l'adresse doit être dans l'onglet Personnes (personne active) → code à 6 chiffres, 15 min.
+   2. auth.confirmer {mail, code, appareil} : bon code → jeton d'appareil « ap_… » (gardé sur le téléphone seulement).
+      5 codes faux → blocage 15 min. 3 codes envoyés au plus par quart d'heure.
+   Rien de secret n'est écrit en clair : les codes et les jetons sont gardés « hachés » (SHA-256) dans les propriétés
+   du script (AUTH_CODES, API_APPAREILS). Kevin retire un appareil dans Administration › Personnes.
+   ===================================================================== */
+var AUTH_MINUTES = 15, AUTH_ESSAIS_MAX = 5, AUTH_ENVOIS_MAX = 3;
+var AUTH_ACTIONS = {};
+function hacherApi_(t) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(t), Utilities.Charset.UTF_8)
+    .map(function (b) { var h = (b < 0 ? b + 256 : b).toString(16); return h.length < 2 ? "0" + h : h; }).join("");
+}
+function lireJsonPropApi_(nom) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(nom) || "{}") || {}; } catch (x) { return {}; } }
+function ecrireJsonPropApi_(nom, o) { PropertiesService.getScriptProperties().setProperty(nom, JSON.stringify(o)); }
+function appareilsApi_() { return lireJsonPropApi_("API_APPAREILS"); }
+function masquerMailApi_(m) { m = normMailApi_(m); var i = m.indexOf("@"); return i < 1 ? "?" : m.charAt(0) + "***" + m.slice(i); }
+function personneParMailApi_(mail) {
+  mail = normMailApi_(mail); if (!mail) return null;
+  var t = personnesTableApi_();
+  for (var k in t) if (t[k].mail && t[k].mail === mail) return t[k];
+  return null;
+}
+function codeAleatoireApi_() {
+  var h = hacherApi_(Utilities.getUuid() + Utilities.getUuid() + new Date().getTime()), n = parseInt(h.slice(0, 12), 16) % 1000000;
+  return ("000000" + n).slice(-6);
+}
+function nomAppareilApi_(x) { return String(x || "téléphone").replace(/[^\wÀ-ÿ\u00b7 .,()'\/+-]/g, "").slice(0, 60) || "téléphone"; }
+function journalAuthApi_(prenom, appareil, detail) {
+  if (REQ_API) REQ_API.authNote = true;
+  journalAppelApi_({ prenom: prenom || "?", role: "", appareil: nomAppareilApi_(appareil) }, "auth.connexion", {}, detail, "connexion");
+}
+/* état d'une adresse : {code (haché), expire, essais, envois: [ms], bloque} ; nettoyé à chaque passage */
+function authEtatsApi_() {
+  var o = lireJsonPropApi_("AUTH_CODES"), now = Date.now(), k;
+  for (k in o) {
+    var e = o[k];
+    e.envois = (e.envois || []).filter(function (t) { return now - t < AUTH_MINUTES * 60000; });
+    if (e.expire && e.expire < now) { delete e.code; delete e.expire; }
+    if (e.bloque && e.bloque < now) { delete e.bloque; e.essais = 0; }
+    if (!e.code && !e.bloque && !e.envois.length && !e.essais) delete o[k];
+  }
+  return o;
+}
+function minutesRestantApi_(t) { return Math.max(1, Math.ceil((t - Date.now()) / 60000)); }
+AUTH_ACTIONS["auth.demander"] = function (p) {
+  var mail = normMailApi_(p.mail);
+  if (!mailValideApi_(mail)) throw new Error("Écris ton adresse mail en entier (exemple : prenom@domaine.fr).");
+  return verrouApi_(function () {
+    var pers = personneParMailApi_(mail), cle = hacherApi_(mail), o = authEtatsApi_(), e = o[cle] || (o[cle] = { envois: [], essais: 0 });
+    if (!pers || !pers.actif) {
+      journalAuthApi_("?", p.appareil, "code demandé pour une adresse inconnue (" + masquerMailApi_(mail) + ")");
+      throw new Error("Cette adresse n'est pas dans la liste de la ferme. Demande à Kevin de l'ajouter (Administration › Personnes).");
+    }
+    if (e.bloque) throw new Error("Trop de codes faux : attends " + minutesRestantApi_(e.bloque) + " min avant de redemander un code.");
+    if (e.envois.length >= AUTH_ENVOIS_MAX) throw new Error("Code déjà envoyé " + AUTH_ENVOIS_MAX + " fois : regarde tes mails (et le dossier spam), ou attends 15 min.");
+    var code = codeAleatoireApi_();
+    e.code = hacherApi_(cle + ":" + code); e.expire = Date.now() + AUTH_MINUTES * 60000; e.envois.push(Date.now()); e.prenom = pers.prenom;
+    MailApp.sendEmail({ to: mail, name: "Appli Arvorik", subject: "Ton code pour l'appli de la ferme : " + code,
+      body: "Bonjour " + pers.prenom + ",\n\nTon code pour l'appli de la ferme : " + code + "\nIl marche " + AUTH_MINUTES + " minutes.\n\n" +
+            "Tape-le dans l'appli, sur le téléphone où tu l'as demandé.\nTu n'as rien demandé ? Ne fais rien et préviens Kevin." });
+    ecrireJsonPropApi_("AUTH_CODES", o);
+    journalAuthApi_(pers.prenom, p.appareil, "code envoyé par mail (" + masquerMailApi_(mail) + ")");
+    return { envoye: true, masque: masquerMailApi_(mail), minutes: AUTH_MINUTES, prenom: pers.prenom };
+  });
+};
+AUTH_ACTIONS["auth.confirmer"] = function (p) {
+  var mail = normMailApi_(p.mail), code = String(p.code || "").replace(/\D/g, "");
+  if (!mailValideApi_(mail)) throw new Error("Adresse mail manquante : recommence.");
+  return verrouApi_(function () {
+    var cle = hacherApi_(mail), o = authEtatsApi_(), e = o[cle], pers = personneParMailApi_(mail), prenom = pers ? pers.prenom : "?";
+    if (e && e.bloque) throw new Error("Trop de codes faux : attends " + minutesRestantApi_(e.bloque) + " min.");
+    if (!e || !e.code) { ecrireJsonPropApi_("AUTH_CODES", o); throw new Error("Pas de code en cours (ou code de plus de " + AUTH_MINUTES + " min) : demande un nouveau code."); }
+    if (code.length !== 6 || hacherApi_(cle + ":" + code) !== e.code) {
+      e.essais = (e.essais || 0) + 1;
+      var reste = AUTH_ESSAIS_MAX - e.essais;
+      if (reste <= 0) { e.bloque = Date.now() + AUTH_MINUTES * 60000; delete e.code; delete e.expire; e.essais = 0; }
+      ecrireJsonPropApi_("AUTH_CODES", o);
+      journalAuthApi_(prenom, p.appareil, reste <= 0 ? "code faux : " + AUTH_ESSAIS_MAX + " essais, bloqué " + AUTH_MINUTES + " min" : "code faux (" + e.essais + "/" + AUTH_ESSAIS_MAX + ")");
+      throw new Error(reste <= 0 ? AUTH_ESSAIS_MAX + " codes faux : c'est bloqué " + AUTH_MINUTES + " minutes. Ensuite, demande un nouveau code." : "Code faux. Il te reste " + reste + " essai" + (reste > 1 ? "s" : "") + ".");
+    }
+    if (!pers || !pers.actif) { delete o[cle]; ecrireJsonPropApi_("AUTH_CODES", o); throw new Error("Cette adresse n'est plus dans la liste de la ferme. Demande à Kevin."); }
+    delete o[cle]; ecrireJsonPropApi_("AUTH_CODES", o);
+    var jeton = "ap_" + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "").toLowerCase();
+    var ap = appareilsApi_(), maintenant = new Date().toISOString();
+    ap[hacherApi_(jeton)] = { prenom: pers.prenom, appareil: nomAppareilApi_(p.appareil), cree: maintenant, dernier: maintenant, actif: true };
+    ecrireJsonPropApi_("API_APPAREILS", ap);
+    journalAuthApi_(pers.prenom, p.appareil, "connecté : nouvel appareil enregistré");
+    return { jeton: jeton, prenom: pers.prenom, role: pers.role };
+  });
+};
+function utilisateurAppareilApi_(jeton) {
+  if (!/^ap_[a-f0-9]{40,80}$/.test(jeton)) return null;
+  var h = hacherApi_(jeton), ap = appareilsApi_(), a = ap[h];
+  if (!a || a.actif === false) return null;
+  var pers = personneApi_(a.prenom);
+  if (!pers || !pers.actif) return null;
+  var c = CacheService.getScriptCache();
+  if (!c.get("vu_" + h.slice(0, 20))) {           // « dernière utilisation » : notée au plus une fois toutes les 6 h
+    try { a.dernier = new Date().toISOString(); ecrireJsonPropApi_("API_APPAREILS", ap); c.put("vu_" + h.slice(0, 20), "1", 21600); } catch (x) {}
+  }
+  return { prenom: pers.prenom, role: pers.role, actif: true, appareil: a.appareil || "téléphone", appareilId: h.slice(0, 10) };
+}
+function appareilsListeApi_() {
+  var ap = appareilsApi_(), out = [];
+  for (var h in ap) { var a = ap[h]; out.push({ id: h.slice(0, 10), prenom: a.prenom, appareil: a.appareil, cree: a.cree, dernier: a.dernier, actif: a.actif !== false, retire: a.retire || "" }); }
+  return out.sort(function (x, y) { return String(y.dernier).localeCompare(String(x.dernier)); });
+}
+
+/* =====================================================================
+   HISTORIQUE COMPLET v0.4 : onglet « Journal appli »
+   Horodatage | Prénom | Action | Détail | Rôle | Appareil | Module | Type | Objet | Photo
+   - UNE ligne par appel à l'API (lecture comprise : « qui a regardé quoi »), écrite à la fin de l'appel ; les détails
+     donnés par les modules (journalApi_) pendant l'appel vont dans la colonne Détail de cette même ligne.
+   - Seule exception : la relève automatique des messages (toutes les minutes, _auto), qui n'est pas un geste de la personne.
+   - Rien n'est jamais effacé ni modifié : seulement des ajouts. Gros onglet → journalArchiver() range les mois finis
+     dans un classeur « Arvorik – Historique AAAA-MM » (liste dans l'onglet « Historique archives »).
+   ===================================================================== */
+function ongletJournalApi_() {
+  var sh = ongletApi_(API_JOURNAL, JOURNAL_ENTETES);
+  if (sh.getLastColumn() < JOURNAL_ENTETES.length || sh.getRange(1, JOURNAL_ENTETES.length).getValue() === "")
+    sh.getRange(1, 1, 1, JOURNAL_ENTETES.length).setValues([JOURNAL_ENTETES]).setFontWeight("bold");
+  return sh;
+}
+var OBJET_CHAMPS_API = ["numero", "animal", "vache", "veau", "mere", "ref", "machine", "lot", "code_lot", "tournee", "silo", "code", "fourrage", "signe", "categorie", "onglet", "ecran", "prenom", "id"];
+function objetApi_(a, p) {
+  for (var i = 0; i < OBJET_CHAMPS_API.length; i++) {
+    var k = OBJET_CHAMPS_API[i], v = p[k];
+    if (v !== undefined && v !== null && v !== "" && typeof v !== "object") return k + " " + texteCourtApi_(v, 60);
+  }
+  if (typeof p.cle === "string" && p.cle && /^(photos|socle)\./.test(a)) return "étape " + texteCourtApi_(p.cle, 60);
+  return "";
+}
+function photoInfoApi_(p) {
+  var n = 0, raisons = [];
+  for (var k in p) {
+    var v = p[k];
+    if (v && typeof v === "object" && v.base64) n++;
+    else if (Object.prototype.toString.call(v) === "[object Array]") v.forEach(function (x) { if (x && typeof x === "object" && x.base64) n++; });
+    if (/^raison/.test(k) && v && typeof v === "string") raisons.push(v);
+  }
+  if (p.photoModule) return "oui (gardée par le module)";
+  if (n) return "oui" + (n > 1 ? " (" + n + ")" : "");
+  return raisons.length ? texteCourtApi_("non : " + raisons.join(" / "), 200) : "";
+}
+function moduleDeApi_(a) { if (LEGACY_API[a]) return "v0.2"; var m = /^([a-z0-9_]+)\./.exec(a); return m ? m[1] : ""; }
+/* une ligne par appel (sauf relève automatique des messages) */
+function journalAppelApi_(u, a, p, detailFin, type) {
+  p = p || {};
+  if (p._auto && a === "socle.messages") return;
+  var det = (REQ_API && REQ_API.details.length ? REQ_API.details.join(" | ") : "");
+  if (detailFin) det = det ? det + " | " + detailFin : detailFin;
+  var t = type || ((p._ecriture || LEGACY_ECRITURES.indexOf(a) >= 0) ? "écriture" : "lecture");
+  ongletJournalApi_().appendRow([new Date(), u.prenom || "?", a, texteCourtApi_(det, 1000), u.role || "", texteCourtApi_(u.appareil || "", 60),
+    ((a === "socle.vu" || a === "photos.enregistrer") && /^[a-z0-9_]+$/.test(String(p.module || ""))) ? String(p.module) : moduleDeApi_(a), t, objetApi_(a, p), photoInfoApi_(p)]);
+  if (REQ_API) REQ_API.details = [];
+}
+/* Pour les fichiers des modules : un détail de plus sur la ligne de l'appel en cours (ou une ligne à part hors appel : déclencheurs) */
 function journalApi_(u, action, detail) {
-  ongletApi_(API_JOURNAL, ["Horodatage", "Prénom", "Action", "Détail"]).appendRow([new Date(), u.prenom, action, detail]);
+  var t = (action ? action + " : " : "") + String(detail || "");
+  if (REQ_API) { REQ_API.details.push(texteCourtApi_(t, 500)); return; }
+  ongletJournalApi_().appendRow([new Date(), (u && u.prenom) || "?", action, texteCourtApi_(detail, 500), (u && u.role) || "", "automatique", "", "écriture", "", ""]);
+}
+function journalLignesApi_(sh, maxLignes) {
+  if (!sh || sh.getLastRow() < 2) return [];
+  var n = Math.min(sh.getLastRow() - 1, maxLignes || 100000), nc = Math.max(5, Math.min(sh.getLastColumn(), JOURNAL_ENTETES.length));
+  return sh.getRange(sh.getLastRow() - n + 1, 1, n, nc).getValues();
+}
+function jourIsoApi_(d) { return d instanceof Date ? Utilities.formatDate(d, tzApi_(), "yyyy-MM-dd") : String(d || "").slice(0, 10); }
+/* Administration › Historique (Kevin seul) : filtres personne, module, du, au, type (lecture | écriture | connexion), role ;
+   max lignes (200), « avant » = nombre de lignes déjà montrées (bouton « Plus ancien »). Lit aussi les archives. */
+function historiqueApi_(u, p) {
+  kevinSeulApi_(u);
+  var max = Math.min(Number(p.max) || 200, 500), saut = Math.max(Number(p.avant) || 0, 0), du = String(p.du || ""), au = String(p.au || "");
+  var pr = String(p.prenom || "").toLowerCase(), mod = String(p.module || ""), ty = String(p.type || ""), role = String(p.role || "");
+  var garde = function (r) {
+    var j = jourIsoApi_(r[0]);
+    if (du && j < du) return false;
+    if (au && j > au) return false;
+    if (pr && String(r[1]).toLowerCase() !== pr) return false;
+    if (mod && String(r[6] || moduleDeApi_(String(r[2]))) !== mod) return false;
+    if (ty && String(r[7] || "") !== ty) return false;
+    if (role && String(r[4] || "") !== role) return false;
+    return true;
+  };
+  var sources = [journalLignesApi_(SpreadsheetApp.getActive().getSheetByName(API_JOURNAL))];
+  archivesApi_().forEach(function (x) {
+    if ((du && x.mois < du.slice(0, 7)) || (au && x.mois > au.slice(0, 7))) return;
+    try { sources.push(journalLignesApi_(SpreadsheetApp.openById(x.fichier).getSheets()[0])); } catch (e) { /* archive illisible : on continue */ }
+  });
+  var lignes = [], vus = 0, suite = false;
+  for (var s = 0; s < sources.length && !suite; s++) {
+    var v = sources[s];
+    for (var i = v.length - 1; i >= 0; i--) {
+      if (!garde(v[i])) continue;
+      if (vus++ < saut) continue;
+      if (lignes.length >= max) { suite = true; break; }
+      var r = v[i];
+      lignes.push({ quand: r[0] instanceof Date ? Utilities.formatDate(r[0], tzApi_(), "dd/MM/yyyy HH:mm:ss") : String(r[0]), prenom: String(r[1]), action: String(r[2]),
+        detail: String(r[3] || ""), role: String(r[4] || ""), appareil: String(r[5] || ""), module: String(r[6] || moduleDeApi_(String(r[2]))), type: String(r[7] || ""),
+        objet: String(r[8] || ""), photo: String(r[9] || "") });
+    }
+  }
+  return { lignes: lignes, suite: suite, personnes: personnesApi_(true).map(function (x) { return x.prenom; }) };
+}
+function archivesApi_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(API_ARCHIVES);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getDisplayValues().filter(function (r) { return r[0] && r[1]; })
+    .map(function (r) { return { mois: String(r[0]).slice(0, 7), fichier: idDriveApi_(r[1]) || String(r[1]), lignes: Number(r[2]) || 0 }; })
+    .sort(function (a, b) { return a.mois < b.mois ? 1 : -1; });
+}
+/* À lancer par un déclencheur (journalInstallerDeclencheur) : si l'onglet dépasse le réglage journal.archive_lignes
+   (20 000 lignes), les mois FINIS sont recopiés dans un classeur par mois, vérifiés, puis seulement retirés de l'onglet. */
+function journalArchiver() {
+  var l = LockService.getScriptLock(); if (!l.tryLock(30000)) return "occupé";
+  try {
+    var sh = ongletJournalApi_(), seuil = reglageApi_("journal.archive_lignes", 20000);
+    if (sh.getLastRow() - 1 <= seuil) return "rien à archiver";
+    var v = sh.getRange(2, 1, sh.getLastRow() - 1, JOURNAL_ENTETES.length).getValues(), moisCourant = Utilities.formatDate(new Date(), tzApi_(), "yyyy-MM");
+    var parMois = {}, n = 0;
+    for (var i = 0; i < v.length; i++) {
+      var m = v[i][0] instanceof Date ? Utilities.formatDate(v[i][0], tzApi_(), "yyyy-MM") : String(v[i][0]).slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(m) || m >= moisCourant) break;     // lignes dans l'ordre : on s'arrête au mois en cours
+      (parMois[m] = parMois[m] || []).push(v[i]); n++;
+    }
+    if (!n) return "rien à archiver";
+    var arch = ongletApi_(API_ARCHIVES, ["Mois", "Fichier", "Lignes", "Archivé le"]), dejaArch = {};
+    archivesApi_().forEach(function (x) { dejaArch[x.mois] = x.fichier; });
+    var dossier = null; try { dossier = DriveApp.getFileById(SpreadsheetApp.getActive().getId()).getParents().next(); } catch (e) {}
+    Object.keys(parMois).forEach(function (mois) {
+      var lignes = parMois[mois], f;
+      if (dejaArch[mois]) f = SpreadsheetApp.openById(dejaArch[mois]);
+      else {
+        f = SpreadsheetApp.create("Arvorik – Historique " + mois);
+        f.getSheets()[0].getRange(1, 1, 1, JOURNAL_ENTETES.length).setValues([JOURNAL_ENTETES]).setFontWeight("bold");
+        if (dossier) { try { DriveApp.getFileById(f.getId()).moveTo(dossier); } catch (e) {} }
+        arch.appendRow([mois, f.getId(), lignes.length, new Date()]);
+      }
+      var fs = f.getSheets()[0], avant = fs.getLastRow();
+      fs.getRange(avant + 1, 1, lignes.length, JOURNAL_ENTETES.length).setValues(lignes);
+      SpreadsheetApp.flush();
+      if (fs.getLastRow() !== avant + lignes.length) throw new Error("Archive " + mois + " incomplète : rien n'est retiré du journal.");
+    });
+    sh.deleteRows(2, n);                                           // seulement après la copie vérifiée de TOUTES les lignes
+    return n + " ligne(s) archivée(s)";
+  } finally { l.releaseLock(); }
+}
+function journalInstallerDeclencheur() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "journalArchiver") ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger("journalArchiver").timeBased().onMonthDay(2).atHour(3).create();
+  try { ongletJournalApi_().protect().setDescription("Historique de l'appli : on ne modifie rien à la main").setWarningOnly(true); } catch (e) {}
+  return "déclencheur posé : le 2 de chaque mois vers 3 h";
+}
+
+/* ---------- actions du socle ---------- */
+SOCLE_ACTIONS["socle.demarrer"] = function (u, p) {
+  var out = { utilisateur: { prenom: u.prenom, role: u.role }, droits: droitsApi_()[u.prenom] || {}, reglages: reglagesEnObjetApi_(),
+           personnes: personnesApi_(false).map(function (x) { return { prenom: x.prenom, role: x.role }; }), messages: messagesPourApi_(u),
+           acces: { appareil: u.appareil || "", ancienLien: u.appareil === "ancien lien personnel" } };
+  if (typeof mel_chauffeurInfo_ === "function") {   // rôles du jour lus dans le planning de Kevin (facultatif, en cache 10 min)
+    try { var ci = mel_chauffeurInfo_(); out.rolesDuJour = { chauffeur: ci.prenom || "", roles: ci.roles || {}, source: ci.rolesSource || ci.source || "" }; } catch (x) {}
+  }
+  return out;
+};
+SOCLE_ACTIONS["socle.messages"] = function (u, p) { return messagesPourApi_(u); };
+SOCLE_ACTIONS["socle.personnes_simple"] = function (u, p) { return { personnes: personnesApi_(false).map(function (x) { return { prenom: x.prenom, role: x.role }; }) }; };
+SOCLE_ACTIONS["messages.envoyer"] = function (u, p) { return envoyerMessageApi_(u, p); };
+SOCLE_ACTIONS["messages.lu"] = function (u, p) { return verrouApi_(function () { return marquerLuApi_(u, p); }); };
+SOCLE_ACTIONS["messages.chauffeur"] = function (u, p) {
+  if (["kevin", "salarie", "chauffeur"].indexOf(u.role) < 0) throw new Error("Pas autorisé.");
+  var pr = String(p.prenom || "").trim();
+  if (pr && !personnesApi_(false).some(function (x) { return x.prenom === pr; })) throw new Error("Personne inconnue : " + pr);
+  ecrireReglageApi_(u, "messages.chauffeur_du_jour", pr, "Chauffeur du jour (prénom) : reçoit les messages « au chauffeur »", "messages");
+  journalApi_(u, "chauffeur du jour", pr || "tous");
+  return {};
+};
+SOCLE_ACTIONS["socle.personnes"] = function (u, p) {
+  kevinSeulApi_(u);
+  verrouApi_(function () { personnesInstallerApi_(); });
+  var t = personnesTableApi_(), ap = appareilsListeApi_(), out = [];
+  for (var k in t) out.push({ prenom: t[k].prenom, role: t[k].role, actif: t[k].actif, mail: t[k].mail || "",
+    appareils: ap.filter(function (a) { return clePersApi_(a.prenom) === k; }) });
+  out.sort(function (a, b) { return a.prenom < b.prenom ? -1 : 1; });
+  return { personnes: out, ancienLien: ancienLienActifApi_() };
+};
+SOCLE_ACTIONS["socle.personne_ecrire"] = function (u, p) {
+  kevinSeulApi_(u);
+  return verrouApi_(function () {
+    var prenom = String(p.prenom || "").trim(), m = clesApi_(), cle = null;
+    if (!/^[A-Za-zÀ-ÿ '-]{2,40}$/.test(prenom)) throw new Error("Prénom invalide.");
+    for (var c in m) if (clePersApi_(m[c].prenom) === clePersApi_(prenom)) cle = c;
+    var pers = personneApi_(prenom);
+    if (p.mail !== undefined) {
+      var mail = normMailApi_(p.mail);
+      if (mail && !mailValideApi_(mail)) throw new Error("Adresse mail pas valable.");
+      if (mail) { var autre = personneParMailApi_(mail); if (autre && clePersApi_(autre.prenom) !== clePersApi_(prenom)) throw new Error("Cette adresse est déjà celle de " + autre.prenom + "."); }
+    }
+    if (p.nouveau) {
+      if (cle || pers) throw new Error(prenom + " existe déjà.");
+      var role = ROLES_API.indexOf(p.role) >= 0 ? p.role : "salarie";
+      cle = Utilities.getUuid().replace(/-/g, "").slice(0, 20);
+      m[cle] = { prenom: prenom, role: role, actif: true }; ecrireClesApi_(m);
+      ecrirePersonneFeuilleApi_(prenom, { role: role, actif: true, mail: p.mail !== undefined ? normMailApi_(p.mail) : "" });
+      journalApi_(u, "personne ajoutée", prenom + " (" + role + ")" + (p.mail ? " avec adresse mail" : ""));
+      return { lien: ancienLienActifApi_() ? lienAppliApi_(p.appli, cle) : "" };
+    }
+    if (!cle && !pers) throw new Error("Personne inconnue : " + prenom);
+    var estKevin = pers ? pers.role === "kevin" : (m[cle].role === "kevin" || m[cle].role === "admin");
+    if (p.role) { if (ROLES_API.indexOf(p.role) < 0) throw new Error("Rôle inconnu."); if (estKevin && p.role !== "kevin") throw new Error("Kevin reste administrateur."); if (cle) m[cle].role = p.role; }
+    if (typeof p.actif === "boolean") { if (estKevin && !p.actif) throw new Error("Impossible de couper le compte de Kevin."); if (cle) m[cle].actif = p.actif; }
+    if (cle) ecrireClesApi_(m);
+    var champs = {};
+    if (p.role) champs.role = p.role;
+    if (typeof p.actif === "boolean") champs.actif = p.actif;
+    if (p.mail !== undefined) champs.mail = normMailApi_(p.mail);
+    ecrirePersonneFeuilleApi_(pers ? pers.prenom : prenom, champs);
+    journalApi_(u, "personne modifiée", prenom + (p.role ? " rôle " + p.role : "") + (typeof p.actif === "boolean" ? (p.actif ? " activé" : " coupé") : "") + (p.mail !== undefined ? " adresse mail " + (p.mail ? "changée" : "effacée") : ""));
+    return {};
+  });
+};
+SOCLE_ACTIONS["socle.lien"] = function (u, p) {
+  kevinSeulApi_(u);
+  if (!ancienLienActifApi_()) throw new Error("Les anciens liens personnels sont coupés (réglage acces.ancien_lien = non) : la personne se connecte avec son adresse mail.");
+  var m = clesApi_(), prenom = String(p.prenom || "");
+  for (var c in m) if (clePersApi_(m[c].prenom) === clePersApi_(prenom)) { journalApi_(u, "lien affiché", prenom); return { lien: lienAppliApi_(p.appli, c) }; }
+  throw new Error("Personne inconnue : " + prenom);
+};
+SOCLE_ACTIONS["socle.appareils"] = function (u, p) { kevinSeulApi_(u); return { appareils: appareilsListeApi_() }; };
+SOCLE_ACTIONS["socle.appareil_retirer"] = function (u, p) {
+  kevinSeulApi_(u);
+  return verrouApi_(function () {
+    var ap = appareilsApi_(), id = String(p.id || ""), trouve = null;
+    if (!/^[a-f0-9]{10}$/.test(id)) throw new Error("Appareil inconnu.");
+    for (var h in ap) if (h.slice(0, 10) === id) trouve = h;
+    if (!trouve) throw new Error("Appareil inconnu.");
+    ap[trouve].actif = false; ap[trouve].retire = new Date().toISOString() + " par " + u.prenom;
+    ecrireJsonPropApi_("API_APPAREILS", ap);
+    journalApi_(u, "appareil retiré", ap[trouve].prenom + " · " + ap[trouve].appareil);
+    return {};
+  });
+};
+/* ouverture d'un écran sans autre appel : « qui a regardé quoi » (la ligne du journal est écrite par api_) */
+SOCLE_ACTIONS["socle.vu"] = function (u, p) { return {}; };
+SOCLE_ACTIONS["socle.historique"] = function (u, p) { return historiqueApi_(u, p); };
+SOCLE_ACTIONS["socle.droits"] = function (u, p) { kevinSeulApi_(u); return { table: droitsApi_(), personnes: personnesApi_(false) }; };
+SOCLE_ACTIONS["socle.droit_ecrire"] = function (u, p) {
+  kevinSeulApi_(u);
+  var mod = String(p.module || ""), prenom = String(p.prenom || "");
+  if (!/^[a-z0-9_]+$/.test(mod)) throw new Error("Module invalide.");
+  if (!personnesApi_(true).some(function (x) { return x.prenom === prenom; })) throw new Error("Personne inconnue : " + prenom);
+  verrouApi_(function () { ecrireDroitApi_(prenom, mod, p.voit === true ? true : p.voit === false ? false : null); });
+  journalApi_(u, "droit", prenom + " / " + mod + " : " + (p.voit === true ? "oui" : p.voit === false ? "non" : "défaut"));
+  return {};
+};
+SOCLE_ACTIONS["socle.reglages"] = function (u, p) { kevinSeulApi_(u); return { liste: reglagesApi_() }; };
+SOCLE_ACTIONS["socle.reglage_ecrire"] = function (u, p) {
+  kevinSeulApi_(u);
+  var v = String(p.valeur === undefined ? "" : p.valeur);
+  if (/€|\beur\b|prix|montant|co[uû]t/i.test(v)) throw new Error("Pas de prix dans les réglages de la ferme : c'est dans la Partie Kevin.");
+  verrouApi_(function () { ecrireReglageApi_(u, String(p.cle || ""), v, p.description, p.module); });
+  journalApi_(u, "réglage", p.cle + " = " + v);
+  return {};
+};
+SOCLE_ACTIONS["socle.photos"] = function (u, p) { return photosListeApi_(u, p); };
+SOCLE_ACTIONS["socle.journal"] = function (u, p) { return journalListeApi_(u, p); };
+SOCLE_ACTIONS["photos.enregistrer"] = function (u, p) { return photosEnregistrerApi_(u, p); };
+SOCLE_ACTIONS["images.liste"] = function (u, p) { return imagesListeApi_(u, p); };
+
+/* ---------- Partie Kevin (K4) : la clé de Kevin, donnée par la base au téléphone de Kevin seulement ----------
+   Propriété PK_JETON_KEVIN (rangée par Claude Arvorik). Jamais dans le journal (seule l'action y est notée), jamais en file ni en cache. */
+function mod_kevin_jeton_(u, p) {
+  kevinSeulApi_(u);
+  var j = String(PropertiesService.getScriptProperties().getProperty("PK_JETON_KEVIN") || "").trim();
+  return { jeton: /^[A-Za-z0-9_-]{20,100}$/.test(j) ? j : "" };
 }

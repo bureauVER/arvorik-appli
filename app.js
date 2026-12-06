@@ -1,288 +1,1202 @@
-/* Appli Arvorik v0.1 – pesée, question de 6 h, validation de la ration.
-   Données : API Apps Script de la base (config.js). Sans adresse d'API : mode démo. */
-{
-const CFG = window.ARVORIK_CONFIG || {};
-const DEMO = !CFG.apiUrl;
+/* Appli Arvorik v0.4 – SOCLE.
+   Charge les modules (config.js › modules), donne à chacun un « ctx » (contrat : docs/socle.md),
+   gère les comptes et les rôles, les droits cochés par Kevin, les réglages, les messages,
+   la file d'attente hors réseau (IndexedDB), les photos (ctx.photo, ctx.photoEtape), les images de comparaison,
+   la lecture des chiffres (Tesseract.js chargé à la demande) et le mode démo.
+   v0.4 : connexion par code reçu par mail (jeton d'appareil gardé sur ce téléphone, révocable par Kevin ; l'ancien lien
+   personnel reste en secours), historique complet côté base (chaque écran ouvert est signalé : « qui a regardé quoi »).
+   Règle : aucun prix ici. Les chiffres de la Partie Kevin ne sont jamais gardés (ni localStorage, ni IndexedDB, ni cache). */
+(() => {
+'use strict';
+const CFG = self.ARVORIK_CONFIG || {};
+const A = window.ARVORIK = window.ARVORIK || {};
+A.modules = A.modules || {};
+A.integres = A.integres || {};
+
+/* ---------- outils ---------- */
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fr = (n, d = 0) => Number(n).toLocaleString('fr-FR', {minimumFractionDigits: d, maximumFractionDigits: d});
-const num = s => { const v = parseFloat(String(s ?? '').replace(/\s/g, '').replace('%', '').replace(',', '.')); return isNaN(v) ? null : v; };
-const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-
-/* ---------- clé personnelle ---------- */
-const url = new URL(location.href);
-if (url.searchParams.get('cle')) { store.set('arvorik_cle', url.searchParams.get('cle')); url.searchParams.delete('cle'); history.replaceState(null, '', url.pathname + url.hash); }
-const CLE = store.get('arvorik_cle') || (DEMO ? 'demo' : '');
-
-/* ---------- données de démonstration (mélangeuse et Horizon, 03/12/2026 vers 7 h) ---------- */
-const DEMO_JOUR = {
-  utilisateur: {prenom: 'Kevin', role: 'admin'}, maj: '03/12/2026 07:00',
-  reglage: {date: '03/12/2026', vaches: '204', pctCalcule: '54,2%', pctRetenu: '70,0%', pctVeille: '65,3%', augeVide: '12:00', distribAujourdhui: '12:00', bouses: 'normales', rumination: '556', lait50200: '47,1', concentreRobot: '5,11'},
-  pesee: {total: 7663, melangeuses: [{titre: 'MELANGEUSE 1 SUR 1', total: 7663, temps: {}, lignes: [
-    ['Paille de blé',211],['Maïs silo 4',2283],['Maïs Plémy',1994],['Herbe silo 2',2261],['Tourteau de soja 48',519],['Cartalim 1/3 maïs, 2/3 orge',133],['Minéral vache silo 8 VIS 1',233],['Kaolin',29]
-  ].map((a, i) => ({ligne: 6 + i, aliment: a[0], cibleNet: a[1], prevu: a[1], peseNet: null, heure: ''}))}]},
-  ration: [['Paille de blé',1.30,1.48],['Maïs silo 4',6.33,15.98],['Maïs Plémy',5.00,13.97],['Herbe silo 2',3.80,15.83],['Tourteau de soja 48',3.20,3.64],['Farine de maïs',0.80,0.93],['Minéral vache silo 8 VIS 1',1.55,1.63],['Kaolin',0.20,0.20],['Concentré robot',4.57,5.20]].map(a => ({aliment: a[0], kgMS: a[1], kgBrut: a[2]})),
-  alertes: [{niveau: 'b', texte: 'Minéral : aucune valeur archivée le 02/12 (0,34 kg/VL le 01/12). Pesée à vérifier.'}, {niveau: 'w', texte: 'Analyses de MS à refaire : maïs silo 4 (20/11), Maïs Plémy (28/10), herbe silo 2 (01/11).'}]
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fr = (n, d = 0) => (n === null || n === undefined || n === '' || isNaN(Number(n))) ? '—' : Number(n).toLocaleString('fr-FR', {minimumFractionDigits: d, maximumFractionDigits: d});
+const num = s => { if (typeof s === 'number') return isFinite(s) ? s : null; const v = parseFloat(String(s ?? '').replace(/\s/g, '').replace('%', '').replace(',', '.')); return isNaN(v) ? null : v; };
+const heure = (d = new Date()) => d.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
+const aujourdhui = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const uid = () => (self.crypto && crypto.randomUUID) ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+const attendre = ms => new Promise(r => setTimeout(r, ms));
+const store = {get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }, del(k) { try { localStorage.removeItem(k); } catch (e) {} }};
+const ROLES = {salarie: 'Salarié', chauffeur: 'Chauffeur', kevin: 'Kevin (administrateur)', nutritionniste: 'Nutritionniste'};
+const ROLES_DEFAUT = ['salarie', 'chauffeur', 'kevin'];   // un module sans « roles » : tout le monde sauf les nutritionnistes
+const GROUPES = {alim: 'Alimentation', veaux: 'Veaux', sante: 'Santé', plus: 'Plus', kevin: 'Partie Kevin'};
+const LEGACY = ['jour', 'pesee', 'temps', 'question6h', 'validation', 'refus', 'tache'];   // actions v0.2, sans préfixe
+const SOCLE_PREFIXES = ['socle', 'messages', 'photos', 'images', 'auth'];
+const ICONES = {
+  messages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+  admin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
+  appli: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>',
+  module: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>',
+  photo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M8 6l2-3h4l2 3"/></svg>'
 };
 
-let J = null, vue = 'accueil';
-const etat = {bouses: '', restes: '', refus: ''};
+/* ---------- mode démo, clé personnelle ---------- */
+const url = new URL(location.href);
+const demoParam = url.searchParams.get('demo');
+const DEMO = !CFG.apiUrl || !!demoParam;
+if (url.searchParams.get('cle')) { store.set('arvorik_cle', url.searchParams.get('cle')); url.searchParams.delete('cle'); history.replaceState(null, '', url.pathname + url.search + url.hash); }
+/* v0.4 : jeton d'appareil (connexion par code mail) d'abord ; l'ancien lien personnel (?cle=) en secours */
+const CLE = DEMO ? 'demo' : (store.get('arvorik_jeton') || store.get('arvorik_cle') || '');
+const MODE_CONNEXION = DEMO ? 'démo' : store.get('arvorik_jeton') ? 'code mail' : store.get('arvorik_cle') ? 'ancien lien personnel' : '';
+const BASE_APPLI = location.origin + location.pathname.replace(/index\.html$/, '');
+
+/* ---------- état ---------- */
+let U = {prenom: '', role: ''};          // utilisateur
+let DROITS = {};                          // {module: true|false} cochés par Kevin pour cet utilisateur
+let REGLAGES = {};                        // {cle: valeur (texte)}
+let PERSONNES = [];                       // [{prenom, role}]
+let MSG = {liste: [], nonLus: 0};
+let API_VERSION = '';
+let ROLES_JOUR = null;                    // rôles du jour lus dans le planning de Kevin (socle.demarrer › rolesDuJour), ou null
+const REGISTRE = {};                      // réglages connus : {cle: {defaut, titre, module}}
+const STATUT = {};                        // statut de chargement des modules
+let MODS = {};                            // modules utilisables (vrais modules + écrans intégrés non remplacés)
+let ORDRE = [];
+let nAttente = 0;
+const PARAMS = {};
+const DERNIER = {};                       // dernier module ouvert par groupe
+
+/* ---------- erreurs ---------- */
+class ErreurReseau extends Error {}
+class ErreurApi extends Error { constructor(m, r) { super(m); this.reponse = r; } }
+const occupee = e => /op[ée]ration est en cours|en cours, r[ée]essa/i.test(String(e && e.message));
+
+/* ---------- IndexedDB (file d'attente, images de comparaison) ---------- */
+const IDB = (() => {
+  let dbp = null;
+  const ouvrir = () => dbp || (dbp = new Promise((res, rej) => {
+    if (!self.indexedDB) return rej(new Error('IndexedDB absent'));
+    const r = indexedDB.open('arvorik', 1);
+    r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('file')) db.createObjectStore('file', {keyPath: '_id'}); if (!db.objectStoreNames.contains('images')) db.createObjectStore('images'); };
+    r.onsuccess = () => res(r.result); r.onerror = () => { dbp = null; rej(r.error); };
+  }));
+  const tx = async (nom, mode, fn) => { const db = await ouvrir(); return new Promise((res, rej) => {
+    const t = db.transaction(nom, mode), req = fn(t.objectStore(nom)); let out;
+    if (req) req.onsuccess = () => { out = req.result; };
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  }); };
+  return {
+    tout: n => tx(n, 'readonly', s => s.getAll()),
+    lire: (n, k) => tx(n, 'readonly', s => s.get(k)),
+    ecrire: (n, v, k) => tx(n, 'readwrite', s => k === undefined ? s.put(v) : s.put(v, k)),
+    suppr: (n, k) => tx(n, 'readwrite', s => s.delete(k))
+  };
+})();
+const lsFile = () => { try { return JSON.parse(store.get('arvorik_file_v3') || '[]'); } catch (e) { return []; } };
+const fileAttente = {
+  async lister() { let l; try { l = await IDB.tout('file'); } catch (e) { l = lsFile(); } return l.sort((a, b) => a.cree - b.cree); },
+  async ajouter(it) { try { await IDB.ecrire('file', it); } catch (e) { const f = lsFile(); f.push(it); store.set('arvorik_file_v3', JSON.stringify(f)); } await majCompteur(); },
+  async retirer(id) { try { await IDB.suppr('file', id); } catch (e) { store.set('arvorik_file_v3', JSON.stringify(lsFile().filter(x => x._id !== id))); } }
+};
+async function majCompteur() { nAttente = (await fileAttente.lister()).length; majBandeau(); return nAttente; }
+/* saisies v0.2 restées dans localStorage : reprises dans la nouvelle file */
+async function reprendreFileV02() {
+  let f; try { f = JSON.parse(store.get('arvorik_file') || '[]'); } catch (e) { f = []; }
+  if (!f.length) return;
+  for (const x of f) { const id = uid(); await fileAttente.ajouter({_id: id, action: x.action, donnees: {...x.d, _id: id, _ecriture: true}, cree: Date.now(), qui: '', module: 'v0.2'}); }
+  store.del('arvorik_file');
+}
 
 /* ---------- échanges avec l'API ---------- */
-async function api(action, donnees = {}) {
-  if (DEMO) { await new Promise(r => setTimeout(r, 150)); return demo(action, donnees); }
+/* la clé part dans « _cle » ; « cle » aussi (API v0.2) sauf si le module a son propre champ « cle » */
+function corps(action, donnees) { const b = {...donnees, _cle: CLE, action}; if (!('cle' in donnees)) b.cle = CLE; return b; }
+async function transport(action, donnees = {}) {
+  if (DEMO) { await attendre(80); return demoRepondre(action, donnees); }
+  const ctrl = self.AbortController ? new AbortController() : null, t = setTimeout(() => ctrl && ctrl.abort(), 60000);
   let r;
-  if (action === 'jour') r = await fetch(CFG.apiUrl + '?action=jour&cle=' + encodeURIComponent(CLE));
-  else r = await fetch(CFG.apiUrl, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({cle: CLE, action, ...donnees})});
-  const j = await r.json();
-  if (!j.ok) throw new Error(j.erreur || 'Erreur inconnue');
+  try { r = await fetch(CFG.apiUrl, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(corps(action, donnees)), signal: ctrl ? ctrl.signal : undefined}); }
+  catch (e) { throw new ErreurReseau('Pas de réseau'); }
+  finally { clearTimeout(t); }
+  let j; try { j = await r.json(); } catch (e) { throw new ErreurReseau('Réponse illisible du serveur'); }
+  if (j && j.version) API_VERSION = j.version;
+  if (!j || !j.ok) {
+    if (j && j.reconnecter && U.prenom) deconnecter(j.erreur);      // appareil retiré par Kevin, ou ancien lien coupé
+    throw new ErreurApi((j && j.erreur) || 'Erreur inconnue', j);
+  }
   return j;
 }
-function demo(action, d) {
-  const J2 = J || structuredClone(DEMO_JOUR);
-  const m = J2.pesee.melangeuses[0];
-  if (action === 'pesee') { const l = m.lignes.find(x => x.ligne === d.ligne); l.peseNet = Number(d.net); l.heure = heure(); }
-  if (action === 'temps') {
-    const manq = m.lignes.filter(l => l.peseNet === null && l.cibleNet > 0).map(l => l.aliment);
-    if (d.quoi === 'distribution' && manq.length && !d.forcer) return {...J2, manquantes: manq, bloque: true};
-    m.temps[d.quoi] = heure();
-  }
-  if (action === 'question6h') J2.reglage.bouses = d.bouses;
-  if (action === 'refus') J2.refus = {par: 'démo', a: heure(), lots: d.lots, porcherie: d.porcherie};
-  if (action === 'tache') { const t = (J2.taches || []).find(x => x.id === d.id); if (t) t.fait = {par: 'démo', a: heure()}; }
-  return J2;
+function deconnecter(msg) {
+  store.del('arvorik_jeton'); store.del('arvorik_cle'); store.del('arvorik_profil');
+  U = {prenom: '', role: ''};
+  ecranCle(msg);
 }
-const heure = () => new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
-
-/* pesées faites sans réseau : gardées sur le téléphone et renvoyées dès que possible */
-const file = {lire(){try{return JSON.parse(store.get('arvorik_file')||'[]')}catch(e){return []}}, ecrire(f){store.set('arvorik_file', JSON.stringify(f))}};
+function nomAction(action, nomModule) {
+  action = String(action || '');
+  if (action.includes('.') || !nomModule || LEGACY.includes(action)) return action;
+  return nomModule + '.' + action;
+}
+/* api : lecture directe ; écriture (donnees._ecriture) envoyée, ou gardée dans la file si pas de réseau.
+   donnees._file = true : toujours passer par la file (photos). */
+async function api(action, donnees = {}, nomModule) {
+  action = nomAction(action, nomModule);
+  donnees = donnees || {};
+  if (!donnees._ecriture) return transport(action, donnees);
+  const id = donnees._id || uid();
+  const d = {...donnees, _id: id, _ecriture: true}; delete d._file;
+  const it = {_id: id, action, donnees: d, cree: Date.now(), qui: U.prenom, module: nomModule || ''};
+  if (donnees._file || !navigator.onLine || nAttente > 0) {
+    await fileAttente.ajouter(it); viderFile();
+    return {ok: true, enAttente: true, _id: id};
+  }
+  try { return await transport(action, d); }
+  catch (e) {
+    if (e instanceof ErreurReseau || occupee(e)) { await fileAttente.ajouter(it); return {ok: true, enAttente: true, _id: id}; }
+    throw e;
+  }
+}
+let vidage = false;
 async function viderFile() {
-  let f = file.lire(), refus = ''; if (!f.length || !navigator.onLine) return;
-  while (f.length) {
-    try { J = await api(f[0].action, f[0].d); f.shift(); file.ecrire(f); }
-    catch (e) {
-      if (e instanceof TypeError || /opération est en cours/.test(e.message)) break;   // réseau ou base occupée : on réessaie plus tard
-      f.shift(); file.ecrire(f);                                                         // saisie refusée par la base : on ne bloque pas la file
-      refus = 'Saisie hors ligne refusée : ' + e.message;
+  if (vidage || !CLE || (!navigator.onLine && !DEMO)) return;
+  if (!navigator.onLine) return;
+  vidage = true;
+  try {
+    const l = await fileAttente.lister();
+    for (const it of l) {
+      try {
+        const r = await transport(it.action, it.donnees);
+        await fileAttente.retirer(it._id);
+        document.dispatchEvent(new CustomEvent('arvorik:envoye', {detail: {action: it.action, _id: it._id, reponse: r}}));
+      } catch (e) {
+        if (e instanceof ErreurReseau || occupee(e)) break;   // on réessaiera plus tard
+        await fileAttente.retirer(it._id);                     // refusée par la base : on ne bloque pas la file
+        bandeau('Saisie hors réseau refusée (' + it.action + ') : ' + e.message, 'b');
+        document.dispatchEvent(new CustomEvent('arvorik:refuse', {detail: {action: it.action, _id: it._id, erreur: e.message}}));
+      }
     }
-  }
-  bandeau(refus); rendre();
+  } finally { vidage = false; await majCompteur(); }
 }
-addEventListener('online', viderFile); setInterval(viderFile, 30000);
+addEventListener('online', () => { majBandeau(); viderFile(); });
+addEventListener('offline', majBandeau);
+setInterval(viderFile, 30000);
 
-/* ---------- affichage ---------- */
-function bandeau(msg) {
-  const f = file.lire().length;
-  $('#bandeau').innerHTML = (DEMO ? '<div class="demo">Mode démo : chiffres du 03/12 à 7 h. Rien n\'est enregistré.</div>' : '')
-    + (!navigator.onLine || f ? `<div class="off">${!navigator.onLine ? 'Pas de réseau. ' : ''}${f ? f + ' saisie(s) en attente d\'envoi.' : ''}</div>` : '')
-    + (msg ? `<div class="err">${esc(msg)}</div>` : '');
+/* ---------- réglages ---------- */
+function declarerReglage(cle, defaut, titre, module, defautTexte) {
+  if (!REGISTRE[cle]) REGISTRE[cle] = {defaut, titre: titre || '', module: module || cle.split('.')[0], defautTexte: defautTexte || ''};
+  else { if (titre && !REGISTRE[cle].titre) REGISTRE[cle].titre = titre; if (defautTexte && !REGISTRE[cle].defautTexte) REGISTRE[cle].defautTexte = defautTexte; }
 }
-const VUES = ['accueil', 'pesee', 'refus', 'question', 'valid', 'sante', 'veaux', 'plus'];
-const ALIM = [['pesee', 'Pesée'], ['refus', 'Refus'], ['question', '6 h'], ['valid', 'Valider']];
-const groupe = v => ALIM.some(a => a[0] === v) ? 'alim' : v;
-let derniereAlim = 'pesee';
-function show(v) {
-  if (v === 'alim') v = derniereAlim;
-  if (v === 'valid' && J && (J.utilisateur || {}).role !== 'admin') v = 'pesee';
-  vue = v; if (groupe(v) === 'alim') derniereAlim = v;
-  $$('.view').forEach(s => s.classList.toggle('hide', s.id !== 'v-' + v));
-  $$('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === groupe(v)));
-  const admin = J && (J.utilisateur || {}).role === 'admin';
-  $('#sousNav').classList.toggle('hide', groupe(v) !== 'alim');
-  $('#sousNav').innerHTML = ALIM.filter(a => a[0] !== 'valid' || admin).map(a => `<button data-v="${a[0]}" aria-current="${a[0] === v}">${a[1]}</button>`).join('');
-  if (location.hash.slice(1) !== v) history.replaceState(null, '', '#' + v);
-  rendre(); scrollTo(0, 0);
+function convertir(v, defaut) {
+  if (v === undefined || v === null || v === '') return defaut;
+  if (typeof defaut === 'number') { const n = num(v); return n === null ? defaut : n; }
+  if (typeof defaut === 'boolean') return typeof v === 'boolean' ? v : /^(oui|vrai|true|1|x)$/i.test(String(v).trim());
+  if (Array.isArray(defaut)) { if (Array.isArray(v)) return v; try { const j = JSON.parse(v); if (Array.isArray(j)) return j; } catch (e) {} return String(v).split(/\s*;\s*/).filter(Boolean); }
+  if (defaut && typeof defaut === 'object') { if (typeof v === 'object') return v; try { return JSON.parse(v); } catch (e) { return defaut; } }
+  return String(v);
 }
-$$('nav button').forEach(b => b.addEventListener('click', () => show(b.dataset.v)));
-$('#sousNav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) show(b.dataset.v); });
+function reglage(cle, defaut, nomModule) {
+  cle = String(cle);
+  if (!cle.includes('.') && nomModule) cle = nomModule + '.' + cle;
+  declarerReglage(cle, defaut, '', nomModule);
+  return convertir(REGLAGES[cle], defaut);
+}
+/* ctx.reglageEcrire(cle, valeur) : Kevin seul (sinon erreur) ; même règle de préfixe que ctx.reglage */
+async function reglageEcrire(cle, valeur, nomModule) {
+  if (U.role !== 'kevin') throw new Error('Seul Kevin change les réglages.');
+  cle = String(cle); if (!cle.includes('.') && nomModule) cle = nomModule + '.' + cle;
+  const v = texteReglage(valeur), reg = REGISTRE[cle] || {};
+  const r = await api('socle.reglage_ecrire', {cle, valeur: v, description: reg.titre || '', module: reg.module || cle.split('.')[0], _ecriture: true});
+  REGLAGES[cle] = v;
+  return r;
+}
+const texteReglage = v => v === undefined || v === null ? '' : (Array.isArray(v) ? v.join(' ; ') : (typeof v === 'object' ? JSON.stringify(v) : (typeof v === 'boolean' ? (v ? 'oui' : 'non') : String(v))));
+/* réglages du socle (valeurs « (proposé) » du formulaire de Kevin) */
+declarerReglage('photos.mode', 'presque', 'Photo à chaque étape : « presque » (raison si pas de photo), « oui » (obligatoire), « non » (facultative)', 'photos');
+declarerReglage('photos.raisons', ['Appareil en panne', 'Animal dangereux', 'Urgence', 'Autre'], 'Raisons possibles quand on continue sans photo (séparées par ;)', 'photos');
+declarerReglage('photos.lire_chiffre', true, 'Lire automatiquement le chiffre sur la photo (thermomètre, BHB, compteurs, pesée)', 'photos');
+declarerReglage('photos.dossier', 'Arvorik – photos appli', 'Nom du dossier Drive où vont les photos des salariés', 'photos');
+declarerReglage('images.bovin_malade_autorise', false, 'Images du livre « Le bovin malade » : les montrer (oui seulement après l\'accord écrit de l\'éditeur)', 'images');
+declarerReglage('images.taille_max_ko', 300, 'Images de comparaison : taille maximale envoyée telle quelle (au-delà : miniature)', 'images');
+declarerReglage('messages.chauffeur_du_jour', '', 'Chauffeur du jour (prénom) : reçoit les messages « au chauffeur »', 'messages');
+declarerReglage('acces.ancien_lien', true, 'Anciens liens personnels (?cle=) : « oui » = ils marchent encore (transition), « non » = coupés, connexion par code mail seulement', 'acces');
+declarerReglage('journal.archive_lignes', 20000, 'Historique : au-delà de ce nombre de lignes, les mois finis sont rangés dans un classeur par mois (rien n\'est effacé)', 'journal');
 
-function rendre() {
-  if (!J) return;
-  const R = J.reglage || {}, u = J.utilisateur || {};
-  $('#qui').textContent = u.prenom || '';
-  $('#sousTitre').textContent = `${R.date || ''} · VL à la traite : ${R.vaches || '—'} · mis à jour ${(J.maj || '').slice(-5)}`;
-  if (vue === 'accueil') rendreAccueil(R);
-  if (vue === 'refus') rendreRefus();
-  if (vue === 'sante') rendreSante();
-  if (vue === 'plus') rendrePlus();
-  if (vue === 'pesee') rendrePesee();
-  if (vue === 'valid') rendreValidation(R);
+/* ---------- droits ---------- */
+function roleVoit(mod) { return (Array.isArray(mod.roles) && mod.roles.length ? mod.roles : ROLES_DEFAUT).includes(U.role); }
+/* Groupe « kevin » (chiffres de la Partie Kevin) : Kevin toujours ; JAMAIS un salarié ni un chauffeur, même coché ;
+   un nutritionniste seulement si le module l'autorise (roles) ET que Kevin l'a coché pour lui. */
+function voit(nom, u = U, droits = DROITS) {
+  const mod = MODS[nom]; if (!mod) return false;
+  if (u.role === 'kevin') return true;
+  const roles = Array.isArray(mod.roles) && mod.roles.length ? mod.roles : ROLES_DEFAUT;
+  if (mod.groupe === 'kevin') return u.role === 'nutritionniste' && roles.includes('nutritionniste') && droits[nom] === true;
+  const d = droits[nom];
+  if (d === true || d === false) return d;
+  return roles.includes(u.role);
 }
-function tuile(t, v, s) { return `<div class="tile"><span>${esc(t)}</span><b>${esc(v)}</b><span>${esc(s)}</span></div>`; }
-function action(cls, vers, titre, sous) { return `<button class="action ${cls}" data-vers="${vers}"><b>${esc(titre)}</b><span>${esc(sous)}</span></button>`; }
-function rendreTaches() {
-  const T = J.taches || [];
-  $('#taches').innerHTML = T.length ? T.map(t => `<label class="tache ${t.fait ? 'ok' : ''}"><input type="checkbox" data-t="${esc(t.id)}" ${t.fait ? 'checked disabled' : ''}>
-    <span class="t"><b>${esc(t.libelle)}</b><small>${t.fait ? 'fait par ' + esc(t.fait.par) + ' à ' + esc(t.fait.a) : esc(t.detail)}</small></span>
-    ${t.vue && !t.fait ? `<button class="btn" data-vers="${esc(t.vue)}" style="min-height:40px">Ouvrir</button>` : ''}</label>`).join('') : '<p class="mut">Aucune tâche aujourd\'hui.</p>';
+const visibles = () => ORDRE.filter(n => voit(n));
+
+/* ---------- chargement des modules ---------- */
+function chargerScript(src) {
+  return new Promise(res => {
+    const s = document.createElement('script'); s.src = src; s.async = false;
+    const t = setTimeout(() => res(false), 10000);
+    s.onload = () => { clearTimeout(t); res(true); }; s.onerror = () => { clearTimeout(t); res(false); };
+    document.body.appendChild(s);
+  });
 }
-function rendreAccueil(R) {
-  const u = J.utilisateur || {}, S = J.sante || {}, admin = u.role === 'admin';
-  const nVaches = (S.vaches || []).length, h = new Date().getHours();
-  $('#bonjour').textContent = 'Bonjour ' + (u.prenom || '');
-  $('#actions').innerHTML = (h < 9 && !R.bouses ? action('p', 'question', 'Question de 6 h', 'bouses, auge, restes') : action('', 'question', 'Question de 6 h', R.bouses ? 'faite · bouses ' + R.bouses : 'pas encore faite'))
-    + action(nVaches ? 'b' : '', 'sante', 'Vaches à voir', nVaches ? nVaches + ' sur la liste de 5 h 30' : 'liste du matin')
-    + action(J.refus ? '' : 'w', 'refus', 'Refus des lots', J.refus ? 'faits par ' + J.refus.par + ' à ' + J.refus.a : 'à faire avant la mélangeuse')
-    + (u.melangeuse ? action('', 'pesee', 'Pesée mélangeuse', 'cibles du jour') : '')
-    + (admin ? action('w', 'valid', 'Valider la ration', 'avant 8 h 00') : '');
-  rendreTaches();
-  $('#tuiles').classList.toggle('hide', !admin);
-  if (!admin) { $('#alertes').closest('.card').classList.add('hide'); $('#sources').textContent = ''; return; }
-  $('#alertes').closest('.card').classList.remove('hide');
-  $('#tuiles').innerHTML = tuile('Ration du jour', R.pctRetenu || '—', 'calculé ' + (R.pctCalcule || '—'))
-    + tuile('Rumination VL', (R.rumination || '—') + ' min', 'repère 560-580')
-    + tuile('Lait 50-200 j', (R.lait50200 || '—') + ' kg', 'par VL')
-    + tuile('Concentré robot', (R.concentreRobot || '—') + ' kg', 'par VL')
-    + tuile('Distribution', R.distribAujourdhui || '—', 'auge vide vers ' + (R.augeVide || '—'))
-    + tuile('Bouses', R.bouses || '—', 'question de 6 h');
-  const P = J.refus && J.refus.porcherie, alertes = (J.alertes || []).slice();
-  if (P !== undefined && P !== null && P !== '' && Number(P) < 72) alertes.unshift({niveau: 'b', texte: `Porcherie : la ration ne tient plus que ${P} h (sous 3 jours).`});
-  const al = alertes.map(a => `<div class="alert ${esc(a.niveau || 'w')}">${esc(a.texte)}</div>`).join('');
-  $('#alertes').innerHTML = al || '<div class="alert o">Rien à signaler.</div>';
-  $('#sources').textContent = 'Source : base Arvorik (mélangeuse), ' + (J.maj || '');
+function chargerCss(href) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); }
+async function chargerModules() {
+  // mode démo seulement : ?modules=a,b remplace la liste, ?dossier=tests/modules/ change le dossier (pages de test)
+  const pm = DEMO && url.searchParams.get('modules'), pd = DEMO && url.searchParams.get('dossier');
+  const dossier = pd && /^[a-z0-9_\/]+\/$/.test(pd) && !pd.includes('..') ? pd : 'modules/';
+  const liste = (pm !== null && pm !== false ? pm.split(',') : (CFG.modules || [])).map(m => ({nom: String(m).trim().split('+')[0], css: /\+css$/.test(m)})).filter(m => /^[a-z0-9_]+$/.test(m.nom));
+  await Promise.all(liste.map(async m => {
+    const ok = await chargerScript(dossier + m.nom + '.js');
+    STATUT[m.nom] = ok ? (A.modules[m.nom] ? 'chargé' : 'fichier chargé, module absent') : 'absent';
+    if (ok && (m.css || (A.modules[m.nom] && A.modules[m.nom].css === true))) chargerCss(dossier + m.nom + '.css');
+  }));
+  construireModules(liste.map(m => m.nom));
 }
-const LOTS = [['VL', ''], ['Maguelo', 'taries'], ['Prépavélage', 'box 2 + box 3 + box vêlage'], ['Génisses Bréhand', 'hangar'], ['Génisses Plémy', '']];
-function rendreRefus() {
-  const fait = J.refus || {lots: {}};
-  $('#refusLots').innerHTML = LOTS.map(([n, s2]) => `<label class="lot"><span><b>${esc(n)}</b><small>${esc(s2)}</small></span><input inputmode="decimal" placeholder="kg" data-lot="${esc(n)}" value="${esc(fait.lots[n] ?? '')}"></label>`).join('');
-  if (fait.porcherie !== undefined && $('#porcherie').value === '') $('#porcherie').value = fait.porcherie;
-  if (J.refus) $('#rmsg').innerHTML = `<div class="alert o">Refus du jour enregistrés par ${esc(J.refus.par)} à ${esc(J.refus.a)}. Tu peux corriger et renvoyer.</div>`;
+function construireModules(ordreConfig) {
+  const vrais = Object.keys(A.modules).filter(n => /^[a-z0-9_]+$/.test(n) && A.modules[n] && typeof A.modules[n].rendre === 'function');
+  Object.keys(A.modules).forEach(n => { if (!vrais.includes(n)) STATUT[n] = 'invalide (pas de rendre)'; });
+  const remplaces = new Set();
+  vrais.forEach(n => { remplaces.add(n); (A.modules[n].remplace || []).forEach(x => remplaces.add(x)); });
+  MODS = {};
+  vrais.forEach(n => { MODS[n] = A.modules[n]; if (!STATUT[n]) STATUT[n] = 'chargé'; });
+  Object.keys(A.integres).forEach(n => {
+    const it = A.integres[n];
+    if (remplaces.has(n) || (it.remplacePar || []).some(x => vrais.includes(x))) { STATUT[n + ' (v0.2)'] = 'intégré, remplacé par le module'; return; }
+    MODS[n] = it; STATUT[n] = 'intégré (v0.2)';
+  });
+  const ordre = [];
+  [...ordreConfig, ...Object.keys(A.integres), ...vrais].forEach(n => { if (MODS[n] && !ordre.includes(n)) ordre.push(n); });
+  // les intégrés gardent une place logique : leur « apres » éventuel
+  ORDRE = ordre;
+  Object.keys(MODS).forEach(n => { const r = MODS[n].reglages; if (r && typeof r === 'object') Object.keys(r).forEach(k => { const v = r[k], cle = k.includes('.') ? k : n + '.' + k; declarerReglage(cle, v && typeof v === 'object' && 'defaut' in v ? v.defaut : v, v && v.titre, n, v && typeof v === 'object' ? v.defautTexte : ''); }); });
 }
-$('#bRefus').addEventListener('click', async () => {
-  const lots = {}; let err = '';
-  $$('#refusLots input').forEach(i => { const v = i.value.trim(); if (v === '') return; const n = num(v); if (n === null || n < 0 || n > 5000) err = 'Refus ' + i.dataset.lot + ' : un nombre de kg entre 0 et 5000.'; else lots[i.dataset.lot] = n; });
-  const ph = $('#porcherie').value.trim(), p = ph === '' ? '' : num(ph);
-  if (ph !== '' && (p === null || p < 0 || p > 500)) err = 'Porcherie : un nombre d\'heures.';
-  if (!err && !Object.keys(lots).length && p === '') err = 'Encode au moins un refus.';
-  if (err) { $('#rmsg').innerHTML = `<div class="alert b">${esc(err)}</div>`; return; }
-  const r = await envoyer('refus', {lots, porcherie: p}, '#rmsg');
-  if (r) $('#rmsg').innerHTML = `<div class="alert o">Refus enregistrés à ${heure()}. Merci.</div>`;
+
+/* ---------- contexte donné aux modules ---------- */
+function ctxPour(nom, params) {
+  return {
+    module: nom, demo: DEMO, version: CFG.version,
+    utilisateur: {prenom: U.prenom, role: U.role, droits: visibles()},
+    params: params || {},
+    api: (action, donnees) => api(action, donnees, nom),
+    esc, fr, num, heure, aujourdhui: aujourdhui(),
+    bandeau: (msg, niveau) => bandeau(msg, niveau),
+    aller: (n, p) => aller(n, p),
+    photo: src => photo(src),
+    photoEtape: (el, opts) => photoEtape(el, opts || {}, nom),
+    images: categorie => images(categorie),
+    lireChiffre: ph => lireChiffre(ph),
+    reglage: (cle, defaut) => reglage(cle, defaut, nom),
+    reglageEcrire: (cle, valeur) => reglageEcrire(cle, valeur, nom),
+    messages: {envoyer: m => envoyerMessage(m, nom), nonLus: () => MSG.nonLus},
+    personnes: () => PERSONNES.map(p => ({prenom: p.prenom, role: p.role})),
+    enLigne: () => navigator.onLine,
+    enAttente: () => nAttente,
+    voit: n => voit(n),
+    rolesDuJour: () => ROLES_JOUR ? JSON.parse(JSON.stringify(ROLES_JOUR)) : null
+  };
+}
+
+/* ---------- bandeau ---------- */
+let minuterieMsg = null;
+function bandeau(msg, niveau = 'b') {
+  const el = $('#bMsg'); if (!el) return;
+  clearTimeout(minuterieMsg);
+  if (!msg) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="err ${esc(niveau)}" role="status"><span>${esc(msg)}</span><button type="button" aria-label="Fermer">OK</button></div>`;
+  el.querySelector('button').addEventListener('click', () => { el.innerHTML = ''; });
+  if (niveau === 'o' || niveau === 'i') minuterieMsg = setTimeout(() => { el.innerHTML = ''; }, 6000);
+}
+function majBandeau() {
+  if (!$('#bDemo')) return;
+  $('#bDemo').innerHTML = DEMO ? `<div class="demo">Mode démo${U.prenom ? ' (' + esc(U.prenom) + ')' : ''} : rien n'est enregistré.</div>` : '';
+  const off = !navigator.onLine;
+  $('#bReseau').innerHTML = (off || nAttente) ? `<div class="off" id="enAttente">${off ? 'Pas de réseau. ' : ''}${nAttente ? nAttente + ' en attente d\'envoi.' : 'Tes saisies seront envoyées au retour du réseau.'}</div>` : '';
+  const nl = MSG.liste.filter(m => !m.lu && m.de !== U.prenom);
+  const b = $('#badgeMsg'); b.textContent = MSG.nonLus; b.classList.toggle('hide', !MSG.nonLus);
+  const m = nl[0];
+  $('#bCourrier').innerHTML = m ? `<div class="courrier">${ICONES.messages}<div class="t"><b>Message de ${esc(m.de)}</b><span>${esc(m.texte)}</span></div><button type="button" data-lu="${esc(m.id)}">Lu</button>${m.lien ? `<button type="button" data-ouvrir="${esc(m.lien)}">Ouvrir</button>` : ''}</div>` : '';
+}
+
+/* ---------- messages ---------- */
+async function envoyerMessage(m, nomModule) {
+  const texte = String((m && m.texte) || '').trim();
+  if (!texte) throw new Error('Message vide.');
+  const r = await api('messages.envoyer', {a: String(m.a || 'kevin'), texte: texte.slice(0, 1000), lien: String(m.lien || ''), module: nomModule || '', _ecriture: true});
+  if (r.message) { MSG.liste.unshift(r.message); }
+  return r;
+}
+async function chargerMessages(auto) {
+  if (!U.prenom) return;
+  try { const r = await transport('socle.messages', auto ? {_auto: true} : {}); MSG = {liste: r.liste || [], nonLus: r.nonLus || 0}; majBandeau(); if (vueCourante === 'messages') rendreMessages(); } catch (e) {}
+}
+async function marquerLu(id) {
+  const m = MSG.liste.find(x => x.id === id); if (m && !m.lu) { m.lu = true; MSG.nonLus = Math.max(0, MSG.nonLus - 1); }
+  majBandeau();
+  try { await api('messages.lu', {id, _ecriture: true}); } catch (e) { bandeau(e.message); }
+}
+document.addEventListener('click', e => {
+  const lu = e.target.closest('[data-lu]'); if (lu) { marquerLu(lu.dataset.lu); if (vueCourante === 'messages') rendreMessages(); return; }
+  const o = e.target.closest('[data-ouvrir]'); if (o) ouvrirLien(o.dataset.ouvrir);
 });
-function rendreSante() {
-  const S = J.sante;
-  if (!S || S.erreur) { $('#santeListe').innerHTML = `<div class="alert w">${esc((S && S.erreur) || 'Liste santé pas encore disponible.')}</div>`; return; }
-  const g = S.genere ? new Date(S.genere) : null;
-  $('#santeSource').textContent = 'Liste du passage santé' + (g ? ' du ' + g.toLocaleDateString('fr-FR') + ' à ' + g.toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}) : '') + ' (Lely Horizon). Lecture seule.';
-  $('#santeLait').innerHTML = (S.laitSepare || []).length ? `<div class="card"><h3>Lait séparé (vaches de la liste)</h3>${S.laitSepare.map(l => `<div class="kv"><span>${esc(l.numero)}</span><b>jusqu'au ${esc(new Date(l.jusquau).toLocaleDateString('fr-FR'))}</b></div>`).join('')}<p class="mut">Ce lait ne part ni au tank ni aux veaux.</p></div>` : '';
-  $('#santeListe').innerHTML = (S.vaches || []).map(v => `<div class="vache"><div class="h"><span class="n">${esc(v.numero)}</span><span class="badge ${v.niveau >= 40 ? 'b' : v.niveau >= 15 ? 'w' : ''}">attention ${esc(v.niveau)}${v.changement ? ' · ' + esc(v.changement.toLowerCase()) : ''}</span></div>
-    <div class="mut" style="font-size:13px">${esc([v.nom, v.lactation ? v.lactation + 'e lactation' : '', v.jours !== undefined ? v.jours + ' j' : '', v.robot ? 'robot ' + v.robot : ''].filter(Boolean).join(' · '))}</div>
-    <ul>${(v.pourquoi || []).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`).join('') || '<div class="alert o">Aucune vache sur la liste.</div>';
-  $('#santeRappels').innerHTML = (S.rappels || []).length ? `<h3>Rappels des robots</h3>${S.rappels.map(r => `<div>${esc(r)}</div>`).join('')}` : '';
-  $('#santeRappels').classList.toggle('hide', !(S.rappels || []).length);
+function ouvrirLien(lien) {
+  const [n, q] = String(lien).split('?'); const p = {};
+  if (q) new URLSearchParams(q).forEach((v, k) => { p[k] = v; });
+  aller(n, p);
+}
+function destinataires() {
+  const l = [['kevin', 'Kevin'], ['chauffeur', 'Le chauffeur' + (reglage('messages.chauffeur_du_jour', '') ? ' du jour (' + reglage('messages.chauffeur_du_jour', '') + ')' : '')], ['salarie', 'Tous les salariés'], ['tous', 'Tout le monde']];
+  PERSONNES.filter(p => p.prenom !== U.prenom && p.role !== 'kevin').forEach(p => l.push([p.prenom, p.prenom]));
+  return l;
+}
+function rendreMessages() {
+  $('#msgA').innerHTML = destinataires().map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
+  const cd = reglage('messages.chauffeur_du_jour', ''), mc = $('#msgChauffeur');
+  mc.classList.toggle('hide', !['kevin', 'salarie', 'chauffeur'].includes(U.role));
+  mc.innerHTML = `<label for="msgCd">Chauffeur du jour (reçoit les messages « au chauffeur »)</label><select id="msgCd" class="champ"><option value="">Tous les chauffeurs</option>${PERSONNES.filter(p => p.role !== 'nutritionniste').map(p => `<option${p.prenom === cd ? ' selected' : ''}>${esc(p.prenom)}</option>`).join('')}</select>`;
+  $('#msgCd').addEventListener('change', async e => {
+    try { await api('messages.chauffeur', {prenom: e.target.value, _ecriture: true}); REGLAGES['messages.chauffeur_du_jour'] = e.target.value; bandeau('Chauffeur du jour : ' + (e.target.value || 'tous'), 'o'); rendreMessages(); }
+    catch (x) { bandeau(x.message); }
+  });
+  const L = MSG.liste;
+  $('#msgListe').innerHTML = L.length ? L.map(m => `<div class="msg${!m.lu && m.de !== U.prenom ? ' nonlu' : ''}" data-id="${esc(m.id)}">
+    <div class="h"><b>${m.de === U.prenom ? 'Toi → ' + esc(nomDest(m.a)) : esc(m.de)}</b><span>${esc(m.quand || '')}</span></div>
+    <p>${esc(m.texte)}</p>
+    ${(!m.lu && m.de !== U.prenom) || m.lien ? `<div class="btns deux">${!m.lu && m.de !== U.prenom ? `<button class="btn petit" type="button" data-lu="${esc(m.id)}">Lu</button>` : ''}${m.lien ? `<button class="btn petit" type="button" data-ouvrir="${esc(m.lien)}">Ouvrir</button>` : ''}</div>` : ''}
+  </div>`).join('') : '<div class="card"><p class="mut">Aucun message.</p></div>';
+}
+const nomDest = a => ({kevin: 'Kevin', chauffeur: 'le chauffeur', salarie: 'les salariés', tous: 'tout le monde'}[a] || a);
+function initMessages() {
+  $('#bMsgEnvoyer').addEventListener('click', async () => {
+    const texte = $('#msgTexte').value.trim();
+    if (!texte) { $('#msgInfo').innerHTML = '<div class="alert b">Écris d\'abord ton message.</div>'; return; }
+    try {
+      const r = await envoyerMessage({a: $('#msgA').value, texte});
+      $('#msgTexte').value = '';
+      $('#msgInfo').innerHTML = `<div class="alert o">${r.enAttente ? 'Message gardé : il partira au retour du réseau.' : 'Message envoyé à ' + heure() + '.'}</div>`;
+      if (r.enAttente) MSG.liste.unshift({id: r._id, de: U.prenom, a: $('#msgA').value, texte, quand: 'en attente', lu: true});
+      rendreMessages();
+    } catch (e) { $('#msgInfo').innerHTML = `<div class="alert b">${esc(e.message)}</div>`; }
+  });
+  $('#bCourrierHaut').addEventListener('click', () => naviguer('messages'));
+}
+
+/* ---------- photos ---------- */
+function choisirFichier() {
+  return new Promise(res => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment');
+    i.addEventListener('change', () => res(i.files && i.files[0] ? i.files[0] : null));
+    i.addEventListener('cancel', () => res(null));
+    i.click();
+  });
+}
+function chargerImage(src) {
+  return new Promise((res, rej) => {
+    const img = new Image(); let u = null;
+    if (src instanceof Blob) { u = URL.createObjectURL(src); img.src = u; } else img.src = src;
+    img.onload = () => { if (u) setTimeout(() => URL.revokeObjectURL(u), 1000); res(img); };
+    img.onerror = () => { if (u) URL.revokeObjectURL(u); rej(new Error('Photo illisible.')); };
+  });
+}
+/* ctx.photo(input|File|évènement|rien) → {base64, type, largeur, hauteur, dataUrl} : JPEG, côté le plus long ≤ 1600 px */
+async function photo(src, max = 1600) {
+  let f = src;
+  if (!src) f = await choisirFichier();
+  else if (typeof HTMLInputElement !== 'undefined' && src instanceof HTMLInputElement) f = src.files && src.files[0];
+  else if (src && src.target && src.target.files) f = src.target.files[0];
+  if (!f) return null;
+  const img = await chargerImage(f);
+  const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const l = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+  const c = document.createElement('canvas'); c.width = l; c.height = h;
+  c.getContext('2d').drawImage(img, 0, 0, l, h);
+  const dataUrl = c.toDataURL('image/jpeg', 0.82);
+  return avecApercu({base64: dataUrl.split(',')[1], type: 'image/jpeg', largeur: l, hauteur: h}, dataUrl);
+}
+/* dataUrl (aperçu) lisible mais NON énumérable : il ne part ni dans l'API ni dans la file (sinon la photo pèserait 2 fois plus) */
+function avecApercu(o, dataUrl) { Object.defineProperty(o, 'dataUrl', {value: dataUrl, enumerable: false, writable: true, configurable: true}); return o; }
+
+/* ---------- lecture des chiffres (Tesseract.js, chargé seulement si besoin) ---------- */
+let tessP = null, workerP = null;
+function chargerTesseract() {
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (!tessP) tessP = new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = CFG.tesseract || 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; s.crossOrigin = 'anonymous';
+    s.onload = () => window.Tesseract ? res(window.Tesseract) : rej(new Error('Lecture indisponible.'));
+    s.onerror = () => { tessP = null; s.remove(); rej(new Error('Lecture automatique indisponible (pas de réseau ?). Tape le chiffre.')); };
+    document.head.appendChild(s);
+  });
+  return tessP;
+}
+function extraireNombre(t) {
+  const m = String(t || '').replace(/[Oo]/g, '0').replace(/[lI|]/g, '1').match(/-?\d+(?:[.,]\d+)?/g);
+  if (!m) return null;
+  m.sort((a, b) => b.replace(/\D/g, '').length - a.replace(/\D/g, '').length);
+  return num(m[0]);
+}
+async function pretraiter(src) {
+  const img = await chargerImage(src);
+  const k = Math.min(2, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.6)'; g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
+}
+/* ctx.lireChiffre(photo) → {texte, nombre, confiance} ; nombre = null si rien de lu (le salarié tape le chiffre) */
+async function lireChiffre(ph) {
+  try {
+    const src = ph && ph.dataUrl ? ph.dataUrl : (ph && ph.base64 ? 'data:' + (ph.type || 'image/jpeg') + ';base64,' + ph.base64 : ph);
+    if (!src) return {texte: '', nombre: null, confiance: 0, erreur: 'Pas de photo.'};
+    const T = await chargerTesseract();
+    if (!workerP) workerP = T.createWorker('eng', 1).then(async w => { await w.setParameters({tessedit_char_whitelist: '0123456789.,-'}); return w; }).catch(e => { workerP = null; throw e; });
+    const w = await workerP;
+    const {data} = await w.recognize(await pretraiter(src));
+    const texte = String(data.text || '').trim();
+    return {texte, nombre: extraireNombre(texte), confiance: Math.round(data.confidence || 0)};
+  } catch (e) { return {texte: '', nombre: null, confiance: 0, erreur: e.message || 'Lecture impossible.'}; }
+}
+
+/* ---------- images de comparaison (servies par l'API ; cache local autorisé : pas de prix) ----------
+   Les modules demandent des catégories à leur nom (ex. 'boiterie', 'cmt_2plus', 'bouses') ; le catalogue réel
+   (onglet Images, rempli par apps-script/Images.gs depuis les sous-dossiers Drive) a ses propres catégories
+   (logiciel/images/images_categories.json). Table de correspondance : catégorie demandée → catégories du catalogue,
+   avec un filtre facultatif sur la colonne « valeur » (réponse proposée) ou sur le titre, et la réponse à remplir.
+   Une image rangée directement sous le nom demandé est toujours prise aussi. */
+const nrm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+const BOUSES_MEL = {'liquides (diarrhee)': 'liquides', normales: 'normales', 'rares, seches ou collantes': 'dures'};
+const IMAGES_CORRESP = {
+  /* module Santé : groupes (exemples) et sous-catégories (categories) de docs/images_categories.json */
+  temperature: [{cat: 'lecteurs', titre: /thermom/i}], temperature_ecran_lisible: [{cat: 'lecteurs', titre: /thermom/i}],
+  bhb: [{cat: 'lecteurs', titre: /bhb/i}], bhb_ecran_lisible: [{cat: 'lecteurs', titre: /bhb/i}],
+  cmt: [{cat: 'cmt'}, {cat: 'lecteurs', titre: /cmt/i}],
+  cmt_negatif: [{cat: 'cmt', valeurs: ['negatif']}], cmt_traces: [{cat: 'cmt', valeurs: ['traces']}],
+  cmt_1plus: [{cat: 'cmt', valeurs: ['+']}], cmt_2plus: [{cat: 'cmt', valeurs: ['++']}], cmt_3plus: [{cat: 'cmt', valeurs: ['+++']}],
+  bouses: [{cat: 'bouses', reponse: x => BOUSES_MEL[nrm(x.valeur)] ? {bouses: BOUSES_MEL[nrm(x.valeur)]} : null}],
+  bouses_normales: [{cat: 'bouses', valeurs: ['normales']}], bouses_liquides: [{cat: 'bouses', valeurs: ['liquides (diarrhee)']}],
+  bouses_seches: [{cat: 'bouses', valeurs: ['rares, seches ou collantes']}], bouses_sang: [{cat: 'bouses', valeurs: ['noires ou avec du sang']}],
+  veau_diarrhee: [{cat: 'veau_diarrhee'}],
+  veau_oeil: [{cat: 'veau_deshydratation_faiblesse'}],
+  ecoulement_vaginal: [{cat: 'ecoulements_vulve'}],
+  ecoulement_vaginal_clair: [{cat: 'ecoulements_vulve', valeurs: ['clair', 'normal']}],
+  ecoulement_vaginal_purulent: [{cat: 'ecoulements_vulve', valeurs: ['purulent', 'trouble']}],
+  ecoulement_vaginal_malodorant: [{cat: 'ecoulements_vulve', valeurs: ['malodorant', 'sanguinolent']}],
+  mamelle_lait: [{cat: 'lait_premiers_jets'}, {cat: 'mamelle'}, {cat: 'trayons'}],
+  mamelle_saine: [{cat: 'lait_premiers_jets', valeurs: ['normal']}],
+  lait_grumeaux: [{cat: 'lait_premiers_jets', valeurs: ['gros_grumeaux', 'petits_grumeaux', 'points_fins']}],
+  lait_aqueux: [{cat: 'lait_premiers_jets', valeurs: ['aqueux']}], lait_sang: [{cat: 'lait_premiers_jets', valeurs: ['sang']}],
+  oedeme: [{cat: 'mamelle', titre: /oed[eè]me|œd[eè]me/i}],
+  boiterie: [{cat: 'boiterie_locomotion'}],
+  boiterie_score_1: [{cat: 'boiterie_locomotion', valeurs: ['1']}], boiterie_score_2: [{cat: 'boiterie_locomotion', valeurs: ['2']}],
+  boiterie_score_3: [{cat: 'boiterie_locomotion', valeurs: ['3']}], boiterie_score_4: [{cat: 'boiterie_locomotion', valeurs: ['4']}],
+  boiterie_score_5: [{cat: 'boiterie_locomotion', valeurs: ['5']}],
+  pied: [{cat: 'pieds_lesions'}],
+  etat_general: [{cat: 'posture_attitude'}], etat_couchee: [{cat: 'posture_attitude', valeurs: ['couchee, ne se releve pas']}],
+  etat_corporel: [{cat: 'etat_corporel'}],
+  etat_corporel_2: [{cat: 'etat_corporel', valeurs: ['2']}], etat_corporel_2_5: [{cat: 'etat_corporel', valeurs: ['2,5', '2.5']}],
+  etat_corporel_3: [{cat: 'etat_corporel', valeurs: ['3']}], etat_corporel_3_5: [{cat: 'etat_corporel', valeurs: ['3,5', '3.5']}],
+  etat_corporel_4: [{cat: 'etat_corporel', valeurs: ['4']}],
+  oeil: [{cat: 'oeil_muqueuses'}], plaie: [{cat: 'peau_plaies'}], veau_nombril: [{cat: 'veau_nombril'}], matrice: [{cat: 'matrice_vagin_sorti'}],
+  /* Refus, Mélangeuse, Stocks, GNR, Veaux : pas encore de photos de référence dans le catalogue
+     (à prendre à la ferme, validées par Kevin, rangées dans un sous-dossier du même nom : refus_auge, ecran_pesee…). */
+  veaux_brix: [{cat: 'lecteurs', titre: /brix|refractom/i}]
+};
+A.IMAGES_CORRESP = IMAGES_CORRESP;
+const memImages = {};
+const imgNorm = (x, cat) => ({id: String(x.id), titre: x.titre || '', url: x.url, source: x.source || '', categorie: x.categorie || cat,
+  valeur: x.valeur === undefined || x.valeur === null ? '' : String(x.valeur), reponse: x.reponse && typeof x.reponse === 'object' ? x.reponse : null,
+  legende: x.legende || '', licence: x.licence || ''});
+/* une catégorie telle qu'elle est dans l'onglet Images (une requête, puis mémoire ; hors réseau : IndexedDB) */
+async function imagesBrutes(cat) {
+  if (memImages[cat]) return memImages[cat];
+  const cle = 'img:' + cat;
+  try {
+    const r = await transport('images.liste', {categorie: cat});
+    const l = (r.images || []).filter(x => x && x.url).map(x => imgNorm(x, cat));
+    memImages[cat] = l;
+    if (!DEMO) IDB.ecrire('images', l, cle).catch(() => {});
+    return l;
+  } catch (e) {
+    try { const c = await IDB.lire('images', cle); if (c) return (memImages[cat] = c); } catch (x) {}
+    return [];
+  }
+}
+/* ctx.images(categorie) → [{id, titre, url, source, categorie, valeur, reponse, legende, licence}] */
+async function images(categorie) {
+  categorie = String(categorie || ''); if (!categorie) return [];
+  const out = [], vus = new Set();
+  const ajouter = (x, reponse) => { if (vus.has(x.id)) return; vus.add(x.id); out.push({...x, categorie, reponse: x.reponse || reponse || null}); };
+  for (const r of IMAGES_CORRESP[categorie] || []) {
+    (await imagesBrutes(r.cat)).forEach(x => {
+      if (r.valeurs && !r.valeurs.map(nrm).includes(nrm(x.valeur))) return;
+      if (r.titre && !r.titre.test(x.titre + ' ' + x.legende)) return;
+      ajouter(x, r.reponse ? r.reponse(x) : null);
+    });
+  }
+  if (!(IMAGES_CORRESP[categorie] || []).some(r => r.cat === categorie)) (await imagesBrutes(categorie)).forEach(x => ajouter(x));
+  return out;
+}
+
+/* ---------- composant standard : photo presque obligatoire + comparaison + lecture du chiffre ----------
+   opts : cle, titre, aide, exemples (catégorie), categories (liste d'ids ou de {id, titre} : une galerie par sous-catégorie ;
+   toucher une image donne choixExemple.categorie), raisons (liste ou texte « a ; b »), surChange(etat) (à chaque changement),
+   lireChiffre, libelleChiffre, unite, chiffreObligatoire, attendu (chiffre attendu : une lecture absurde est écartée),
+   obligatoire ('presque' | 'oui' | 'non'), ref, envoyer (false = le module garde la photo : seule la trace de l'étape part). */
+const listeRaisons = r => (Array.isArray(r) ? r : String(r || '').split(/\s*[;,]\s*/)).map(x => String(x).trim()).filter(Boolean)
+  .map(x => /^autre\b/i.test(x) ? 'Autre' : x.charAt(0).toUpperCase() + x.slice(1));
+function photoEtape(el, o, nomModule) {
+  const mode = o.obligatoire || reglage('photos.mode', 'presque');
+  const raisons = [...new Set(listeRaisons(o.raisons && (Array.isArray(o.raisons) ? o.raisons.length : String(o.raisons).trim()) ? o.raisons : reglage('photos.raisons', ['Appareil en panne', 'Animal dangereux', 'Urgence', 'Autre'])))];
+  if (!raisons.includes('Autre')) raisons.push('Autre');
+  const lire = !!o.lireChiffre;
+  const lireAuto = lire && reglage('photos.lire_chiffre', true);
+  const cats = (Array.isArray(o.categories) ? o.categories : []).map(c => typeof c === 'string' ? {id: c, titre: ''} : {id: String(c.id), titre: c.titre || ''}).filter(c => c.id);
+  const galerie = !!(o.exemples || cats.length);
+  const etat = {photo: null, raison: null, choixExemple: null, chiffreLu: null, lu: null};
+  const box = document.createElement('div'); box.className = 'pe'; el.appendChild(box);
+  box.innerHTML = `
+    <div class="pe-t"><b>${esc(o.titre || 'Photo')}</b>${o.aide ? `<span>${esc(o.aide)}</span>` : ''}</div>
+    <div class="pe-apercu hide"><img alt="Ta photo"><span class="pe-ok">Photo prise</span></div>
+    <button type="button" class="btn p pe-prendre">${ICONES.photo}<span>Prendre la photo</span></button>
+    ${lire ? `<label class="pe-lab">${esc(o.libelleChiffre || 'Chiffre lu')}${o.unite ? ' (' + esc(o.unite) + ')' : ''}</label>
+      <input class="champ pe-chiffre" inputmode="decimal" placeholder="${lireAuto ? 'lu sur la photo, ou tape-le' : 'tape le chiffre'}"><div class="pe-lu mut"></div>` : ''}
+    ${galerie ? `<div class="pe-ex"><h4>À quoi ça ressemble le plus ?</h4><div class="pe-galerie"><p class="mut">Chargement des images…</p></div></div>` : ''}
+    <div class="pe-sans hide"><h4>Pourquoi pas de photo ?</h4><div class="chips">${raisons.map(r => `<button type="button" class="chip" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
+      <input class="champ pe-autre hide" placeholder="Dis pourquoi en quelques mots" maxlength="200"></div>
+    <div class="btns deux pe-bt"><button type="button" class="btn ok pe-suite" disabled>Continuer</button>${mode === 'oui' ? '' : `<button type="button" class="btn pe-passer">${mode === 'non' ? 'Passer' : 'Continuer sans photo'}</button>`}</div>
+    <div class="pe-msg"></div>`;
+  const q = s => box.querySelector(s);
+  const raisonTexte = () => etat.raison === 'Autre' ? (q('.pe-autre').value.trim() ? 'Autre : ' + q('.pe-autre').value.trim() : null) : etat.raison;
+  const chiffreCourant = () => {
+    if (!lire) return null;
+    const v = num(q('.pe-chiffre').value);
+    return (v === null && !etat.lu) ? null : {nombre: v, lu: etat.lu ? etat.lu.nombre : null, texte: etat.lu ? etat.lu.texte : '', confiance: etat.lu ? etat.lu.confiance : 0, corrige: !!(etat.lu && etat.lu.nombre !== v)};
+  };
+  const instantane = () => ({photo: etat.photo, raison: etat.photo ? null : raisonTexte(), choixExemple: etat.choixExemple, chiffreLu: chiffreCourant()});
+  const change = () => { if (typeof o.surChange === 'function') { try { o.surChange(instantane()); } catch (err) { console.warn(err); } } };
+  const pret = () => {
+    const raisonOk = etat.raison && (etat.raison !== 'Autre' || (q('.pe-autre').value.trim().length > 1));
+    q('.pe-suite').disabled = !(etat.photo || mode === 'non' || raisonOk);
+  };
+  return new Promise(resolve => {
+    q('.pe-prendre').addEventListener('click', async () => {
+      try {
+        const p = await photo(); if (!p) return;
+        etat.photo = p; etat.raison = null; q('.pe-sans').classList.add('hide');
+        q('.pe-apercu').classList.remove('hide'); q('.pe-apercu img').src = p.dataUrl;
+        q('.pe-prendre span').textContent = 'Reprendre la photo'; q('.pe-prendre').classList.remove('p');
+        pret(); change();
+        if (lireAuto) {
+          q('.pe-lu').textContent = 'Lecture du chiffre…';
+          const r = await lireChiffre(p);
+          if (r.nombre !== null && typeof o.attendu === 'number' && o.attendu > 0 && (r.nombre > o.attendu * 10 || r.nombre < o.attendu / 10)) { r.ecarte = r.nombre; r.nombre = null; }
+          etat.lu = r;
+          if (r.nombre !== null) { q('.pe-chiffre').value = String(r.nombre).replace('.', ','); q('.pe-lu').textContent = `Lu : ${r.texte} (sûr à ${r.confiance} %). Vérifie et corrige si besoin.`; }
+          else q('.pe-lu').textContent = r.ecarte !== undefined ? `Lu « ${r.texte} » : ça ne colle pas, tape le chiffre.` : (r.erreur || 'Chiffre pas lu : tape-le.');
+          change();
+        }
+      } catch (e) { q('.pe-msg').innerHTML = `<div class="alert b">${esc(e.message)}</div>`; }
+    });
+    if (lire) q('.pe-chiffre').addEventListener('change', change);
+    const passer = q('.pe-passer');
+    if (passer) passer.addEventListener('click', () => {
+      if (mode === 'non') return fin();
+      q('.pe-sans').classList.remove('hide'); q('.pe-sans').scrollIntoView({block: 'nearest'});
+    });
+    q('.pe-sans').addEventListener('click', e => {
+      const b = e.target.closest('[data-r]'); if (!b) return;
+      etat.raison = b.dataset.r; q('.pe-sans').querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b));
+      q('.pe-autre').classList.toggle('hide', etat.raison !== 'Autre'); if (etat.raison === 'Autre') q('.pe-autre').focus();
+      pret(); if (etat.raison !== 'Autre') change();
+    });
+    q('.pe-autre').addEventListener('input', pret);
+    q('.pe-autre').addEventListener('change', change);
+    if (galerie) chargerGalerie().catch(e => console.warn(e));
+    async function chargerGalerie() {
+      const g = q('.pe-galerie'), items = [], vus = new Set();
+      for (const c of cats) {      // une sous-catégorie = ses images, ou une case titrée si pas encore d'image
+        const l = await images(c.id);
+        if (l.length) l.forEach(x => { if (!vus.has(x.id)) { vus.add(x.id); items.push({...x, categorie: c.id, groupe: c.titre}); } });
+        else items.push({id: 'cat:' + c.id, titre: c.titre || c.id, url: '', source: '', categorie: c.id, valeur: '', reponse: null});
+      }
+      if (o.exemples) (await images(o.exemples)).forEach(x => { if (!vus.has(x.id)) { vus.add(x.id); items.push({...x, categorie: cats.length ? o.exemples : x.categorie}); } });
+      if (!items.length) { g.innerHTML = '<p class="mut">Pas encore d\'images de comparaison.</p>'; return; }
+      g.innerHTML = items.map((x, i) => `<button type="button" class="pe-img${x.url ? '' : ' sans-img'}" data-i="${i}" aria-pressed="false">${x.url ? `<img src="${esc(x.url)}" alt="${esc(x.titre)}" loading="lazy">` : ''}<b>${esc(x.titre)}</b>${x.groupe && x.groupe !== x.titre ? `<small>${esc(x.groupe)}</small>` : x.source ? `<small>${esc(x.source)}</small>` : ''}</button>`).join('')
+        + '<button type="button" class="pe-img aucune" data-i="-1" aria-pressed="false"><b>Aucune ne ressemble</b></button>';
+      g.addEventListener('click', e => {
+        const b = e.target.closest('.pe-img'); if (!b) return;
+        g.querySelectorAll('.pe-img').forEach(x => x.setAttribute('aria-pressed', x === b));
+        const x = items[+b.dataset.i];
+        etat.choixExemple = x ? {id: x.id, titre: x.titre, categorie: x.categorie || '', valeur: x.valeur || '', reponse: x.reponse || null}
+          : {id: 'aucune', titre: 'Aucune ne ressemble', categorie: '', valeur: '', reponse: null};
+        if (typeof o.surChoix === 'function') { try { o.surChoix(etat.choixExemple); } catch (err) { console.warn(err); } }
+        change();
+      });
+    }
+    q('.pe-suite').addEventListener('click', fin);
+    function fin() {
+      const raison = etat.photo ? null : raisonTexte();
+      etat.chiffreLu = chiffreCourant();
+      if (lire && o.chiffreObligatoire && (!etat.chiffreLu || etat.chiffreLu.nombre === null)) { q('.pe-msg').innerHTML = '<div class="alert b">Tape le chiffre.</div>'; return; }
+      const id = uid();
+      const res = {photo: etat.photo ? avecApercu({...etat.photo, id}, etat.photo.dataUrl) : null, raison, choixExemple: etat.choixExemple, chiffreLu: etat.chiffreLu};
+      if (etat.photo || raison) {
+        /* trace de l'étape pour Kevin (Administration › Photos) ; la photo elle-même seulement si le module ne la garde pas */
+        const garde = o.envoyer === false;
+        api('photos.enregistrer', {_ecriture: true, _file: true, _id: id, module: nomModule || '', cle: o.cle || '', ref: o.ref || '',
+          photo: etat.photo && !garde ? {base64: etat.photo.base64, type: etat.photo.type, largeur: etat.photo.largeur, hauteur: etat.photo.hauteur} : null,
+          photoModule: !!(etat.photo && garde),
+          raison: raison || '', exemple: etat.choixExemple ? etat.choixExemple.titre : '', chiffreLu: etat.chiffreLu ? etat.chiffreLu.lu : '', chiffreRetenu: etat.chiffreLu ? etat.chiffreLu.nombre : ''
+        }, nomModule).catch(e => bandeau('Photo : ' + e.message));
+      }
+      if (typeof o.surChange === 'function') { try { o.surChange(res); } catch (err) { console.warn(err); } }
+      box.classList.add('pe-fini');
+      box.innerHTML = `<div class="pe-resume">${etat.photo ? `<img src="${etat.photo.dataUrl}" alt="">` : ''}<div><b>${esc(o.titre || 'Photo')}</b><span>${etat.photo ? 'Photo prise' : (raison ? 'Sans photo : ' + esc(raison) : 'Sans photo')}${etat.chiffreLu && etat.chiffreLu.nombre !== null ? ' · ' + esc(fr(etat.chiffreLu.nombre, String(etat.chiffreLu.nombre).includes('.') ? 1 : 0)) + (o.unite ? ' ' + esc(o.unite) : '') : ''}${etat.choixExemple ? ' · ressemble à : ' + esc(etat.choixExemple.titre) : ''}</span></div></div>`;
+      resolve(res);
+    }
+  });
+}
+
+/* ---------- navigation ---------- */
+let vueCourante = 'accueil', moduleCourant = null;
+function groupeDe(v) {
+  if (MODS[v]) { const g = MODS[v].groupe; return g === 'kevin' ? 'plus' : (GROUPES[g] ? g : 'plus'); }
+  return {accueil: 'accueil', alim: 'alim', veaux: 'veaux', sante: 'sante'}[v] || 'plus';
+}
+function modulesDuGroupe(g) { return visibles().filter(n => (MODS[n].groupe || 'plus') === g); }
+function naviguer(h, params) {
+  if (params) PARAMS[h.replace(/^m\//, '')] = params;
+  if (location.hash.slice(1) !== h) location.hash = h; else afficher(h);
+}
+function aller(nom, params) {
+  nom = String(nom || 'accueil');
+  if (MODS[nom]) { if (!voit(nom)) { bandeau('Tu n\'as pas accès à cet écran. Demande à Kevin.', 'w'); return; } return naviguer('m/' + nom, params || {}); }
+  if (GROUPES[nom] || ['accueil', 'messages', 'admin', 'appli'].includes(nom)) return naviguer(nom);
+  bandeau('Écran inconnu : ' + nom, 'w');
+}
+function montrerVue(id) {
+  $$('.view').forEach(s => s.classList.toggle('hide', s.id !== id));
+  scrollTo(0, 0);
+}
+function sousNav(g, actif, titre) {
+  const sn = $('#sousNav');
+  let l = [];
+  if (g === 'plus' && (actif || titre)) {
+    sn.innerHTML = `<button type="button" data-h="plus">‹ Plus</button><button type="button" aria-current="true" data-h="${actif ? 'm/' + esc(actif) : esc(location.hash.slice(1))}">${esc(actif ? (MODS[actif].titre || actif) : titre)}</button>`;
+    sn.classList.remove('hide'); return;
+  }
+  if (['alim', 'veaux', 'sante'].includes(g)) l = modulesDuGroupe(g);
+  sn.classList.toggle('hide', l.length < 2);
+  sn.innerHTML = l.map(n => `<button type="button" data-h="m/${esc(n)}" aria-current="${n === actif}">${esc(MODS[n].titre || n)}</button>`).join('');
+}
+$('#sousNav') && $('#sousNav').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) naviguer(b.dataset.h); });
+function afficher(h) {
+  if (!U.prenom) return;
+  h = h || 'accueil';
+  /* d'abord les groupes du bas (« veaux », « sante » sont aussi des noms de modules : le groupe passe avant) */
+  if (['alim', 'veaux', 'sante'].includes(h)) {
+    const l = modulesDuGroupe(h);
+    if (l.length) { const n = l.includes(DERNIER[h]) ? DERNIER[h] : l[0]; history.replaceState(null, '', '#m/' + n); h = 'm/' + n; }
+    else return vueVide(h);
+  }
+  if (!h.startsWith('m/') && MODS[h]) h = 'm/' + h;                 // anciens liens v0.2 (#pesee, #refus…)
+  if (h === 'kevin') { const k = modulesDuGroupe('kevin'); h = k.length ? 'm/' + k[0] : 'plus'; }
+  if (h === 'admin' && U.role !== 'kevin') h = 'accueil';
+  let g;
+  if (h.startsWith('m/')) {
+    const n = h.slice(2);
+    if (!MODS[n] || !voit(n)) { bandeau(MODS[n] ? 'Tu n\'as pas accès à cet écran.' : 'Écran pas encore installé : ' + n, 'w'); history.replaceState(null, '', '#accueil'); return afficher('accueil'); }
+    g = groupeDe(n); DERNIER[g] = n; vueCourante = 'module'; moduleCourant = n;
+    sousNav(g, n); montrerVue('v-module'); rendreModule(n);
+  } else {
+    vueCourante = h; moduleCourant = null; g = groupeDe(h);
+    sousNav(g, null, {messages: 'Messages', admin: 'Administration', appli: 'Cette appli'}[h]);
+    const v = {accueil: 'v-accueil', plus: 'v-plus', messages: 'v-messages', admin: 'v-admin', appli: 'v-appli'}[h] || 'v-accueil';
+    montrerVue(v);
+    if (h === 'accueil' || !['plus', 'messages', 'admin', 'appli'].includes(h)) rendreAccueil();
+    if (h === 'plus') rendrePlus();
+    if (h === 'messages') { rendreMessages(); chargerMessages(); }
+    if (h === 'admin') rendreAdmin();
+    if (h === 'appli') rendreAppli();
+  }
+  $$('#barre button').forEach(b => b.setAttribute('aria-current', b.dataset.v === g));
+  $('#bKevin').setAttribute('aria-current', !!(moduleCourant && MODS[moduleCourant].groupe === 'kevin'));
+  signalerVu(h);
+}
+/* historique « qui a regardé quoi » : chaque écran ouvert est signalé à la base (une ligne du journal), sans attendre la réponse.
+   Hors réseau : rien (on ne remplit pas la file d'attente avec des consultations). */
+let dernierVu = '';
+function signalerVu(h) {
+  if (!U.prenom || !navigator.onLine || h === 'accueil') return;
+  const cle = h + '|' + Math.floor(Date.now() / 5000);
+  if (cle === dernierVu) return; dernierVu = cle;
+  const d = h.startsWith('m/') ? {module: h.slice(2), ecran: h.slice(2)} : {ecran: h};
+  const o = PARAMS[h.replace(/^m\//, '')]; if (o && o.onglet) d.onglet = String(o.onglet);
+  transport('socle.vu', d).catch(() => {});
+}
+function vueVide(g) {
+  vueCourante = g; moduleCourant = null;
+  $('#videTitre').textContent = GROUPES[g] || 'Rien ici';
+  $('#videTexte').textContent = 'Pas d\'écran ici pour toi. Si tu en as besoin, demande à Kevin.';
+  sousNav('', null); montrerVue('v-vide');
+  $$('#barre button').forEach(b => b.setAttribute('aria-current', b.dataset.v === g));
+}
+async function rendreModule(n) {
+  const hote = $('#v-module'), sec = document.createElement('section');
+  sec.className = 'mod mod-' + n; sec.dataset.module = n;
+  hote.replaceChildren(sec);
+  try { await MODS[n].rendre(sec, ctxPour(n, PARAMS[n])); }
+  catch (e) {
+    console.error('Module ' + n + ' :', e);
+    sec.insertAdjacentHTML('beforeend', `<div class="card mod-erreur"><h3>Cet écran a un problème</h3><p>${esc(e.message || e)}</p><p class="mut">Préviens Kevin. Les autres écrans marchent.</p></div>`);
+  }
+}
+$$('#barre button').forEach(b => b.addEventListener('click', () => naviguer(b.dataset.v)));
+$('#bKevin').addEventListener('click', () => naviguer('kevin'));
+addEventListener('hashchange', () => afficher(location.hash.slice(1)));
+
+/* ---------- accueil (maquette Main) ---------- */
+function tuileHtml(n, t) {
+  const m = MODS[n], etat = ['a_faire', 'ok', 'alerte'].includes(t.etat) ? t.etat : '';
+  const pil = t.badge !== undefined && t.badge !== null && t.badge !== '' ? t.badge : (etat === 'a_faire' ? 'À faire' : etat === 'ok' ? 'Fait' : '');
+  return `<button type="button" class="tuile ${etat}" data-aller="${esc(n)}"><span class="ic">${m.icone || ICONES.module}</span>
+    <span class="tx"><b>${esc(t.titre || m.titre || n)}</b>${t.sous ? `<span>${esc(t.sous)}</span>` : ''}</span>${pil !== '' ? `<span class="pil">${esc(pil)}</span>` : ''}</button>`;
+}
+let rendreAccueilJeton = 0;
+async function rendreAccueil() {
+  const jeton = ++rendreAccueilJeton;
+  const d = new Date();
+  $('#dateJour').textContent = d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'}).replace(/^./, c => c.toUpperCase()) + ' · ' + heure(d).replace(':', ' h ');
+  $('#bonjour').textContent = 'Bonjour ' + U.prenom;
+  $('#accueilSous').textContent = U.role === 'nutritionniste' ? 'Ce que Kevin a ouvert pour toi' : U.role === 'kevin' ? 'La ferme ce matin' : 'Tes tâches du matin, dans l\'ordre';
+  const l = visibles().filter(n => typeof MODS[n].tuile === 'function');
+  const box = $('#tuilesAccueil');
+  if (!box.children.length || box.dataset.qui !== U.prenom) box.innerHTML = l.map(n => `<div class="tuile charge"><span class="ic">${MODS[n].icone || ICONES.module}</span><span class="tx"><b>${esc(MODS[n].titre || n)}</b><span>…</span></span></div>`).join('');
+  box.dataset.qui = U.prenom;
+  const res = await Promise.all(l.map(async n => {
+    try {
+      const t = await Promise.race([Promise.resolve(MODS[n].tuile(ctxPour(n, PARAMS[n]))), attendre(4000).then(() => ({titre: MODS[n].titre, sous: 'pas de réponse pour l\'instant'}))]);
+      return t ? tuileHtml(n, t) : '';
+    } catch (e) { console.error('Tuile ' + n + ' :', e); return tuileHtml(n, {titre: MODS[n].titre || n, sous: 'écran en panne', etat: 'alerte', badge: '!'}); }
+  }));
+  if (jeton !== rendreAccueilJeton) return;
+  box.innerHTML = res.join('') || `<div class="card"><p>${U.role === 'nutritionniste' ? 'Kevin n\'a encore rien ouvert pour toi.' : 'Rien à faire pour l\'instant.'}</p></div>`;
+  if (A.tachesAccueil) { try { await A.tachesAccueil($('#carteTaches'), ctxPour('taches')); } catch (e) { console.error(e); } }
+}
+document.addEventListener('click', e => { const t = e.target.closest('[data-aller]'); if (t) { e.preventDefault(); aller(t.dataset.aller); } });
+/* évènement « arvorik:tuile » {module} : un module a de nouvelles données (sa tuile() est synchrone) → redessiner sa tuile */
+document.addEventListener('arvorik:tuile', e => {
+  const n = e.detail && e.detail.module;
+  if (vueCourante !== 'accueil' || !n || !MODS[n] || !voit(n) || typeof MODS[n].tuile !== 'function') return;
+  Promise.resolve().then(() => MODS[n].tuile(ctxPour(n, PARAMS[n]))).then(t => {
+    const b = document.querySelector(`#tuilesAccueil [data-aller="${CSS.escape(n)}"]`); if (!b) return;
+    if (!t) b.remove(); else b.outerHTML = tuileHtml(n, t);
+  }).catch(err => console.error('Tuile ' + n + ' :', err));
+});
+
+/* ---------- Plus ---------- */
+function entree(h, titre, sous, icone, badge) {
+  return `<button type="button" class="tuile" data-h2="${esc(h)}"><span class="ic">${icone || ICONES.module}</span><span class="tx"><b>${esc(titre)}</b>${sous ? `<span>${esc(sous)}</span>` : ''}</span>${badge ? `<span class="pil">${esc(badge)}</span>` : ''}</button>`;
 }
 function rendrePlus() {
-  const u = J.utilisateur || {};
-  $('#infoAppli').innerHTML = `<span>Connecté</span><b>${esc(u.prenom || '')}</b><span>Version</span><b>${esc(CFG.version || '')} · API ${esc(J.version || '')}</b><span>Données</span><b>${DEMO ? 'démo' : 'base de construction (copie)'}</b>`;
+  const p = modulesDuGroupe('plus'), k = modulesDuGroupe('kevin');
+  $('#plusListe').innerHTML = p.map(n => entree('m/' + n, MODS[n].titre || n, MODS[n].sous || '', MODS[n].icone)).join('') || '';
+  $('#plusKevin').classList.toggle('hide', U.role !== 'kevin' && !k.length);
+  $('#plusKevin p').textContent = U.role === 'kevin' ? 'Visible par toi seul. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.' : 'Ouvert par Kevin. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.';
+  $('#plusKevinListe').innerHTML = k.map(n => entree('m/' + n, MODS[n].titre || n, MODS[n].sous || '', MODS[n].icone)).join('') || '<div class="card"><p class="mut">Le module Partie Kevin n\'est pas encore installé.</p></div>';
+  $('#plusAppli').innerHTML = entree('messages', 'Messages', MSG.nonLus ? MSG.nonLus + ' non lu(s)' : 'écrire à quelqu\'un', ICONES.messages, MSG.nonLus || '')
+    + (U.role === 'kevin' ? entree('admin', 'Administration', 'personnes, droits, réglages, photos', ICONES.admin) : '')
+    + entree('appli', 'Cette appli', 'version, saisies en attente' + (DEMO ? ', mode démo' : ''), ICONES.appli, nAttente || '');
 }
-document.addEventListener('click', e => { const b = e.target.closest('[data-vers]'); if (b) { e.preventDefault(); show(b.dataset.vers); } });
-document.addEventListener('change', async e => {
-  const c = e.target.closest('input[data-t]'); if (!c || !c.checked) return;
-  c.disabled = true; await envoyer('tache', {id: c.dataset.t}, '#taches');
-});
-function melangeuse() { return (J.pesee && J.pesee.melangeuses[0]) || {lignes: [], temps: {}}; }
-function rendrePesee() {
-  const m = melangeuse(); let cum = 0, next = -1, html = '';
-  m.lignes.forEach((l, i) => {
-    const fait = l.peseNet !== null && l.peseNet !== undefined;
-    if (!fait && next < 0) next = i;
-    cum += fait ? l.peseNet : l.cibleNet;
-    const ec = fait && l.prevu ? (l.peseNet - l.prevu) / l.prevu * 100 : null;
-    const manque = m.temps.distribution && !fait && l.cibleNet > 0;
-    html += `<div class="row${i === next ? ' cur' : ''}${manque ? ' miss' : ''}"><div><div class="n">${esc(l.aliment)}</div>
-      <div class="t">cible ${fr(l.cibleNet)} kg net · total ${fr(cum)} kg${l.heure ? ' · ' + esc(l.heure) : ''}</div>
-      ${ec !== null ? `<div class="ec${Math.abs(ec) > 20 ? ' hi' : ''}">écart ${ec > 0 ? '+' : ''}${fr(ec, 1)} %${Math.abs(ec) > 20 ? ' : plus de 20 %' : ''}</div>` : ''}</div>
-      <input inputmode="numeric" aria-label="Net pesé ${esc(l.aliment)}" data-l="${l.ligne}" placeholder="net" value="${fait ? l.peseNet : ''}"></div>`;
+document.addEventListener('click', e => { const t = e.target.closest('[data-h2]'); if (t) naviguer(t.dataset.h2); });
+
+/* ---------- Cette appli ---------- */
+async function rendreAppli() {
+  $('#infoAppli').innerHTML = `<span>Connecté</span><b>${esc(U.prenom)} · ${esc(ROLES[U.role] || U.role)}</b><span>Version</span><b>${esc(CFG.version || '')}${API_VERSION ? ' · API ' + esc(API_VERSION) : ''}</b><span>Données</span><b>${DEMO ? 'démo (rien n\'est enregistré)' : 'base de la ferme'}</b><span>Réseau</span><b>${navigator.onLine ? 'oui' : 'non'}</b>`;
+  const l = await fileAttente.lister();
+  $('#infoFile').innerHTML = `<h3>Saisies en attente d'envoi : ${l.length}</h3>` + (l.length ? l.map(it => `<div class="kv"><span>${esc(it.action)}</span><b>${esc(heure(new Date(it.cree)))}</b></div>`).join('') + `<div class="btns"><button class="btn p" type="button" id="bRenvoyer">Renvoyer maintenant</button></div>` : '<p class="mut">Tout est envoyé.</p>');
+  const r = $('#bRenvoyer'); if (r) r.addEventListener('click', async () => { await viderFile(); rendreAppli(); });
+  $('#infoConnexion').innerHTML = `<h3>Connexion de ce téléphone</h3><div class="kv"><span>Par</span><b>${esc(MODE_CONNEXION || '—')}</b><span>Appareil</span><b>${esc(nomAppareil())}</b></div>`
+    + (DEMO ? '' : `<div class="btns"><button class="btn petit" type="button" id="bDeconnecter">Déconnecter ce téléphone</button></div><p class="mut">Pour te reconnecter, il faudra un nouveau code reçu par mail.</p>`);
+  const bd = $('#bDeconnecter'); if (bd) bd.addEventListener('click', () => { if (confirm('Déconnecter ce téléphone ?')) { deconnecter('Déconnecté. Tape ton adresse mail pour te reconnecter.'); } });
+  $('#infoModules').innerHTML = '<h3>Écrans</h3>' + Object.keys(STATUT).map(n => `<div class="kv"><span>${esc((MODS[n] && MODS[n].titre) || n)}</span><b>${esc(STATUT[n])}${MODS[n] && voit(n) ? '' : MODS[n] ? ' · caché' : ''}</b></div>`).join('');
+  const dp = $('#demoPersonnes');
+  dp.classList.toggle('hide', !DEMO);
+  if (DEMO) dp.innerHTML = '<h3>Démo : voir l\'appli comme…</h3><div class="chips">' + DEMO_ETAT.personnes.map(p => `<button type="button" class="chip" data-demo="${esc(p.prenom)}" aria-pressed="${p.prenom === U.prenom}">${esc(p.prenom)} <small>${esc(ROLES[p.role] || p.role)}</small></button>`).join('') + '</div>';
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-demo]'); if (b) { const u = new URL(location.href); u.searchParams.set('demo', b.dataset.demo); u.hash = 'accueil'; location.href = u.toString(); } });
+
+/* ---------- Administration (Kevin) ---------- */
+let ongletAdmin = 'personnes';
+$('#adminOnglets') && $('#adminOnglets').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; ongletAdmin = b.dataset.a; rendreAdmin(); });
+async function rendreAdmin() {
+  if (U.role !== 'kevin') return;
+  $$('#adminOnglets .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.a === ongletAdmin));
+  const C = $('#adminCorps'); C.innerHTML = '<p class="mut">Chargement…</p>';
+  try {
+    if (ongletAdmin === 'personnes') await adminPersonnes(C);
+    if (ongletAdmin === 'droits') await adminDroits(C);
+    if (ongletAdmin === 'reglages') await adminReglages(C);
+    if (ongletAdmin === 'photos') await adminPhotos(C);
+    if (ongletAdmin === 'journal') await adminJournal(C);
+    if (ongletAdmin === 'historique') await adminHistorique(C);
+  } catch (e) { C.innerHTML = `<div class="alert b">${esc(e.message)}</div>`; }
+}
+const optionsRoles = r => Object.keys(ROLES).map(k => `<option value="${k}"${k === r ? ' selected' : ''}>${esc(ROLES[k])}</option>`).join('');
+const quandCourt = iso => { if (!iso) return '—'; const d = new Date(iso); return isNaN(d) ? String(iso) : d.toLocaleDateString('fr-FR', {day: '2-digit', month: '2-digit'}) + ' ' + heure(d); };
+async function adminPersonnes(C) {
+  const r = await transport('socle.personnes', {});
+  const ancien = r.ancienLien !== false;
+  C.innerHTML = `<div class="card"><h3>Personnes</h3><p class="mut">Une personne se connecte avec SON adresse mail (code reçu par mail). Seules les adresses écrites ici sont acceptées.</p>${(r.personnes || []).map(p => `<div class="adm-pers" data-p="${esc(p.prenom)}">
+      <div class="adm-ligne"><div class="t"><b>${esc(p.prenom)}</b><small>${p.actif === false ? 'coupé' : 'actif'} · ${(p.appareils || []).filter(a => a.actif).length} téléphone(s)</small></div>
+      <select aria-label="Rôle de ${esc(p.prenom)}" data-role>${optionsRoles(p.role)}</select>
+      ${ancien ? '<button class="btn petit" type="button" data-lien>Lien</button>' : ''}
+      <button class="btn petit" type="button" data-actif="${p.actif === false ? 'oui' : 'non'}">${p.actif === false ? 'Activer' : 'Couper'}</button></div>
+      <div class="adm-mail"><input class="champ" type="email" autocomplete="off" aria-label="Adresse mail de ${esc(p.prenom)}" placeholder="adresse mail (pour le code)" value="${esc(p.mail || '')}" data-mail><button class="btn petit p" type="button" data-mailok>OK</button></div>
+      ${(p.appareils || []).map(a => `<div class="adm-app${a.actif ? '' : ' retire'}"><span>${esc(a.appareil)} · depuis le ${esc(quandCourt(a.cree))} · vu le ${esc(quandCourt(a.dernier))}${a.actif ? '' : ' · retiré'}</span>${a.actif ? `<button class="btn petit" type="button" data-retirer="${esc(a.id)}">Retirer</button>` : ''}</div>`).join('')}
+    </div>`).join('')}
+    <div id="admLien"></div></div>
+    <div class="card"><h3>Ajouter une personne</h3><label for="admPrenom">Prénom</label><input id="admPrenom" class="champ" maxlength="40" autocomplete="off">
+      <label for="admMailNv">Adresse mail</label><input id="admMailNv" class="champ" type="email" autocomplete="off" placeholder="pour recevoir le code">
+      <label for="admRole">Rôle</label><select id="admRole" class="champ">${optionsRoles('salarie')}</select>
+      <div class="btns"><button class="btn p" type="button" id="admAjout">Ajouter</button></div><div id="admMsg"></div>
+      <p class="mut">La personne ouvre l'appli, tape son adresse mail et reçoit un code. « Retirer » un téléphone l'oblige à se reconnecter.${ancien ? ' Ancien lien personnel : encore accepté (réglage acces.ancien_lien).' : ' Anciens liens personnels : coupés.'}</p></div>`;
+  const montrerLien = (prenom, lien) => { $('#admLien').innerHTML = `<div class="alert i"><b>Lien de ${esc(prenom)}</b><div class="adm-lien">${esc(lien)}</div><button class="btn petit" type="button" id="admCopier">Copier</button></div>`; $('#admCopier').addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(lien).then(() => bandeau('Lien copié.', 'o')).catch(() => {}); }); };
+  C.querySelectorAll('.adm-pers').forEach(li => {
+    const prenom = li.dataset.p;
+    li.querySelector('[data-role]').addEventListener('change', async e => { try { await api('socle.personne_ecrire', {prenom, role: e.target.value, _ecriture: true}); bandeau('Rôle de ' + prenom + ' changé.', 'o'); } catch (x) { bandeau(x.message); } });
+    const bl = li.querySelector('[data-lien]'); if (bl) bl.addEventListener('click', async () => { try { const r2 = await transport('socle.lien', {prenom, appli: BASE_APPLI}); montrerLien(prenom, r2.lien); } catch (x) { bandeau(x.message); } });
+    li.querySelector('[data-actif]').addEventListener('click', async e => { try { await api('socle.personne_ecrire', {prenom, actif: e.target.dataset.actif === 'oui', _ecriture: true}); adminPersonnes(C); } catch (x) { bandeau(x.message); } });
+    li.querySelector('[data-mailok]').addEventListener('click', async () => {
+      const mail = li.querySelector('[data-mail]').value.trim();
+      if (mail && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(mail)) { bandeau('Adresse mail pas valable.'); return; }
+      try { await transport('socle.personne_ecrire', {prenom, mail, _ecriture: true}); bandeau('Adresse de ' + prenom + (mail ? ' enregistrée.' : ' effacée.'), 'o'); } catch (x) { bandeau(x.message); }
+    });
+    li.querySelectorAll('[data-retirer]').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Retirer ce téléphone ? ' + prenom + ' devra se reconnecter avec son adresse mail.')) return;
+      try { await transport('socle.appareil_retirer', {id: b.dataset.retirer, _ecriture: true}); bandeau('Téléphone retiré.', 'o'); adminPersonnes(C); } catch (x) { bandeau(x.message); }
+    }));
   });
-  $('#rows').innerHTML = html || '<p class="mut">Pas de pesée préparée.</p>';
-  const charge = m.lignes.reduce((s, l) => s + (l.peseNet || 0), 0);
-  $('#tot').textContent = fr(charge) + ' kg'; $('#totPrevu').textContent = 'sur ' + fr(m.total || 0) + ' kg';
-  if (next >= 0) { let c = 0; m.lignes.slice(0, next + 1).forEach(l => c += (l.peseNet ?? l.cibleNet)); $('#curName').textContent = 'Prochain : ' + m.lignes[next].aliment; $('#curTarget').textContent = fr(c) + ' kg'; }
-  else { $('#curName').textContent = 'Tout est pesé'; $('#curTarget').textContent = fr(charge) + ' kg'; }
-  $$('#rows input').forEach(inp => inp.addEventListener('change', e => peser(+e.target.dataset.l, e.target.value)));
-  const t = m.temps || {};
-  $('#chrono').innerHTML = `<span>Dernier ingrédient</span><b>${t.dernier === true ? 'noté' : esc(t.dernier || '—')}</b><span>Distribution</span><b>${t.distribution === true ? 'noté' : esc(t.distribution || '—')}</b><span>Distribution finie</span><b>${t.fin === true ? 'noté' : esc(t.fin || '—')}</b>${t.duree ? `<span>Durée</span><b>${esc(t.duree)}</b>` : ''}`;
+  $('#admAjout').addEventListener('click', async () => {
+    const prenom = $('#admPrenom').value.trim(), mail = $('#admMailNv').value.trim();
+    if (!/^[\p{L} '-]{2,40}$/u.test(prenom)) { $('#admMsg').innerHTML = '<div class="alert b">Écris un prénom (lettres seulement).</div>'; return; }
+    if (mail && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(mail)) { $('#admMsg').innerHTML = '<div class="alert b">Adresse mail pas valable.</div>'; return; }
+    try { const r2 = await transport('socle.personne_ecrire', {prenom, role: $('#admRole').value, mail, nouveau: true, appli: BASE_APPLI, _ecriture: true}); await adminPersonnes(C); if (r2.lien) montrerLien(prenom, r2.lien); chargerPersonnes(); }
+    catch (x) { $('#admMsg').innerHTML = `<div class="alert b">${esc(x.message)}</div>`; }
+  });
 }
-async function envoyer(action, d, zone) {
-  try { $('.app').classList.add('spin'); J = await api(action, d); bandeau(); return J; }
-  catch (e) {
-    if (!navigator.onLine || e instanceof TypeError) { const f = file.lire(); f.push({action, d}); file.ecrire(f); bandeau(); }
-    else { (zone ? $(zone) : $('#bandeau')).innerHTML = `<div class="alert b">${esc(e.message)}</div>`; }
-    return null;
-  } finally { $('.app').classList.remove('spin'); rendre(); }
+let droitsVue = {mode: 'personne', choix: ''};
+async function adminDroits(C) {
+  const r = await transport('socle.droits', {});
+  const table = r.table || {};           // {prenom: {module: true|false}}
+  const pers = (r.personnes || PERSONNES).filter(p => p.role !== 'kevin');
+  const nutriOk = n => MODS[n].groupe !== 'kevin' || (Array.isArray(MODS[n].roles) && MODS[n].roles.includes('nutritionniste'));
+  const mods = ORDRE.filter(nutriOk);
+  const proposable = (p, n) => MODS[n].groupe !== 'kevin' || p.role === 'nutritionniste';
+  if (droitsVue.mode === 'personne' && !pers.some(p => p.prenom === droitsVue.choix)) droitsVue.choix = pers[0] ? pers[0].prenom : '';
+  if (droitsVue.mode === 'module' && !mods.includes(droitsVue.choix)) droitsVue.choix = mods[0] || '';
+  const effectif = (p, n) => voit(n, p, table[p.prenom] || {});
+  const explicite = (p, n) => table[p.prenom] && (table[p.prenom][n] === true || table[p.prenom][n] === false);
+  let lignes = '';
+  if (droitsVue.mode === 'personne') {
+    const p = pers.find(x => x.prenom === droitsVue.choix);
+    lignes = p ? mods.filter(n => proposable(p, n)).map(n => `<label class="adm-droit"><span><b>${esc(MODS[n].titre || n)}</b><small>${esc(GROUPES[MODS[n].groupe] || 'Plus')}${explicite(p, n) ? ' · coché par toi' : ' · par défaut (' + esc(ROLES[p.role] || p.role) + ')'}</small></span><input type="checkbox" data-p="${esc(p.prenom)}" data-m="${esc(n)}"${effectif(p, n) ? ' checked' : ''}></label>`).join('') : '<p class="mut">Personne à régler.</p>';
+  } else {
+    const n = droitsVue.choix;
+    lignes = n ? pers.filter(p => proposable(p, n)).map(p => `<label class="adm-droit"><span><b>${esc(p.prenom)}</b><small>${esc(ROLES[p.role] || p.role)}${explicite(p, n) ? ' · coché par toi' : ' · par défaut'}</small></span><input type="checkbox" data-p="${esc(p.prenom)}" data-m="${esc(n)}"${effectif(p, n) ? ' checked' : ''}></label>`).join('') : '';
+  }
+  C.innerHTML = `<div class="card"><h3>Qui voit quel écran</h3>
+    <div class="chips"><button type="button" class="chip" data-dm="personne" aria-pressed="${droitsVue.mode === 'personne'}">Par personne</button><button type="button" class="chip" data-dm="module" aria-pressed="${droitsVue.mode === 'module'}">Par écran</button></div>
+    <select class="champ" id="admDroitChoix" aria-label="Choix">${droitsVue.mode === 'personne' ? pers.map(p => `<option${p.prenom === droitsVue.choix ? ' selected' : ''}>${esc(p.prenom)}</option>`).join('') : mods.map(n => `<option value="${esc(n)}"${n === droitsVue.choix ? ' selected' : ''}>${esc(MODS[n].titre || n)}</option>`).join('')}</select>
+    <div>${lignes}</div>
+    <p class="mut">Coché = la personne voit l'écran. La Partie Kevin n'est jamais montrée aux salariés ; un nutritionniste la voit seulement si tu coches.</p></div>`;
+  C.querySelectorAll('[data-dm]').forEach(b => b.addEventListener('click', () => { droitsVue = {mode: b.dataset.dm, choix: ''}; adminDroits(C); }));
+  $('#admDroitChoix').addEventListener('change', e => { droitsVue.choix = e.target.value; adminDroits(C); });
+  C.querySelectorAll('input[data-m]').forEach(i => i.addEventListener('change', async () => {
+    try { await api('socle.droit_ecrire', {prenom: i.dataset.p, module: i.dataset.m, voit: i.checked, _ecriture: true}); bandeau('Enregistré.', 'o'); adminDroits(C); }
+    catch (x) { bandeau(x.message); i.checked = !i.checked; }
+  }));
 }
-async function peser(ligne, v) {
-  const net = num(v); if (net === null || net < 0) { $('#pmsg').innerHTML = '<div class="alert b">Encode un poids en kg (ou 0).</div>'; return; }
-  $('#pmsg').innerHTML = ''; await envoyer('pesee', {ligne, net}, '#pmsg');
+async function adminReglages(C) {
+  const r = await transport('socle.reglages', {});
+  const lignes = {};
+  (r.liste || []).forEach(x => { lignes[x.cle] = x; });
+  Object.keys(REGISTRE).forEach(k => { if (!lignes[k]) lignes[k] = {cle: k, valeur: '', description: REGISTRE[k].titre, module: REGISTRE[k].module}; });
+  const parModule = {};
+  Object.values(lignes).forEach(x => { const m = x.module || x.cle.split('.')[0]; (parModule[m] = parModule[m] || []).push(x); });
+  C.innerHTML = Object.keys(parModule).sort().map(m => `<div class="card"><h3>${esc((MODS[m] && MODS[m].titre) || m)}</h3>${parModule[m].sort((a, b) => a.cle.localeCompare(b.cle)).map(x => {
+    const reg = REGISTRE[x.cle], def = reg ? texteReglage(reg.defaut) : '', defT = reg && reg.defautTexte ? reg.defautTexte : (def !== '' ? 'par défaut : ' + def : '');
+    return `<div class="adm-reg" data-cle="${esc(x.cle)}"><label for="rg-${esc(x.cle)}">${esc(x.description || (reg && reg.titre) || x.cle)}</label><small class="mut">${esc(x.cle)}${defT ? ' · ' + esc(defT) : ''}${x.modifie_par ? ' · changé par ' + esc(x.modifie_par) + ' le ' + esc(x.modifie_le || '') : ''}</small>
+      <div class="adm-reg-l"><input id="rg-${esc(x.cle)}" class="champ" value="${esc(x.valeur)}" placeholder="${esc(def || (reg && reg.defautTexte) || '')}"><button class="btn petit p" type="button">OK</button></div></div>`;
+  }).join('')}</div>`).join('') + '<p class="mut">Vide = valeur par défaut (option « proposé » du formulaire). Jamais de prix ici.</p>';
+  C.querySelectorAll('.adm-reg').forEach(d => d.querySelector('button').addEventListener('click', async () => {
+    const cle = d.dataset.cle, valeur = d.querySelector('input').value.trim();
+    try { await api('socle.reglage_ecrire', {cle, valeur, description: (REGISTRE[cle] && REGISTRE[cle].titre) || '', module: (REGISTRE[cle] && REGISTRE[cle].module) || '', _ecriture: true}); REGLAGES[cle] = valeur; bandeau('Réglage enregistré.', 'o'); }
+    catch (x) { bandeau(x.message); }
+  }));
 }
-async function temps(quoi, forcer) {
-  const r = await envoyer('temps', {quoi, melangeuse: 0, forcer: !!forcer}, '#pmsg');
-  if (r && r.bloque) {
-    $('#pmsg').innerHTML = `<div class="alert b">Pas de pesée pour : ${esc(r.manquantes.join(', '))}. Encode le poids, ou 0 s'il n'a pas été chargé, sinon le % de demain sera faux.
-      <div class="btns"><button class="btn bad" id="bForce">Distribuer quand même</button></div></div>`;
-    $('#bForce').addEventListener('click', () => temps('distribution', true));
-    $$('#rows .row').forEach(rw => { const inp = rw.querySelector('input'); if (inp && inp.value === '') rw.classList.add('miss'); });
-  } else if (r) $('#pmsg').innerHTML = '';
+async function adminPhotos(C) {
+  const r = await transport('socle.photos', {});
+  const L = r.lignes || [];
+  const sans = L.filter(x => !x.fichier);
+  C.innerHTML = `<div class="card"><h3>Étapes sans photo (${sans.length})</h3>${sans.length ? sans.map(x => `<div class="adm-ligne"><div class="t"><b>${esc(x.prenom)} · ${esc(x.raison)}</b><small>${esc(x.quand)} · ${esc(x.module)}${x.cle ? ' / ' + esc(x.cle) : ''}${x.ref ? ' · ' + esc(x.ref) : ''}</small></div></div>`).join('') : '<p class="mut">Aucune.</p>'}</div>
+    <div class="card"><h3>Dernières photos (${L.length - sans.length})</h3>${L.filter(x => x.fichier).slice(0, 40).map(x => `<div class="adm-ligne"><div class="t"><b>${esc(x.prenom)} · ${esc(x.module)}${x.cle ? ' / ' + esc(x.cle) : ''}</b><small>${esc(x.quand)}${x.ref ? ' · ' + esc(x.ref) : ''}${x.exemple ? ' · ressemble à ' + esc(x.exemple) : ''}${x.chiffreRetenu !== '' && x.chiffreRetenu !== undefined ? ' · chiffre ' + esc(x.chiffreRetenu) : ''}</small></div>${x.lienDrive ? `<a class="btn petit" href="${esc(x.lienDrive)}" target="_blank" rel="noopener">Voir</a>` : ''}</div>`).join('') || '<p class="mut">Aucune.</p>'}
+    <p class="mut">Les photos sont dans ton Drive (dossier « ${esc(reglage('photos.dossier', 'Arvorik – photos appli'))} »), jamais sur GitHub.</p></div>`;
 }
-$('#bLast').addEventListener('click', () => temps('dernier'));
-$('#bDist').addEventListener('click', () => temps('distribution'));
-$('#bEnd').addEventListener('click', () => temps('fin'));
+async function adminJournal(C, filtre = 'nutritionnistes') {
+  const r = await transport('socle.journal', {filtre});
+  C.innerHTML = `<div class="card"><div class="chips"><button type="button" class="chip" data-jf="nutritionnistes" aria-pressed="${filtre === 'nutritionnistes'}">Nutritionnistes</button><button type="button" class="chip" data-jf="" aria-pressed="${filtre === ''}">Tout</button></div>
+    ${(r.parPersonne || []).length ? '<div class="kv">' + r.parPersonne.map(p => `<span>${esc(p.prenom)}</span><b>${esc(p.nb)} consultation(s)</b>`).join('') + '</div>' : ''}
+    <div class="adm-journal">${(r.lignes || []).map(l => `<div><time>${esc(l.quand)}</time><b>${esc(l.prenom)}</b> · ${esc(l.action)}${l.detail ? ' · ' + esc(l.detail) : ''}</div>`).join('') || '<p class="mut">Rien pour l\'instant.</p>'}</div></div>`;
+  C.querySelectorAll('[data-jf]').forEach(b => b.addEventListener('click', () => adminJournal(C, b.dataset.jf)));
+}
+/* Administration › Historique (v0.4) : tout ce qui a été fait ET regardé, filtré par personne, module, dates, type */
+const histo = {prenom: '', module: '', du: '', au: '', type: '', role: '', avant: 0};
+const MODULES_SOCLE = {socle: 'Accueil, écrans, administration', messages: 'Messages', photos: 'Photos', images: 'Images de comparaison', auth: 'Connexion', 'v0.2': 'Écrans v0.2'};
+async function adminHistorique(C, plus) {
+  if (!plus) histo.avant = 0;
+  const r = await transport('socle.historique', {prenom: histo.prenom, module: histo.module, du: histo.du, au: histo.au, type: histo.type, role: histo.role, avant: histo.avant, max: 150});
+  const pers = [...new Set([...(r.personnes || []), ...PERSONNES.map(p => p.prenom)])].sort();
+  const mods = [...Object.keys(MODS).filter(n => !A.integres[n]).map(n => [n, MODS[n].titre || n]), ...Object.entries(MODULES_SOCLE)];
+  const opt = (v, t, cur) => `<option value="${esc(v)}"${v === cur ? ' selected' : ''}>${esc(t)}</option>`;
+  const lignes = (r.lignes || []).map(l => `<div><time>${esc(l.quand)}</time><b>${esc(l.prenom)}</b><span class="ty ${l.type === 'écriture' ? 'ecriture' : l.type === 'connexion' ? 'connexion' : ''}">${esc(l.type || '—')}</span> · ${esc(l.action)}${l.objet ? ' · ' + esc(l.objet) : ''}${l.photo ? ' · photo : ' + esc(l.photo) : ''}
+    <small>${esc(l.appareil || '')}${l.module ? ' · ' + esc(l.module) : ''}${l.detail ? ' · ' + esc(l.detail) : ''}</small></div>`).join('');
+  const liste = `${lignes || '<p class="mut">Rien pour ces filtres.</p>'}`;
+  if (plus) { const h = $('#admHist'); h.insertAdjacentHTML('beforeend', liste); $('#admPlus').classList.toggle('hide', !r.suite); return; }
+  C.innerHTML = `<div class="card"><h3>Historique</h3><p class="mut">Tout est gardé : saisies, corrections, photos, et chaque écran ouvert. Rien ne s'efface.</p>
+    <div class="adm-filtres">
+      <label>Personne<select class="champ" data-hf="prenom">${opt('', 'Tout le monde', histo.prenom)}${pers.map(p => opt(p, p, histo.prenom)).join('')}</select></label>
+      <label>Module<select class="champ" data-hf="module">${opt('', 'Tous', histo.module)}${mods.map(([v, t]) => opt(v, t, histo.module)).join('')}</select></label>
+      <label>Du<input class="champ" type="date" data-hf="du" value="${esc(histo.du)}"></label>
+      <label>Au<input class="champ" type="date" data-hf="au" value="${esc(histo.au)}"></label>
+      <label>Type<select class="champ" data-hf="type">${opt('', 'Tout', histo.type)}${opt('lecture', 'Consultations', histo.type)}${opt('écriture', 'Saisies et corrections', histo.type)}${opt('connexion', 'Connexions', histo.type)}</select></label>
+      <label>Rôle<select class="champ" data-hf="role">${opt('', 'Tous', histo.role)}${Object.keys(ROLES).map(k => opt(k, ROLES[k], histo.role)).join('')}</select></label>
+    </div>
+    <div class="btns deux"><button class="btn p" type="button" id="admHistVoir">Voir</button><button class="btn" type="button" id="admHistRaz">Effacer les filtres</button></div></div>
+    <div class="card"><div class="adm-hist" id="admHist">${liste}</div><div class="btns"><button class="btn petit${r.suite ? '' : ' hide'}" type="button" id="admPlus">Plus ancien</button></div></div>`;
+  C.querySelectorAll('[data-hf]').forEach(i => i.addEventListener('change', () => { histo[i.dataset.hf] = i.value; }));
+  $('#admHistVoir').addEventListener('click', () => adminHistorique(C).then(() => { const h = $('#admHist'); if (h) h.scrollIntoView({block: 'start'}); }).catch(e => bandeau(e.message)));
+  $('#admHistRaz').addEventListener('click', () => { Object.assign(histo, {prenom: '', module: '', du: '', au: '', type: '', role: ''}); adminHistorique(C).catch(e => bandeau(e.message)); });
+  $('#admPlus').addEventListener('click', () => { histo.avant += 150; adminHistorique(C, true).catch(e => bandeau(e.message)); });
+}
+async function chargerPersonnes() { try { const r = await transport('socle.personnes_simple', {}); PERSONNES = r.personnes || PERSONNES; } catch (e) {} }
 
-$$('.chips').forEach(g => g.addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; etat[g.dataset.g] = b.dataset.v; g.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c === b)); }));
-$('#bSend').addEventListener('click', async () => {
-  if (!etat.bouses) { $('#qmsg').innerHTML = '<div class="alert b">Choisis d\'abord l\'état des bouses.</div>'; return; }
-  const r = await envoyer('question6h', {bouses: etat.bouses, auge: $('#auge').value, restes: etat.restes, refus: etat.refus, remarque: $('#rq').value}, '#qmsg');
-  if (r) $('#qmsg').innerHTML = `<div class="alert o">Envoyé à ${heure()}. Merci.</div>`;
-});
-
-/* ---------- proposition : règles validées par Kevin ---------- */
-function regle(R) {
-  const b = R.bouses, rum = num(R.rumination);
-  if (!b) return {t: 'i', h: 'En attente de la question de 6 h', p: 'Pas encore de réponse sur les bouses.'};
-  if (rum === null) return {t: 'i', h: 'Rumination manquante', p: 'Pas de rumination lue : pas de proposition.'};
-  if (b === 'liquides' && rum < 560) return {t: 'w', h: 'Ajouter de la fibre', p: `Bouses liquides et rumination ${rum} min (sous 560) : ajouter de la paille ou du foin, de 100 g à 2 kg/VL.`};
-  if (b === 'liquides') return {t: 'w', h: 'Cas non tranché : je ne décide pas', p: `Bouses liquides avec une rumination correcte (${rum} min). Pas de règle validée.`};
-  if (b === 'dures' && rum >= 560 && rum <= 580) return {t: 'w', h: 'Cas non tranché : je ne décide pas', p: `Bouses dures et rumination entre 560 et 580 (${rum} min). Pas de règle validée.`};
-  if (rum > 580) return {t: 'i', h: 'Retirer de la fibre ?', p: `Rumination ${rum} min : retirer au moins 200 g de fibre si l'ingéré est sous 26,5 kg MS/VL.`};
-  return {t: 'o', h: 'Pas de changement proposé', p: `Bouses ${b}, rumination ${rum} min : aucune règle ne demande de changer la ration.`};
+/* ---------- mode démo du socle ---------- */
+const ilYa = min => { const d = new Date(Date.now() - min * 60000); return d.toLocaleDateString('fr-FR', {day: '2-digit', month: '2-digit'}) + ' ' + heure(d); };
+const DEMO_ETAT = {
+  personnes: [{prenom: 'Kevin', role: 'kevin', actif: true}, {prenom: 'Xavier', role: 'salarie', actif: true}, {prenom: 'Matteo', role: 'chauffeur', actif: true},
+    {prenom: 'Alexis', role: 'salarie', actif: true}, {prenom: 'Kerian', role: 'salarie', actif: true}, {prenom: 'Elise', role: 'salarie', actif: true},
+    {prenom: 'Baptiste', role: 'salarie', actif: true}, {prenom: 'Vitalac', role: 'nutritionniste', actif: true}],
+  droits: {},
+  reglages: {},
+  messages: [
+    {id: 'd1', date: Date.now() - 50 * 60000, de: 'Kevin', a: 'tous', texte: 'Version 0.4 de l\'appli : dites-moi ce qui ne va pas.', lien: '', luPar: []},
+    {id: 'd2', date: Date.now() - 20 * 60000, de: 'Xavier', a: 'kevin', texte: 'La 4521 boite de l\'arrière gauche, je l\'ai notée.', lien: 'sante', luPar: []}
+  ],
+  photos: [{id: 'p1', date: Date.now() - 90 * 60000, prenom: 'Alexis', module: 'sante', cle: 'temperature', ref: '4521', fichier: '', raison: 'Animal dangereux', exemple: '', chiffreLu: '', chiffreRetenu: 39.2}],
+  /* démo : adresses inventées (domaine .invalid : n'existe pas) ; aucune vraie adresse dans le dépôt */
+  mails: {Kevin: 'kevin@ferme-demo.invalid', Xavier: 'xavier@ferme-demo.invalid', Matteo: 'matteo@ferme-demo.invalid'},
+  appareils: [{id: 'a1b2c3d4e5', prenom: 'Matteo', appareil: 'Android · Chrome, appli installée', cree: new Date(Date.now() - 3 * 864e5).toISOString(), dernier: new Date(Date.now() - 2 * 3600e3).toISOString(), actif: true},
+    {id: 'f6e5d4c3b2', prenom: 'Xavier', appareil: 'iPhone · Safari, appli installée', cree: new Date(Date.now() - 2 * 864e5).toISOString(), dernier: new Date(Date.now() - 600e3).toISOString(), actif: true}],
+  journal: [
+    {date: Date.now() - 180 * 60000, prenom: 'Matteo', role: 'chauffeur', appareil: 'Android · Chrome, appli installée', module: 'auth', action: 'auth.connexion', type: 'connexion', objet: '', photo: '', detail: 'connecté : nouvel appareil enregistré'},
+    {date: Date.now() - 95 * 60000, prenom: 'Matteo', role: 'chauffeur', appareil: 'Android · Chrome, appli installée', module: 'gnr', action: 'gnr.plein', type: 'écriture', objet: 'machine 6R1', photo: 'oui (2)', detail: 'gnr.plein : 6R1 180 L'},
+    {date: Date.now() - 40 * 60000, prenom: 'Xavier', role: 'salarie', appareil: 'iPhone · Safari, appli installée', module: 'sante', action: 'socle.vu', type: 'lecture', objet: 'ecran sante', photo: '', detail: ''},
+    {date: Date.now() - 30 * 60000, prenom: 'Vitalac', role: 'nutritionniste', appareil: 'ancien lien personnel', module: 'socle', action: 'socle.demarrer', type: 'lecture', objet: '', photo: '', detail: ''}]
+};
+try { const g = JSON.parse(sessionStorage.getItem('arvorik_demo') || 'null'); if (g && DEMO) Object.assign(DEMO_ETAT, g); } catch (e) {}
+const demoGarder = () => { try { sessionStorage.setItem('arvorik_demo', JSON.stringify(DEMO_ETAT)); } catch (e) {} };
+function demoUtilisateur() {
+  const p = DEMO_ETAT.personnes.find(x => x.prenom.toLowerCase() === String(demoParam || '').toLowerCase()) || DEMO_ETAT.personnes[0];
+  return p;
 }
-function rendreValidation(R) {
-  const r = regle(R);
-  $('#vinfo').innerHTML = `<span>Heure limite</span><b>8 h 00</b><span>Sans validation</span><b>ration de la veille</b><span>% du jour</span><b>${esc(R.pctRetenu || '—')} (calc. ${esc(R.pctCalcule || '—')})</b>`;
-  $('#prop').innerHTML = `<h3>Proposition du jour</h3><div class="alert ${r.t}"><b>${esc(r.h)}</b><br>${esc(r.p)}</div><div class="kv"><span>Rumination</span><b>${esc(R.rumination || '—')} min</b><span>Bouses</span><b>${esc(R.bouses || '—')}</b><span>Urée du tank</span><b>pas encore lue</b></div>`;
-  $('#ration').innerHTML = (J.ration || []).map(a => `<tr><td>${esc(a.aliment)}</td><td class="num">${fr(a.kgMS, 2)}</td><td class="num">${fr(a.kgBrut, 2)}</td></tr>`).join('');
+function demoMessagesPour(u) {
+  const pour = m => m.de === u.prenom || m.a === u.prenom || m.a === 'tous' || m.a === u.role || (m.a === 'salarie' && u.role === 'chauffeur');
+  const liste = DEMO_ETAT.messages.filter(pour).sort((a, b) => b.date - a.date).map(m => ({id: m.id, de: m.de, a: m.a, texte: m.texte, lien: m.lien, quand: ilYa((Date.now() - m.date) / 60000), lu: m.de === u.prenom || m.luPar.includes(u.prenom)}));
+  return {liste, nonLus: liste.filter(m => !m.lu).length};
 }
-$$('#vbtns .btn').forEach(b => b.addEventListener('click', async () => {
-  const R = (J && J.reglage) || {}, r = regle(R);
-  const ok = await envoyer('validation', {decision: b.dataset.a, proposition: r.h + ' – ' + r.p, commentaire: $('#vcom').value}, '#vmsg');
-  if (ok) $('#vmsg').innerHTML = `<div class="alert ${b.dataset.a === 'Validée' ? 'o' : b.dataset.a === 'Refusée' ? 'b' : 'i'}">Ration ${esc(b.dataset.a.toLowerCase())} à ${heure()}.</div>`;
-}));
+/* démo : quelques catégories du catalogue réel, avec la colonne « valeur » (images dessinées, pas les vraies) */
+const DEMO_CATALOGUE = {
+  bouses: [['Bouse normale', 'normales'], ['Diarrhée', 'liquides (diarrhée)'], ['Bouse sèche', 'rares, sèches ou collantes']],
+  cmt: [['CMT négatif', 'négatif'], ['CMT +', '+'], ['CMT ++', '++'], ['CMT +++', '+++']],
+  lait_premiers_jets: [['Lait normal', 'normal'], ['Grumeaux', 'gros_grumeaux'], ['Lait aqueux', 'aqueux'], ['Sang', 'sang']],
+  boiterie_locomotion: [['Note 1', '1'], ['Note 3', '3'], ['Note 5', '5']],
+  lecteurs: [['Thermomètre : photographier l’écran', ''], ['Lecteur BHB : photographier l’écran', '']],
+  pieds_lesions: [['Pied : exemple 1', ''], ['Pied : exemple 2', '']],
+  refus_auge: [['Refus bons', ''], ['Refus qui chauffent', ''], ['Auge vide', '']]
+};
+const demoImg = (titre, coul) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="220"><rect width="320" height="220" fill="${coul}"/><text x="160" y="118" font-family="sans-serif" font-size="22" text-anchor="middle" fill="#fff">${titre.replace(/[<&]/g, '')}</text></svg>`);
+async function demoRepondre(action, d) { try { return await demoRepondre0(action, d); } finally { demoGarder(); } }
+async function demoRepondre0(action, d) {
+  const u = demoUtilisateur();
+  const kevin = () => { if (u.role !== 'kevin') throw new ErreurApi('Réservé à Kevin.'); };
+  const [pre, act] = action.includes('.') ? action.split('.', 2) : ['', action];
+  /* démo : même historique que la base (une ligne par appel, lecture comprise ; pas la relève automatique des messages) */
+  if (!(d && d._auto && action === 'socle.messages')) {
+    const objet = ['numero', 'animal', 'vache', 'ref', 'machine', 'lot', 'tournee', 'categorie', 'onglet', 'ecran', 'prenom', 'id'].map(k => d && d[k] !== undefined && d[k] !== '' && typeof d[k] !== 'object' ? k + ' ' + String(d[k]).slice(0, 60) : '').find(Boolean) || '';
+    const nPh = d ? Object.values(d).filter(v => v && typeof v === 'object' && v.base64).length : 0;
+    DEMO_ETAT.journal.unshift({date: Date.now(), prenom: u.prenom, role: u.role, appareil: 'démo', module: action === 'socle.vu' && d.module ? d.module : (LEGACY.includes(action) ? 'v0.2' : pre), action,
+      type: d && d._ecriture ? 'écriture' : 'lecture', objet, photo: nPh ? 'oui' + (nPh > 1 ? ' (' + nPh + ')' : '') : (d && d.raison ? 'non : ' + d.raison : ''), detail: ''});
+    if (DEMO_ETAT.journal.length > 400) DEMO_ETAT.journal.length = 400;
+  }
+  switch (action) {
+    case 'socle.demarrer': return {ok: true, utilisateur: {prenom: u.prenom, role: u.role}, droits: DEMO_ETAT.droits[u.prenom] || {}, reglages: {...DEMO_ETAT.reglages}, personnes: DEMO_ETAT.personnes.filter(p => p.actif !== false).map(p => ({prenom: p.prenom, role: p.role})), messages: demoMessagesPour(u), version: 'démo'};
+    case 'socle.messages': return {ok: true, ...demoMessagesPour(u)};
+    case 'socle.personnes_simple': return {ok: true, personnes: DEMO_ETAT.personnes.filter(p => p.actif !== false).map(p => ({prenom: p.prenom, role: p.role}))};
+    case 'messages.envoyer': {
+      let a = String(d.a || 'kevin'); if (a === 'chauffeur' && DEMO_ETAT.reglages['messages.chauffeur_du_jour']) a = DEMO_ETAT.reglages['messages.chauffeur_du_jour'];
+      const m = {id: d._id || uid(), date: Date.now(), de: u.prenom, a, texte: d.texte, lien: d.lien || '', luPar: []}; DEMO_ETAT.messages.push(m);
+      return {ok: true, message: {id: m.id, de: m.de, a, texte: m.texte, lien: m.lien, quand: 'à l\'instant', lu: true}};
+    }
+    case 'messages.lu': { const m = DEMO_ETAT.messages.find(x => x.id === d.id); if (m && !m.luPar.includes(u.prenom)) m.luPar.push(u.prenom); return {ok: true}; }
+    case 'messages.chauffeur': DEMO_ETAT.reglages['messages.chauffeur_du_jour'] = String(d.prenom || ''); return {ok: true};
+    case 'socle.personnes': kevin(); return {ok: true, ancienLien: reglage('acces.ancien_lien', true), personnes: DEMO_ETAT.personnes.map(p => ({...p, mail: (DEMO_ETAT.mails || {})[p.prenom] || '', appareils: (DEMO_ETAT.appareils || []).filter(a => a.prenom === p.prenom)}))};
+    case 'socle.appareils': kevin(); return {ok: true, appareils: DEMO_ETAT.appareils || []};
+    case 'socle.appareil_retirer': { kevin(); const a = (DEMO_ETAT.appareils || []).find(x => x.id === d.id); if (!a) throw new ErreurApi('Appareil inconnu.'); a.actif = false; return {ok: true}; }
+    case 'socle.vu': return {ok: true};
+    case 'socle.historique': {
+      kevin();
+      const jour = t => { const x = new Date(t); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+      const L = DEMO_ETAT.journal.filter(x => (!d.prenom || x.prenom === d.prenom) && (!d.module || x.module === d.module) && (!d.type || x.type === d.type) && (!d.role || x.role === d.role)
+        && (!d.du || jour(x.date) >= d.du) && (!d.au || jour(x.date) <= d.au));
+      const a0 = +d.avant || 0, mx = +d.max || 150;
+      return {ok: true, suite: L.length > a0 + mx, personnes: DEMO_ETAT.personnes.map(p => p.prenom), lignes: L.slice(a0, a0 + mx).map(x => ({quand: new Date(x.date).toLocaleString('fr-FR'), prenom: x.prenom, action: x.action, detail: x.detail || '', role: x.role || '', appareil: x.appareil || '', module: x.module || '', type: x.type || '', objet: x.objet || '', photo: x.photo || ''}))};
+    }
+    case 'socle.personne_ecrire': {
+      kevin(); let p = DEMO_ETAT.personnes.find(x => x.prenom.toLowerCase() === String(d.prenom).toLowerCase());
+      if (d.nouveau) { if (p) throw new ErreurApi(d.prenom + ' existe déjà.'); p = {prenom: d.prenom, role: d.role || 'salarie', actif: true}; DEMO_ETAT.personnes.push(p); if (d.mail) (DEMO_ETAT.mails = DEMO_ETAT.mails || {})[p.prenom] = String(d.mail).toLowerCase(); return {ok: true, lien: reglage('acces.ancien_lien', true) ? (d.appli || BASE_APPLI) + '?cle=DEMO' + uid().slice(0, 8) : ''}; }
+      if (!p) throw new ErreurApi('Personne inconnue.');
+      if (d.role) p.role = d.role; if (typeof d.actif === 'boolean') p.actif = d.actif; if (d.mail !== undefined) (DEMO_ETAT.mails = DEMO_ETAT.mails || {})[p.prenom] = String(d.mail).toLowerCase(); return {ok: true};
+    }
+    case 'socle.lien': kevin(); return {ok: true, lien: (d.appli || BASE_APPLI) + '?cle=DEMO-' + encodeURIComponent(d.prenom)};
+    case 'socle.droits': kevin(); return {ok: true, table: DEMO_ETAT.droits, personnes: DEMO_ETAT.personnes.map(p => ({prenom: p.prenom, role: p.role}))};
+    case 'socle.droit_ecrire': kevin(); (DEMO_ETAT.droits[d.prenom] = DEMO_ETAT.droits[d.prenom] || {})[d.module] = d.voit === null ? undefined : !!d.voit; return {ok: true};
+    case 'socle.reglages': kevin(); return {ok: true, liste: Object.keys(DEMO_ETAT.reglages).map(k => ({cle: k, valeur: DEMO_ETAT.reglages[k], description: '', module: k.split('.')[0], modifie_par: 'Kevin', modifie_le: 'démo'}))};
+    case 'socle.reglage_ecrire': kevin(); DEMO_ETAT.reglages[d.cle] = d.valeur; return {ok: true};
+    case 'socle.photos': kevin(); return {ok: true, lignes: DEMO_ETAT.photos.slice().reverse().map(x => ({...x, quand: ilYa((Date.now() - x.date) / 60000), lienDrive: ''}))};
+    case 'socle.journal': kevin(); { const L = DEMO_ETAT.journal.filter(x => !d.filtre || x.role === 'nutritionniste'); const par = {}; L.forEach(x => { par[x.prenom] = (par[x.prenom] || 0) + 1; }); return {ok: true, lignes: L.slice(0, 100).map(x => ({quand: ilYa((Date.now() - x.date) / 60000), prenom: x.prenom, action: x.action, detail: x.detail})), parPersonne: Object.keys(par).map(k => ({prenom: k, nb: par[k]}))}; }
+    case 'photos.enregistrer': DEMO_ETAT.photos.push({id: d._id, date: Date.now(), prenom: u.prenom, module: d.module, cle: d.cle, ref: d.ref, fichier: d.photo ? 'démo' : (d.photoModule ? '(photo gardée par le module)' : ''), raison: d.raison, exemple: d.exemple, chiffreLu: d.chiffreLu, chiffreRetenu: d.chiffreRetenu}); return {ok: true, id: d._id, fichier: d.photo ? 'démo' : ''};
+    case 'images.liste': {
+      for (const n of Object.keys(A.modules)) { const dm = A.modules[n].demo; const f = dm && (typeof dm === 'function' ? null : dm['images.liste']); if (typeof f === 'function') { const r = await f(d); const l = Array.isArray(r) ? r : (r && r.images); if (l && l.length) return {ok: true, images: l}; } }
+      /* démo : images dessinées (aucune vraie image). Catégorie du catalogue (sous-dossier Drive) : 3 niveaux ;
+         sous-catégorie d'un module (cmt_2plus, boiterie_score_3…) : rien (le socle prend le catalogue par la table de correspondance). */
+      const c = String(d.categorie || 'exemple');
+      const catCatalogue = Object.values(IMAGES_CORRESP).some(l => l.some(r => r.cat === c));
+      if (!DEMO_CATALOGUE[c] && (IMAGES_CORRESP[c] || catCatalogue || /_/.test(c))) return {ok: true, images: []};
+      const niv = DEMO_CATALOGUE[c] || [['Normal', ''], ['Un peu anormal', ''], ['Très anormal', '']];
+      const coul = ['#1E6B45', '#B45309', '#B91C1C', '#1E40AF', '#6B21A8'];
+      return {ok: true, images: niv.map((x, i) => ({id: c + '-' + (i + 1), titre: x[0], valeur: x[1], url: demoImg(x[0], coul[i % coul.length]), source: 'image de démonstration'}))};
+    }
+  }
+  if (LEGACY.includes(action) && A.demoLegacy && typeof A.demoLegacy[action] === 'function') return {ok: true, ...(await A.demoLegacy[action](d, u))};
+  const mod = A.modules[pre] || A.integres[pre];
+  const dm = mod && mod.demo;
+  let f = null;
+  if (typeof dm === 'function') f = x => dm(act, x, u);
+  else if (dm) f = dm[act] || dm[action];
+  if (typeof f !== 'function') throw new ErreurApi('Mode démo : action « ' + action + ' » non prévue par le module.');
+  const r = await f(d, ctxPour(pre));
+  return (r && typeof r === 'object' && !Array.isArray(r)) ? ('ok' in r ? r : {ok: true, ...r}) : r;
+}
 
 /* ---------- démarrage ---------- */
-function ecranCle(msg) {
-  $$('.view').forEach(s => s.classList.toggle('hide', s.id !== 'v-cle')); $('#sousTitre').textContent = ''; document.querySelector('nav').classList.add('hide');
-  if (msg) $('#cleMsg').innerHTML = `<div class="alert b">${esc(msg)}</div>`;
+/* ---------- connexion (v0.4) : adresse mail → code à 6 chiffres (15 min) → jeton d'appareil ---------- */
+function nomAppareil() {
+  const ua = navigator.userAgent || '';
+  const sys = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'PC Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'appareil';
+  const nav = /EdgA?\//.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /CriOS|Chrome/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+  const appli = (matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone ? ', appli installée' : '';
+  return (sys + (nav ? ' · ' + nav : '') + appli).slice(0, 60);
 }
-/* lien collé à la main (iPhone : l'appli installée ne garde pas toujours le lien ouvert dans Safari) */
-$('#cleOk').addEventListener('click', () => {
+const cx = {mail: ''};
+function cxMsg(t, niveau = 'b') { $('#cxMsg').innerHTML = t ? `<div class="alert ${esc(niveau)}">${esc(t)}</div>` : ''; }
+function cxEtape(n) { $('#cxEtape1').classList.toggle('hide', n !== 1); $('#cxEtape2').classList.toggle('hide', n !== 2); }
+function ecranCle(msg) {
+  montrerVue('v-cle'); $('#sousTitre').textContent = ''; $('#barre').classList.add('hide');
+  $('#bKevin') && $('#bKevin').classList.add('hide');
+  cxEtape(1); cxMsg(msg || '');
+}
+async function cxDemander() {
+  const mail = $('#cxMail').value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(mail)) { cxMsg('Écris ton adresse mail en entier.'); return; }
+  const b = $('#cxDemander'); b.disabled = true; $('#cxRenvoyer').disabled = true; cxMsg('Envoi du code…', 'i');
+  try {
+    const r = await transport('auth.demander', {mail, appareil: nomAppareil()});
+    cx.mail = mail; cxEtape(2);
+    $('#cxEnvoye').textContent = `Code envoyé à ${r.masque || mail}. Regarde tes mails (et le dossier spam). Il marche ${r.minutes || 15} minutes.`;
+    cxMsg(''); $('#cxCode').value = ''; $('#cxCode').focus();
+  } catch (e) { cxMsg(e instanceof ErreurReseau ? 'Pas de réseau : il en faut pour la première connexion.' : e.message); }
+  finally { b.disabled = false; $('#cxRenvoyer').disabled = false; }
+}
+async function cxValider() {
+  const code = $('#cxCode').value.replace(/\D/g, '');
+  if (code.length !== 6) { cxMsg('Le code a 6 chiffres.'); return; }
+  const b = $('#cxValider'); b.disabled = true;
+  try {
+    const r = await transport('auth.confirmer', {mail: cx.mail, code, appareil: nomAppareil()});
+    if (!r.jeton) throw new Error('Réponse incomplète : recommence.');
+    store.set('arvorik_jeton', r.jeton); store.del('arvorik_cle'); store.del('arvorik_profil');
+    cxMsg('C\'est bon, ' + (r.prenom || '') + ' : ce téléphone est reconnu.', 'o');
+    location.replace(location.pathname);
+  } catch (e) {
+    cxMsg(e instanceof ErreurReseau ? 'Pas de réseau : réessaie.' : e.message);
+    if (/bloqu|nouveau code/i.test(e.message)) { $('#cxCode').value = ''; }
+  } finally { b.disabled = false; }
+}
+$('#cxDemander') && $('#cxDemander').addEventListener('click', cxDemander);
+$('#cxRenvoyer') && $('#cxRenvoyer').addEventListener('click', () => { $('#cxMail').value = cx.mail; cxDemander(); });
+$('#cxChanger') && $('#cxChanger').addEventListener('click', () => { cxEtape(1); cxMsg(''); $('#cxMail').focus(); });
+$('#cxValider') && $('#cxValider').addEventListener('click', cxValider);
+$('#cxMail') && $('#cxMail').addEventListener('keydown', e => { if (e.key === 'Enter') cxDemander(); });
+$('#cxCode') && $('#cxCode').addEventListener('input', e => { const v = e.target.value.replace(/\D/g, '').slice(0, 6); e.target.value = v; if (v.length === 6) cxValider(); });
+/* secours pendant la transition : l'ancien lien personnel */
+$('#cleOk') && $('#cleOk').addEventListener('click', () => {
   const v = $('#cleIn').value.trim(), m = v.match(/[?&]cle=([A-Za-z0-9]+)/) || v.match(/^([A-Za-z0-9]{12,40})$/);
   if (!m) { $('#cleMsg').innerHTML = '<div class="alert b">Ce n\'est pas un lien personnel Arvorik. Copie tout le lien reçu de Kevin.</div>'; return; }
-  store.set('arvorik_cle', m[1]); location.replace(location.pathname);
+  store.set('arvorik_cle', m[1]); store.del('arvorik_jeton'); location.replace(location.pathname);
 });
+function appliquerProfil(r) {
+  const role = r.utilisateur.role === 'admin' ? 'kevin' : r.utilisateur.role;
+  U = {prenom: r.utilisateur.prenom, role};
+  DROITS = r.droits || {}; REGLAGES = r.reglages || {}; PERSONNES = r.personnes || [];
+  ROLES_JOUR = r.rolesDuJour || null;
+  if (r.messages) MSG = {liste: r.messages.liste || [], nonLus: r.messages.nonLus || 0};
+  if (!DEMO) store.set('arvorik_profil', JSON.stringify({utilisateur: U, droits: DROITS, reglages: REGLAGES, personnes: PERSONNES}));   // pas de prix, pas de chiffres
+}
 async function demarrer() {
-  bandeau();
+  majBandeau();
   if (!CLE) { ecranCle(); return; }
-  try { J = await api('jour'); }
+  initMessages();
+  await reprendreFileV02();
+  await chargerModules();
+  try { appliquerProfil(await transport('socle.demarrer', {appli: BASE_APPLI})); }
   catch (e) {
-    if (/Lien personnel/.test(e.message)) { try { localStorage.removeItem('arvorik_cle'); } catch (x) {} ecranCle(e.message); return; }
-    bandeau(e.message); if (!J) return;
+    if ((e.reponse && e.reponse.reconnecter) || /Lien personnel|plus reconnu|ancien lien/i.test(e.message)) { deconnecter(e.message); return; }
+    let p = null; try { p = JSON.parse(store.get('arvorik_profil') || 'null'); } catch (x) {}
+    if (e instanceof ErreurApi && /Action inconnue/.test(e.message)) {           // API encore en v0.2 : on garde les écrans v0.2
+      try { const j = await transport('jour', {}); p = {utilisateur: j.utilisateur, droits: {}, reglages: {}, personnes: []}; } catch (x) { bandeau(x.message); }
+    } else bandeau(e instanceof ErreurReseau ? 'Pas de réseau : l\'appli marche avec ce qu\'elle connaît, tes saisies partiront plus tard.' : e.message, e instanceof ErreurReseau ? 'w' : 'b');
+    if (!p) { if (!U.prenom) { $('#sousTitre').textContent = 'Pas de réseau'; return; } } else appliquerProfil(p);
   }
-  if (!(J.utilisateur || {}).melangeuse) derniereAlim = 'refus';
-  const h = location.hash.slice(1);
-  show(VUES.includes(h) ? h : 'accueil');
+  $('#qui').textContent = U.prenom;
+  $('#bKevin').classList.toggle('hide', U.role !== 'kevin');
+  $('#barre').classList.remove('hide');
+  $('#sousTitre').textContent = ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role) + ' · v' + (CFG.version || '');
+  await majCompteur();
+  afficher(location.hash.slice(1) || 'accueil');
   viderFile();
+  setInterval(() => { if (!document.hidden && navigator.onLine) chargerMessages(true); }, 60000);
 }
-addEventListener('hashchange', () => { const h = location.hash.slice(1); if (VUES.includes(h) && h !== vue) show(h); });
-document.addEventListener('visibilitychange', async () => { if (!document.hidden && CLE) { try { J = await api('jour'); rendre(); } catch (e) {} } });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-demarrer();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && U.prenom) { chargerMessages(true); viderFile(); if (vueCourante === 'accueil') rendreAccueil(); } });
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
+  const avait = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!avait) return;
+    $('#bMaj').innerHTML = '<div class="err i"><span>Nouvelle version de l\'appli installée.</span><button type="button" id="bRecharger">Ouvrir</button></div>';
+    $('#bRecharger').addEventListener('click', () => location.reload());
+  });
 }
+
+/* pour les tests et les écrans intégrés */
+A.socle = {version: CFG.version, demo: DEMO, ctx: ctxPour, aller, api: (a, d) => api(a, d), bandeau, photo, lireChiffre, images, extraireNombre, reglage: (c, d) => reglage(c, d),
+  utilisateur: () => ({...U}), modules: () => ({...MODS}), visibles, enAttente: () => nAttente, viderFile, file: () => fileAttente.lister(), demoEtat: DEMO ? DEMO_ETAT : null};
+document.addEventListener('DOMContentLoaded', demarrer);
+})();

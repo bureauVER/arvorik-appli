@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test – module Stocks (démo)</title>
+<!-- Page de test : charge modules/stocks.js en mode démo (pas d'API), avec un socle simulé (ctx).
+     ?role=kevin pour voir l'appli de Kevin (alertes de commande, réglages). -->
+<style>
+/* sous-ensemble des classes communes du socle v0.3 */
+:root{--bg:#F4F6F3;--card:#fff;--ink:#17211B;--mut:#4A5650;--line:#D5DBD6;--soft:#EEF0EE;--act:#1E6B45;--actbg:#E3F1E8;--actink:#154D32;
+  --warn:#B45309;--warnbg:#FFF1DE;--warnink:#8A3B07;--bad:#B91C1C;--badbg:#FDE8E8;--ok:#1E6B45;--okbg:#E3F1E8;--info:#1D4E89;--infobg:#E6EEF9}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.app{max-width:560px;margin:0 auto;padding:12px 16px 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:12px}
+h2{font:800 24px/1.15 Inter,system-ui,sans-serif;margin:4px 0 10px}h3{font:700 17px/1.25 Inter,system-ui,sans-serif;margin:0 0 8px}
+.alert{border-radius:12px;padding:10px 12px;margin:8px 0;font-size:15px}
+.alert.w{background:var(--warnbg);color:var(--warnink)}.alert.b{background:var(--badbg);color:var(--bad)}.alert.o{background:var(--okbg);color:var(--ok)}.alert.i{background:var(--infobg);color:var(--info)}
+.btns{display:grid;gap:10px;margin-top:12px}
+.btn{min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;padding:8px 14px;cursor:pointer;font-size:16px}
+.btn.p{background:var(--act);border-color:var(--act);color:#fff}.btn.ok{background:var(--ok);border-color:var(--ok);color:#fff}.btn.bad{background:var(--bad);color:#fff}
+.btn:disabled{opacity:.5}
+.chip{min-height:52px;padding:8px 16px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;cursor:pointer;font-size:15px}
+.chip[aria-pressed=true]{background:var(--actbg);border-color:var(--act);color:var(--actink);font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+label{display:block;font-weight:600;margin-top:8px}
+.champ,select,input[type=date]{width:100%;box-sizing:border-box;min-height:52px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);color:var(--ink);font-size:16px}
+.mut{color:var(--mut)}.hide{display:none!important}
+.badge{font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:var(--soft)}.badge.w{background:var(--warnbg);color:var(--warnink)}.badge.o{background:var(--okbg);color:var(--ok)}.badge.i{background:var(--infobg);color:var(--info)}
+.tuile{display:flex;gap:14px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;min-height:80px}
+.tuile.a_faire{border:2px solid var(--warn)}.tuile.alerte{border:2px solid var(--bad)}
+.tuile .ic{width:48px;height:48px;border-radius:12px;background:var(--soft);display:flex;align-items:center;justify-content:center;flex:none}
+.tuile .tx{flex:1}.tuile .tx b{display:block;font-size:18px}.tuile .tx span{font-size:14px;color:var(--mut)}
+.tuile .pil{font-size:12px;font-weight:700;padding:6px 10px;border-radius:999px;background:var(--bad);color:#fff}
+.demo{background:var(--warnbg);color:var(--warnink);font-size:13px;padding:6px 12px;border-radius:10px;margin-bottom:10px}
+.pe{border:2px dashed var(--act);border-radius:14px;padding:12px}.pe b{display:block;margin-bottom:6px}
+#journal{font-size:13px;color:var(--mut);white-space:pre-wrap}
+</style>
+<link rel="stylesheet" href="../modules/stocks.css">
+</head>
+<body>
+<div class="app">
+  <div class="demo">Test du module Stocks – mode démo (mercredi 09/12/2026). Rien n'est enregistré. Rôle : <b id="role"></b> · <a href="?role=salarie">salarié</a> · <a href="?role=kevin">Kevin</a></div>
+  <div id="tuile"></div>
+  <section id="vue" style="margin-top:14px"></section>
+  <div class="card"><h3>Messages envoyés (simulés)</h3><div id="journal">—</div></div>
+</div>
+<script src="../modules/stocks.js"></script>
+<script>
+/* Socle simulé : uniquement ce que le contrat v0.3 promet aux modules. */
+(function () {
+  const role = new URLSearchParams(location.search).get('role') || 'salarie';
+  document.getElementById('role').textContent = role;
+  try { localStorage.removeItem('arvorik_stocks_etat'); } catch (e) {}
+  const M = ARVORIK.modules.stocks;
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const journal = t => { const j = document.getElementById('journal'); j.textContent = (j.textContent === '—' ? '' : j.textContent + '\n') + t; };
+  const LUS = {stocks_releve_silo8: 7750, stocks_releve_silo_atelier: 1550, stocks_bon: 8010};
+  const ctx = {
+    demo: true,
+    utilisateur: {prenom: role === 'kevin' ? 'Kevin' : 'Matteo', role, droits: []},
+    esc, fr: (n, d = 0) => Number(n).toLocaleString('fr-FR', {minimumFractionDigits: d, maximumFractionDigits: d}),
+    num: s => { const v = parseFloat(String(s ?? '').replace(/\s/g, '').replace('%', '').replace(',', '.')); return isNaN(v) ? null : v; },
+    api: (action, d) => new Promise((ok, ko) => setTimeout(() => {
+      const f = M.demo[action] || M.demo[action.split('.').pop()];
+      if (!f) return ko(new Error('Action démo inconnue : ' + action));
+      try { ok(JSON.parse(JSON.stringify(f(JSON.parse(JSON.stringify(d || {})))))); } catch (e) { ko(e); }
+    }, 120)),
+    bandeau: m => journal('bandeau : ' + m),
+    aller: (n, p) => journal('aller : ' + n),
+    reglage: (k, d) => d,
+    messages: {envoyer: m => journal('→ ' + m.a + ' : ' + m.texte)},
+    /* photo presque obligatoire (simulée) */
+    photoEtape: (el, o) => new Promise(res => {
+      el.innerHTML = `<div class="pe"><b>${esc(o.titre)}</b><div class="mut">${esc(o.aide || '')}</div>
+        <div class="btns"><button type="button" class="btn p pe-photo">Prendre la photo</button><button type="button" class="btn pe-sans">Continuer sans photo</button></div><div class="pe-r"></div></div>`;
+      el.querySelector('.pe-photo').onclick = () => { el.innerHTML = '<div class="alert o">Photo prise (démo).' + (o.lireChiffre && LUS[o.cle] ? ' Chiffre lu : ' + LUS[o.cle] : '') + '</div>';
+        res({photo: {base64: 'ZGVtbw==', type: 'image/jpeg', largeur: 1600, hauteur: 1200}, raison: null, choixExemple: null, chiffreLu: o.lireChiffre ? (LUS[o.cle] ?? null) : null}); };
+      el.querySelector('.pe-sans').onclick = () => {
+        el.querySelector('.pe-r').innerHTML = '<div class="chips" style="margin-top:8px">' + ['appareil en panne', 'urgence', 'autre'].map(r => `<button type="button" class="chip" data-r="${r}">${r}</button>`).join('') + '</div>';
+        el.querySelector('.pe-r').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; el.innerHTML = `<div class="alert w">Sans photo : ${esc(b.dataset.r)}</div>`; res({photo: null, raison: b.dataset.r, choixExemple: null, chiffreLu: null}); };
+      };
+    })
+  };
+  function tuile() {
+    const t = M.tuile(ctx);
+    document.getElementById('tuile').innerHTML = `<div class="tuile ${t.etat}"><div class="ic">${M.icone}</div><div class="tx"><b>${esc(t.titre)}</b><span>${esc(t.sous)}</span></div>${t.badge ? `<span class="pil">${esc(t.badge)}</span>` : ''}</div>`;
+  }
+  tuile(); setTimeout(tuile, 400);
+  M.rendre(document.getElementById('vue'), ctx);
+  window.__ctx = ctx;
+})();
+</script>
+</body>
+</html>

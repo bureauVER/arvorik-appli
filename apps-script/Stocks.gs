@@ -1,0 +1,609 @@
+/* =====================================================================
+   Module Stocks – API v0.3 (Ferme d'Arvorik). Quantités seulement : AUCUN prix, aucun montant.
+   Actions appelées par le socle (Api.gs) : stocks.etat, stocks.releve, stocks.couloir, stocks.bon, stocks.reglages
+     -> fonctions mod_stocks_<action>_(u, p).
+   Sources :
+   - Livraisons : le fichier le plus récent « Livraisons d'aliments (quantités) » du dossier 04 de Claude Arvorik
+     (lecture seule). L'identifiant du dossier n'est PAS dans le code : propriété du script STOCKS_DOSSIER_LIVRAISONS
+     (à défaut, recherche d'un dossier nommé « 04_Bons_de_livraison »). Les colonnes de prix éventuelles sont ignorées.
+   - Consommations : onglet Consommations_jour de la base (écrit par le module mélangeuse).
+   Onglets écrits dans la base : Stocks_releves, Stocks_releves_couloirs, Bons_livraison_photos, Stocks_calcules, Stocks_alertes.
+   Photos : Drive, dossier « Arvorik – Photos (privé) / Stocks », jamais sur GitHub. Seul l'identifiant est noté.
+   Tableau vivant : on ajoute des lignes, on n'efface jamais.
+   ===================================================================== */
+var STOCKS_ONGLET_RELEVES = "Stocks_releves";
+var STOCKS_ONGLET_COULOIRS = "Stocks_releves_couloirs";
+var STOCKS_ONGLET_BONS = "Bons_livraison_photos";
+var STOCKS_ONGLET_CALC = "Stocks_calcules";
+var STOCKS_ONGLET_ALERTES = "Stocks_alertes";
+var STOCKS_ONGLET_CONSO = "Consommations_jour";
+var STOCKS_DOSSIER_NOM = "04_Bons_de_livraison";
+var STOCKS_PHOTOS_RACINE = "Arvorik – Photos (privé)";
+var STOCKS_ENTETES_CALC = ["date", "code_ferme", "id_stock", "stock_calcule_kg", "releve_kg", "ecart_kg", "jours_restants", "commander_avant_le", "date_maj"];
+
+/* MOTEUR-DEBUT : calcul des stocks. Ce bloc est copié tel quel dans apps-script/Stocks.gs (tests/stocks_test.js vérifie). */
+var STOCKS_DEFAUTS = {
+  marge_jours: 3,          // marge sur le délai de commande (décision de Kevin)
+  preavis_jours: 2,        // alerte « à commander » quelques jours avant la date limite (proposé)
+  conso_jours: 7,          // moyenne de consommation sur les 7 derniers jours connus (proposé)
+  ecart_releve_pct: 10,    // relevé du mercredi : écart à vérifier au-delà de 10 % (proposé)
+  ecart_bon_pct: 2,        // bon de livraison : écart toléré avec la livraison connue (proposé)
+  ecart_couloir_pct: 20,   // silos couloirs : alerte au-delà de 20 % entre les deux calculs (décision de Kevin)
+  report_min_t_ms: 0,      // S4 : stock de report = ce qui restera à la prochaine récolte ; alerte s'il passe sous ce seuil (0 = il en manque)
+  analyse_t_ms: 60,        // analyse de fourrage toutes les 60 t de MS (cahier des charges)
+  /* S4 : prochaine récolte de chaque fourrage, « MM-JJ » (chaque année) ou « AAAA-MM-JJ ». Proposé, réglable par Kevin. */
+  recoltes: {'maïs': '09-25', 'herbe': '05-01'},
+  /* S2 : délai de livraison par fournisseur (jours), décision de Kevin du 06/12 ; un délai saisi sur un silo passe avant. */
+  delais_fournisseurs: {'Le Gouessant': 2, 'Vitalac': 4},
+  /* Données de la ferme : seulement des valeurs sourcées. Vide (null) = « à saisir par Kevin dans Réglages ».
+     Capacités : cahier des charges v2 (silo génisses 9 000 kg, silo minéral 3 000 kg) ; S1 : le « silo VL 9 500 kg » = silo 8 (Dual Soy).
+     Fournisseurs : référentiel v2 (factures), à confirmer par Kevin. Silos couloirs : Sheet « 2026-12-05 – Silos couloirs – v1 »
+     et « Historique MS ferme – v1 » (Claude Arvorik) ; S3 : silos n°2 et n°3 (Plémy) mesurés et saisis par Kevin (saisie_kevin). */
+  silos: [
+    {id: 'silo8', nom: 'Silo 8 (vis 1) – Dual Soy (silo VL)', codes: ['A027'], lieu: 'Bréhand', capacite_kg: 9500, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'melangeuse'},
+    {id: 'silo9v2', nom: 'Silo 9 (vis 2) – ZeoBooster', codes: ['A123'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: 'Vitalac', delai_livraison_j: null, conso: 'melangeuse'},
+    {id: 'silo_prepa', nom: 'Silo paille côté prépa – orge / maïs', codes: ['A016'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'melangeuse'},
+    {id: 'silo_atelier', nom: 'Silo contre atelier – minéral VTLC 1800 Frafat', codes: ['A083'], lieu: 'Bréhand', capacite_kg: 3000, mesure: 'kg', fournisseur: 'Vitalac', delai_livraison_j: null, conso: 'melangeuse'},
+    {id: 'silo_genisses', nom: 'Silo génisses – Cartalim génisse', codes: ['A115'], lieu: 'Bréhand', capacite_kg: 9000, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'melangeuse'},
+    {id: 'kaolin', nom: 'Kaolin', codes: ['A135'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: '', delai_livraison_j: null, conso: 'melangeuse'},
+    {id: 'robots', nom: 'Silos des robots – concentré VL', codes: ['A056', 'P02', 'P28', 'P39'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'robot'}
+  ],
+  /* ferme : silo pas encore ouvert (rien de distribué). compter_report : false tant que le silo n'est pas confirmé.
+     recolte_estimee_t_ms : capacité de conception du Sheet (dimensions × densité de conception), rien de pesé en 2026. */
+  couloirs: [
+    {id: 'silo4', nom: 'Silo n°4 – maïs 2026', codes: ['A130'], type: 'maïs', lieu: 'Bréhand', ferme: false, compter_report: true, ouverture: null,
+     longueur_m: 44, largeur_m: 9, hauteur_m: null, densite_kg_ms_m3: 230, ms_pct: 39.6, recolte_t_ms: null, recolte_estimee_t_ms: 292, analyse_date: '2026-11-20'},
+    {id: 'silo2', nom: 'Silo n°2 – herbe 2026', codes: ['A127'], type: 'herbe', lieu: 'Bréhand', ferme: false, compter_report: true, ouverture: null, saisie_kevin: true,
+     longueur_m: null, largeur_m: null, hauteur_m: null, densite_kg_ms_m3: null, ms_pct: 20, recolte_t_ms: null, recolte_estimee_t_ms: null, analyse_date: '2026-10-12'},
+    {id: 'plemy3', nom: 'Silo n°3 Plémy – maïs 2025', codes: ['A132'], type: 'maïs', lieu: 'Plémy', ferme: false, compter_report: true, ouverture: null, saisie_kevin: true,
+     longueur_m: null, largeur_m: null, hauteur_m: null, densite_kg_ms_m3: null, ms_pct: 35.8, recolte_t_ms: null, recolte_estimee_t_ms: null, analyse_date: '2026-11-04'},
+    {id: 'silo3', nom: 'Silo n°3 – maïs 2026 (fermé)', codes: [], type: 'maïs', lieu: 'Bréhand', ferme: true, compter_report: true, ouverture: null,
+     longueur_m: 43, largeur_m: 15, hauteur_m: null, densite_kg_ms_m3: 230, ms_pct: null, recolte_t_ms: null, recolte_estimee_t_ms: 522, analyse_date: null},
+    {id: 'silo1', nom: 'Silo n°1 – maïs 2026 (ensilage à confirmer)', codes: [], type: 'maïs', lieu: 'Bréhand', ferme: true, compter_report: false, ouverture: null,
+     longueur_m: 40, largeur_m: 8.25, hauteur_m: null, densite_kg_ms_m3: 230, ms_pct: null, recolte_t_ms: null, recolte_estimee_t_ms: 237, analyse_date: null}
+  ]
+};
+
+function stocksJour_(iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function stocksNbJours_(de, a) { return Math.round((Date.parse(a + 'T12:00:00Z') - Date.parse(de + 'T12:00:00Z')) / 864e5); }
+function stocksMercredi_(iso) { var j = new Date(iso + 'T12:00:00Z').getUTCDay(); return stocksJour_(iso, -((j - 3 + 7) % 7)); }
+function stocksR_(R, k) { var v = R ? R[k] : undefined; return (v === undefined || v === null || v === '' || isNaN(Number(v))) ? STOCKS_DEFAUTS[k] : Number(v); }
+function stocksArr_(x) { return Math.round(x * 10) / 10; }
+/* S4 : prochaine récolte après auj (« MM-JJ » chaque année, ou date ; une date passée revient l'année suivante). */
+function stocksProchaineRecolte_(v, auj) {
+  var s = String(v || '').trim(), m = s.match(/^(?:(\d{4})-)?(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  var an = Number(m[1] || auj.slice(0, 4)), d = an + '-' + m[2] + '-' + m[3];
+  while (d <= auj) { an++; d = an + '-' + m[2] + '-' + m[3]; }
+  return d;
+}
+/* Réglages enregistrés + valeurs par défaut : une case vide d'un silo connu reprend la valeur par défaut (ex. S1, fournisseur). */
+function stocksFusionner_(R) {
+  R = R || {};
+  var out = {}, k;
+  for (k in STOCKS_DEFAUTS) out[k] = STOCKS_DEFAUTS[k];
+  for (k in R) if (R[k] !== null && R[k] !== undefined && R[k] !== '') out[k] = R[k];
+  var fus = function (liste, defauts) {
+    return (liste && liste.length ? liste : defauts).map(function (x) {
+      var d = defauts.filter(function (y) { return y.id === x.id; })[0], o = {}, j;
+      if (d) for (j in d) o[j] = d[j];
+      for (j in x) if (!(d && (x[j] === null || x[j] === undefined || x[j] === '') && d[j] !== null && d[j] !== undefined && d[j] !== '')) o[j] = x[j];
+      return o;
+    });
+  };
+  out.silos = fus(R.silos, STOCKS_DEFAUTS.silos);
+  out.couloirs = fus(R.couloirs, STOCKS_DEFAUTS.couloirs);
+  var dl = {}; for (k in STOCKS_DEFAUTS.delais_fournisseurs) dl[k] = STOCKS_DEFAUTS.delais_fournisseurs[k];
+  for (k in (R.delais_fournisseurs || {})) if (R.delais_fournisseurs[k] !== null && R.delais_fournisseurs[k] !== '' && !isNaN(Number(R.delais_fournisseurs[k]))) dl[k] = Number(R.delais_fournisseurs[k]);
+  out.delais_fournisseurs = dl;
+  var rc = {}; for (k in STOCKS_DEFAUTS.recoltes) rc[k] = STOCKS_DEFAUTS.recoltes[k];
+  for (k in (R.recoltes || {})) if (R.recoltes[k]) rc[k] = R.recoltes[k];
+  out.recoltes = rc;
+  return out;
+}
+function stocksTri_(a, b) { var x = a.date + ' ' + (a.heure || ''), y = b.date + ' ' + (b.heure || ''); return x < y ? -1 : x > y ? 1 : 0; }
+
+/* Compare la quantité lue sur un bon aux livraisons connues (même aliment, à 3 jours près). */
+function stocksComparerBon_(bon, livraisons, codes, R) {
+  var tol = stocksR_(R, 'ecart_bon_pct'), meilleur = null;
+  (livraisons || []).forEach(function (l) {
+    if (codes.indexOf(l.code) < 0 || Math.abs(stocksNbJours_(l.date, bon.date)) > 3) return;
+    var d = Math.abs(l.kg - bon.kg);
+    if (!meilleur || d < meilleur.d) meilleur = {d: d, l: l};
+  });
+  if (!meilleur) return {statut: 'inconnue', texte: 'Livraison pas encore connue. On recompare quand le fichier du soir l\'aura.'};
+  var l = meilleur.l, pct = l.kg ? (bon.kg - l.kg) / l.kg * 100 : null;
+  return {statut: pct !== null && Math.abs(pct) <= tol ? 'conforme' : 'ecart', livraison: l, ecartKg: Math.round(bon.kg - l.kg), ecartPct: pct === null ? null : stocksArr_(pct)};
+}
+
+/* B : {livraisons:[{date,code,kg,bon,fournisseur}], consommations:[{date,code,kg}], releves:[{id,date,heure,kg,par,photo,raison}],
+        relevesCouloirs:[{id,date,heure,longueurRestante,hauteurFront,par,photo,raison}]}
+   R : réglages (STOCKS_DEFAUTS si vide). auj : 'AAAA-MM-JJ'. */
+function stocksCalculer_(B, R, auj) {
+  R = stocksFusionner_(R);
+  var liv = B.livraisons || [], cons = B.consommations || [], rel = (B.releves || []).slice().sort(stocksTri_), rc = (B.relevesCouloirs || []).slice().sort(stocksTri_);
+  var demain = stocksJour_(auj, 1), mercredi = stocksMercredi_(auj), nj = stocksR_(R, 'conso_jours');
+  var parJour = {}, jours = {};
+  cons.forEach(function (c) { if (!c.code || !(c.kg >= 0)) return; parJour[c.code + '|' + c.date] = (parJour[c.code + '|' + c.date] || 0) + c.kg; jours[c.date] = true; });
+  var joursConnus = Object.keys(jours).sort().filter(function (d) { return d < auj; }).slice(-nj);
+  function somme(liste, codes, de, a) { var s = 0; liste.forEach(function (x) { if (codes.indexOf(x.code) >= 0 && x.date >= de && x.date < a) s += Number(x.kg) || 0; }); return s; }
+  function consoMoy(codes) {
+    if (!joursConnus.length) return null;
+    var s = 0; joursConnus.forEach(function (d) { codes.forEach(function (c) { s += parJour[c + '|' + d] || 0; }); });
+    return s / joursConnus.length;
+  }
+  var alertes = [];
+  var silos = R.silos.map(function (s) {
+    var codes = s.codes && s.codes.length ? s.codes : [s.code];
+    var o = {id: s.id, nom: s.nom, codes: codes, lieu: s.lieu || '', capacite_kg: s.capacite_kg || null, capacite_a_confirmer: !!s.capacite_a_confirmer,
+             mesure: s.mesure || 'kg', poids_sac_kg: s.poids_sac_kg || null, conso: s.conso || 'melangeuse',
+             fournisseur: s.fournisseur || '', delai_livraison_j: s.delai_livraison_j === null || s.delai_livraison_j === undefined || s.delai_livraison_j === '' || isNaN(Number(s.delai_livraison_j)) ? null : Number(s.delai_livraison_j),
+             stockCalcule: null, consoJour: null, joursRestants: null, rupture: null, commanderAvant: null, niveau: 'inconnu', dernierReleve: null, releveSemaine: false};
+    o.delaiSource = o.delai_livraison_j !== null ? 'silo' : null;
+    if (o.delai_livraison_j === null && o.fournisseur && R.delais_fournisseurs[o.fournisseur] !== undefined) { o.delai_livraison_j = Number(R.delais_fournisseurs[o.fournisseur]); o.delaiSource = 'fournisseur'; }
+    var rs = rel.filter(function (r) { return r.id === s.id && r.date <= auj && r.kg !== null && r.kg !== '' && !isNaN(Number(r.kg)); });
+    var dernier = rs.length ? rs[rs.length - 1] : null;
+    var avant = dernier ? rs.filter(function (r) { return r.date < dernier.date; }).pop() : null;
+    o.livraisons7j = somme(liv, codes, stocksJour_(auj, -7), demain);
+    if (o.conso === 'melangeuse') o.consoJour = consoMoy(codes);
+    if (dernier) {
+      o.dernierReleve = {date: dernier.date, heure: dernier.heure || '', kg: Number(dernier.kg), par: dernier.par || '', photo: !!dernier.photo, raison: dernier.raison || ''};
+      o.releveSemaine = dernier.date >= mercredi;
+      if (avant && o.conso === 'melangeuse') {
+        var calc = Number(avant.kg) + somme(liv, codes, avant.date, dernier.date) - somme(cons, codes, avant.date, dernier.date);
+        o.dernierReleve.calculeKg = Math.round(calc);
+        o.dernierReleve.ecartKg = Math.round(Number(dernier.kg) - calc);
+        o.dernierReleve.ecartPct = calc > 0 ? stocksArr_((Number(dernier.kg) - calc) / calc * 100) : null;
+        if (o.dernierReleve.ecartPct !== null && Math.abs(o.dernierReleve.ecartPct) > stocksR_(R, 'ecart_releve_pct'))
+          alertes.push({id: 'releve-' + s.id + '-' + dernier.date, niveau: 'info', type: 'releve', objet: s.id,
+            texte: s.nom + ' : relevé du ' + dernier.date.slice(8, 10) + '/' + dernier.date.slice(5, 7) + ' à ' + Math.round(dernier.kg) + ' kg, calculé ' + Math.round(calc) + ' kg (écart ' + o.dernierReleve.ecartPct + ' %). À vérifier.'});
+      }
+      if (o.conso === 'melangeuse') o.stockCalcule = Math.round(Number(dernier.kg) + somme(liv, codes, dernier.date, demain) - somme(cons, codes, dernier.date, demain));
+    }
+    if (o.stockCalcule !== null && o.consoJour !== null) {
+      if (o.consoJour > 0) {
+        o.joursRestants = stocksArr_(Math.max(0, o.stockCalcule) / o.consoJour);
+        o.rupture = stocksJour_(auj, Math.floor(o.joursRestants));
+        o.delaiInconnu = o.delai_livraison_j === null;
+        o.commanderAvant = o.delaiInconnu ? null : stocksJour_(o.rupture, -(o.delai_livraison_j + stocksR_(R, 'marge_jours')));
+        var limite = o.delaiInconnu ? stocksJour_(o.rupture, -stocksR_(R, 'marge_jours')) : o.commanderAvant;   // délai inconnu : on prévient quand même, marge seule
+        o.niveau = limite <= auj ? 'urgent' : limite <= stocksJour_(auj, stocksR_(R, 'preavis_jours')) ? 'a_commander' : 'ok';
+      } else o.niveau = 'ok';
+      if ((o.niveau === 'urgent' || o.niveau === 'a_commander') && o.delaiInconnu)
+        alertes.push({id: 'cmd-' + s.id + '-' + o.rupture, niveau: o.niveau === 'urgent' ? 'urgent' : 'attention', type: 'commande', objet: s.id,
+          texte: s.nom + ' : environ ' + Math.floor(o.joursRestants) + ' j de stock (' + Math.max(0, o.stockCalcule) + ' kg), vide vers le ' + o.rupture.slice(8, 10) + '/' + o.rupture.slice(5, 7) + '. Délai de livraison inconnu : à saisir dans Réglages.'});
+      else if (o.niveau === 'urgent' || o.niveau === 'a_commander')
+        alertes.push({id: 'cmd-' + s.id + '-' + o.commanderAvant, niveau: o.niveau === 'urgent' ? 'urgent' : 'attention', type: 'commande', objet: s.id,
+          texte: s.nom + ' : environ ' + Math.floor(o.joursRestants) + ' j de stock (' + Math.max(0, o.stockCalcule) + ' kg). ' + (o.commanderAvant < auj ? 'Date limite dépassée (' : 'Commander avant le ') + o.commanderAvant.slice(8, 10) + '/' + o.commanderAvant.slice(5, 7) + (o.commanderAvant < auj ? ') : commander tout de suite.' : '.')});
+      if (o.stockCalcule < 0)
+        alertes.push({id: 'neg-' + s.id + '-' + auj, niveau: 'info', type: 'releve', objet: s.id, texte: s.nom + ' : le stock calculé est négatif. Une livraison manque ou le relevé est à refaire.'});
+    }
+    if (o.capacite_kg && o.stockCalcule !== null) {
+      o.pctPlein = Math.round(Math.max(0, o.stockCalcule) / o.capacite_kg * 100);
+      if (o.stockCalcule > o.capacite_kg * 1.05)
+        alertes.push({id: 'cap-' + s.id + '-' + auj, niveau: 'info', type: 'releve', objet: s.id, texte: s.nom + ' : le stock calculé dépasse la capacité du silo. Livraison rangée dans un autre silo ?'});
+    }
+    return o;
+  });
+
+  var couloirs = R.couloirs.map(function (c) {
+    var codes = c.codes && c.codes.length ? c.codes : [c.code], ms = Number(c.ms_pct) / 100, dens = Number(c.densite_kg_ms_m3) || 0;
+    var distTms = function (de, a) { return ms ? somme(cons, codes, de, a) * ms / 1000 : null; };
+    var recolte = c.recolte_t_ms ? Number(c.recolte_t_ms) : c.recolte_estimee_t_ms ? Number(c.recolte_estimee_t_ms)
+      : (c.longueur_m && c.largeur_m && c.hauteur_m && dens ? c.longueur_m * c.largeur_m * c.hauteur_m * dens / 1000 : null);
+    var o = {id: c.id, nom: c.nom, codes: codes, type: c.type || '', lieu: c.lieu || '', ouverture: c.ouverture || null, ms_pct: c.ms_pct || null,
+             largeur_m: c.largeur_m || null, hauteur_m: c.hauteur_m || null, densite: dens || null, ferme: !!c.ferme, compterReport: c.compter_report !== false,
+             recolteTms: recolte === null ? null : stocksArr_(recolte), recoltePesee: !!c.recolte_t_ms, manque: [], saisieKevin: !!c.saisie_kevin,
+             distribueTms: null, calc1: null, calc2: null, ecartPct: null, releve: null, consoJourTms: null, joursRestants: null, mois: null, releveSemaine: false};
+    if (c.ferme) o.distribueTms = 0;
+    else if (c.ouverture && ms) o.distribueTms = stocksArr_(distTms(c.ouverture, demain));
+    if (recolte === null) o.manque.push('dimensions ou tonnage');
+    if (!c.ferme && !c.ouverture) o.manque.push('date d\'ouverture');
+    if (!ms && !c.ferme) o.manque.push('MS');
+    if (!c.largeur_m || !dens) o.manque.push('largeur et densité (pour le relevé)');
+    if (recolte !== null && o.distribueTms !== null) o.calc2 = stocksArr_(recolte - o.distribueTms);
+    var r = rc.filter(function (x) { return x.id === c.id && x.date <= auj && Number(x.longueurRestante) >= 0; }).pop();
+    if (r && c.largeur_m && dens && (Number(r.hauteurFront) || Number(c.hauteur_m))) {
+      var h = Number(r.hauteurFront) || Number(c.hauteur_m) || 0, tR = Number(r.longueurRestante) * Number(c.largeur_m) * h * dens / 1000;
+      o.releve = {date: r.date, heure: r.heure || '', longueurRestante: Number(r.longueurRestante), hauteurFront: h, par: r.par || '', photo: !!r.photo, raison: r.raison || '', tMs: stocksArr_(tR)};
+      o.releveSemaine = r.date >= mercredi;
+      o.calc1 = stocksArr_(tR - (distTms(r.date, demain) || 0));
+      if (recolte !== null && c.ouverture && ms) {
+        var c2r = recolte - distTms(c.ouverture, r.date);
+        o.calc2AuReleve = stocksArr_(c2r);
+        if (c2r > 0) o.ecartPct = stocksArr_(Math.abs(tR - c2r) / c2r * 100);
+        if (o.ecartPct !== null && o.ecartPct > stocksR_(R, 'ecart_couloir_pct'))
+          alertes.push({id: 'couloir-' + c.id + '-' + r.date, niveau: 'attention', type: 'couloir', objet: c.id,
+            texte: c.nom + ' : les deux calculs diffèrent de ' + Math.round(o.ecartPct) + ' % (mesuré ' + Math.round(tR) + ' t MS, récolté – distribué ' + Math.round(c2r) + ' t MS). Densité ou relevé à vérifier.'});
+      }
+    }
+    var cj = consoMoy(codes);
+    if (cj !== null && ms) o.consoJourTms = Math.round(cj * ms / 10) / 100;
+    var reste = o.calc1 !== null ? o.calc1 : o.calc2;
+    o.restantTms = reste;
+    if (reste !== null && o.consoJourTms) { o.joursRestants = Math.round(Math.max(0, reste) / o.consoJourTms); o.mois = stocksArr_(o.joursRestants / 30.4); }
+    if (c.analyse_date && ms) {
+      o.depuisAnalyseTms = stocksArr_(distTms(c.analyse_date, demain));
+      if (o.depuisAnalyseTms >= stocksR_(R, 'analyse_t_ms'))
+        alertes.push({id: 'analyse-' + c.id + '-' + c.analyse_date, niveau: 'info', type: 'analyse', objet: c.id,
+          texte: c.nom + ' : ' + Math.round(o.depuisAnalyseTms) + ' t MS distribuées depuis l\'analyse du ' + c.analyse_date.slice(8, 10) + '/' + c.analyse_date.slice(5, 7) + '. Analyse à refaire.'});
+    }
+    return o;
+  });
+
+  var report = [], types = {};
+  couloirs.forEach(function (c) {
+    if (!c.type || !c.compterReport) return;
+    var t = types[c.type] || (types[c.type] = {type: c.type, restantTms: 0, consoJourTms: 0, complet: true, comptes: 0});
+    if (c.restantTms === null) { if (c.consoJourTms) t.complet = false; return; }
+    t.restantTms += Math.max(0, c.restantTms); t.consoJourTms += c.consoJourTms || 0; t.comptes++;
+  });
+  /* S4 : stock de report = ce qui restera à la prochaine récolte de ce fourrage (pas un nombre de mois). */
+  Object.keys(types).forEach(function (k) {
+    var t = types[k];
+    t.restantTms = t.comptes ? stocksArr_(t.restantTms) : null; delete t.comptes; t.consoJourTms = Math.round(t.consoJourTms * 100) / 100;
+    t.prochaineRecolte = stocksProchaineRecolte_(R.recoltes[k], auj);
+    t.joursAvantRecolte = t.prochaineRecolte ? stocksNbJours_(auj, t.prochaineRecolte) : null;
+    t.besoinTms = t.joursAvantRecolte !== null && t.consoJourTms > 0 ? stocksArr_(t.consoJourTms * t.joursAvantRecolte) : null;
+    t.reportTms = t.restantTms !== null && t.besoinTms !== null ? stocksArr_(t.restantTms - t.besoinTms) : null;
+    t.videLe = t.reportTms !== null && t.reportTms < 0 ? stocksJour_(auj, Math.floor(t.restantTms / t.consoJourTms)) : null;
+    t.alerte = t.reportTms !== null && t.reportTms < stocksR_(R, 'report_min_t_ms');
+    var nom = (/^[aeiouyhéè]/i.test(k) ? 'd\'' : 'de ') + k, rec = t.prochaineRecolte ? t.prochaineRecolte.slice(8, 10) + '/' + t.prochaineRecolte.slice(5, 7) + '/' + t.prochaineRecolte.slice(0, 4) : '';
+    if (t.alerte) alertes.push({id: 'report-' + k + '-' + auj.slice(0, 7), niveau: t.reportTms < 0 ? 'urgent' : 'attention', type: 'report', objet: k,
+      texte: 'Stock ' + nom + ' : ' + (t.reportTms < 0 ? 'il manquera environ ' + Math.round(-t.reportTms) + ' t MS avant la récolte du ' + rec + ' (vide vers le ' + t.videLe.slice(8, 10) + '/' + t.videLe.slice(5, 7) + ')'
+        : 'il restera seulement ' + Math.round(t.reportTms) + ' t MS à la récolte du ' + rec + ' (seuil ' + stocksR_(R, 'report_min_t_ms') + ' t MS)') + ' au rythme actuel.' + (t.complet ? '' : ' Un silo n\'est pas compté (dimensions manquantes).')});
+    report.push(t);
+  });
+
+  return {aujourdhui: auj, mercredi: mercredi, joursConso: joursConnus.length, silos: silos, couloirs: couloirs, report: report, alertes: alertes,
+          releveAFaire: silos.filter(function (s) { return !s.releveSemaine; }).length + couloirs.filter(function (c) { return c.largeur_m && c.densite && !c.ferme && !c.releveSemaine; }).length};
+}
+/* MOTEUR-FIN */
+
+/* ---------- actions ---------- */
+function mod_stocks_etat_(u, p) { return stocksEtat_(u, {}); }
+
+function mod_stocks_releve_(u, p) {
+  var R = stocksReglages_(), s = (R.silos || []).filter(function (x) { return x.id === p.id; })[0];
+  if (!s) throw new Error("Stock inconnu : " + p.id);
+  var kg = stocksNombre_(p.kg, 0, 200000, "Quantité relevée (kg)");
+  if (s.capacite_kg && kg > s.capacite_kg * 1.2) throw new Error(s.nom + " : " + kg + " kg, plus que la capacité. Vérifie l'unité.");
+  var photoId = stocksPhoto_(p.photo, "Relevés", s.id), tz = stocksTz_();
+  if (!photoId && !p.raison) throw new Error("Prends la photo, ou choisis pourquoi tu n'en prends pas.");
+  stocksAvecVerrou_(function () {
+    stocksOnglet_(STOCKS_ONGLET_RELEVES, ["Horodatage", "Date", "Prénom", "id_stock", "code_ferme", "valeur", "unite", "kg", "photo_id", "raison_sans_photo", "choix_exemple", "chiffre_lu"])
+      .appendRow([new Date(), stocksAuj_(tz), u.prenom, s.id, (s.codes || [])[0] || "", stocksTexte_(p.valeur, 20), stocksTexte_(p.unite, 10), kg, photoId,
+                  stocksTexte_(p.raison, 200), stocksTexte_(stocksExemple_(p.choixExemple), 100), p.chiffreLu === null || p.chiffreLu === undefined ? "" : stocksTexte_(p.chiffreLu, 20)]);
+  });
+  stocksJournal_(u, "stocks : relevé", s.nom + " : " + kg + " kg" + (photoId ? "" : " (sans photo : " + p.raison + ")"));
+  return stocksEtat_(u, {ecrireIds: [s.id]});
+}
+
+function mod_stocks_couloir_(u, p) {
+  var R = stocksReglages_(), c = (R.couloirs || []).filter(function (x) { return x.id === p.id; })[0];
+  if (!c) throw new Error("Silo couloir inconnu : " + p.id);
+  var l = stocksNombre_(p.longueurRestante, 0, 200, "Longueur restante (m)");
+  var h = (p.hauteurFront === null || p.hauteurFront === undefined || p.hauteurFront === "") ? "" : stocksNombre_(p.hauteurFront, 0.1, 8, "Hauteur du front (m)");
+  if (h === "" && !c.hauteur_m) throw new Error("Mesure la hauteur du front (m).");
+  if (!c.largeur_m || !c.densite_kg_ms_m3) throw new Error(c.nom + " : largeur et densité à saisir par Kevin dans Réglages.");
+  var photoId = stocksPhoto_(p.photo, "Fronts des silos", c.id), tz = stocksTz_();
+  if (!photoId && !p.raison) throw new Error("Prends la photo, ou choisis pourquoi tu n'en prends pas.");
+  stocksAvecVerrou_(function () {
+    stocksOnglet_(STOCKS_ONGLET_COULOIRS, ["Horodatage", "Date", "Prénom", "id_silo", "code_ferme", "longueur_restante_m", "hauteur_front_m", "photo_id", "raison_sans_photo", "choix_exemple"])
+      .appendRow([new Date(), stocksAuj_(tz), u.prenom, c.id, (c.codes || [])[0] || "", l, h, photoId, stocksTexte_(p.raison, 200), stocksTexte_(stocksExemple_(p.choixExemple), 100)]);
+  });
+  stocksJournal_(u, "stocks : front de silo", c.nom + " : " + l + " m restants" + (h !== "" ? ", front " + h + " m" : ""));
+  return stocksEtat_(u, {ecrireIds: [c.id]});
+}
+
+function mod_stocks_bon_(u, p) {
+  var R = stocksReglages_(), tz = stocksTz_();
+  var s = p.id === "autre" ? {id: "autre", nom: stocksTexte_(p.autre, 80) || "Autre aliment", codes: []} : (R.silos || []).filter(function (x) { return x.id === p.id; })[0];
+  if (!s) throw new Error("Aliment inconnu : " + p.id);
+  var kg = stocksNombre_(p.kg, 1, 40000, "Quantité du bon (kg)");
+  var date = String(p.date || "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Date du bon invalide.");
+  var photoId = stocksPhoto_(p.photo, "Bons de livraison", date + " " + s.id);
+  if (!photoId && !p.raison) throw new Error("Prends le bon en photo, ou choisis pourquoi tu n'en prends pas.");
+  var L = stocksLivraisons_();
+  var bon = {date: date, id: s.id, code: (s.codes || [])[0] || "", kg: kg, nBon: stocksTexte_(p.nBon, 40), par: u.prenom};
+  var cp = s.id === "autre" ? {statut: "inconnue", texte: "Aliment hors liste : Kevin regardera."} : stocksComparerBon_(bon, L.lignes, s.codes || [], R);
+  stocksAvecVerrou_(function () {
+    stocksOnglet_(STOCKS_ONGLET_BONS, ["Horodatage", "date_bon", "Prénom", "id_stock", "code_ferme", "aliment_autre", "quantite_lue", "unite", "kg", "n_bon", "chiffre_lu", "photo_id", "raison_sans_photo", "statut_a_l_envoi", "livraison_connue_kg", "ecart_pct"])
+      .appendRow([new Date(), date, u.prenom, s.id, bon.code, s.id === "autre" ? s.nom : "", stocksTexte_(p.valeur, 20), stocksTexte_(p.unite, 10), kg, bon.nBon,
+                  p.chiffreLu === null || p.chiffreLu === undefined ? "" : stocksTexte_(p.chiffreLu, 20), photoId, stocksTexte_(p.raison, 200), cp.statut,
+                  cp.livraison ? cp.livraison.kg : "", cp.ecartPct === null || cp.ecartPct === undefined ? "" : cp.ecartPct]);
+  });
+  stocksJournal_(u, "stocks : bon de livraison", s.nom + " : " + kg + " kg (" + cp.statut + ")");
+  var E = stocksEtat_(u, {livraisons: L});
+  E.bon = {nom: s.nom, date: date, id: s.id, kg: kg, nBon: bon.nBon, comparaison: cp};
+  return E;
+}
+
+function mod_stocks_reglages_(u, p) {
+  if (!stocksEstKevin_(u)) throw new Error("Seul Kevin change les réglages des stocks.");
+  var N = p.reglages || {}, D = STOCKS_DEFAUTS, out = {};
+  ["marge_jours", "preavis_jours", "conso_jours", "ecart_releve_pct", "ecart_bon_pct", "ecart_couloir_pct", "analyse_t_ms"].forEach(function (k) {
+    out[k] = stocksNombre_(N[k] === undefined ? D[k] : N[k], 0, 1000, k);
+  });
+  out.report_min_t_ms = stocksNombre_(N.report_min_t_ms === undefined ? D.report_min_t_ms : N.report_min_t_ms, -5000, 5000, "report_min_t_ms");
+  out.delais_fournisseurs = {};   // S2 : délais par fournisseur (jours)
+  var dl = N.delais_fournisseurs || D.delais_fournisseurs;
+  Object.keys(dl).slice(0, 20).forEach(function (f) { var n = stocksNombreOuVide_(dl[f], 0, 60); if (f && n !== null) out.delais_fournisseurs[stocksTexte_(f, 40)] = n; });
+  out.recoltes = {};   // S4 : prochaine récolte par fourrage (« MM-JJ » ou « AAAA-MM-JJ »)
+  var rc = N.recoltes || D.recoltes;
+  Object.keys(rc).slice(0, 10).forEach(function (f) { var v = String(rc[f] || "").trim(); if (/^(\d{4}-)?\d{2}-\d{2}$/.test(v)) out.recoltes[stocksTexte_(f, 20)] = v; });
+  out.conso_jours = Math.max(1, Math.round(out.conso_jours));
+  out.silos = (N.silos || D.silos).map(function (s) {
+    return {id: stocksTexte_(s.id, 30), nom: stocksTexte_(s.nom, 80), codes: (s.codes || []).map(function (c) { return stocksTexte_(c, 8).toUpperCase(); }).filter(String),
+            lieu: stocksTexte_(s.lieu, 30), capacite_kg: stocksNombreOuVide_(s.capacite_kg, 0, 100000),
+            mesure: ["kg", "sacs", "pct"].indexOf(s.mesure) >= 0 ? s.mesure : "kg", poids_sac_kg: stocksNombreOuVide_(s.poids_sac_kg, 0, 1000), fournisseur: stocksTexte_(s.fournisseur, 40),
+            delai_livraison_j: stocksNombreOuVide_(s.delai_livraison_j, 0, 60), conso: s.conso === "robot" || s.conso === "aucune" ? s.conso : "melangeuse"};
+  });
+  out.couloirs = (N.couloirs || D.couloirs).map(function (c) {
+    var dateOk = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) ? String(v) : null; };
+    return {id: stocksTexte_(c.id, 30), nom: stocksTexte_(c.nom, 80), codes: (c.codes || []).map(function (x) { return stocksTexte_(x, 8).toUpperCase(); }).filter(String),
+            type: stocksTexte_(c.type, 20), lieu: stocksTexte_(c.lieu, 30), ferme: !!c.ferme, compter_report: c.compter_report !== false, ouverture: dateOk(c.ouverture), saisie_kevin: !!c.saisie_kevin,
+            longueur_m: stocksNombreOuVide_(c.longueur_m, 0, 300), largeur_m: stocksNombreOuVide_(c.largeur_m, 0, 60), hauteur_m: stocksNombreOuVide_(c.hauteur_m, 0, 10),
+            densite_kg_ms_m3: stocksNombreOuVide_(c.densite_kg_ms_m3, 0, 600), ms_pct: stocksNombreOuVide_(c.ms_pct, 0, 100),
+            recolte_t_ms: stocksNombreOuVide_(c.recolte_t_ms, 0, 20000), recolte_estimee_t_ms: stocksNombreOuVide_(c.recolte_estimee_t_ms, 0, 20000), analyse_date: dateOk(c.analyse_date)};
+  });
+  stocksEcrireReglages_(out);
+  stocksJournal_(u, "stocks : réglages", "réglages des stocks modifiés");
+  return stocksEtat_(u, {});
+}
+
+/* À déclencher chaque soir (déclencheur horaire installé par Kevin, après le dépôt du fichier de Claude Arvorik) :
+   écrit Stocks_calcules pour le jour et note les nouvelles alertes (le message à Kevin part via le socle s'il le permet). */
+function stocksQuotidien() {
+  var E = stocksEtat_({prenom: "automatique", role: "systeme"}, {ecrireTout: true});
+  if (typeof envoyerMessageApi_ === "function")
+    (E.alertes || []).filter(function (a) { return a.nouvelle && a.niveau !== "info"; }).forEach(function (a) {
+      envoyerMessageApi_({prenom: "Appli"}, {a: "kevin", texte: "Stocks : " + a.texte, lien: "stocks"});
+    });
+  return E.alertes.length + " alerte(s)";
+}
+
+/* ---------- calcul de l'état ---------- */
+function stocksEtat_(u, opt) {
+  opt = opt || {};
+  var tz = stocksTz_(), auj = stocksAuj_(tz), R = stocksReglages_();
+  var L = opt.livraisons || stocksLivraisons_();
+  var B = {livraisons: L.lignes, consommations: stocksConsommations_(tz), releves: stocksLireReleves_(tz), relevesCouloirs: stocksLireCouloirs_(tz)};
+  var E = stocksCalculer_(B, R, auj);
+  E.maj = Utilities.formatDate(new Date(), tz, "dd/MM/yyyy HH:mm");
+  E.livraisonsFichier = L.fichier;
+  if (L.erreur) E.alertes.push({id: "fichier-" + auj, niveau: "info", type: "livraison", texte: L.erreur});
+  var noms = {};
+  (R.silos || []).forEach(function (s) { (s.codes || []).forEach(function (c) { noms[c] = s.nom; }); });
+  var de7 = stocksJour_(auj, -7);
+  E.livraisonsRecentes = L.lignes.filter(function (l) { return l.date >= de7 && l.date <= auj && noms[l.code]; })
+    .sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 15)
+    .map(function (l) { return {date: l.date, code: l.code, nom: noms[l.code], kg: l.kg, bon: l.bon, fournisseur: l.fournisseur}; });
+  E.bons = stocksLireBons_(tz, R, L.lignes);
+  E.reglages = stocksFusionner_(R);
+  stocksMarquerAlertes_(E.alertes);
+  if (opt.ecrireTout || opt.ecrireIds || stocksPremierCalculDuJour_(auj)) stocksEcrireCalcules_(E, auj, opt.ecrireTout || !opt.ecrireIds ? null : opt.ecrireIds, B.releves, B.relevesCouloirs, R);
+  return E;
+}
+
+/* ---------- lecture des livraisons (fichier de Claude Arvorik, lecture seule) ---------- */
+function stocksLivraisons_() {
+  var c = CacheService.getScriptCache(), k = "stocks_livraisons_v1", s = c.get(k);
+  if (s) { try { return JSON.parse(s); } catch (x) {} }
+  var out = {fichier: null, lignes: [], erreur: ""};
+  try {
+    var dossier = null, id = PropertiesService.getScriptProperties().getProperty("STOCKS_DOSSIER_LIVRAISONS");
+    if (id) dossier = DriveApp.getFolderById(id);
+    else { var it = DriveApp.getFoldersByName(STOCKS_DOSSIER_NOM); if (it.hasNext()) dossier = it.next(); }
+    if (!dossier) throw new Error("dossier des livraisons introuvable (propriété STOCKS_DOSSIER_LIVRAISONS à remplir)");
+    var f = null, files = dossier.getFiles();
+    while (files.hasNext()) {
+      var x = files.next(), n = stocksCle_(x.getName());
+      if (n.indexOf("livraisons_d_aliments") < 0) continue;
+      if (!f || x.getLastUpdated() > f.getLastUpdated()) f = x;
+    }
+    if (!f) throw new Error("aucun fichier « Livraisons d'aliments (quantités) » dans le dossier 04");
+    out.fichier = {nom: f.getName(), maj: Utilities.formatDate(f.getLastUpdated(), stocksTz_(), "dd/MM/yyyy HH:mm")};
+    var t, mime = f.getMimeType();
+    if (mime === MimeType.GOOGLE_SHEETS) t = SpreadsheetApp.openById(f.getId()).getSheets()[0].getDataRange().getValues();
+    else if (/csv|text\/plain/.test(mime)) t = Utilities.parseCsv(f.getBlob().getDataAsString("UTF-8"));
+    else throw new Error("format du fichier des livraisons non lu (" + mime + ") : demander un Google Sheet ou un CSV");
+    out.lignes = stocksLignesLivraisons_(t, stocksTz_());
+  } catch (e) { out.erreur = "Livraisons : " + e.message + ". Stocks calculés sans les dernières livraisons."; }
+  try { c.put(k, JSON.stringify(out), 1800); } catch (x) {}
+  return out;
+}
+/* Lit les colonnes par leur nom. Toute colonne de prix ou de montant est ignorée (jamais lue). */
+function stocksLignesLivraisons_(t, tz) {
+  if (!t || t.length < 2) return [];
+  var h = t[0].map(stocksCle_), interdit = /(^|_)(prix|montant|eur|euros|ht|ttc|tva|cout|couts|total_eur|remise)(_|$)/;
+  var col = function (noms) { for (var i = 0; i < noms.length; i++) { var j = h.indexOf(noms[i]); if (j >= 0 && !interdit.test(h[j])) return j; } return -1; };
+  var cDate = col(["date", "date_livraison", "date_de_livraison"]), cCode = col(["code_ferme", "code"]);
+  var cKg = col(["quantite_kg", "kg", "quantite_livree_kg", "poids_kg"]), cT = col(["quantite_t", "tonnes", "quantite_livree_t"]);
+  var cQ = col(["quantite_livree", "quantite", "qte"]), cU = col(["unite", "unite_quantite"]);
+  var cBon = col(["n_bon", "no_bon", "numero_bon", "bon", "n_bon_de_livraison"]), cF = col(["fournisseur"]), cP = col(["produit", "aliment", "produit_facture"]);
+  var texteLigne = function (r) { return r.filter(function (v, i) { return !interdit.test(h[i] || ""); }).join(" ").toLowerCase(); };
+  var out = [];
+  for (var r = 1; r < t.length; r++) {
+    var L = t[r], code = cCode >= 0 ? String(L[cCode] || "").trim().toUpperCase() : "";
+    if (!code || /belgique/.test(texteLigne(L))) continue;     // livraisons pour la ferme de Belgique : pas nos silos
+    var kg = null;
+    if (cKg >= 0 && L[cKg] !== "") kg = stocksNum_(L[cKg]);
+    else if (cT >= 0 && L[cT] !== "") kg = stocksNum_(L[cT]) * 1000;
+    else if (cQ >= 0) {
+      var q = stocksNum_(L[cQ]), u = cU >= 0 ? String(L[cU] || "").toLowerCase().trim() : "kg";
+      if (q !== null) kg = /^(t|tonnes?)$/.test(u) ? q * 1000 : /^kg$/.test(u) ? q : null;   // big bags, sacs… : pas convertis
+    }
+    var date = cDate >= 0 ? stocksIso_(L[cDate], tz) : "";
+    if (kg === null || isNaN(kg) || !date) continue;
+    out.push({date: date, code: code, kg: Math.round(kg), bon: cBon >= 0 ? String(L[cBon] || "") : "", fournisseur: cF >= 0 ? String(L[cF] || "") : "", produit: cP >= 0 ? String(L[cP] || "") : ""});
+  }
+  return out;
+}
+
+/* ---------- lecture des onglets de la base ---------- */
+function stocksTable_(nom) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(nom);
+  if (!sh || sh.getLastRow() < 2) return {h: [], v: []};
+  var v = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
+  return {h: v[0].map(stocksCle_), v: v.slice(1)};
+}
+function stocksConsommations_(tz) {
+  var T = stocksTable_(STOCKS_ONGLET_CONSO), h = T.h;
+  var j = function (n) { for (var i = 0; i < n.length; i++) if (h.indexOf(n[i]) >= 0) return h.indexOf(n[i]); return -1; };
+  var cD = j(["date"]), cC = j(["code_ferme", "code"]), cK = j(["kg_brut", "kg_brut_distribue", "kg_distribue", "kg", "quantite_kg", "kg_brut_charge"]);
+  if (cD < 0 || cC < 0 || cK < 0) return [];
+  var out = [];
+  T.v.forEach(function (r) {
+    var d = stocksIso_(r[cD], tz), k = stocksNum_(r[cK]), c = String(r[cC] || "").trim().toUpperCase();
+    if (d && c && k !== null && k >= 0) out.push({date: d, code: c, kg: k});
+  });
+  return out;
+}
+function stocksLireReleves_(tz) {
+  var T = stocksTable_(STOCKS_ONGLET_RELEVES), h = T.h, i = function (n) { return h.indexOf(n); };
+  return T.v.map(function (r) {
+    return {id: String(r[i("id_stock")]), date: stocksIso_(r[i("date")], tz), heure: r[i("horodatage")] instanceof Date ? Utilities.formatDate(r[i("horodatage")], tz, "HH:mm:ss") : "",
+            kg: stocksNum_(r[i("kg")]), par: String(r[i("prenom")] || ""), photo: !!r[i("photo_id")], raison: String(r[i("raison_sans_photo")] || "")};
+  }).filter(function (r) { return r.date && r.kg !== null; });
+}
+function stocksLireCouloirs_(tz) {
+  var T = stocksTable_(STOCKS_ONGLET_COULOIRS), h = T.h, i = function (n) { return h.indexOf(n); };
+  return T.v.map(function (r) {
+    return {id: String(r[i("id_silo")]), date: stocksIso_(r[i("date")], tz), heure: r[i("horodatage")] instanceof Date ? Utilities.formatDate(r[i("horodatage")], tz, "HH:mm:ss") : "",
+            longueurRestante: stocksNum_(r[i("longueur_restante_m")]), hauteurFront: stocksNum_(r[i("hauteur_front_m")]), par: String(r[i("prenom")] || ""),
+            photo: !!r[i("photo_id")], raison: String(r[i("raison_sans_photo")] || "")};
+  }).filter(function (r) { return r.date && r.longueurRestante !== null; });
+}
+function stocksLireBons_(tz, R, livraisons) {
+  var T = stocksTable_(STOCKS_ONGLET_BONS), h = T.h, i = function (n) { return h.indexOf(n); };
+  return T.v.slice(-20).reverse().map(function (r) {
+    var id = String(r[i("id_stock")]), s = (R.silos || []).filter(function (x) { return x.id === id; })[0];
+    var b = {date: stocksIso_(r[i("date_bon")], tz), id: id, code: String(r[i("code_ferme")] || ""), kg: stocksNum_(r[i("kg")]), nBon: String(r[i("n_bon")] || ""),
+             par: String(r[i("prenom")] || ""), nom: s ? s.nom : (String(r[i("aliment_autre")] || "") || "Autre aliment")};
+    b.comparaison = s ? stocksComparerBon_(b, livraisons, s.codes || [], R) : {statut: "inconnue", texte: "Aliment hors liste : Kevin regardera."};
+    return b;
+  });
+}
+
+/* ---------- écritures : Stocks_calcules et alertes ---------- */
+function stocksPremierCalculDuJour_(auj) {
+  var P = PropertiesService.getScriptProperties();
+  if (P.getProperty("STOCKS_CALC_JOUR") === auj) return false;
+  P.setProperty("STOCKS_CALC_JOUR", auj);
+  return true;
+}
+function stocksEcrireCalcules_(E, auj, ids, releves, relevesCouloirs, R) {
+  var maj = Utilities.formatDate(new Date(), stocksTz_(), "yyyy-MM-dd HH:mm:ss"), lignes = [];
+  var relJour = function (liste, id) { return liste.filter(function (r) { return r.id === id && r.date === auj; }).pop(); };
+  E.silos.forEach(function (s) {
+    if (ids && ids.indexOf(s.id) < 0) return;
+    var r = relJour(releves, s.id), d = s.dernierReleve;
+    lignes.push([auj, s.codes[0] || "", s.id, s.stockCalcule === null ? "" : s.stockCalcule, r ? r.kg : "",
+                 r && d && d.ecartKg !== undefined ? d.ecartKg : "", s.joursRestants === null ? "" : s.joursRestants, s.commanderAvant || "", maj]);
+  });
+  E.couloirs.forEach(function (c) {
+    if (ids && ids.indexOf(c.id) < 0) return;
+    var ms = Number(c.ms_pct) / 100, brut = function (t) { return t === null || t === undefined || !ms ? "" : Math.round(t * 1000 / ms); };
+    var r = relJour(relevesCouloirs, c.id);
+    lignes.push([auj, c.codes[0] || "", c.id, brut(c.calc2 !== null ? c.calc2 : c.restantTms), r && c.releve ? brut(c.releve.tMs) : "",
+                 r && c.releve && c.calc2AuReleve !== undefined ? brut(c.releve.tMs - c.calc2AuReleve) : "", c.joursRestants === null ? "" : c.joursRestants, "", maj]);
+  });
+  if (!lignes.length) return;
+  stocksAvecVerrou_(function () {
+    var sh = stocksOnglet_(STOCKS_ONGLET_CALC, STOCKS_ENTETES_CALC);
+    sh.getRange(sh.getLastRow() + 1, 1, lignes.length, STOCKS_ENTETES_CALC.length).setValues(lignes);
+  });
+}
+/* Marque « nouvelle » la première fois qu'une alerte apparaît (toutes les personnes, tous les téléphones) : le message à Kevin part une seule fois. */
+function stocksMarquerAlertes_(alertes) {
+  if (!alertes.length) return;
+  stocksAvecVerrou_(function () {
+    var sh = stocksOnglet_(STOCKS_ONGLET_ALERTES, ["date_heure", "id", "niveau", "type", "texte"]), vus = {};
+    var n = Math.min(sh.getLastRow() - 1, 1000);
+    if (n > 0) sh.getRange(sh.getLastRow() - n + 1, 2, n, 1).getValues().forEach(function (r) { vus[r[0]] = true; });
+    var neuves = [];
+    alertes.forEach(function (a) { a.nouvelle = !vus[a.id]; if (a.nouvelle) { vus[a.id] = true; neuves.push([new Date(), a.id, a.niveau, a.type, a.texte]); } });
+    if (neuves.length) sh.getRange(sh.getLastRow() + 1, 1, neuves.length, 5).setValues(neuves);
+  });
+}
+
+/* ---------- réglages (modifiables par Kevin) ---------- */
+function stocksReglages_() {
+  var v = null;
+  try {
+    if (typeof reglageApi_ === "function") v = reglageApi_("stocks.reglages", null);
+    if (!v) v = PropertiesService.getScriptProperties().getProperty("STOCKS_REGLAGES");
+    if (typeof v === "string") v = JSON.parse(v);
+  } catch (e) { v = null; }
+  var R = JSON.parse(JSON.stringify(STOCKS_DEFAUTS));
+  if (v && typeof v === "object") for (var k in v) if (v[k] !== null && v[k] !== undefined) R[k] = v[k];
+  return R;
+}
+function stocksEcrireReglages_(R) {
+  if (typeof reglageEcrireApi_ === "function") reglageEcrireApi_("stocks.reglages", R);
+  else PropertiesService.getScriptProperties().setProperty("STOCKS_REGLAGES", JSON.stringify(R));
+}
+
+/* ---------- photos : Drive privé de la ferme ---------- */
+function stocksPhoto_(photo, sousDossier, nom) {
+  if (!photo) return "";
+  if (typeof photo === "string") return photo.length < 100 ? photo : "";            // déjà envoyée par le socle : identifiant Drive
+  if (photo.id) return String(photo.id);
+  if (!photo.base64) return "";
+  if (typeof enregistrerPhotoApi_ === "function") return enregistrerPhotoApi_(photo, "Stocks/" + sousDossier, nom);
+  var b64 = String(photo.base64).replace(/^data:[^,]*,/, "");
+  var type = /^image\/(jpeg|png|webp)$/.test(photo.type) ? photo.type : "image/jpeg";
+  var blob = Utilities.newBlob(Utilities.base64Decode(b64), type, Utilities.formatDate(new Date(), stocksTz_(), "yyyy-MM-dd HH-mm-ss") + " – " + String(nom).slice(0, 60) + ".jpg");
+  return stocksDossier_([STOCKS_PHOTOS_RACINE, "Stocks", sousDossier]).createFile(blob).getId();
+}
+function stocksDossier_(chemin) {
+  var d = DriveApp.getRootFolder();
+  chemin.forEach(function (n) { var it = d.getFoldersByName(n); d = it.hasNext() ? it.next() : d.createFolder(n); });
+  return d;
+}
+
+/* ---------- outils ---------- */
+function stocksTz_() { return SpreadsheetApp.getActive().getSpreadsheetTimeZone() || "Europe/Paris"; }
+function stocksAuj_(tz) { return Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"); }
+function stocksEstKevin_(u) { return u && (u.role === "kevin" || u.role === "admin"); }
+function stocksCle_(h) {
+  return String(h || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[’']/g, "_").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+function stocksNum_(v) {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return v;
+  var n = Number(String(v).replace(/\s/g, "").replace(",", "."));
+  return isNaN(n) ? null : n;
+}
+function stocksNombre_(v, min, max, quoi) {
+  var n = stocksNum_(v);
+  if (n === null || n < min || n > max) throw new Error(quoi + " : un nombre entre " + min + " et " + max + ".");
+  return n;
+}
+function stocksNombreOuVide_(v, min, max) { var n = stocksNum_(v); return n === null || n < min || n > max ? null : n; }
+function stocksTexte_(v, n) { return v === null || v === undefined ? "" : String(v).slice(0, n); }
+function stocksExemple_(c) { return c && typeof c === "object" ? (c.titre || c.id || "") : (c || ""); }
+function stocksIso_(v, tz) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz, "yyyy-MM-dd");
+  var s = String(v || "").trim(), m;
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return m[1] + "-" + m[2] + "-" + m[3];
+  if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) return m[3] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2);
+  return "";
+}
+function stocksOnglet_(nom, entetes) {
+  if (typeof ongletApi_ === "function") return ongletApi_(nom, entetes);
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(nom);
+  if (!sh) { sh = ss.insertSheet(nom); sh.getRange(1, 1, 1, entetes.length).setValues([entetes]).setFontWeight("bold"); sh.setFrozenRows(1); }
+  return sh;
+}
+function stocksJournal_(u, action, detail) { if (typeof journalApi_ === "function") journalApi_(u, action, detail); }
+function stocksAvecVerrou_(f) {
+  var l = LockService.getScriptLock();
+  if (!l.tryLock(20000)) throw new Error("Une autre opération est en cours. Réessaie dans un instant.");
+  try { return f(); } finally { l.releaseLock(); }
+}
+
+/* Rôles par défaut (mêmes que modules/stocks.js) : le socle (Api.gs) les applique ; une case cochée par Kevin passe avant. */
+function mod_stocks_roles_() { return ["salarie", "chauffeur", "kevin"]; }

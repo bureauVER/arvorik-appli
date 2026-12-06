@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test démo – Refus et Mélangeuse (v0.4)</title>
+<link rel="stylesheet" href="../modules/refus.css">
+<link rel="stylesheet" href="../modules/melangeuse.css">
+<style>
+/* Petit socle de test : il imite le contrat ctx du socle v0.3 (mode démo, aucune API, rien n'est enregistré). */
+body{margin:0;background:#F4F6F3;font-family:Inter,system-ui,sans-serif;color:#17211B}
+.t-barre{position:sticky;top:0;z-index:5;background:#17211B;color:#fff;padding:8px 12px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.t-barre b{margin-right:auto}
+.t-barre select,.t-barre button{min-height:40px;border-radius:10px;border:1px solid #4A5650;background:#fff;color:#17211B;font:600 14px Inter,system-ui,sans-serif;padding:4px 10px}
+.t-barre button[aria-pressed=true]{background:#1E6B45;color:#fff;border-color:#1E6B45}
+.t-demo{background:#FFF1DE;color:#6B2E05;font-size:13px;padding:6px 12px}
+#t-bandeau:empty{display:none}#t-bandeau{background:#FDEAEA;color:#8F1414;padding:8px 12px;font-size:14px}
+main{max-width:430px;margin:0 auto;padding:16px}
+.t-tuiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.t-tuile{min-height:104px;border-radius:14px;border:1px solid #D5DBD6;background:#fff;padding:12px;text-align:left;font:inherit;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between}
+.t-tuile.alerte{border:2px solid #B45309;background:#FFF1DE}.t-tuile.ok{border-color:#1E6B45}
+.t-tuile small{color:#4A5650}.t-badge{align-self:flex-start;background:#B91C1C;color:#fff;border-radius:999px;font-size:12px;padding:2px 8px}
+.t-msgs{max-width:430px;margin:0 auto 40px;padding:0 16px}
+.t-msgs div{background:#E6EEF9;color:#123A66;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:14px}
+/* bloc photo du socle (simulé) */
+.t-ph{display:flex;flex-direction:column;gap:8px;background:#fff;color:#17211B;border-radius:12px}
+.t-ph .t-pr{min-height:56px;border-radius:12px;border:2px dashed #1E6B45;background:#F3FAF5;color:#154D32;font:800 16px Inter,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
+.t-ph .t-pr.ok{border-style:solid;background:#CBD5CE}
+.t-ph .t-demo-ph{min-height:44px;border-radius:10px;border:1px solid #1E6B45;background:#fff;color:#154D32;font:700 14px Inter,system-ui,sans-serif;cursor:pointer}
+.t-gal{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.t-gal button{min-height:64px;border-radius:10px;border:1px solid #B8C2BB;background:#EEF0EE;font:600 12px Inter,system-ui,sans-serif;cursor:pointer;color:#17211B}
+.t-gal button[aria-pressed=true]{border:2px solid #1E6B45;background:#E3F1E8}
+.t-ph select{min-height:44px;border-radius:10px;border:1px solid #B8C2BB;font-size:13px;background:#fff}
+.t-ph .t-etat{font-size:12px;color:#4A5650}
+</style>
+</head>
+<body>
+<div class="t-barre"><b>Test démo · alimentation</b>
+  <select id="t-qui" aria-label="Personne"><option value="Paul|salarie">Paul (salarié)</option><option value="Léa|chauffeur">Léa (chauffeur)</option><option value="Kevin|kevin">Kevin</option></select>
+  <button data-v="accueil">Accueil</button><button data-v="refus">Refus</button><button data-v="melangeuse">Mélangeuse</button>
+</div>
+<div class="t-demo">Mode démo : ration et personnes fictives, sans prix. Rien n'est enregistré.</div>
+<div id="t-bandeau"></div>
+<main><section id="t-vue"></section></main>
+<div class="t-msgs" id="t-msgs"></div>
+
+<script>window.ARVORIK_CONFIG = {apiUrl: '', version: 'test'};</script>
+<script src="../modules/refus.js"></script>
+<script src="../modules/melangeuse.js"></script>
+<script>
+(function () {
+'use strict';
+const A = window.ARVORIK, $ = s => document.querySelector(s);
+const params = new URLSearchParams(location.search);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const messages = [];
+/* Images de comparaison de démo (le vrai socle les sert depuis l'API, jamais depuis GitHub). « reponse » remplit la réponse. */
+const IMAGES = {
+  refus_auge: [{id: 'refus_bons', titre: 'Refus encore bons', reponse: {chauffe: 'non'}}, {id: 'refus_chauffent', titre: 'Refus qui chauffent', reponse: {chauffe: 'oui'}}, {id: 'refus_pailleux', titre: 'Très pailleux', reponse: {chauffe: 'oui'}}],
+  bouses: [{id: 'bouses_liquides', titre: 'Liquides', reponse: {bouses: 'liquides'}}, {id: 'bouses_normales', titre: 'Normales', reponse: {bouses: 'normales'}}, {id: 'bouses_dures', titre: 'Dures', reponse: {bouses: 'dures'}}]
+};
+function photoDemo() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 48;
+  const g = c.getContext('2d'); g.fillStyle = '#9DB3A6'; g.fillRect(0, 0, 64, 48); g.fillStyle = '#17211B'; g.fillText('démo', 14, 28);
+  const d = c.toDataURL('image/jpeg', 0.7);
+  return {base64: d.split(',')[1], type: 'image/jpeg', largeur: 64, hauteur: 48};
+}
+function lireFichier(input) {
+  return new Promise((res, rej) => {
+    const f = input.files && input.files[0]; if (!f) return rej(new Error('Pas de photo'));
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res({base64: c.toDataURL('image/jpeg', 0.8).split(',')[1], type: 'image/jpeg', largeur: c.width, hauteur: c.height}); };
+    img.onerror = rej; img.src = url;
+  });
+}
+function ctx() {
+  const [prenom, role] = $('#t-qui').value.split('|');
+  const c = {
+    demo: true, utilisateur: {prenom, role, droits: []}, esc,
+    fr: (n, d = 0) => Number(n).toLocaleString('fr-FR', {minimumFractionDigits: d, maximumFractionDigits: d}),
+    num: s => { const v = parseFloat(String(s ?? '').replace(/\s/g, '').replace(',', '.')); return isNaN(v) ? null : v; },
+    api(action, donnees) {
+      const [nom, a] = action.split('.'), f = A.modules[nom] && A.modules[nom].demo && A.modules[nom].demo[a];
+      if (!f) return Promise.reject(new Error('Action démo inconnue : ' + action));
+      return new Promise((res, rej) => setTimeout(() => { try { res(f(JSON.parse(JSON.stringify(donnees || {})))); } catch (e) { rej(e); } }, 80));
+    },
+    bandeau(m) { $('#t-bandeau').textContent = m || ''; },
+    aller(nom) { montrer(nom === 'accueil' ? 'accueil' : nom); },
+    photo: lireFichier,
+    lireChiffre(photo, o) {
+      const att = o && o.attendu ? o.attendu : 1000, n = Math.round(att * (1 + (Math.random() - 0.5) * 0.02));
+      return Promise.resolve({texte: String(n), nombre: n, confiance: 88});
+    },
+    messages: {envoyer(m) { messages.unshift(m); dessinerMessages(); return Promise.resolve({ok: true}); }},
+    reglage(cle, defaut) { const v = params.get(cle); return v === null ? defaut : v; },
+    images(cat) { return Promise.resolve(IMAGES[cat] || []); },
+    photoEtape(el, o) {
+      return new Promise(res => {
+        const gal = IMAGES[o.exemples] || [];
+        el.innerHTML = `<div class="t-ph"><label class="t-pr"><input type="file" accept="image/*" capture="environment" hidden>📷 ${esc(o.titre || 'Prendre la photo')}</label>
+          <button class="t-demo-ph" type="button">Photo de démo (sans appareil)</button>
+          ${gal.length ? `<div class="t-etat">À quoi ça ressemble le plus ?</div><div class="t-gal">${gal.map(g => `<button type="button" data-g="${g.id}" aria-pressed="false">${esc(g.titre)}</button>`).join('')}</div>` : ''}
+          ${o.obligatoire === 'non' ? '' : `<select aria-label="Pas de photo : pourquoi ?"><option value="">Pas de photo ? Choisis pourquoi</option><option>Appareil en panne</option><option>Animal dangereux</option><option>Urgence</option><option>Autre</option></select>`}
+          <div class="t-etat"></div></div>`;
+        let choix = null, fini = false;
+        const fin = async (photo, raison) => {
+          if (fini) return; fini = true;
+          const lu = photo && o.lireChiffre ? await c.lireChiffre(photo, o) : null;
+          el.querySelector('.t-pr').classList.add('ok');
+          el.querySelector('.t-etat:last-child').textContent = photo ? 'Photo prise à ' + new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}) : 'Sans photo : ' + raison;
+          res({photo, raison, choixExemple: choix, chiffreLu: lu});
+        };
+        el.querySelector('input').addEventListener('change', async e => { try { fin(await lireFichier(e.target), null); } catch (x) {} });
+        el.querySelector('.t-demo-ph').addEventListener('click', () => fin(photoDemo(), null));
+        el.querySelectorAll('[data-g]').forEach(b => b.addEventListener('click', () => { choix = gal.find(g => g.id === b.dataset.g); el.querySelectorAll('[data-g]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (fini) res({photo: null, raison: null, choixExemple: choix, chiffreLu: null}); }));
+        el.querySelector('select')?.addEventListener('change', e => { if (e.target.value) fin(null, e.target.value); });
+      });
+    }
+  };
+  return c;
+}
+function dessinerMessages() { $('#t-msgs').innerHTML = messages.length ? '<b>Messages envoyés (démo)</b>' + messages.map(m => `<div>À ${esc(m.a)} : ${esc(m.texte)}</div>`).join('') : ''; }
+let vue = 'accueil';
+function montrer(v) {
+  vue = v; document.querySelectorAll('.t-barre [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
+  const el = document.createElement('section'); el.id = 't-vue'; $('#t-vue').replaceWith(el);
+  const c = ctx();
+  if (v === 'accueil') {
+    const mods = ['refus', 'melangeuse'].filter(n => A.modules[n].roles.includes(c.utilisateur.role) || c.utilisateur.role === 'kevin');
+    const dessinerTuiles = () => { el.innerHTML = `<h2 style="margin:0 0 12px">Bonjour ${esc(c.utilisateur.prenom)}</h2><div class="t-tuiles">${mods.map(n => { const t = A.modules[n].tuile(c) || {}; return `<button class="t-tuile ${esc(t.etat)}" data-m="${n}"><b>${esc(t.titre)}</b><small>${esc(t.sous)}</small>${t.badge ? `<span class="t-badge">${esc(t.badge)}</span>` : ''}</button>`; }).join('')}</div>`; };
+    dessinerTuiles();
+    document.addEventListener('arvorik:tuile', () => { if (vue === 'accueil' && document.body.contains(el)) dessinerTuiles(); });
+    el.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b) montrer(b.dataset.m); });
+    return;
+  }
+  A.modules[v].rendre(el, c);
+}
+document.querySelectorAll('.t-barre [data-v]').forEach(b => b.addEventListener('click', () => montrer(b.dataset.v)));
+$('#t-qui').addEventListener('change', () => montrer(vue));
+if (params.get('qui')) { const o = [...$('#t-qui').options].find(x => x.value.startsWith(params.get('qui'))); if (o) $('#t-qui').value = o.value; }
+montrer(params.get('vue') || 'accueil');
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test – module Santé (démo)</title>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../modules/sante.css">
+<style>
+/* quelques classes communes du socle v0.3, pour voir le module comme dans l'appli */
+:root{--bg:#F4F6F3;--card:#fff;--ink:#17211B;--mut:#4A5650;--line:#D5DBD6;--soft:#EEF0EE;--act:#1E6B45;--actbg:#E3F1E8;--actink:#154D32;--warn:#B45309;--warnbg:#FFF1DE;--warnink:#8A3B07;--bad:#B91C1C;--badbg:#FDE8E8;--ok:#1E6B45;--okbg:#E3F1E8;--info:#1D4E89;--infobg:#E6EEF9;color-scheme:light}
+body{font-family:Inter,system-ui,sans-serif;background:var(--bg)}
+.app{max-width:560px;padding:12px}
+.btn{min-height:52px;border-radius:12px}.btn.petit{min-height:44px;padding:6px 12px;font-size:15px}.btn.w{background:var(--warn);color:#fff}
+.btns.deux{grid-template-columns:repeat(2,minmax(0,1fr))}
+.badge.o{background:var(--okbg);color:var(--ok)}
+#bandeau{background:var(--infobg);color:var(--info);padding:8px 12px;border-radius:10px;margin-bottom:8px}
+#journal{font:12px/1.4 ui-monospace,monospace;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;max-height:260px;overflow:auto;margin-top:16px}
+.stub-photo{border-top:1px dashed var(--line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.stub-gal{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.stub-ex{border:2px solid var(--line);border-radius:10px;background:#fff;padding:4px;font-size:11px;min-height:52px}
+.stub-ex img{width:100%;display:block}.stub-ex.on{border-color:var(--act)}.stub-ex{min-width:0}.stub-ex span{overflow-wrap:anywhere}
+.chip{min-height:44px;margin:2px}
+</style>
+</head>
+<body>
+<div class="app">
+  <p class="mut">Test local du module santé, mode démo (aucune API, rien n'est enregistré). <a href="?role=salarie">salarié</a> · <a href="?role=kevin">Kevin</a> · <a href="?local=1">bloc photo du module</a> · <a href="?tel=1">numéros d'essai</a></p>
+  <p class="mut" id="tuile"></p>
+  <div id="bandeau" hidden></div>
+  <section id="vue"></section>
+  <div id="journal"><b>Journal (écritures, messages)</b></div>
+</div>
+<script src="sante_socle_stub.js"></script>
+<script src="../modules/sante.js"></script>
+</body>
+</html>

@@ -1,0 +1,122 @@
+# Module Refus (v0.4)
+
+Aucun prix dans ce module. Aucune donnée de la ferme dans le code : les vraies valeurs sont dans les réglages de la base.
+Les photos vont dans le Drive de la ferme, jamais sur GitHub.
+
+## Ce que fait le module
+
+Le matin, avant la mélangeuse, le salarié passe les lots un par un :
+
+- VL (`VL_BREHAND`)
+- Prépa vêlage (`PREPA`)
+- Maguelo taries (`TAR_MAGUELO`)
+- Génisses hangar (`GEN_HANGAR`)
+- Génisses Plémy (`GEN_PLEMY`)
+
+Pour chaque lot, 4 questions (maquette Refus_questions) :
+
+1. **Deux photos de l'auge** (R6), côté entrée et côté fond, avec `ctx.photoEtape` (presque obligatoire). Sans photo, le salarié choisit une raison. Kevin voit cette raison. Galerie « À quoi ça ressemble le plus ? » : catégorie `refus_auge`. Une image peut remplir la question 3 (`reponse: {chauffe: 'oui'}`).
+2. **Combien reste-t-il dans l'auge ? (kg brut)**. Une estimation suffit. Boutons −100 / +100.
+   L'appli affiche tout de suite une seule phrase (R2) : **« Il reste 3 h de ration (≈ 750 kg brut). »**
+   Plus de « presque rien » ni de « beaucoup ».
+3. **Une partie chauffe ou est très pailleuse ?** Oui / Non.
+4. **Auge grattée ce matin ?** Oui / Non.
+
+### Heures de ration
+
+- Heures de ration = kg brut restants ÷ consommation horaire du lot.
+- Consommation horaire = **ration du jour ÷ 24**. La base la calcule à partir du plan de la mélangeuse (`mel_rationJourParLot_`), sinon à partir du dernier jour de `Consommations_jour`.
+- Kevin peut imposer la consommation d'un lot : réglage `refus.conso_kg_h_<lot>` (kg brut par heure, ex. `refus.conso_kg_h_vl_brehand`).
+- Affichage arrondi au quart d'heure : « 0 h 45 », « 1 h », « 2 h 30 ».
+
+## Les consignes (R1, R5) – textes exacts de Kevin
+
+| Ration qui reste | Consigne au salarié |
+|---|---|
+| moins de 1 h (« vide », R1) | Nettoie toute la longueur de l'auge. Jette tous les refus mauvais (chauds ou très pailleux). Repousse ce qui est bon sur le dernier cornadis. |
+| de 1 h à moins de 2 h | Jette le mauvais. Repousse le bon sur les deux derniers cornadis. |
+| 2 h ou plus | Laisse les refus. Repousse pour que les vaches continuent à manger. Jette seulement les zones très pailleuses ou qui chauffent. |
+
+- Les seuils sont réglables : `refus.vide_h` (1) et `refus.seuil2_h` (2).
+- Génisses et taries : rien d'imposé, on note seulement (réglage `refus.lots_regles`). L'écran affiche « Conseil ».
+
+### Message au chauffeur du jour (R7)
+
+- Fin des refus = maintenant + heures de ration.
+- « Ne charge pas avant » = fin des refus − (temps de chargement + temps de mélange de la tournée).
+  Ces temps sont les **médianes des temps réels**, sans les 10 % les plus hauts et les plus bas (R3, voir docs/melangeuse.md).
+- Si ce moment est déjà passé : « Prépare maintenant ».
+- Le message part au chauffeur du jour lu dans le planning de Kevin (ou choisi dans l'appli). Sans chauffeur connu : au rôle « chauffeur » du socle.
+- Lots qui envoient un message : réglage `refus.lots_message` (VL et prépa).
+
+### Ration qui s'ajuste toute seule (R13)
+
+L'heure de fin des refus VL part dans la base. La mélangeuse compare cette heure à « L'auge sera vide vers » de la feuille et corrige les cibles toute seule (`melangeuse.ajuster_refus = oui`). L'écran de consigne VL le dit au salarié.
+
+### Grattage (R4)
+
+- VL et prépa vêlage : **2 fois par semaine** (réglage `refus.grattage_par_semaine`).
+- Au plus 4 jours entre deux grattages : rappel orange au 3e jour, consigne « gratte l'auge aujourd'hui » au 4e jour.
+- L'écran montre aussi le nombre de grattages des 7 derniers jours (« 1 sur 2 »).
+- Le grattage est noté dans trois cas : réponse « Oui » à la question 4 ; « C'est fait » sur une consigne de grattage ; bouton « Grattée ».
+
+## Onglets de l'écran
+
+- **Refus** : les questions, puis la consigne (maquette Refus_consigne).
+- **Grattage** : dernier grattage de chaque lot, nombre sur 7 jours, bouton « Grattée ».
+- **Règles** (Kevin) : le tableau des 3 consignes, la consommation retenue de chaque lot, les temps de chargement + mélange et leur source, les rôles du jour lus dans le planning, le matin en cours avec les photos.
+
+## Réglages (ctx.reglage, modifiables par Kevin)
+
+| Clé | Défaut | Origine |
+|---|---|---|
+| `refus.vide_h` | 1 | R1 |
+| `refus.seuil2_h` | 2 | R5 |
+| `refus.conso_kg_h_<lot>` | vide (= ration du jour ÷ 24) | R2 |
+| `refus.temps_avant_distribution_min` | 30 | secours si la base n'a aucun temps de référence |
+| `refus.grattage_par_semaine` | 2 | R4 |
+| `refus.grattage_lots` | `VL_BREHAND,PREPA` | R4 |
+| `refus.lots_regles` | `VL_BREHAND,PREPA` | R5 : lots avec consigne imposée |
+| `refus.lots_message` | `VL_BREHAND,PREPA` | lots qui envoient le message au chauffeur |
+| `refus.photos` | `presque` | R6 : `presque` / `oui` / `non` |
+| `refus.lots` | les 5 lots | lots proposés le matin |
+
+Les clés de réglage sont en minuscules (règle du socle).
+
+## Onglets écrits dans la base de la ferme (apps-script/Refus.gs)
+
+**Refus** : une ligne par lot et par passage. Colonnes :
+
+- `horodatage`, `date`, `heure`, `prenom`, `id`, `code_lot`, `lot` ;
+- `kg_restant`, `conso_kg_h`, `reste_min`, `heure_fin`, `chauffe`, `cas` (1, 2 ou 3), `consigne`, `consigne_imposee` ;
+- `message_chauffeur`, `type_message` (`maintenant` / `pas_avant`), `ne_pas_charger_avant`, `gratte` ;
+- `photo_entree`, `photo_fond` (identifiants Drive), `raison_sans_photo`, `exemple_choisi`, `consigne_faite_a`.
+
+Un onglet « Refus » de la v0.3 garde ses anciennes colonnes ; les nouvelles s'ajoutent à droite. L'onglet « Refus » de la v0.2 (kg par lot) est renommé « Refus v0.2 (kg) ». Rien n'est effacé.
+
+**Grattage** : colonnes `horodatage`, `date`, `heure`, `prenom`, `code_lot`, `lot`, `source`, `id_refus`.
+
+**Photos** : Drive « Arvorik – photos appli / Refus ». L'identifiant du dossier est gardé dans la propriété de script `REFUS_DOSSIER`.
+
+Une saisie renvoyée deux fois par la file hors réseau n'est écrite qu'une fois (même `id`).
+
+## Actions (Apps Script)
+
+- `refus.jour` → `mod_refus_jour_` : lots, grattages (`jours`, `sur7`), `consoH`, `tempsRef`, `chauffeur`, `chauffeurSource`, `roles`, `rolesSource`.
+- `refus.enregistrer` → `mod_refus_enregistrer_`
+- `refus.fait` → `mod_refus_fait_`
+- `refus.grattage` → `mod_refus_grattage_`
+- `refus.photo` → `mod_refus_photo_` (Kevin, ou droit `refus_photos`)
+
+Pour la mélangeuse : `refus_duJour_(tz)` donne le dernier refus du jour de chaque lot (avec `fin`).
+
+## Besoins du socle
+
+Voir `docs/demandes_socle_v04.md`.
+
+## Tests
+
+- `node --check modules/refus.js`
+- `node tests/alim_regles.test.js` : heures de ration, 3 consignes exactes, bornes 1 h et 2 h, message au chauffeur, grattage 2 fois par semaine, aucun identifiant dans le code.
+- `node tests/alim_gs.test.js` : Refus.gs dans un faux Google (feuille fictive) : kg, heures, consommation, grattage sur 7 jours, renvoi ignoré, droits sur les photos.
+- `python3 tests/alim_demo.py <dossier>` : parcours dans Chrome sans écran (390 × 844), captures, échoue s'il y a une erreur dans la console.

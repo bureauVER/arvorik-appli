@@ -1,0 +1,269 @@
+# Socle de l'appli Arvorik – v0.4
+
+Le socle = `index.html`, `app.js`, `integres.js`, `style.css`, `sw.js`, `config.js`, `apps-script/Api.gs`.
+Les modules ne touchent pas ces fichiers. Ils ajoutent `modules/<nom>.js` (+ `.css`), `apps-script/<Nom>.gs`, `docs/<nom>.md`.
+
+Règles qui ne changent pas : aucun prix côté ferme ; aucun mot de passe, clé ou lien personnel dans un fichier ;
+photos et images santé jamais sur GitHub (servies par l'API, Drive).
+
+
+## 0. Nouveau en v0.4 (décisions de Kevin du 06/12, 14 h)
+
+### Connexion par code reçu par mail
+- Première ouverture : écran « Connexion ». La personne tape SON adresse mail → `auth.demander {mail, appareil}` → la base
+  (MailApp, gratuit) envoie un code à 6 chiffres, valable 15 min. Elle le tape → `auth.confirmer {mail, code, appareil}` →
+  jeton d'appareil `ap_…` gardé sur le téléphone seulement (`localStorage.arvorik_jeton`), envoyé ensuite dans `_cle`.
+- Seules les adresses de l'onglet **Personnes** de la base (Prénom | Rôle | Adresse mail | Actif | Remarque), personne active.
+  Adresses jamais dans le dépôt : l'onglet est rempli dans la base (Administration › Personnes, ou à la main).
+- 5 codes faux → blocage 15 min ; 3 codes envoyés au plus par quart d'heure ; un code ne sert qu'une fois.
+- Codes et jetons gardés **hachés** (SHA-256) dans les propriétés `AUTH_CODES` et `API_APPAREILS` (jamais en clair, jamais dans un onglet).
+- Kevin voit les téléphones de chacun (Administration › Personnes) et les **retire** (`socle.appareil_retirer`) : la personne
+  doit se reconnecter. Une personne coupée (Actif = non) ne passe plus, ni par jeton ni par ancien lien.
+- **Ancien lien personnel** (`?cle=`) : encore accepté pendant la transition ; réglage `acces.ancien_lien = non` pour le couper.
+- Une réponse `{ok:false, reconnecter:true}` (jeton retiré, ancien lien coupé) ramène le téléphone à l'écran de connexion.
+- « Mathéo » = « Matteo », « Élise » = « Elise » : une personne est reconnue sans accents, sans « h », lettres doublées simples
+  (ancien lien « Matteo » + onglet « Mathéo » = la même personne ; l'orthographe de l'onglet fait foi).
+
+### Historique complet (« qui a fait quoi, qui a regardé quoi »)
+- Onglet **Journal appli** : Horodatage | Prénom | Action | Détail | Rôle | Appareil | Module | Type | Objet | Photo.
+- UNE ligne par appel à l'API, **lectures comprises**, refus compris (« REFUSÉ : … »), connexions comprises (type `connexion`).
+  Les `journalApi_(u, action, détail)` des modules pendant l'appel vont dans la colonne Détail de cette même ligne.
+- `socle.vu {module|ecran, onglet}` : envoyé par le socle à chaque écran ouvert (sans attendre ; rien hors réseau).
+- Seule exception : la relève automatique des messages (`socle.messages` avec `_auto: true`, toutes les minutes).
+- Jamais effacé ni modifié : ajouts seulement. `journalArchiver()` (déclencheur posé par `journalInstallerDeclencheur()`,
+  le 2 du mois vers 3 h) range les mois FINIS dans un classeur « Arvorik – Historique AAAA-MM » quand l'onglet dépasse
+  `journal.archive_lignes` (20 000) ; copie vérifiée avant de retirer les lignes ; liste dans l'onglet « Historique archives ».
+- Administration › **Historique** (Kevin seul, `socle.historique`) : filtres personne, module, du/au, type (consultations,
+  saisies, connexions), rôle ; « Plus ancien » ; lit aussi les archives.
+
+### Autres ajouts
+- `ctx.rolesDuJour()` : rôles du jour lus dans le planning de Kevin (`socle.demarrer › rolesDuJour`, si `Melangeuse.gs` est là), ou `null`.
+- Messages « au chauffeur » : `mel_chauffeurDuJour_()` (choix du jour → planning → veille) avant le réglage `messages.chauffeur_du_jour`.
+- `reglageEcrireApi_(cle, valeur)` (fichiers .gs) : écrit un réglage depuis le serveur (objet → JSON, 45 000 caractères).
+- `mod_kevin_jeton_` (Api.gs, Kevin seul) : clé de la Partie Kevin lue dans la propriété `PK_JETON_KEVIN`.
+- Déclaration d'un réglage : `defautTexte` (ex. « vide = base santé ») s'affiche à la place de « par défaut : ».
+- Manifeste `apps-script/appsscript.json` : Sheets, Drive, `script.external_request` (UrlFetchApp : planning, Partie Kevin),
+  `script.scriptapp` (déclencheurs), `script.send_mail` (codes de connexion), `script.container.ui`.
+
+## 1. Déclarer un module
+
+```js
+window.ARVORIK = window.ARVORIK || {modules: {}};
+ARVORIK.modules = ARVORIK.modules || {};
+ARVORIK.modules.gnr = {
+  titre: 'GNR',                     // onglet, tuile par défaut
+  icone: '<svg …>',                 // 24×24, stroke="currentColor"
+  groupe: 'plus',                   // 'alim' | 'veaux' | 'sante' | 'plus' | 'kevin'
+  roles: ['salarie', 'chauffeur', 'kevin'],   // qui le voit par défaut (Kevin coche ensuite)
+  remplace: ['pesee'],              // facultatif : écrans intégrés v0.2 que ce module remplace
+  css: true,                        // facultatif : charger modules/gnr.css (ou « gnr+css » dans config.js)
+  reglages: {tolerance: {defaut: 2, titre: 'Écart toléré (%)'}},   // facultatif : montrés à Kevin dans Administration
+  tuile(ctx) { return {titre, sous, etat: 'a_faire' | 'ok' | 'alerte', badge}; },   // ou null ; peut être async
+  rendre(el, ctx) { … },            // peut être async ; el = une <section> neuve à chaque ouverture
+  demo: {'<action>': (donnees, ctx) => reponse}   // mode démo ; clé « action » ou « gnr.action »
+};
+```
+
+- Ajouter le nom dans `config.js › modules` (dans l'ordre des tuiles de l'accueil). `« nom+css »` charge aussi la CSS.
+- Un fichier peut déclarer plusieurs modules (ex. `kevin.js` déclare `kevin` et `nutritionniste`).
+- Un module absent (fichier pas encore livré) n'empêche rien : l'écran intégré v0.2 du même nom reste.
+- `rendre` qui plante : l'écran affiche « Cet écran a un problème », les autres marchent.
+- Rôles sans `roles` : salarie, chauffeur, kevin (pas les nutritionnistes).
+
+### Qui voit quoi
+
+| Rôle | Voit |
+|---|---|
+| `kevin` | tout, toujours ; Administration ; bouton « Partie Kevin » |
+| `salarie`, `chauffeur` | les modules dont `roles` contient son rôle, sauf si Kevin décoche ; **jamais** le groupe `kevin`, même coché |
+| `nutritionniste` | seulement les modules dont `roles` contient `nutritionniste` ; pour le groupe `kevin` : seulement si Kevin l'a **coché** pour lui |
+
+Côté Apps Script, le module peut déclarer `function mod_<nom>_roles_() { return ['salarie','kevin']; }` pour que l'API applique
+les mêmes rôles par défaut (sinon : salarie, chauffeur, kevin). Une case cochée/décochée par Kevin passe toujours avant.
+
+## 2. Le contexte `ctx`
+
+| Membre | Rôle |
+|---|---|
+| `ctx.module` | nom du module |
+| `ctx.demo` | `true` en mode démo |
+| `ctx.version` | version de l'appli |
+| `ctx.utilisateur` | `{prenom, role, droits}` ; `droits` = noms des modules visibles |
+| `ctx.params` | paramètres passés par `ctx.aller(nom, params)` ou un lien de message (`gnr?onglet=plein`) |
+| `ctx.api(action, donnees)` | Promise. `action` sans point → préfixée par le module (`'plein'` → `'gnr.plein'`). Les actions v0.2 (`jour`, `pesee`, `temps`, `question6h`, `validation`, `refus`, `tache`) passent telles quelles. |
+| écriture | `donnees._ecriture = true` : envoyée tout de suite ; sans réseau (ou si d'autres saisies attendent), gardée dans IndexedDB et renvoyée au retour du réseau. Réponse alors : `{ok:true, enAttente:true, _id}`. Chaque écriture porte un `_id` unique : l'API ne la refait pas si elle arrive deux fois. `_file: true` = toujours passer par la file (photos). |
+| `ctx.esc(s)`, `ctx.fr(n, d)`, `ctx.num(s)` | échapper le HTML ; nombre à la française ; lire « 12,5 » → 12.5 (null sinon) |
+| `ctx.heure(date?)` | « 07:42 » |
+| `ctx.aujourdhui` | texte `AAAA-MM-JJ` (date du téléphone) |
+| `ctx.bandeau(msg, niveau)` | message en haut ; niveau `b` (rouge, défaut), `w`, `o` (vert, s'efface), `i` |
+| `ctx.aller(nom, params)` | ouvre un module (ou `accueil`, `alim`, `veaux`, `sante`, `plus`, `messages`, `kevin`) |
+| `ctx.photo(input?)` | Promise `{base64, type:'image/jpeg', largeur, hauteur, dataUrl}` ; côté le plus long ≤ 1600 px. Sans argument : ouvre l'appareil photo. Accepte un `<input type=file>`, son évènement `change`, ou un `File`. `null` si annulé. |
+| `ctx.photoEtape(el, opts)` | composant standard (voir §3). Promise `{photo, raison, choixExemple, chiffreLu}` |
+| `ctx.photo` : `dataUrl` | aperçu lisible mais **non énumérable** : il ne part ni dans l'API ni dans la file (seul `base64` part). |
+| `ctx.images(categorie)` | Promise `[{id, titre, url, source, categorie, valeur, reponse, legende, licence}]` : images de comparaison (onglet Images, Drive), après la table de correspondance (§3 bis). `valeur` = réponse proposée (colonne Valeur) ; `reponse` = objet à remplir (ex. `{bouses: 'liquides'}`). Gardées sur le téléphone pour le hors réseau (pas de prix). |
+| `ctx.lireChiffre(photo)` | Promise `{texte, nombre, confiance}` (+ `erreur`) : Tesseract.js chargé à la demande depuis cdn.jsdelivr.net ; `nombre: null` si rien lu (le salarié tape le chiffre). Ne rejette jamais. |
+| `ctx.reglage(cle, defaut)` | valeur choisie par Kevin, sinon `defaut`. Converti selon le type du défaut (nombre, oui/non, liste « a ; b », objet JSON). Clé sans point → préfixée (`'tolerance'` → `'gnr.tolerance'`). |
+| `ctx.reglageEcrire(cle, valeur)` | Kevin seulement (sinon erreur). Même règle de préfixe. |
+| `ctx.messages.envoyer({a, texte, lien})` | `a` = prénom, `kevin`, `chauffeur` (le chauffeur du jour s'il est choisi), `salarie` (salariés et chauffeurs), `tous`. `lien` = `module` ou `module?cle=valeur`. Hors réseau : gardé. |
+| `ctx.messages.nonLus()` | nombre de messages non lus |
+| `ctx.personnes()` | `[{prenom, role}]` des personnes actives (listes de chauffeurs, etc.) |
+| `ctx.enLigne()`, `ctx.enAttente()` | réseau ? nombre de saisies en attente |
+| `ctx.voit(nom)` | l'utilisateur voit-il ce module ? |
+
+Évènements du document : `arvorik:tuile` `{module}` (émis par un module dont la `tuile()` synchrone a de nouvelles données : le socle redessine sa tuile), `arvorik:envoye` `{action, _id, reponse}` quand une saisie en attente est partie,
+`arvorik:refuse` `{action, _id, erreur}` quand l'API l'a refusée (le bandeau prévient aussi).
+
+## 3. `ctx.photoEtape(el, opts)` : photo presque obligatoire
+
+```js
+const r = await ctx.photoEtape(zone, {
+  cle: 'temperature', titre: 'Température', aide: "Photo de l'écran du thermomètre",
+  exemples: 'temperature',      // catégorie de l'onglet Images : galerie « À quoi ça ressemble le plus ? »
+  lireChiffre: true, libelleChiffre: 'Température', unite: '°C', chiffreObligatoire: false,
+  obligatoire: 'presque',       // 'presque' | 'oui' | 'non' ; absent = réglage photos.mode (proposé : presque)
+  ref: '4521',                  // n° de vache, de tracteur… (noté avec la photo)
+  envoyer: true,                // false = le module envoie lui-même la photo
+  surChoix: ex => {},           // facultatif : appelé quand le salarié touche une image
+  categories: ['cmt_negatif', {id: 'cmt_2plus', titre: '++'}],   // facultatif : galerie par sous-catégorie
+  raisons: ['Appareil en panne', 'Urgence', 'Autre'],              // facultatif : remplace le réglage photos.raisons
+  surChange: etat => {},        // facultatif : appelé à chaque changement (photo, raison, image, chiffre), même forme que r
+  attendu: 2450                 // facultatif : chiffre attendu ; une lecture 10 fois trop grande ou trop petite est écartée
+});
+// r = {photo: {base64, type, largeur, hauteur, id (+ dataUrl non énumérable)} | null,
+//      raison: 'Animal dangereux' | 'Autre : …' | null,
+//      choixExemple: {id, titre, categorie, valeur, reponse} | null,
+//      chiffreLu: {nombre (retenu), lu (machine), texte (tout le texte lu), confiance, corrige} | null}
+```
+
+- `envoyer: false` (tous les modules v0.3) : le module range lui-même la photo avec sa propre action (son dossier Drive).
+  Le socle n'envoie alors que la **trace** de l'étape (`photos.enregistrer` avec `photoModule: true`, sans base64) :
+  Kevin voit toutes les étapes et les raisons dans Administration › Photos, sans photo en double.
+- Avec `categories` : une case par image de chaque sous-catégorie (ou une case titrée si la sous-catégorie n'a pas encore d'image),
+  puis les autres images de `exemples`. Toucher une case donne `choixExemple.categorie` = la sous-catégorie.
+
+### 3 bis. Table de correspondance des images
+
+Les modules demandent leurs catégories à leur nom ; le catalogue réel (onglet Images, rempli par `apps-script/Images.gs`
+depuis les sous-dossiers Drive, liste : `logiciel/images/images_categories.json`) a ses propres catégories.
+`IMAGES_CORRESP` (dans `app.js`) relie les deux : catégorie demandée → catégories du catalogue, avec un filtre facultatif
+sur la colonne Valeur (`cmt_2plus` = `cmt` dont la valeur est « ++ ») ou sur le titre (`temperature` = `lecteurs` « thermomètre »),
+et la réponse à remplir (`bouses` → `reponse.bouses` = liquides / normales / dures pour la mélangeuse).
+Une image rangée directement sous le nom demandé est toujours prise aussi. Catégories encore sans image dans le catalogue :
+`refus_auge`, `ecran_pesee`, `ecran_balance`, `stocks_jauges`, `stocks_front_silo`, `bons_livraison`, `gnr_*`, `veaux_*` (photos de la ferme à prendre).
+
+- Gros bouton « Prendre la photo ». Pour continuer sans photo : choisir une raison (réglage `photos.raisons`) ; « Autre » demande quelques mots.
+- Avec `lireChiffre` : le chiffre lu remplit la case, le salarié confirme ou corrige.
+- La photo (ou la raison) part toute seule dans la file : action `photos.enregistrer`, avec l'`id` renvoyé dans `r.photo.id`.
+  Le module garde cet `id` dans sa propre ligne pour retrouver la photo (onglet Photos, colonne Id). Pas besoin de renvoyer le base64.
+- Kevin voit les étapes sans photo et leur raison dans Administration › Photos.
+
+## 4. API Apps Script
+
+- Tout passe en POST (texte JSON) : `{_cle, cle, action, ...donnees}`. `_cle` = clé personnelle ; `cle` est aussi envoyé pour l'API v0.2,
+  sauf si le module a son propre champ `cle` (il lui est alors laissé). GET `?action=jour&cle=…` marche encore.
+- `action = "<module>.<action>"` → `mod_<module>_<action>_(u, p)`. `u = {prenom, role, droits}` ; `p` = données (sans la clé).
+  Retourner un objet (un tableau est rangé dans `donnees`). Lever une `Error("phrase courte")` pour refuser : le salarié la lit.
+- Écritures (`p._ecriture`) : verrou de script (15 s) ; `p._id` déjà reçu dans les 6 h → `{ok:true, doublon:true}` sans rien refaire.
+- Si le verrou est pris : « Une opération est en cours, réessaie dans un instant. » → l'appli garde la saisie et réessaie.
+- Outils pour les fichiers des modules :
+  - `ongletApi_(nom, entetes)` : crée l'onglet s'il manque ;
+  - `reglageApi_(cle, defaut)` : réglage de Kevin ;
+  - `photoApi_(u, {base64, type}, module, nom)` → id du fichier Drive (dossier du réglage `photos.dossier`, sous-dossier « module AAAA-MM ») ;
+  - `messageApi_(de, a, texte, lien, module)` : message automatique (ex. au chauffeur) ;
+  - `journalApi_(u, action, detail)` ; `verrouApi_(fn)` ; `kevinSeulApi_(u)`.
+- Rôle `nutritionniste` : chaque appel (sauf la relève des messages) est noté dans « Journal appli » (qui, quoi, heure à la seconde).
+
+### Actions du socle
+
+| Action | Qui | Fait |
+|---|---|---|
+| `socle.demarrer` | tous | `{utilisateur, droits, reglages, personnes, messages}` |
+| `socle.messages` | tous | `{liste, nonLus}` (40 derniers) |
+| `socle.personnes_simple` | tous | prénoms et rôles actifs |
+| `messages.envoyer` / `messages.lu` | tous (nutritionniste : à Kevin seulement) | onglet Messages |
+| `messages.chauffeur` | kevin, salarie, chauffeur | choisit le chauffeur du jour |
+| `photos.enregistrer` | tous | photo dans Drive + ligne dans Photos (ou raison sans photo) |
+| `images.liste` | tous | images d'une catégorie |
+| `socle.personnes`, `socle.personne_ecrire`, `socle.lien` | Kevin | personnes, rôles, couper/activer, créer et afficher un lien personnel |
+| `socle.droits`, `socle.droit_ecrire` | Kevin | onglet Droits |
+| `socle.reglages`, `socle.reglage_ecrire` | Kevin | onglet Reglages (refuse une valeur qui ressemble à un prix) |
+| `auth.demander`, `auth.confirmer` | sans clé | v0.4 : code par mail, puis jeton d'appareil |
+| `socle.appareils`, `socle.appareil_retirer` | Kevin | v0.4 : téléphones connectés, retrait |
+| `socle.historique` | Kevin | v0.4 : historique filtré (personne, module, dates, type, rôle) |
+| `socle.vu` | tous | v0.4 : écran ouvert (une ligne d'historique) |
+| `socle.photos` | Kevin | 200 dernières lignes de Photos |
+| `socle.journal` | Kevin | Journal appli (filtre `nutritionnistes`) |
+
+## 5. Onglets créés dans la base de la ferme
+
+| Onglet | Colonnes |
+|---|---|
+| Droits | `Module` puis une colonne par prénom ; cellule `oui` / `non` / vide (= par défaut) |
+| Reglages | Clé · Valeur · Description · Module · Modifié par · Modifié le |
+| Messages | Id · Horodatage · De · À · Texte · Lien · Lu par · Module |
+| Photos | Id · Horodatage · Prénom · Module · Étape · Référence · Fichier Drive · Raison sans photo · Exemple choisi · Chiffre lu · Chiffre retenu |
+| Images | Id · Catégorie · Titre · Fichier Drive (id ou lien Drive, ou lien https d'une image libre) · Source · Actif (`non…` = retirée) · Licence · Valeur · Légende · Type · bloque_accord_editeur (colonnes lues par leur nom ; remplies par `imagesImporter()` d'`apps-script/Images.gs`, voir `logiciel/outils/images_vers_drive.md`) |
+| Journal appli | Horodatage · Prénom · Action · Détail · Rôle (colonne Rôle ajoutée) |
+
+Les clés personnelles restent dans les propriétés du script (`API_CLES`), jamais dans un onglet.
+Images : préparer des JPEG d'environ 800 px (≤ 300 Ko, réglage `images.taille_max_ko`) ; au-delà, l'API envoie la miniature de Drive.
+Sources : PLM et Bovin malade en usage interne avec la source citée ; images libres (Wikimedia…) ; nos photos validées par Kevin.
+
+## 6. Réglages du socle (valeurs « (proposé) » du formulaire)
+
+| Clé | Défaut | Sens |
+|---|---|---|
+| `photos.mode` | `presque` | photo à chaque étape : presque obligatoire (raison sinon), `oui`, `non` |
+| `photos.raisons` | Appareil en panne ; Animal dangereux ; Urgence ; Autre | raisons proposées |
+| `photos.lire_chiffre` | oui | lecture automatique des chiffres |
+| `photos.dossier` | Arvorik – photos appli | dossier Drive des photos |
+| `images.taille_max_ko` | 300 | taille max envoyée telle quelle |
+| `images.bovin_malade_autorise` | non | images du livre « Le bovin malade » (`bloque_accord_editeur = oui`) servies seulement à « oui » (accord écrit de l'éditeur) |
+| `messages.chauffeur_du_jour` | vide (= tous les chauffeurs) | reçoit les messages « au chauffeur » |
+
+Kevin les change dans Administration › Réglages (vide = défaut). Les réglages déclarés par les modules apparaissent aussi.
+
+## 7. Écrans intégrés (v0.2)
+
+`integres.js` garde seulement : Tableau (Alimentation, Kevin), Vaches à voir (Santé), « Mes tâches du jour » (accueil) et la démo des actions v0.2 `jour` et `tache`.
+Les écrans v0.2 Refus, Pesée, 6 h et Valider sont **retirés** (v0.3 intégrée) : les modules `refus` et `melangeuse` les remplacent (`melangeuse.remplace = ['pesee', 'question6h', 'validation']`).
+Un écran intégré disparaît quand un module du même nom existe (`refus`), quand un module le liste dans `remplace`,
+ou (pour `pesee`) quand le module `melangeuse` est installé.
+
+## 8. Hors réseau, cache, versions
+
+- File d'attente : IndexedDB `arvorik` › `file` (secours : localStorage). Renvoi : au retour du réseau, toutes les 30 s, à l'ouverture.
+  Indicateur « x en attente d'envoi » dans le bandeau ; liste et bouton « Renvoyer maintenant » dans Plus › Cette appli.
+  Les saisies v0.2 restées sur le téléphone sont reprises.
+- Démarrage sans réseau : le profil (prénom, rôle, droits, réglages ; aucun chiffre) est gardé dans localStorage.
+- Service worker : cache `arvorik-v<version>` des seuls fichiers de l'appli (même origine, sans paramètre, pas de JSON).
+  Jamais l'API, jamais la Partie Kevin, jamais Drive ni un CDN. Les modules de config.js sont mis en cache un par un.
+- **À chaque mise en ligne : changer `version` dans config.js ET `VERSION` dans sw.js.** Le téléphone affiche « Nouvelle version installée ».
+
+## 9. Mode démo
+
+- `apiUrl` vide, ou `?demo=1` / `?demo=<Prénom>` dans l'adresse : rien n'est envoyé.
+- Personnes de démo : Kevin (kevin), Xavier, Alexis, Kerian, Elise, Baptiste (salarie), Matteo (chauffeur), Vitalac (nutritionniste).
+  Changer de personne : Plus › Cette appli. L'état de démo (droits, réglages, messages) est gardé le temps de l'onglet.
+- Les actions des modules répondent par leur bloc `demo` ; les actions du socle et v0.2 ont leur propre démo.
+- Pages de test : `?modules=a,b` et `?dossier=tests/modules/` (démo seulement). Page : `tests/socle.html`.
+
+## 10. Déployer
+
+1. **API** (base de la ferme, compte de la base) : Extensions › Apps Script › remplacer le fichier « Api » par `apps-script/Api.gs`,
+   ajouter les fichiers `apps-script/<Nom>.gs` des modules › Enregistrer › Déployer › Gérer les déploiements › modifier › **Nouvelle version**
+   (l'adresse /exec ne change pas). Autoriser Drive la première fois (photos). Les onglets se créent seuls au premier usage.
+2. Les anciens comptes `admin` deviennent `kevin` automatiquement. Kevin ajoute les personnes (rôle, lien) dans Administration › Personnes.
+3. **Appli** : vérifier `config.js` (`apiUrl`, `version`, `modules`), `VERSION` de sw.js, puis publier la branche sur GitHub Pages.
+   Tant que l'API n'est pas en v0.3, l'appli se replie sur les écrans v0.2 (action `jour`).
+4. Tester : `node --check` ; `node tests/test_api_gs.js` ; `node tests/images_gs_test.js` ; `python3 tests/test_socle.py` ; `python3 tests/test_api_reelle.py` ;
+   `python3 tests/parcours_demo.py <captures>` (parcours complet de l'appli intégrée, 390 × 844) ; `python3 tests/photo_socle_playwright.py <captures>`.
+5. Paquet de déploiement (ordre des fichiers .gs, propriétés de script, guide « mise en ligne ») : `logiciel/deploiement/` (hors dépôt).
+
+## 11. Ce qui reste
+
+- Lecture des chiffres : Tesseract (anglais, chiffres seulement) lit mal les afficheurs 7 segments ; à essayer sur une vraie photo de pesée et de thermomètre.
+  Pas testé ici avec la vraie bibliothèque (cdn.jsdelivr.net bloqué dans l'environnement de test : remplacé par un faux lecteur).
+- Remplir l'onglet Images : `apps-script/Images.gs` › `imagesImporter()` (guide : `logiciel/outils/images_vers_drive.md`).
+- Photos des salariés devenues exemples (après validation de Kevin) : à faire (copier la ligne dans Images).
+- Journal des nutritionnistes : ici seulement leurs passages dans l'appli de la ferme ; la Partie Kevin a son propre journal.

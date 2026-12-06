@@ -1,0 +1,66 @@
+/* Module Refus – couleurs des maquettes : vert #1E6B45, orange #B45309, rouge #B91C1C. Boutons ≥ 52 px. */
+.rf{font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17211B}
+.rf *{box-sizing:border-box}
+.rf-onglets{display:flex;gap:6px;margin:0 0 12px;overflow-x:auto}
+.rf-onglets button{flex:none;min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid #B8C2BB;background:#fff;color:#17211B;font:600 15px Inter,system-ui,sans-serif;cursor:pointer}
+.rf-onglets button[aria-selected=true]{background:#1E6B45;border-color:#1E6B45;color:#fff}
+.rf-corps{display:flex;flex-direction:column;gap:14px}
+.rf-tete h2{margin:0;font-size:21px;font-weight:800}
+.rf-mut{font-size:12px;color:#4A5650}
+.rf-aide{font-size:13px;color:#4A5650;line-height:1.4}
+.rf-puces{display:flex;gap:8px;flex-wrap:wrap}
+.rf-puce{min-height:36px;font-size:13px;color:#3D4A43;background:#EEF0EE;padding:7px 12px;border-radius:999px;border:0;cursor:pointer}
+.rf-puce.on{font-weight:700;color:#fff;background:#1E6B45}
+.rf-puce.fait:not(.on){background:#E3F1E8;color:#154D32}
+.rf-carte{background:#fff;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;border:1px solid #D5DBD6}
+.rf-cache{display:none}
+.rf-q{font-size:17px;font-weight:700;display:block}
+.rf-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.rf-oui-non{height:56px;border-radius:12px;border:1px solid #B8C2BB;background:#fff;color:#17211B;font:600 18px Inter,system-ui,sans-serif;cursor:pointer}
+.rf-oui-non[aria-pressed=true]{border:2px solid #1E6B45;background:#E3F1E8;color:#154D32;font-weight:700}
+.rf-heure{height:56px;border-radius:12px;border:1px solid #B8C2BB;padding:0 14px;font:700 22px Inter,system-ui,sans-serif;color:#17211B;background:#fff;width:100%}
+.rf-leg{font-size:13px;font-weight:600;text-align:center;margin-top:6px}
+.rf-ph{display:flex;flex-direction:column;gap:6px}
+.rf-phb{height:120px;border-radius:12px;border:2px dashed #1E6B45;background:#F3FAF5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#154D32;font:700 14px Inter,system-ui,sans-serif;cursor:pointer}
+.rf-phb.ok{border-style:solid;background:#CBD5CE}
+.rf-raison{min-height:44px;border-radius:10px;border:1px solid #B8C2BB;font-size:13px;background:#fff;width:100%}
+.rf-note{font-size:13px;border-radius:10px;padding:8px 10px;background:#EEF0EE;color:#3D4A43}
+.rf-note.w{color:#8A3B07;background:#FFF1DE}.rf-note.ok{color:#154D32;background:#E3F1E8}.rf-note.b{color:#8F1414;background:#FDEAEA}
+.rf-info{font-size:14px;border-radius:12px;padding:10px 12px;background:#E6EEF9;color:#123A66}
+.rf-grand{min-height:60px;border-radius:14px;background:#1E6B45;color:#fff;border:0;display:flex;align-items:center;justify-content:center;gap:8px;font:800 18px Inter,system-ui,sans-serif;cursor:pointer;width:100%}
+.rf-grand:disabled{background:#9DB3A6;cursor:not-allowed}
+.rf-grand.noir{background:#17211B}
+.rf-lien{background:none;border:0;color:#1E6B45;font:600 15px Inter,system-ui,sans-serif;min-height:44px;cursor:pointer;text-decoration:underline}
+.rf-consigne{color:#fff;border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:10px;background:#1E6B45}
+.rf-consigne.orange{background:#B45309}.rf-consigne.rouge{background:#B91C1C}
+.rf-cl{font-size:13px;font-weight:600;opacity:.85}
+.rf-ct{font-size:26px;font-weight:800;line-height:1.2}
+.rf-cd{font-size:15px;line-height:1.4;opacity:.92}
+.rf-fait{margin-top:6px;min-height:52px;border-radius:12px;border:0;background:#fff;color:#154D32;font:800 17px Inter,system-ui,sans-serif;cursor:pointer}
+.rf-fait:disabled{opacity:.85;cursor:default}
+.rf-msg,.rf-alerte{border-radius:16px;padding:16px;display:flex;gap:12px}
+.rf-msg{background:#fff;border:1px solid #D5DBD6}
+.rf-alerte{background:#FFF1DE;border:1px solid #E9B77A}
+.rf-ic{width:40px;height:40px;border-radius:10px;background:#E6EEF9;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.rf-ic.w{background:#fff}
+.rf-mt{font-size:16px;font-weight:700;line-height:1.35}
+.rf-at{font-size:16px;font-weight:700;color:#6B2E05}.rf-ad{font-size:14px;color:#6B2E05;line-height:1.4}
+.rf-kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:14px}
+.rf-kv span{color:#4A5650}.rf-kv b{font-weight:600}.rf-kv b.ok{color:#154D32}.rf-kv b.ko{color:#B91C1C}
+.rf-ligne{display:flex;align-items:center;gap:10px;min-height:60px;padding:8px 12px;background:#fff;border:1px solid #D5DBD6;border-radius:12px}
+.rf-ligne>div{flex:1}.rf-ligne small{display:block;color:#4A5650;font-size:13px}
+.rf-ligne.w{border:2px solid #B45309;background:#FFF1DE}.rf-ligne.b{border:2px solid #B91C1C;background:#FDEAEA}.rf-ligne.ok{border-color:#1E6B45}
+.rf-btn{min-height:52px;padding:8px 14px;border-radius:12px;border:1px solid #1E6B45;background:#fff;color:#154D32;font:700 15px Inter,system-ui,sans-serif;cursor:pointer}
+.rf-tab{overflow-x:auto;border:1px solid #C9D1CB;border-radius:12px}
+.rf-tab table{border-collapse:collapse;font-size:13px;line-height:1.35;min-width:620px;width:100%}
+.rf-tab th{background:#17211B;color:#fff;text-align:left;padding:10px}
+.rf-tab td{padding:10px;border-top:1px solid #E1E6E2;vertical-align:top}
+.rf-tab tr:nth-child(even) td{background:#F7F9F7}
+.rf-tab td.r{font-weight:700;color:#8F1414}.rf-tab td.o{font-weight:700;color:#8A3B07}.rf-tab td.v{font-weight:700;color:#154D32}
+.rf-imgs img{width:100%;border-radius:10px}
+/* v0.4 : kg brut restants et phrase « il reste X h de ration (≈ Y kg brut) » */
+.rf-kgl{display:grid;grid-template-columns:64px 1fr 64px;gap:8px}
+.rf-pm{min-height:56px;border-radius:12px;border:1px solid #B8C2BB;background:#fff;color:#17211B;font:700 16px Inter,system-ui,sans-serif;cursor:pointer}
+.rf-reste:empty{display:none}
+.rf-reste{font-size:19px;font-weight:800;line-height:1.3;border-radius:12px;padding:12px;background:#E3F1E8;color:#154D32}
+.rf-reste.orange{background:#FFF1DE;color:#6B2E05}.rf-reste.rouge{background:#FDEAEA;color:#8F1414}

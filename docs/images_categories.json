@@ -1,0 +1,688 @@
+{
+ "version": "2026-12-06",
+ "role": "Catégories d images de comparaison du module santé (« À quoi ça ressemble le plus ? »). L agent IMAGES remplit chaque catégorie avec des photos servies par l API (Drive), JAMAIS sur GitHub. Toucher une image d une catégorie remplit les réponses de « remplit ».",
+ "regles": [
+  "Sources : images PLM et Bovin malade en usage interne avec la source citée, images libres de droits (Wikimedia, sites officiels qui l autorisent), puis nos propres photos validées par Kevin.",
+  "Chaque image : {id, titre, url, source} renvoyée par ctx.images(categorie).",
+  "Identifiants : minuscules, chiffres et _ seulement (cmt_1plus = +, cmt_2plus = ++, cmt_3plus = +++)."
+ ],
+ "groupes": {
+  "temperature": "Écran du thermomètre (exemple de photo bien prise)",
+  "bhb": "Écran du lecteur BHB (exemple de photo bien prise)",
+  "cmt": "Palette CMT",
+  "bouses": "Bouses de vache adulte",
+  "veau_diarrhee": "Diarrhée du veau",
+  "veau_oeil": "Œil du veau (déshydratation)",
+  "ecoulement_vaginal": "Écoulement à la vulve / fouille vaginale",
+  "mamelle_lait": "Mamelle et premiers jets",
+  "oedeme": "Œdème de la mamelle",
+  "mastigram": "Test Mastigram+",
+  "boiterie": "Boiterie (note de locomotion 1 à 5)",
+  "pied": "Pied levé et lavé",
+  "etat_general": "État général (debout, couchée)",
+  "etat_corporel": "État corporel (note 2 à 4)",
+  "oeil": "Œil de vache ou de génisse",
+  "plaie": "Plaie, gonflement, abcès",
+  "veau_nombril": "Nombril du veau",
+  "matrice": "Ce qui sort de la vulve"
+ },
+ "etapes_par_groupe": {
+  "temperature": [
+   "TEMP",
+   "TEMPV"
+  ],
+  "bhb": [
+   "BHB"
+  ],
+  "cmt": [
+   "CMT"
+  ],
+  "bouses": [
+   "BOUSE",
+   "SG09_GRAVE"
+  ],
+  "veau_diarrhee": [
+   "SV01_SANG"
+  ],
+  "veau_oeil": [
+   "SV01_OEIL"
+  ],
+  "ecoulement_vaginal": [
+   "SG13_ASPECT"
+  ],
+  "mamelle_lait": [
+   "MAMELLE",
+   "SG08_GRADE"
+  ],
+  "mastigram": [
+   "SG08_MASTI"
+  ],
+  "oedeme": [
+   "SG18_GROS"
+  ],
+  "boiterie": [
+   "BOITE",
+   "SG05_APPUI"
+  ],
+  "pied": [
+   "SG05_PIED"
+  ],
+  "etat_general": [
+   "DEBOUT"
+  ],
+  "oeil": [
+   "SG21_ASPECT"
+  ],
+  "plaie": [
+   "SG17_TYPE"
+  ],
+  "veau_nombril": [
+   "SV03_CHAUD"
+  ],
+  "matrice": [
+   "SG24_QUOI"
+  ]
+ },
+ "categories": [
+  {
+   "id": "temperature_ecran_lisible",
+   "groupe": "temperature",
+   "titre": "Écran lisible",
+   "montre": "Écran du thermomètre net, chiffre entier visible, sans reflet.",
+   "remplit": {}
+  },
+  {
+   "id": "bhb_ecran_lisible",
+   "groupe": "bhb",
+   "titre": "Écran lisible",
+   "montre": "Écran du lecteur BHB net, chiffre et unité visibles.",
+   "remplit": {}
+  },
+  {
+   "id": "cmt_negatif",
+   "groupe": "cmt",
+   "titre": "Négatif",
+   "montre": "Mélange liquide, aucun filament.",
+   "remplit": {
+    "CMT": "négatif"
+   }
+  },
+  {
+   "id": "cmt_traces",
+   "groupe": "cmt",
+   "titre": "Traces",
+   "montre": "Léger dépôt qui disparaît en tournant la palette.",
+   "remplit": {
+    "CMT": "traces"
+   }
+  },
+  {
+   "id": "cmt_1plus",
+   "groupe": "cmt",
+   "titre": "+",
+   "montre": "Filaments nets, le mélange ne prend pas en gel.",
+   "remplit": {
+    "CMT": "+"
+   }
+  },
+  {
+   "id": "cmt_2plus",
+   "groupe": "cmt",
+   "titre": "++",
+   "montre": "Mélange épais, début de gel.",
+   "remplit": {
+    "CMT": "++"
+   }
+  },
+  {
+   "id": "cmt_3plus",
+   "groupe": "cmt",
+   "titre": "+++",
+   "montre": "Gel épais qui colle au fond de la coupelle.",
+   "remplit": {
+    "CMT": "+++"
+   }
+  },
+  {
+   "id": "bouses_normales",
+   "groupe": "bouses",
+   "titre": "Normales",
+   "montre": "Bouse en galette, se tient, légère dépression au centre.",
+   "remplit": {
+    "BOUSE": "normales",
+    "SG09_GRAVE": "non"
+   }
+  },
+  {
+   "id": "bouses_liquides",
+   "groupe": "bouses",
+   "titre": "Liquides",
+   "montre": "Bouse qui coule, éclabousse, ne fait pas de galette.",
+   "remplit": {
+    "BOUSE": "liquides (diarrhée)",
+    "SG09_GRAVE": "non"
+   }
+  },
+  {
+   "id": "bouses_seches",
+   "groupe": "bouses",
+   "titre": "Sèches, rares, collantes",
+   "montre": "Bouse en boules ou en tas épais, collante, peu abondante.",
+   "remplit": {
+    "BOUSE": "rares, sèches ou collantes"
+   }
+  },
+  {
+   "id": "bouses_sang",
+   "groupe": "bouses",
+   "titre": "Noires ou avec du sang",
+   "montre": "Bouse noire (goudron) ou avec du sang rouge, des caillots.",
+   "remplit": {
+    "BOUSE": "noires ou avec du sang",
+    "SG09_GRAVE": "oui"
+   }
+  },
+  {
+   "id": "bouses_fibrine",
+   "groupe": "bouses",
+   "titre": "Peaux, glaires, caillots",
+   "montre": "Bouse avec des peaux (fibrine), des glaires ou des caillots.",
+   "remplit": {
+    "SG09_GRAVE": "oui"
+   }
+  },
+  {
+   "id": "veau_bouse_normale",
+   "groupe": "veau_diarrhee",
+   "titre": "Normale",
+   "montre": "Bouse de veau pâteuse, jaune à brun clair.",
+   "remplit": {
+    "SV01_SANG": "non"
+   }
+  },
+  {
+   "id": "veau_diarrhee_jaune",
+   "groupe": "veau_diarrhee",
+   "titre": "Jaune liquide",
+   "montre": "Diarrhée jaune, liquide.",
+   "remplit": {
+    "SV01_SANG": "non"
+   }
+  },
+  {
+   "id": "veau_diarrhee_blanche",
+   "groupe": "veau_diarrhee",
+   "titre": "Blanche ou grise",
+   "montre": "Diarrhée blanchâtre ou grise, pâteuse à liquide.",
+   "remplit": {
+    "SV01_SANG": "non"
+   }
+  },
+  {
+   "id": "veau_diarrhee_aqueuse",
+   "groupe": "veau_diarrhee",
+   "titre": "Comme de l'eau",
+   "montre": "Diarrhée très liquide, aqueuse, verdâtre ou claire.",
+   "remplit": {
+    "SV01_SANG": "non"
+   }
+  },
+  {
+   "id": "veau_diarrhee_sang_glaires",
+   "groupe": "veau_diarrhee",
+   "titre": "Sang ou glaires",
+   "montre": "Diarrhée avec du sang ou des glaires (coccidiose possible).",
+   "remplit": {
+    "SV01_SANG": "oui"
+   }
+  },
+  {
+   "id": "veau_oeil_normal",
+   "groupe": "veau_oeil",
+   "titre": "Œil normal",
+   "montre": "Œil bien rond, au ras de l'orbite.",
+   "remplit": {
+    "SV01_OEIL": "non"
+   }
+  },
+  {
+   "id": "veau_oeil_enfonce_peu",
+   "groupe": "veau_oeil",
+   "titre": "Un peu enfoncé (2-3 mm)",
+   "montre": "Petit creux entre l'œil et la paupière.",
+   "remplit": {
+    "SV01_OEIL": "un peu (2-3 mm)"
+   }
+  },
+  {
+   "id": "veau_oeil_enfonce_net",
+   "groupe": "veau_oeil",
+   "titre": "Très enfoncé (4 mm ou plus)",
+   "montre": "Œil nettement au fond de l'orbite, creux bien visible.",
+   "remplit": {
+    "SV01_OEIL": "nettement (4 mm ou plus)"
+   }
+  },
+  {
+   "id": "ecoulement_vaginal_clair",
+   "groupe": "ecoulement_vaginal",
+   "titre": "Clair et filant",
+   "montre": "Glaire claire, filante (souvent normale, chaleur).",
+   "remplit": {
+    "SG13_ASPECT": "clair et filant"
+   }
+  },
+  {
+   "id": "ecoulement_vaginal_purulent",
+   "groupe": "ecoulement_vaginal",
+   "titre": "Blanc ou jaune, crémeux",
+   "montre": "Pus blanc ou jaune, crémeux, sur le gant.",
+   "remplit": {
+    "SG13_ASPECT": "blanc ou jaune, crémeux"
+   }
+  },
+  {
+   "id": "ecoulement_vaginal_malodorant",
+   "groupe": "ecoulement_vaginal",
+   "titre": "Brun ou rouge, qui pue",
+   "montre": "Liquide brun-rouge, fétide (métrite grave).",
+   "remplit": {
+    "SG13_ASPECT": "brun ou rouge, liquide, qui pue"
+   }
+  },
+  {
+   "id": "mamelle_saine",
+   "groupe": "mamelle_lait",
+   "titre": "Mamelle et lait normaux",
+   "montre": "Quartiers souples, lait blanc homogène sur le bol à fond noir.",
+   "remplit": {
+    "MAMELLE": "non",
+    "SG08_GANGRENE": "non"
+   }
+  },
+  {
+   "id": "lait_grumeaux",
+   "groupe": "mamelle_lait",
+   "titre": "Grumeaux",
+   "montre": "Grumeaux ou flocons sur le bol à fond noir.",
+   "remplit": {
+    "MAMELLE": "oui",
+    "SG08_GRADE": "lait modifié seulement (grumeaux, aqueux)"
+   }
+  },
+  {
+   "id": "lait_aqueux",
+   "groupe": "mamelle_lait",
+   "titre": "Lait aqueux",
+   "montre": "Lait clair, jaunâtre ou comme de l'eau.",
+   "remplit": {
+    "MAMELLE": "oui",
+    "SG08_GRADE": "lait modifié seulement (grumeaux, aqueux)"
+   }
+  },
+  {
+   "id": "lait_sang",
+   "groupe": "mamelle_lait",
+   "titre": "Sang dans le lait",
+   "montre": "Lait rosé ou avec des traces de sang.",
+   "remplit": {
+    "MAMELLE": "oui",
+    "SG08_GRADE": "lait modifié seulement (grumeaux, aqueux)"
+   }
+  },
+  {
+   "id": "mamelle_quartier_dur",
+   "groupe": "mamelle_lait",
+   "titre": "Quartier dur, gonflé",
+   "montre": "Un quartier plus gros, dur au toucher.",
+   "remplit": {
+    "MAMELLE": "oui",
+    "SG08_GRADE": "lait modifié + quartier dur, chaud ou gonflé"
+   }
+  },
+  {
+   "id": "mamelle_quartier_rouge_chaud",
+   "groupe": "mamelle_lait",
+   "titre": "Quartier rouge, chaud",
+   "montre": "Peau du quartier rouge, chaude, douloureuse.",
+   "remplit": {
+    "MAMELLE": "oui",
+    "SG08_GRADE": "lait modifié + quartier dur, chaud ou gonflé"
+   }
+  },
+  {
+   "id": "mamelle_gangrene",
+   "groupe": "mamelle_lait",
+   "titre": "Quartier froid, violet ou noir",
+   "montre": "Quartier froid, violet à noir, sécrétion qui pue (urgence).",
+   "remplit": {
+    "MAMELLE": "oui",
+    "SG08_GRADE": "lait modifié + quartier dur, chaud ou gonflé",
+    "SG08_GANGRENE": "oui"
+   }
+  },
+  {
+   "id": "mamelle_oedeme_leger",
+   "groupe": "oedeme",
+   "titre": "Œdème léger",
+   "montre": "Mamelle gonflée, le doigt laisse une marque, trayons normaux.",
+   "remplit": {
+    "SG18_GROS": "non"
+   }
+  },
+  {
+   "id": "mamelle_oedeme_fort",
+   "groupe": "oedeme",
+   "titre": "Œdème très fort",
+   "montre": "Mamelle énorme, trayons écartés, peau qui craque, marche mal.",
+   "remplit": {
+    "SG18_GROS": "oui"
+   }
+  },
+  {
+   "id": "mastigram_positif",
+   "groupe": "mastigram",
+   "titre": "Positif : 2 barrettes roses",
+   "montre": "Les 2 barrettes roses (Gram +).",
+   "remplit": {
+    "SG08_MASTI": "positif (2 barrettes roses)"
+   }
+  },
+  {
+   "id": "mastigram_negatif",
+   "groupe": "mastigram",
+   "titre": "Négatif : barrette du haut",
+   "montre": "Seule la barrette du haut est rose.",
+   "remplit": {
+    "SG08_MASTI": "négatif (seule la barrette du haut)"
+   }
+  },
+  {
+   "id": "mastigram_rate",
+   "groupe": "mastigram",
+   "titre": "Raté : aucune barrette",
+   "montre": "Aucune barrette rose (test à refaire).",
+   "remplit": {
+    "SG08_MASTI": "aucune barrette rose (test raté)"
+   }
+  },
+  {
+   "id": "boiterie_score_1",
+   "groupe": "boiterie",
+   "titre": "Note 1 : marche normale",
+   "montre": "Dos plat debout et en marchant, pas réguliers.",
+   "remplit": {
+    "BOITE": "non",
+    "SG05_APPUI": "normalement"
+   }
+  },
+  {
+   "id": "boiterie_score_2",
+   "groupe": "boiterie",
+   "titre": "Note 2 : dos un peu voûté",
+   "montre": "Dos plat debout, voûté en marchant, pas encore de boiterie nette.",
+   "remplit": {
+    "BOITE": "oui",
+    "SG05_APPUI": "normalement"
+   }
+  },
+  {
+   "id": "boiterie_score_3",
+   "groupe": "boiterie",
+   "titre": "Note 3 : boite un peu",
+   "montre": "Dos voûté debout et en marchant, pas raccourcis d'une patte.",
+   "remplit": {
+    "BOITE": "oui",
+    "SG05_APPUI": "un peu"
+   }
+  },
+  {
+   "id": "boiterie_score_4",
+   "groupe": "boiterie",
+   "titre": "Note 4 : boite nettement",
+   "montre": "Dos voûté, épargne nettement une patte.",
+   "remplit": {
+    "BOITE": "oui",
+    "SG05_APPUI": "un peu"
+   }
+  },
+  {
+   "id": "boiterie_score_5",
+   "groupe": "boiterie",
+   "titre": "Note 5 : ne pose plus le pied",
+   "montre": "Refuse d'appuyer sur une patte.",
+   "remplit": {
+    "BOITE": "oui",
+    "SG05_APPUI": "pas du tout"
+   }
+  },
+  {
+   "id": "pied_normal",
+   "groupe": "pied",
+   "titre": "Rien de visible",
+   "montre": "Pied propre, onglons et peau normaux.",
+   "remplit": {
+    "SG05_PIED": "rien de visible"
+   }
+  },
+  {
+   "id": "pied_panaris",
+   "groupe": "pied",
+   "titre": "Panaris (entre les onglons)",
+   "montre": "Gonflé entre les onglons, crevasse, odeur forte.",
+   "remplit": {
+    "SG05_PIED": "entre les onglons : gonflé, crevasse, odeur forte"
+   }
+  },
+  {
+   "id": "pied_mortellaro",
+   "groupe": "pied",
+   "titre": "Mortellaro (fraise)",
+   "montre": "Plaie rouge, en fraise, derrière le pied au-dessus du talon.",
+   "remplit": {
+    "SG05_PIED": "plaie rouge (fraise) derrière le pied, au-dessus du talon"
+   }
+  },
+  {
+   "id": "pied_sole_corps_etranger",
+   "groupe": "pied",
+   "titre": "Caillou, clou, trou dans la sole",
+   "montre": "Corps étranger ou trou noir dans la sole.",
+   "remplit": {
+    "SG05_PIED": "caillou, clou ou trou dans la sole"
+   }
+  },
+  {
+   "id": "articulation_gonflee",
+   "groupe": "pied",
+   "titre": "Articulation gonflée",
+   "montre": "Genou, jarret ou boulet gonflé.",
+   "remplit": {
+    "SG05_ARTIC": "oui"
+   }
+  },
+  {
+   "id": "etat_debout_normal",
+   "groupe": "etat_general",
+   "titre": "Debout, marche bien",
+   "montre": "Vache debout, tête haute, attentive.",
+   "remplit": {
+    "DEBOUT": "debout, marche bien"
+   }
+  },
+  {
+   "id": "etat_se_leve_peine",
+   "groupe": "etat_general",
+   "titre": "Se lève avec peine",
+   "montre": "Vache qui se relève en plusieurs fois, reste à genoux.",
+   "remplit": {
+    "DEBOUT": "debout, se lève avec peine"
+   }
+  },
+  {
+   "id": "etat_couchee",
+   "groupe": "etat_general",
+   "titre": "Couchée, ne se relève pas",
+   "montre": "Vache couchée, n'arrive pas à se relever.",
+   "remplit": {
+    "DEBOUT": "couchée, ne se relève pas"
+   }
+  },
+  {
+   "id": "etat_corporel_2",
+   "groupe": "etat_corporel",
+   "titre": "Note 2 : maigre",
+   "montre": "Côtes et pointes des hanches très visibles.",
+   "remplit": {}
+  },
+  {
+   "id": "etat_corporel_2_5",
+   "groupe": "etat_corporel",
+   "titre": "Note 2,5",
+   "montre": "Côtes visibles, pointes des hanches marquées.",
+   "remplit": {}
+  },
+  {
+   "id": "etat_corporel_3",
+   "groupe": "etat_corporel",
+   "titre": "Note 3",
+   "montre": "Côtes à peine visibles, hanches arrondies.",
+   "remplit": {}
+  },
+  {
+   "id": "etat_corporel_3_5",
+   "groupe": "etat_corporel",
+   "titre": "Note 3,5",
+   "montre": "Côtes non visibles, dos plat et couvert.",
+   "remplit": {}
+  },
+  {
+   "id": "etat_corporel_4",
+   "groupe": "etat_corporel",
+   "titre": "Note 4 : grasse",
+   "montre": "Gras à la base de la queue, hanches noyées.",
+   "remplit": {}
+  },
+  {
+   "id": "oeil_pleure",
+   "groupe": "oeil",
+   "titre": "Pleure seulement",
+   "montre": "Larmes qui coulent, œil clair.",
+   "remplit": {
+    "SG21_ASPECT": "pleure seulement"
+   }
+  },
+  {
+   "id": "oeil_tache_blanche",
+   "groupe": "oeil",
+   "titre": "Tache blanche ou bleue",
+   "montre": "Tache blanche ou bleutée sur l'œil (kératite).",
+   "remplit": {
+    "SG21_ASPECT": "tache blanche ou bleue"
+   }
+  },
+  {
+   "id": "oeil_gonfle_blesse",
+   "groupe": "oeil",
+   "titre": "Gonflé ou blessé",
+   "montre": "Paupières gonflées, plaie autour de l'œil.",
+   "remplit": {
+    "SG21_ASPECT": "gonflé ou blessé"
+   }
+  },
+  {
+   "id": "plaie_ouverte",
+   "groupe": "plaie",
+   "titre": "Plaie ouverte",
+   "montre": "Peau ouverte, plaie qui saigne ou suinte.",
+   "remplit": {
+    "SG17_TYPE": "plaie ouverte"
+   }
+  },
+  {
+   "id": "plaie_abces",
+   "groupe": "plaie",
+   "titre": "Abcès (mou et chaud)",
+   "montre": "Boule molle, chaude, sous la peau.",
+   "remplit": {
+    "SG17_TYPE": "gonflement mou et chaud (abcès ?)"
+   }
+  },
+  {
+   "id": "plaie_crepite",
+   "groupe": "plaie",
+   "titre": "Gonflement qui crépite",
+   "montre": "Gonflement qui crépite sous la main (urgence).",
+   "remplit": {
+    "SG17_TYPE": "gonflement qui crépite sous la main"
+   }
+  },
+  {
+   "id": "trayon_blesse",
+   "groupe": "plaie",
+   "titre": "Trayon blessé",
+   "montre": "Trayon coupé, écrasé ou crevassé.",
+   "remplit": {
+    "SG17_TYPE": "trayon blessé",
+    "SG01_TRAYON": "oui"
+   }
+  },
+  {
+   "id": "veau_nombril_normal",
+   "groupe": "veau_nombril",
+   "titre": "Nombril normal",
+   "montre": "Nombril fin, sec, pas chaud.",
+   "remplit": {
+    "SV03_CHAUD": "non",
+    "SV03_PUS": "non",
+    "SV03_HERNIE": "non"
+   }
+  },
+  {
+   "id": "veau_nombril_gonfle",
+   "groupe": "veau_nombril",
+   "titre": "Gros et chaud",
+   "montre": "Nombril gros, chaud, douloureux.",
+   "remplit": {
+    "SV03_CHAUD": "oui"
+   }
+  },
+  {
+   "id": "veau_nombril_pus",
+   "groupe": "veau_nombril",
+   "titre": "Coule (pus)",
+   "montre": "Nombril qui coule, pus.",
+   "remplit": {
+    "SV03_CHAUD": "oui",
+    "SV03_PUS": "oui"
+   }
+  },
+  {
+   "id": "veau_hernie",
+   "groupe": "veau_nombril",
+   "titre": "Hernie (boule molle)",
+   "montre": "Boule molle qui rentre quand on appuie.",
+   "remplit": {
+    "SV03_HERNIE": "oui"
+   }
+  },
+  {
+   "id": "prolapsus_uterin",
+   "groupe": "matrice",
+   "titre": "Matrice sortie",
+   "montre": "Grosse masse rouge après le vêlage (matrice).",
+   "remplit": {
+    "SG24_QUOI": "grosse masse rouge après le vêlage (matrice)"
+   }
+  },
+  {
+   "id": "prolapsus_vaginal",
+   "groupe": "matrice",
+   "titre": "Vagin sorti",
+   "montre": "Boule rose quand elle est couchée, avant le vêlage.",
+   "remplit": {
+    "SG24_QUOI": "boule rose qui sort quand elle est couchée, avant le vêlage (vagin)"
+   }
+  }
+ ]
+}

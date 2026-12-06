@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arvorik – test du socle (démo)</title><link rel="stylesheet" href="../style.css"></head>
+<body><main style="max-width:560px;margin:0 auto;padding:16px">
+<h2>Test du socle v0.3 (mode démo)</h2>
+<p class="mut">L'appli s'ouvre en mode démo avec trois modules d'exemple (tests/modules/). Rien n'est enregistré.</p>
+<div class="tuiles" id="liens"></div>
+<p class="mut">Test automatique : <code>python3 tests/test_socle.py</code> (Playwright + Chromium).</p>
+</main>
+<script>
+const M = 'exemple,kevin_exemple,plus_exemple';
+const gens = [['Kevin', 'administrateur'], ['Matteo', 'chauffeur'], ['Alexis', 'salarié'], ['Vitalac', 'nutritionniste']];
+document.getElementById('liens').innerHTML = gens.map(([p, r]) => `<a class="tuile" href="../index.html?demo=${p}&modules=${M}&dossier=tests/modules/#accueil"><span class="tx"><b>${p}</b><span>${r}</span></span></a>`).join('')
+  + `<a class="tuile" href="../index.html?demo=Kevin#accueil"><span class="tx"><b>Kevin, modules de config.js</b><span>les vrais modules, s'ils sont installés</span></span></a>`;
+</script></body></html>

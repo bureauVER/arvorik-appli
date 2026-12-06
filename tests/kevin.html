@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Test – module Partie Kevin (démo)</title>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../modules/kevin.css">
+<script>
+  /* Démo : aucune API. Tous les chiffres affichés sont INVENTÉS et marqués « exemple ». */
+  window.ARVORIK_CONFIG = {apiUrl: '', kevinApiUrl: '', version: 'test'};
+</script>
+<script src="../modules/kevin.js"></script>
+</head>
+<body>
+<div class="app">
+  <header><div class="r"><h1>Test Partie Kevin</h1>
+    <select id="role" aria-label="Rôle"><option value="kevin">Kevin</option><option value="nutritionniste">Nutritionniste</option></select></div>
+    <small>Mode démo : chiffres inventés</small></header>
+  <main><section id="ecran"></section></main>
+</div>
+<script>
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const fr = (n, d = 0) => Number(n).toLocaleString('fr-FR', {minimumFractionDigits: d, maximumFractionDigits: d});
+  function ctxPour(role) {
+    return {demo: true, esc, fr, utilisateur: {prenom: role === 'kevin' ? 'Kevin' : 'Vitalac', role, droits: []},
+      api: () => Promise.reject(new Error('pas utilisé')), bandeau: () => {}, reglage: (k, d) => d};
+  }
+  function montrer() {
+    const role = document.getElementById('role').value;
+    const nom = role === 'kevin' ? 'kevin' : 'nutritionniste';
+    const M = ARVORIK.modules[nom];
+    if (!M.roles.includes(role)) throw new Error('rôle non autorisé');
+    M.rendre(document.getElementById('ecran'), ctxPour(role));
+  }
+  document.getElementById('role').addEventListener('change', montrer);
+  const r = new URLSearchParams(location.search).get('role');
+  if (r) document.getElementById('role').value = r;
+  montrer();
+</script>
+</body>
+</html>

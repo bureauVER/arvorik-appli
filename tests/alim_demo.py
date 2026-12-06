@@ -1,0 +1,148 @@
+"""Test de la page démo tests/alim.html dans Chrome sans écran (Playwright), écran de téléphone 390 × 844.
+Usage : python3 tests/alim_demo.py [dossier des captures]   (défaut : /tmp/alim_v04)
+Parcours (valeurs fictives) : refus VL (Paul, 750 kg → 3 h de ration) → refus prépa (moins de 1 h) → grattage →
+règles (Kevin) → mélangeuse VL (Léa, chauffeur du planning, ration ajustée aux refus, pesées en NET, mélange) →
+bouses → MS → validation (Kevin). Échoue s'il y a une erreur dans la console."""
+import os, sys, pathlib
+from playwright.sync_api import sync_playwright, expect
+
+PAGE = pathlib.Path(__file__).resolve().parent / "alim.html"
+URL = PAGE.as_uri() + "?melangeuse.temps_melange_min=0"
+SORTIE = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/alim_v04")
+SORTIE.mkdir(parents=True, exist_ok=True)
+erreurs = []
+
+def etape(t):
+    print("·", t)
+
+def capture(page, nom, el=None):
+    if el:
+        page.locator(el).first.scroll_into_view_if_needed()
+    page.screenshot(path=str(SORTIE / f"alim_{nom}.png"))
+
+with sync_playwright() as p:
+    chrome = "/usr/bin/google-chrome"
+    nav = p.chromium.launch(executable_path=chrome if os.path.exists(chrome) else None, args=["--no-sandbox"])
+    page = nav.new_page(viewport={"width": 390, "height": 844})
+    page.on("console", lambda m: erreurs.append(m.text) if m.type == "error" else None)
+    page.on("pageerror", lambda e: erreurs.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    page.goto(URL)
+
+    etape("accueil (Paul) : tuiles")
+    expect(page.locator(".t-tuile").first).to_be_visible()
+    capture(page, "01_accueil")
+
+    etape("refus VL : 2 photos, 750 kg (3 h de ration), ne chauffe pas, pas gratté")
+    page.click(".t-barre [data-v=refus]")
+    expect(page.locator(".rf-tete h2")).to_have_text("Vaches laitières")
+    expect(page.locator(".rf-tete .rf-mut")).to_contain_text("planning : Paul")
+    for k in ("entree", "fond"):
+        page.click(f"[data-photo={k}] .t-demo-ph")
+    page.fill("#rf-kg", "650")
+    page.click("[data-pas='100']")
+    expect(page.locator("#rf-kg")).to_have_value("750")
+    expect(page.locator("#rf-reste")).to_have_text("Il reste 3 h de ration (≈ 750 kg brut).")
+    page.click("[data-bloc=q3] [data-v=non]")
+    page.click("[data-bloc=q4] [data-v=non]")
+    expect(page.locator("#rf-voir")).to_be_enabled()
+    capture(page, "02_refus_questions", "#rf-reste")
+    page.click("#rf-voir")
+    expect(page.locator(".rf-tete h2")).to_have_text("Il reste 3 h de ration (≈ 750 kg brut)")
+    expect(page.locator(".rf-cd")).to_contain_text("Laisse les refus. Repousse pour que les vaches continuent à manger.")
+    expect(page.locator(".rf-kv")).to_contain_text("enregistré")
+    expect(page.locator("#t-msgs")).to_contain_text("Ne charge pas avant")
+    expect(page.locator(".rf-alerte")).to_contain_text("à gratter demain au plus tard")   # démo : dernier grattage il y a 3 jours
+    expect(page.locator(".rf-note.ok")).to_contain_text("s'ajuste toute seule")
+    capture(page, "03_refus_consigne_3h", ".rf-tete")
+    page.click("#rf-fait")
+    expect(page.locator("#rf-fait")).to_have_text("C'est noté ✓")
+
+    etape("refus prépa : 15 kg → moins de 1 h, consigne « nettoie toute l'auge » ; galerie « qui chauffent »")
+    page.click("#rf-suivant")
+    expect(page.locator(".rf-tete h2")).to_have_text("Prépa vêlage")
+    page.click("[data-photo=entree] [data-g=refus_chauffent]")
+    page.click("[data-photo=entree] .t-demo-ph")
+    page.select_option("[data-photo=fond] select", "Urgence")
+    expect(page.locator("[data-bloc=q3] [data-v=oui]")).to_have_attribute("aria-pressed", "true")
+    page.fill("#rf-kg", "15")
+    expect(page.locator("#rf-reste")).to_contain_text("Il reste 0 h 30 de ration")
+    page.click("[data-bloc=q4] [data-v=oui]")
+    page.click("#rf-voir")
+    expect(page.locator(".rf-ct")).to_have_text("Nettoie toute l'auge")
+    expect(page.locator(".rf-cd")).to_contain_text("Repousse ce qui est bon sur le dernier cornadis.")
+    expect(page.locator(".rf-kv")).to_contain_text("sans photo : Urgence")
+    capture(page, "04_refus_consigne_moins_1h", ".rf-tete")
+
+    etape("onglets Grattage et Règles (Kevin)")
+    page.click(".rf-onglets [data-o=grattage]")
+    expect(page.locator(".rf-ligne").first).to_contain_text("sur 2 ces 7 derniers jours")
+    capture(page, "05_grattage")
+    page.select_option("#t-qui", "Kevin|kevin")
+    page.click(".rf-onglets [data-o=regles]")
+    expect(page.locator(".rf-tab tbody tr")).to_have_count(3)
+    capture(page, "06_refus_regles")
+
+    etape("mélangeuse VL (Léa) : chauffeur du planning, ration ajustée aux refus, pesées NET, mélange, distribution")
+    page.select_option("#t-qui", "Léa|chauffeur")
+    page.click(".t-barre [data-v=melangeuse]")
+    expect(page.locator(".mg-chauffeur")).to_contain_text("Léa")
+    expect(page.locator(".mg-chauffeur")).to_contain_text("planning")
+    expect(page.locator(".mg-rt")).to_contain_text("ne charge pas avant")
+    expect(page.locator(".mg-note.i").first).to_contain_text("ajustée toute seule aux refus")
+    expect(page.locator(".mg-note.w").filter(has_text="Bouses")).to_contain_text("pas encore notées par Paul")
+    capture(page, "07_melangeuse_debut")
+    page.click("#mg-go")
+    n = page.locator(".mg-grille > div").count() // 4 - 1
+    for i in range(n):
+        expect(page.locator(".mg-ct")).to_contain_text("Fais la tare")
+        page.click("[data-photo] .t-demo-ph")
+        expect(page.locator("#mg-lu")).to_contain_text("Chiffre lu")
+        expect(page.locator("#mg-ok")).to_be_enabled()
+        if i == n - 1:
+            expect(page.locator(".mg-cl").nth(1)).to_contain_text("± 5 %")   # minéral : petit ingrédient
+            capture(page, "08_melangeuse_pesee_net", ".mg-cours")
+        page.click("#mg-ok")
+    expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
+    page.click("#mg-melok")
+    page.click("#mg-fin")
+    expect(page.locator(".mg-note.ok").last).to_contain_text("Chargement enregistré")
+    capture(page, "09_melangeuse_fin")
+
+    etape("bouses (salarié des vaches, à défaut le chauffeur) et MS")
+    page.click(".mg-onglets [data-o=bouses]")
+    expect(page.locator(".mg-note.i").first).to_contain_text("Paul")
+    page.click("[data-photo] .t-demo-ph")
+    page.click("[data-photo] [data-g=bouses_normales]")
+    page.click(".mg-choix[data-v=normales]")
+    capture(page, "10_bouses")
+    page.click("#mg-bok")
+    expect(page.locator("#mg-msg")).to_contain_text("Bouses enregistrées")
+    page.click(".mg-onglets [data-o=ms]")
+    page.click("[data-ms='0']")
+    page.fill("[data-g=frais]", "100")
+    page.click("#mg-msform .t-demo-ph")
+    page.fill("[data-g=sec]", "36")
+    expect(page.locator("#mg-msres")).to_contain_text("MS 36 %")
+    page.click("#mg-msok")
+    expect(page.locator("#mg-msg")).to_contain_text("enregistrée")
+
+    etape("validation de la ration (Kevin, au plus tard 8 h 30)")
+    page.select_option("#t-qui", "Kevin|kevin")
+    page.click(".mg-onglets [data-o=valider]")
+    expect(page.locator(".mg-tete .mg-mut")).to_contain_text("au plus tard 8 h 30")
+    page.click("[data-d='Validée']")
+    expect(page.locator(".mg-note.ok").first).to_contain_text("Ration validée par Kevin")
+    capture(page, "11_valider")
+
+    etape("accueil Kevin : tuiles à jour")
+    page.click(".t-barre [data-v=accueil]")
+    page.wait_for_timeout(600)
+    print("  tuiles :", " | ".join(page.locator(".t-tuile").all_inner_texts()).replace("\n", " "))
+    capture(page, "12_accueil_kevin")
+    nav.close()
+
+if erreurs:
+    print("ERREURS console :", *erreurs, sep="\n  ")
+    sys.exit(1)
+print(f"OK : parcours démo complet, aucune erreur console. Captures 390 × 844 : {SORTIE}")

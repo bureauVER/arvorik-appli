@@ -1,0 +1,42 @@
+/* Module Repro (classes préfixées repro-). Couleurs du graphe vérifiées (daltonisme, contraste). */
+.repro h2{margin:4px 0 10px}
+.repro-onglets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0 0 10px}
+.repro-onglet{min-height:52px;padding:6px 2px;font-size:14px;border-radius:26px;border:1px solid var(--line,#D5DBD6);background:var(--card,#fff);color:var(--ink,#17211B);font-weight:600;cursor:pointer;white-space:nowrap}
+.repro-onglet[aria-pressed=true]{background:#1E6B45;border-color:#1E6B45;color:#fff}
+.repro-tuiles{margin-bottom:10px}
+.repro-tuiles .tile b{font-size:30px}
+.repro-graphe{width:100%;height:auto;display:block;touch-action:manipulation}
+.repro-graphe .repro-grille{stroke:var(--line,#E3E1DA);stroke-width:1}
+.repro-graphe .repro-base{stroke:var(--mut,#5d645f);stroke-width:1}
+.repro-graphe .repro-axe{font-size:10px;fill:var(--mut,#5d645f)}
+.repro-graphe .repro-cap{stroke:var(--ink,#17211B);stroke-width:1.5;stroke-dasharray:4 3}
+.repro-graphe .repro-barre{cursor:pointer}
+.repro-graphe .repro-sel rect:first-child{fill:rgba(30,107,69,.12)}
+.repro-legende{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--ink,#17211B);margin-bottom:4px}
+.repro-legende i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.repro-legende .repro-leg-hach{background:repeating-linear-gradient(45deg,#B91C1C 0 2px,#fff 2px 4px);border:1px solid #B91C1C}
+.repro-legende .repro-leg-cap{height:0;border-top:2px dashed var(--ink,#17211B);border-radius:0;width:16px;vertical-align:3px}
+.repro-choisi{min-height:22px;margin-top:4px;font-size:14px}
+.repro-exc{color:#B91C1C;font-weight:600}
+.repro-defile{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.repro-table{font-size:14px;min-width:100%}
+.repro-mm td,.repro-mm th{white-space:nowrap;padding:6px 3px;font-size:13px}
+.repro-table th{font-size:12px;color:var(--mut,#5d645f);font-weight:600;white-space:nowrap}
+.repro-table td small{font-size:12px}
+.repro-table tr.repro-neuve td{border-top:2px solid #1E6B45}
+.repro-table tr.repro-npi td{color:var(--mut,#5d645f)}
+.repro-ind td{vertical-align:top}
+.repro-ind details summary{font-size:12px;cursor:pointer;min-height:24px}
+.repro-mois summary{cursor:pointer;min-height:44px;line-height:1.35}
+.repro-liste{margin:6px 0 0;padding-left:18px;font-size:14px}
+.repro-reg{display:grid;grid-template-columns:1fr 110px;gap:8px;align-items:center;padding:8px 0;border-top:1px solid var(--line,#E3E1DA);font-weight:500}
+.repro-reg:first-child{border-top:0}
+.repro-reg small{display:block;font-size:12px;font-weight:400}
+.repro-reg input{width:100%;min-height:48px;border:1px solid var(--line,#D5DBD6);border-radius:10px;padding:8px;font-size:16px;background:var(--bg,#F4F6F3);color:var(--ink,#17211B)}
+.repro-source{margin-top:10px}
+
+/* v0.4 : Trois Villages saisis à la main (RP3), vaches « ne pas inséminer » (RP2) */
+.repro .repro-tv-l{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.repro .repro-tv-l label{flex:1;min-width:140px;display:flex;flex-direction:column;gap:4px}
+.repro .repro-tv-l input{min-height:52px;font-size:18px;padding:0 10px;border-radius:10px;border:1px solid #bbb}
+.repro .repro-npi summary{cursor:pointer;min-height:44px}

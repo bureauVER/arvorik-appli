@@ -1,0 +1,100 @@
+/* Module GNR : reprend le carnet papier (bandeaux vert « Journal des pleins », en-têtes vert pâle, cases cochées).
+   Vert du carnet : #4E6A45 (bandeaux) ; vert de l'appli #1E6B45 pour les boutons (socle). */
+.gnr{--gnr-vert:#4E6A45;--gnr-pale:light-dark(#EEF5EC,#1F2A1D);--gnr-trait:light-dark(#9DAE98,#3E4B3B)}
+.gnr .gnr-barre{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--gnr-vert);color:#fff;padding:10px 14px;margin:14px 0 8px;border-radius:4px}
+.gnr .gnr-barre span{font-weight:700;font-size:19px;letter-spacing:.01em;white-space:nowrap}
+.gnr .gnr-barre small{font-size:12px;opacity:.9;text-align:right}
+.gnr .gnr-gros{min-height:56px;font-size:18px;width:100%}
+.gnr .gnr-onglets{margin-bottom:4px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.gnr .gnr-onglets .chip{min-height:46px;flex:none;padding:6px 14px;font-size:15px}
+.gnr .gnr-onglets .chip[aria-pressed=true]{background:var(--gnr-vert);border-color:var(--gnr-vert);color:#fff}
+
+/* tableau du carnet */
+.gnr .gnr-table-zone{overflow:auto;max-height:70vh;border:2px solid var(--gnr-vert);border-radius:4px;background:var(--card,#fff);-webkit-overflow-scrolling:touch}
+.gnr .gnr-table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+.gnr .gnr-journal{min-width:700px}
+.gnr .gnr-parc{min-width:600px}
+.gnr .gnr-table th,.gnr .gnr-table td{font-size:inherit}
+.gnr .gnr-table th{position:sticky;top:0;z-index:2;background:var(--gnr-pale);color:var(--ink,#17211B);font-weight:700;font-size:12.5px;line-height:1.2;text-align:center;padding:6px 4px;border:1px solid var(--gnr-trait);border-bottom:2px solid var(--gnr-vert)}
+.gnr .gnr-table td{padding:9px 5px;border:1px solid var(--gnr-trait);text-align:center;white-space:nowrap}
+.gnr .gnr-table td.num{text-align:right}
+.gnr .gnr-table td.c{text-align:center;font-size:17px}
+.gnr .gnr-table tbody td:first-child{position:sticky;left:0;background:var(--card,#fff);font-weight:600}
+.gnr .gnr-table tbody tr{cursor:pointer}
+.gnr .gnr-table tbody tr:hover td,.gnr .gnr-table tbody tr:focus td{background:var(--gnr-pale)}
+.gnr .gnr-table tr.gnr-alerte td:first-child{box-shadow:inset 4px 0 0 var(--bad,#B91C1C)}
+.gnr .gnr-table tr.gnr-annule td{text-decoration:line-through;color:var(--mut,#4A5650)}
+.gnr .gnr-table tfoot td{position:sticky;bottom:0;background:var(--gnr-pale);font-weight:700;border-top:2px solid var(--gnr-vert)}
+.gnr .gnr-total{outline:2px solid var(--gnr-vert);outline-offset:-4px}
+.gnr .gnr-edit input{min-height:44px;padding:6px 8px;border:1px solid var(--line,#D5DBD6);border-radius:8px;background:var(--bg,#F4F6F3);color:inherit}
+.gnr .gnr-m{display:inline-block;margin-left:4px;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;vertical-align:middle}
+.gnr .gnr-m.b,.gnr .gnr-m.o{border-radius:50%;width:18px;height:18px;padding:0;line-height:18px;text-align:center}
+.gnr .gnr-m.b{background:var(--bad,#B91C1C);color:#fff}
+.gnr .gnr-m.o{background:var(--warn,#B45309);color:#fff}
+.gnr .gnr-m.w{background:var(--warnbg,#FFF1DE);color:var(--warnink,#8A3B07)}
+.gnr .gnr-m.g{background:var(--soft,#EEF0EE);color:var(--mut,#4A5650)}
+.gnr .gnr-cam{color:var(--gnr-vert);font-size:12px}
+
+/* légende du bas de page (chauffeurs, machines, codes travaux) */
+.gnr .gnr-legende{font-size:12.5px;color:var(--mut,#4A5650);margin:10px 2px 16px;display:grid;gap:6px}
+.gnr .gnr-legende b{display:inline-block;min-width:118px;color:var(--ink,#17211B);font-size:12px}
+
+/* la règle (comme le cadre de la couverture) */
+.gnr .gnr-regle{display:flex;gap:12px;align-items:center;border:2px solid var(--gnr-vert);background:var(--gnr-pale);border-radius:8px;padding:12px;margin:8px 0 12px}
+.gnr .gnr-regle-t{flex:1}
+.gnr .gnr-regle ul{margin:6px 0 0;padding-left:18px;font-size:14.5px}
+.gnr .gnr-regle li{margin:2px 0}
+.gnr .gnr-pompe{flex:none;width:116px;background:#2B2B2B;color:#fff;border-radius:8px;padding:8px 6px;text-align:center}
+.gnr .gnr-pompe-g{font:800 28px/1 ui-monospace,Menlo,monospace;letter-spacing:.12em;background:#111;border-radius:4px;padding:4px 0}
+.gnr .gnr-pompe small{display:block;font-size:9.5px;opacity:.85;margin:4px 0}
+.gnr .gnr-pompe-t{font:700 11px ui-monospace,Menlo,monospace;border:2px solid #3DBE6E;border-radius:50%;padding:5px 2px}
+@media (max-width:380px){.gnr .gnr-pompe{display:none}}
+
+/* saisie d'un plein */
+.gnr .gnr-l{display:block;margin:4px 0 10px}
+.gnr .gnr-l>span{display:block;font-weight:700;font-size:16px}
+.gnr .gnr-l>small{display:block;color:var(--mut,#4A5650);font-size:13px;margin-bottom:4px}
+.gnr .gnr-l input,.gnr .gnr-l select,.gnr .gnr-l textarea,.gnr .gnr-autre{width:100%;min-height:52px;font-size:20px;border:1px solid var(--line,#D5DBD6);border-radius:12px;padding:10px 12px;background:var(--bg,#F4F6F3);color:var(--ink,#17211B)}
+.gnr .gnr-l textarea{font-size:16px}
+.gnr input.gnr-lu{border:2px solid var(--warn,#B45309);background:var(--warnbg,#FFF1DE)}
+.gnr .gnr-lu-t{display:block;color:var(--warnink,#8A3B07);font-size:13px;font-weight:600;margin-top:4px}
+.gnr .gnr-machines{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:6px 0 8px}
+.gnr .gnr-mach{min-height:60px;border-radius:10px;border:2px solid var(--line,#D5DBD6);background:var(--card,#fff);color:var(--ink,#17211B);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px;cursor:pointer;font:inherit}
+.gnr .gnr-mach b{font-size:18px}
+.gnr .gnr-mach small{font-size:10.5px;color:var(--mut,#4A5650);line-height:1.15;text-align:center;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.gnr .gnr-mach[aria-pressed=true]{border-color:var(--gnr-vert);background:var(--gnr-pale);box-shadow:inset 0 0 0 2px var(--gnr-vert)}
+.gnr .gnr-case{display:flex;gap:12px;align-items:center;min-height:56px;font-weight:400;margin:6px 0 0;cursor:pointer}
+.gnr .gnr-case input{width:30px;height:30px;flex:none;accent-color:var(--gnr-vert)}
+.gnr .gnr-off{opacity:.55}
+.gnr .gnr-conf{display:flex;gap:10px;align-items:flex-start;cursor:pointer;font-weight:400}
+.gnr .gnr-conf input{width:28px;height:28px;flex:none;margin-top:2px}
+.gnr .gnr-photo{border:2px dashed var(--gnr-vert);border-radius:12px;padding:12px;margin-top:8px}
+.gnr .gnr-photo label.btn{display:flex;align-items:center;justify-content:center;margin-top:8px}
+.gnr .gnr-ph-ok{display:flex;gap:8px;align-items:center;margin-top:8px}
+.gnr .gnr-ph-ok .alert{margin:0;flex:1}
+.gnr .gnr-zero{margin-top:0}
+.gnr .gnr-err{font-weight:600}
+.gnr .gnr-h3{margin:18px 2px 8px}
+.gnr .gnr-h3 small{font-weight:400;color:var(--mut,#4A5650);font-size:13px}
+
+/* couverture du carnet */
+.gnr .gnr-couv{border:2px solid var(--gnr-vert);border-radius:6px;overflow:hidden;margin:10px 0}
+.gnr .gnr-couv-h{background:var(--gnr-vert);color:#fff;padding:14px}
+.gnr .gnr-couv-h b{display:block;font-size:24px;letter-spacing:.02em}
+.gnr .gnr-couv-h span{display:block;font-size:14px;opacity:.95}
+.gnr .gnr-couv-h small{display:block;font-weight:700;margin-top:4px}
+.gnr .gnr-couv-kv{padding:12px 14px}
+.gnr .gnr-chauffeurs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
+.gnr .gnr-chauffeurs div{display:flex;gap:8px;align-items:center;min-height:36px}
+.gnr .gnr-code{display:inline-flex;align-items:center;justify-content:center;min-width:40px;height:30px;border-radius:4px;background:var(--gnr-vert);color:#fff;font-weight:700;font-size:14px}
+
+/* contrôle */
+.gnr .gnr-ctrl-l{display:flex;flex-direction:column;gap:2px;padding:10px 0;border-bottom:1px solid var(--line,#D5DBD6)}
+.gnr .gnr-ctrl-l b{font-size:20px;text-align:right;white-space:nowrap}
+.gnr .gnr-ctrl-l small{color:var(--mut,#4A5650);text-align:right}
+.gnr .gnr-ecart{border-radius:10px;padding:10px;border:0;margin:8px 0}
+.gnr .gnr-ecart b{font-size:24px}
+.gnr .gnr-ecart.o{background:var(--okbg,#E3F1E8)}.gnr .gnr-ecart.w{background:var(--warnbg,#FFF1DE)}.gnr .gnr-ecart.b{background:var(--badbg,#FDE8E8);color:var(--bad,#B91C1C)}.gnr .gnr-ecart.i{background:var(--soft,#EEF0EE)}
+.gnr .gnr-al .alert{margin:6px 0 0}
+.gnr .hide{display:none}
+.gnr p,.gnr .mut{overflow-wrap:anywhere}.gnr textarea{max-width:100%;box-sizing:border-box}

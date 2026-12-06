@@ -1,0 +1,29 @@
+/* Module Veaux (classes préfixées veaux-). Gros boutons ≥ 52 px, vert #1E6B45, orange #B45309, rouge #B91C1C. */
+.veaux h2{margin:4px 0 10px}
+.veaux-chip{min-height:52px;padding:8px 16px;border-radius:26px;border:1px solid var(--line,#D5DBD6);background:var(--card,#fff);color:var(--ink,#17211B);font-weight:600;cursor:pointer}
+.veaux-chip[aria-pressed=true]{background:#1E6B45;border-color:#1E6B45;color:#fff}
+.veaux input,.veaux textarea,.veaux select{width:100%;min-height:52px;border:1px solid var(--line,#D5DBD6);border-radius:10px;padding:8px 10px;font-size:16px;background:var(--bg,#F4F6F3);color:var(--ink,#17211B)}
+.veaux label{display:block;font-weight:600;margin-top:8px}
+.veaux .btn{min-height:52px}
+.veaux-actions{display:grid;gap:10px;margin-bottom:12px}
+.veaux-gros{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:64px;padding:14px 16px;border-radius:16px;border:2px solid #1E6B45;background:var(--card,#fff);color:var(--ink,#17211B);text-align:left;cursor:pointer;font:inherit}
+.veaux-gros b{font-size:18px}.veaux-gros span{font-size:14px;color:var(--mut,#4A5650)}
+.veaux-gros.veaux-orange{border-color:#B45309}
+.veaux-etape{border-top:1px solid var(--line,#E3E1DA);padding-top:12px;margin-top:12px}
+.veaux-etape:first-of-type{border-top:0;margin-top:0;padding-top:0}
+.veaux-etape h3{display:flex;gap:8px;align-items:center}
+.veaux-num{display:inline-flex;width:28px;height:28px;border-radius:14px;background:#1E6B45;color:#fff;font-size:14px;align-items:center;justify-content:center;flex-shrink:0}
+.veaux-chips{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 8px}
+.veaux-deux{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.veaux-photo{margin:8px 0}
+.veaux-photo-btn{min-height:52px;width:100%;border-radius:12px;border:2px dashed #1E6B45;background:transparent;color:#1E6B45;font-weight:700;cursor:pointer}
+.veaux-repere{font-size:13px;color:var(--mut,#4A5650);margin:4px 0 0}
+.veaux-liste .veaux-ligne{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line,#E3E1DA);font-size:15px}
+.veaux-liste .veaux-ligne:first-child{border-top:0}
+.veaux-ok{color:#1E6B45;font-weight:600}.veaux-alerte{color:#B91C1C;font-weight:600}.veaux-orange-t{color:#B45309;font-weight:600}
+/* v0.4 : lait des veaux (rapport Horizon) */
+.veaux-table{width:100%;border-collapse:collapse;font-size:15px}
+.veaux-table th,.veaux-table td{padding:8px 6px;text-align:right;border-bottom:1px solid var(--line,#D5DBD6)}
+.veaux-table th:first-child,.veaux-table td:first-child{text-align:left}
+.veaux-table th{font-size:13px;color:var(--mut,#4A5650);font-weight:700}
+.veaux-partiel td{color:var(--mut,#4A5650)}

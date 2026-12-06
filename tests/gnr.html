@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test – module GNR (démo)</title>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../modules/gnr.css">
+<style>
+  /* petit complément au style v0.2 pour imiter le socle v0.3 (gros boutons, vert #1E6B45) */
+  :root{--act:#1E6B45;--warn:#B45309;--bad:#B91C1C}
+  .btn{min-height:52px}.btn.petit{min-height:44px;font-size:15px}.btns.deux{grid-template-columns:1fr 1fr}
+  .test-barre{background:#17211B;color:#fff;padding:8px 12px;font-size:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .test-barre a{color:#fff}
+  .test-tuile{border:2px solid #ccc;border-radius:14px;padding:12px;margin:12px;background:#fff}
+  .test-tuile.alerte{border-color:#B91C1C}
+  #bandeauTest{position:sticky;top:0;z-index:9}
+  .demo-ph{border:2px dashed #4E6A45;border-radius:12px;padding:12px;margin-top:8px}
+  .demo-ph .galerie{display:flex;gap:8px;overflow-x:auto;margin:8px 0}
+  .demo-ph .galerie button{flex:none;width:92px;height:70px;border-radius:8px;border:1px solid #bbb;background:#e9eee7;font-size:11px}
+</style>
+</head>
+<body>
+<div class="test-barre">Test du module GNR en mode démo (aucun envoi).
+  Rôle : <a href="?role=kevin">Kevin</a> · <a href="?role=salarie&prenom=Matteo">Matteo (salarié)</a> · <a href="?role=chauffeur&prenom=Gilbert">Gilbert (chauffeur)</a></div>
+<div id="bandeauTest"></div>
+<div id="tuile" class="test-tuile"></div>
+<main><section id="vue"></section></main>
+
+<script>
+/* Bouchon du socle v0.3 : seulement ce que le contrat promet aux modules. */
+window.ARVORIK = {modules: {}};
+</script>
+<script src="../modules/gnr.js"></script>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var role = q.get('role') || 'kevin';
+  var prenom = q.get('prenom') || (role === 'kevin' ? 'Kevin' : 'Matteo');
+  var M = ARVORIK.modules.gnr;
+  var exemplesDemo = {
+    gnr_compteur_pompe: {texte: '0 1 5 8\ngrand compteur\n0106510 TOTAL', nombre: 158, confiance: 0.82},
+    gnr_compteur_heures: {texte: '1824,6', nombre: 1824.6, confiance: 0.9}
+  };
+  var ctx = {
+    demo: true,
+    utilisateur: {prenom: prenom, role: role, droits: role === 'kevin' ? ['admin'] : []},
+    api: function (action, donnees) {
+      return new Promise(function (ok) {
+        setTimeout(function () {
+          var f = M.demo[action];
+          ok(f ? f(JSON.parse(JSON.stringify(donnees || {}))) : {ok: false, erreur: 'Action démo absente : ' + action});
+        }, 120);
+      });
+    },
+    esc: function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); },
+    fr: function (n, d) { return Number(n).toLocaleString('fr-FR', {minimumFractionDigits: d || 0, maximumFractionDigits: d || 0}); },
+    num: function (s) { var n = parseFloat(String(s).replace(',', '.')); return isFinite(n) ? n : null; },
+    bandeau: function (msg) { var b = document.getElementById('bandeauTest'); b.innerHTML = '<div class="alert o">' + ctx.esc(msg) + '</div>'; setTimeout(function () { b.innerHTML = ''; }, 4000); },
+    aller: function () {},
+    reglage: function (cle, defaut) { return defaut; },
+    messages: {envoyer: function (m) { console.log('[démo] message pour', m.a, ':', m.texte); }},
+    photo: function () { return Promise.resolve({base64: 'AAAA', type: 'image/jpeg', largeur: 10, hauteur: 10}); },
+    lireChiffre: function () { return Promise.resolve({texte: '', nombre: null, confiance: 0}); },
+    images: function () { return Promise.resolve([]); },
+    /* bloc « photo presque obligatoire » simplifié : en démo, « Photo de démo » simule une photo lue */
+    photoEtape: function (el, o) {
+      return new Promise(function (ok) {
+        el.innerHTML = '<div class="demo-ph"><b>' + ctx.esc(o.titre) + '</b><div class="mut">' + ctx.esc(o.aide || '') + '</div>' +
+          '<button type="button" class="btn p" data-a="photo" style="width:100%;margin-top:8px">Prendre la photo (démo)</button>' +
+          '<div class="mut" style="margin-top:6px">À quoi ça ressemble le plus ?</div><div class="galerie"><button type="button" data-a="ex">exemple 1</button><button type="button" data-a="ex">exemple 2</button></div>' +
+          '<div class="mut">Pas de photo ? Dis pourquoi :</div><div class="chips"><button type="button" class="chip" data-r="Appareil en panne">Appareil en panne</button><button type="button" class="chip" data-r="Urgence">Urgence</button><button type="button" class="chip" data-r="Autre : nuit">Autre…</button></div></div>';
+        el.querySelector('[data-a=photo]').addEventListener('click', function () {
+          ok({photo: {base64: 'AAAA', type: 'image/jpeg', largeur: 1600, hauteur: 1200}, raison: null, choixExemple: null,
+            chiffreLu: o.lireChiffre ? (exemplesDemo[o.exemples] || null) : null});
+          el.querySelector('.demo-ph').remove();
+        });
+        el.querySelectorAll('[data-r]').forEach(function (b) {
+          b.addEventListener('click', function () { ok({photo: null, raison: b.dataset.r, choixExemple: null, chiffreLu: null}); el.querySelector('.demo-ph').remove(); });
+        });
+      });
+    }
+  };
+  window.__ctx = ctx;
+  M.rendre(document.getElementById('vue'), ctx);
+  function tuile() {
+    var t = M.tuile(ctx), el = document.getElementById('tuile');
+    if (!t) { el.textContent = '(pas de tuile)'; return; }
+    el.className = 'test-tuile ' + t.etat;
+    el.innerHTML = '<b>' + ctx.esc(t.titre) + '</b> <span class="mut">' + ctx.esc(t.badge || '') + '</span><br><span class="mut">' + ctx.esc(t.sous) + '</span>';
+  }
+  setTimeout(tuile, 400);
+  setInterval(tuile, 3000);
+})();
+</script>
+</body>
+</html>

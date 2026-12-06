@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test – modules Repro et Veaux (démo)</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../modules/repro.css">
+<link rel="stylesheet" href="../modules/veaux.css">
+<style>
+  .test-barre{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#FFF1DE;color:#8A3B07;font-size:14px}
+  .test-barre button{min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid #B45309;background:#fff;cursor:pointer}
+  .test-barre button[aria-pressed=true]{background:#B45309;color:#fff}
+  #tuiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px}
+  #tuiles div{background:#fff;border:1px solid #D5DBD6;border-radius:12px;padding:8px 10px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="test-barre">
+    <b style="width:100%">Page de test (mode démo, socle simulé). Exports Horizon anonymisés.</b>
+    <button data-m="repro" aria-pressed="true">Repro</button>
+    <button data-m="veaux" aria-pressed="false">Veaux</button>
+    <button data-role="kevin" aria-pressed="true">Kevin</button>
+    <button data-role="salarie" aria-pressed="false">Salarié</button>
+  </div>
+  <div id="tuiles"></div>
+  <main><section id="module"></section></main>
+</div>
+<script>
+/* Socle simulé : seulement le contrat des modules v0.3 (BRIEF_AGENTS.md), en mode démo (pas d'apiUrl). */
+window.ARVORIK = window.ARVORIK || {modules: {}};
+const etatTest = {module: 'repro', role: 'kevin'};
+function ctxDe(nom) {
+  const mod = ARVORIK.modules[nom];
+  return {
+    demo: true,
+    utilisateur: {prenom: etatTest.role === 'kevin' ? 'Kevin' : 'Matteo', role: etatTest.role, droits: []},
+    async api(action, donnees) {
+      await new Promise(r => setTimeout(r, 50));
+      const court = action.replace(/^[a-z_]+\./, '');
+      const f = mod.demo[action] || mod.demo[court];
+      if (!f) throw new Error('Action démo inconnue : ' + action);
+      return f(donnees || {});
+    },
+    esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c])),
+    fr: (n, d = 0) => Number(n).toLocaleString('fr-FR', {minimumFractionDigits: d, maximumFractionDigits: d}),
+    num: s => { const v = parseFloat(String(s ?? '').replace(',', '.')); return isNaN(v) ? null : v; },
+    bandeau: msg => console.log('bandeau', msg),
+    aller: (m, p) => console.log('aller', m, p),
+    reglage(cle, defaut) { try { const r = JSON.parse(localStorage.getItem('test_reglages') || '{}'); return cle in r ? r[cle] : defaut; } catch (e) { return defaut; } },
+    reglageEcrire(cle, valeur) { const r = JSON.parse(localStorage.getItem('test_reglages') || '{}'); r[cle] = valeur; localStorage.setItem('test_reglages', JSON.stringify(r)); },
+    messages: {envoyer: m => { console.log('message', m); return Promise.resolve({ok: true}); }}
+    /* photoEtape, photo, images, lireChiffre : absents ici, le module Veaux utilise son repli simple. */
+  };
+}
+function afficher() {
+  const el = document.getElementById('module');
+  const mod = ARVORIK.modules[etatTest.module];
+  if (!mod.roles.includes(etatTest.role)) { el.innerHTML = `<div class="card"><p>Module « ${mod.titre} » non visible pour le rôle ${etatTest.role}.</p></div>`; }
+  else mod.rendre(el, ctxDe(etatTest.module));
+  document.getElementById('tuiles').innerHTML = ['repro', 'veaux'].map(n => { const t = ARVORIK.modules[n].tuile(ctxDe(n)); return t ? `<div><b>${t.titre}</b><br>${t.sous}<br><small>état : ${t.etat}</small></div>` : ''; }).join('');
+}
+document.querySelector('.test-barre').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.m) { etatTest.module = b.dataset.m; document.querySelectorAll('[data-m]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
+  if (b.dataset.role) { etatTest.role = b.dataset.role; document.querySelectorAll('[data-role]').forEach(x => x.setAttribute('aria-pressed', x === b)); }
+  afficher();
+});
+</script>
+<script src="../modules/repro.js"></script>
+<script src="../modules/veaux.js"></script>
+<script>
+  const p = new URLSearchParams(location.search);
+  if (p.get('module')) etatTest.module = p.get('module');
+  if (p.get('role')) etatTest.role = p.get('role');
+  afficher();
+</script>
+</body>
+</html>

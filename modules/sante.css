@@ -1,0 +1,100 @@
+/* Module Santé – suit les maquettes Sante_signe, Sante_questions, Sante_consigne.
+   Vert #1E6B45 (action), orange #B45309, rouge #B91C1C. Gros boutons (52 px et plus). Classes préfixées « sante- ». */
+.sante{display:flex;flex-direction:column;gap:14px;padding-bottom:8px}
+.sante .alert{margin:0}
+.sante-tete{display:flex;align-items:center;gap:10px;background:var(--card,#fff);border:1px solid var(--line,#D5DBD6);border-radius:16px;padding:10px 12px}
+.sante-retour{width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:12px;border:0;background:var(--soft,#EEF0EE);color:var(--ink,#17211B);cursor:pointer}
+.sante-titres{flex:1;display:flex;flex-direction:column}
+.sante-titres h2{margin:0;font-size:21px;font-weight:800;line-height:1.2}
+.sante-sous{font-size:12px;color:var(--mut,#4A5650)}
+.sante-mini-appel{flex:none;min-height:44px;padding:6px 10px;border-radius:12px;border:2px solid var(--bad,#B91C1C);background:var(--badbg,#FDE8E8);color:var(--bad,#B91C1C);font:700 13px Inter,system-ui,sans-serif;cursor:pointer}
+.sante-brouillon{background:var(--warnbg,#FFF1DE);color:var(--warnink,#8A3B07);border-radius:12px;padding:8px 12px;font-size:13px;font-weight:600}
+.sante-champ{display:flex;flex-direction:column;gap:6px}
+.sante-champ label,.sante-lbl{font-size:15px;font-weight:700;margin:0}
+.sante-gros{width:100%;height:56px;border-radius:12px;border:1px solid #B8C2BB;padding:0 14px;font:800 22px Inter,system-ui,sans-serif;color:var(--ink,#17211B);background:var(--card,#fff)}
+.sante-ok{font-size:13px;color:var(--actink,#154D32);background:var(--actbg,#E3F1E8);border-radius:10px;padding:8px 10px}
+.sante-signes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sante-signe{min-height:64px;border-radius:14px;border:1px solid #C9D1CB;background:var(--card,#fff);color:var(--ink,#17211B);font:700 16px Inter,system-ui,sans-serif;padding:8px;cursor:pointer}
+.sante-signe.autre{border-style:dashed;color:var(--mut,#3D4A43)}
+.sante-signe[aria-pressed=true]{border:2px solid var(--bad,#B91C1C);background:var(--badbg,#FDE8E8);color:#7F1212;font-weight:800}
+.sante-signe.large{width:100%;text-align:left;padding:12px 16px}
+.sante-liste{display:flex;flex-direction:column;gap:10px}
+.sante-go{min-height:60px;border-radius:14px;border:0;background:var(--act,#1E6B45);color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font:800 18px Inter,system-ui,sans-serif;cursor:pointer;width:100%}
+.sante-large{width:100%}
+.sante-noir{min-height:56px;border-radius:14px;border:0;background:var(--ink,#17211B);color:var(--card,#fff);font:800 17px Inter,system-ui,sans-serif;cursor:pointer;width:100%}
+.sante-info{background:var(--infobg,#E6EEF9);color:var(--info,#123A66);border-radius:14px;padding:12px 14px;font-size:14px;line-height:1.4}
+.sante-savoir{background:var(--soft,#EEF0EE);border-radius:12px;padding:10px 14px;font-size:14px}
+.sante-savoir summary{font-weight:700;cursor:pointer;min-height:32px}
+.sante-q{display:flex;flex-direction:column;gap:10px;margin:0}
+.sante-q.sante-manque{border:2px solid var(--bad,#B91C1C)}
+.sante-qt{font-size:17px;font-weight:700;line-height:1.3}
+.sante-opts{display:grid;gap:8px}
+.sante-opts.n1{grid-template-columns:1fr}.sante-opts.n2{grid-template-columns:repeat(2,minmax(0,1fr))}.sante-opts.n3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sante-opt{min-height:52px;border-radius:12px;border:1px solid #B8C2BB;background:var(--card,#fff);color:var(--ink,#17211B);font:600 15px Inter,system-ui,sans-serif;padding:6px 10px;cursor:pointer;text-align:center}
+.sante-opts.n1 .sante-opt{text-align:left;padding:8px 14px}
+.sante-opt[aria-pressed=true]{border:2px solid var(--act,#1E6B45);background:var(--actbg,#E3F1E8);color:var(--actink,#154D32);font-weight:700}
+.sante-nb{display:flex;gap:10px;align-items:center}
+.sante-nb span{font-size:18px;font-weight:700;white-space:nowrap}
+.sante-pm{align-self:flex-start;min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid var(--line,#D5DBD6);background:var(--soft,#EEF0EE);color:var(--ink,#17211B);font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
+.sante-pm[aria-pressed=true]{background:var(--warnbg,#FFF1DE);border-color:var(--warn,#B45309);color:var(--warnink,#8A3B07)}
+.sante-src{font-size:12px;font-weight:700;color:var(--info,#1D4E89)}
+.sante-ph:empty,.sante-lu:empty,.sante-srcz:empty{display:none}
+.sante-photo{border-top:1px dashed var(--line,#D5DBD6);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.sante-ph-t{font-weight:700}.sante-ph-t2{font-weight:700;margin-top:4px}
+.sante-obl{font-size:12px;font-weight:700;color:var(--warnink,#8A3B07);background:var(--warnbg,#FFF1DE);border-radius:999px;padding:2px 8px;margin-left:4px}
+.sante-ph-btn{display:flex;align-items:center;justify-content:center;margin:0;min-height:56px}
+.sante-ph-img{max-width:100%;max-height:220px;border-radius:12px;display:block}
+.sante-lien{align-self:flex-start;background:none;border:0;color:var(--mut,#4A5650);text-decoration:underline;font:600 15px Inter,system-ui,sans-serif;min-height:44px;cursor:pointer;padding:0}
+.sante-ph-sans{display:flex;flex-direction:column;gap:8px}
+.sante-galerie{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.sante-ex{display:flex;flex-direction:column;gap:4px;align-items:stretch;border:2px solid var(--line,#D5DBD6);border-radius:12px;background:var(--card,#fff);padding:4px;font:600 12px/1.2 Inter,system-ui,sans-serif;color:var(--ink,#17211B);cursor:pointer;min-height:52px}
+.sante-ex img,.sante-ex-vide{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:var(--soft,#EEF0EE);display:block}
+.sante-ex[aria-pressed=true]{border-color:var(--act,#1E6B45);background:var(--actbg,#E3F1E8)}
+.sante-phres{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px}
+.sante-niv{border-radius:16px;padding:14px 16px;color:#fff;display:flex;flex-direction:column;gap:4px}
+.sante-niv b{font-size:22px;font-weight:800;letter-spacing:.02em}.sante-niv span{font-size:15px}
+.sante-niv.rouge{background:#B91C1C}.sante-niv.orange{background:#B45309}.sante-niv.jaune{background:#FEF3C7;color:#713F12}.sante-niv.vert{background:#E3F1E8;color:#154D32}
+.sante-appel{margin:0}.sante-appel.rouge{border:2px solid #B91C1C}
+.sante-appel-l{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line,#D5DBD6)}
+.sante-appel-l:first-of-type{border-top:0}.sante-appel-l.attente{opacity:.6}
+.sante-appel-l .n{width:28px;height:28px;border-radius:999px;background:var(--soft,#EEF0EE);display:flex;align-items:center;justify-content:center;font-weight:800;flex:none}
+.sante-appel-l .t{flex:1;display:flex;flex-direction:column}.sante-appel-l small{color:var(--mut,#4A5650);font-size:13px}
+.sante-prob{display:flex;flex-direction:column;gap:4px;margin:0}
+.sante-prob-t{font-size:18px;font-weight:800}
+.sante-faire{background:#1E6B45;color:#fff;border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.sante-faire-t{font-size:13px;font-weight:600;color:#CFE8D9}
+.sante-pas{display:flex;gap:12px;align-items:flex-start}
+.sante-pas .n{width:28px;height:28px;border-radius:999px;background:#fff;color:#154D32;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+.sante-pas b{font-size:17px;font-weight:800;line-height:1.3;display:block}
+.sante-pas small{display:block;font-size:13px;color:#E3F1E8;margin-top:2px}
+.sante-fait{min-height:52px;border-radius:12px;border:0;background:#fff;color:#154D32;font:800 17px Inter,system-ui,sans-serif;cursor:pointer}
+.sante-fait:disabled{opacity:.8;cursor:default}
+.sante-trait{display:flex;flex-direction:column;gap:8px;margin:0}
+.sante-trait p{margin:0}
+.sante-etape{border-top:1px solid var(--line,#D5DBD6);padding-top:10px;display:flex;flex-direction:column;gap:6px}
+.sante-etape-t{font-weight:800}
+.sante-avant{margin:0;padding-left:18px;font-size:14px}
+.sante-prod{background:var(--soft,#EEF0EE);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;font-size:15px}
+.sante-prod b{font-size:17px}
+.sante-prod .badge{align-self:flex-start}
+.sante-srcprod{font-size:13px;color:var(--mut,#4A5650);font-style:italic}
+.sante-kevin{font-size:13px;background:var(--infobg,#E6EEF9);color:var(--info,#1D4E89);border-radius:10px;padding:8px 10px}
+.sante-sec summary{font-weight:700;min-height:36px;cursor:pointer}.sante-sec ul{margin:4px 0;padding-left:18px;font-size:14px}
+.sante-alerte{background:#FDE8E8;border:1px solid #E8A3A3;border-radius:16px;padding:14px 16px;color:#7F1212;font-size:14px;line-height:1.5}
+.sante-alerte b{font-size:16px;display:block;margin-bottom:4px}
+.sante-note{background:var(--soft,#EEF0EE);border-radius:14px;padding:12px 14px;font-size:13px;color:#3D4A43;line-height:1.45}
+.sante-pass{margin:0;display:flex;flex-direction:column;gap:2px}
+.sante-pass.rouge{border:2px solid #B91C1C}.sante-pass.orange{border:2px solid #B45309}
+.sante-pass-h{display:flex;justify-content:space-between;align-items:center;font-size:20px}
+@media (prefers-color-scheme:dark){.sante-niv.jaune{background:#3A2E0B;color:#FDE68A}.sante-niv.vert{background:#173320;color:#A6DEC0}.sante-alerte{background:#3B1717;color:#FCA5A5;border-color:#7F1D1D}}
+/* v0.4 : questions conditionnelles (numérotées par compteur : une question cachée ne prend pas de numéro),
+   soin réservé (drench), variante en service */
+.sante{counter-reset:sq}
+.sante-q[hidden]{display:none}
+.sante-q:not([hidden]){counter-increment:sq}
+.sante-q .sante-qt::before{content:counter(sq) ". "}
+.sante-reserve{display:block;margin-top:4px;padding:6px 8px;border-radius:8px;background:var(--warnbg,#FFF1DE);color:var(--warnink,#8A3B07);font-weight:700}
+.sante-reserve.ok{background:var(--actbg,#E3F1E8);color:var(--actink,#154D32)}
+.sante-variante .n{background:var(--warn,#B45309)}
+.sante-pas small.sante-reserve{color:#8A3B07;background:#FFF1DE;font-size:14px}
+.sante-pas small.sante-reserve.ok{color:#154D32;background:#E3F1E8}

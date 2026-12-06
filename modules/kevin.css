@@ -1,0 +1,39 @@
+/* Module Partie Kevin / Nutritionniste : classes préfixées « kevin- ». Couleurs du socle (variables de style.css).
+   Courbe : bleu puis orange (palette vérifiée daltonisme, clair et sombre) ; la 2e série est aussi en pointillés. */
+.kevin{--kevin-s1:light-dark(#257de0,#338ced);--kevin-s2:light-dark(#f47230,#e76624)}
+.kevin-entete{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.kevin-entete .btn{min-height:52px;min-width:96px}
+.kevin-exemple{background:var(--warnbg,#fff1e6);color:var(--warn,#B45309);border:2px dashed currentColor;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-weight:700;font-size:14px}
+.kevin-lu{margin:0 2px 10px}
+.kevin-sous{margin-top:14px}
+.kevin-tuiles .tile small{display:block;font-size:12px;color:var(--mut)}
+.kevin-bas{color:var(--bad,#B91C1C)!important;font-weight:700}
+.kevin-haut{color:var(--ok,#1E6B45)!important;font-weight:700}
+.kevin-site{display:block;font-size:12px;color:var(--mut);font-weight:400}
+.kevin-legende{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:13px;margin:4px 0}
+.kevin-leg{display:inline-flex;align-items:center;gap:6px;color:var(--ink)}
+.kevin-leg i{display:inline-block;width:18px;height:0;border-top:2px solid}
+.kevin-leg i.kevin-s1{border-color:var(--kevin-s1)}
+.kevin-leg i.kevin-s2{border-color:var(--kevin-s2);border-top-style:dashed}
+.kevin-courbe{position:relative;touch-action:pan-y}
+.kevin-courbe svg{display:block;width:100%;height:auto;overflow:visible}
+.kevin-grille{stroke:var(--line);stroke-width:1}
+.kevin-axe{fill:var(--mut);font-size:11px;font-family:inherit}
+.kevin-trait{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.kevin-trait.kevin-s1{stroke:var(--kevin-s1)}
+.kevin-trait.kevin-s2{stroke:var(--kevin-s2);stroke-dasharray:5 4}
+.kevin-point{stroke:var(--card,#fff);stroke-width:2}
+.kevin-point.kevin-s1{fill:var(--kevin-s1)}.kevin-point.kevin-s2{fill:var(--kevin-s2)}
+.kevin-viseur{stroke:var(--mut);stroke-width:1}
+.kevin-bulle{position:absolute;top:0;width:150px;background:var(--ink);color:var(--bg);border-radius:8px;padding:6px 8px;font-size:13px;line-height:1.35;pointer-events:none}
+.kevin-details{margin-top:8px}.kevin-details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600;color:var(--act)}
+.kevin-prop{display:grid;grid-template-columns:1fr auto;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.kevin-prop:first-of-type{border-top:0}
+.kevin-prop small{display:block;font-size:12px;color:var(--mut)}
+.kevin-prop-c{text-align:right}.kevin-prop-c b{font:700 22px/1 'Barlow Condensed',sans-serif;white-space:nowrap}
+.kevin-journal td,.kevin-journal th{font-size:13px}
+.kevin-champ{width:100%;min-height:52px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--bg);color:var(--ink);font-family:ui-monospace,monospace}
+.kevin .btn{min-height:52px}
+.kevin-lien{display:flex;align-items:center;justify-content:center;text-decoration:none}
+.kevin-pied{background:transparent;border-style:dashed}
+.kevin .hide{display:none}

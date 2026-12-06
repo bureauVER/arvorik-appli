@@ -1,0 +1,38 @@
+/* Module Stocks – classes préfixées stk-. Couleurs du socle v0.3 (variables --act, --warn, --bad…), avec repli. */
+.stocks .stk-onglets{display:flex;gap:8px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none;flex-wrap:nowrap}
+.stocks .stk-onglets .chip{flex:none;white-space:nowrap}
+.stocks .stk-tete{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.stocks .stk-gros{font:800 26px/1.1 Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stocks .stk-petit{font-size:13px}
+.stocks .stk-silo.alerte{border:2px solid var(--bad,#B91C1C)}
+.stocks .stk-silo.a_faire,.stocks .stk-couloir.a_faire{border:2px solid var(--warn,#B45309)}
+.stocks .stk-jauge{height:12px;border-radius:6px;background:var(--soft,#EEF0EE);overflow:hidden;margin:10px 0 4px}
+.stocks .stk-jauge i{display:block;height:100%;background:var(--act,#1E6B45);border-radius:6px}
+.stocks .stk-jauge i.w{background:var(--warn,#B45309)}.stocks .stk-jauge i.b{background:var(--bad,#B91C1C)}
+.stocks .stk-cmd{display:inline-block;margin:8px 0 2px;padding:6px 12px;border-radius:999px;font-weight:700;font-size:15px}
+.stocks .stk-cmd.w{background:var(--warnbg,#FFF1DE);color:var(--warnink,#8A3B07)}
+.stocks .stk-cmd.b{background:var(--bad,#B91C1C);color:#fff}
+.stocks .stk-ligne{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line,#D5DBD6)}
+.stocks .stk-ligne:first-of-type{border-top:0}
+.stocks .stk-kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:10px 0 6px;font-size:15px}
+.stocks .stk-kv span{color:var(--mut,#4A5650)}.stocks .stk-kv b{text-align:right;font-variant-numeric:tabular-nums}
+.stocks .stk-rouge{color:var(--bad,#B91C1C)}
+.stocks .stk-rel.ok{opacity:.85}
+.stocks .stk-rel .btn,.stocks .stk-couloir .btn,.stocks .stk-nouveau{width:100%;margin-top:10px}
+.stocks .stk-zone:not(:empty){margin-top:12px}
+.stocks .stk-unites{display:flex;gap:8px;margin-top:8px}
+.stocks .stk-bon{padding:10px 0;border-top:1px solid var(--line,#D5DBD6)}.stocks .stk-bon:first-of-type{border-top:0}
+.stocks .stk-reg{display:grid;grid-template-columns:1fr 90px 44px;gap:8px;align-items:center;margin:6px 0;font-weight:600}
+.stocks .stk-reg small{color:var(--mut,#4A5650);font-weight:400}
+.stocks .stk-reg input{min-height:48px;text-align:right}
+.stocks .stk-regsilo{padding:10px 0;border-top:1px solid var(--line,#D5DBD6)}.stocks .stk-regsilo:first-of-type{border-top:0}
+.stocks .stk-reg3{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.stocks .stk-reg3 label{font-size:13px;font-weight:600;margin-top:6px}
+.stocks .stk-reg3 input{min-height:48px}
+.stocks .stk-source{margin:4px 2px 16px}
+/* v0.4 : silos couloirs à saisir par Kevin (S3), stock de report à la récolte (S4) */
+.stocks .card.stk-a-saisir{border:2px solid var(--warn,#B45309)}
+.stocks .stk-regsilo.stk-a-saisir input.champ:placeholder-shown{background:#FFF7ED}
+.stocks .stk-report b{white-space:nowrap}
+.stocks .stk-reg input[type=date]{min-width:10em}
+.stocks .stk-tete>div{min-width:0}.stocks .stk-tete b{overflow-wrap:anywhere}.stocks .stk-gros{flex:none}

@@ -1,0 +1,172 @@
+# Module Mélangeuse (v0.4)
+
+Aucun prix dans ce module. Aucune donnée de la ferme dans le code, les docs ou les tests (démo et tests : valeurs fictives).
+Les vraies valeurs vont dans les réglages de la base et dans les propriétés du script.
+
+La ration est lue dans la feuille mélangeuse en service (identifiant dans la propriété de script `MEL_SHEET_ID`, jamais dans le code), en **lecture seule** : `SpreadsheetApp.openById(...)` puis `getValues()` / `getDisplayValues()` seulement. Le test `tests/alim_gs.test.js` le vérifie : toute écriture lève une erreur.
+
+## Décisions de Kevin appliquées (06/12)
+
+| Réf. | Décision | Dans l'appli |
+|---|---|---|
+| R3 | Temps de chargement et de mélange de référence = médiane des temps réels sans les extrêmes (10 % haut et bas) | `alim_medianeTronquee_` + `mel_tempsReference_` (voir plus bas) |
+| R7 | Chauffeur du jour = planning de Kevin | adaptateur en lecture seule (voir « Planning ») ; repli sur le choix manuel |
+| R8 | Validation au plus tard 8 h 30, sinon ration de la veille ajustée aux refus | `melangeuse.heure_limite = 08:30` ; ration de la veille + ajustement aux refus |
+| R9 | Tolérance ±5 % pour les petits ingrédients (minéral, additifs) | `melangeuse.tolerance_petits_pct = 5` ; petit = cible < 100 kg, additif d'un lot, ou code listé |
+| R11 | Temps de mélange imposé : 5 min | compte à rebours, bouton bloqué jusqu'à la fin |
+| R12 | L'écran de pesée affiche le NET : tare à chaque ingrédient | `melangeuse.lecture = net` ; « Fais la tare (zéro), puis charge : l'écran doit afficher X kg net » |
+| R13 | Si les refus VL finissent à une autre heure, la ration s'ajuste toute seule | `melangeuse.ajuster_refus = oui` |
+| R14 | Bouses notées le matin par le salarié des vaches ; à défaut le chauffeur | onglet Bouses (qui doit le faire) + rappel au chauffeur avant de charger |
+
+## Ce que fait le module (maquette Melangeuse)
+
+### Chargement (le chauffeur)
+
+- Une puce par tournée : VL (une par mélangeuse si la ration en demande plusieurs), prémix génisses et taries, génisses gestantes.
+- **Chauffeur du jour** et d'où il vient : « (planning) », « (choisi aujourd'hui) » ou « (comme hier) ». Bouton « C'est moi ». Kevin peut choisir n'importe qui.
+- **Bandeau de validation** : validée ; en attente (avant 8 h 30) ; « pas de validation avant 8 h 30 : ration de la veille, ajustée aux refus » ; ou « attends le feu vert » si Kevin règle `attendre`.
+- **Bandeau des refus** : « Attends : ne charge pas avant 10 h 00 » ou « Prépare maintenant », avec qui l'a saisi et à quelle heure.
+- **Bouses pas encore notées** : rappel au chauffeur, avec le nom du salarié des vaches du planning, et un bouton « Noter les bouses » (R14).
+- **Ration ajustée aux refus (VL)** : facteur = heures à couvrir d'après les refus ÷ heures à couvrir de la feuille. Appliqué tout seul (R13), et noté (`facteur_refus`, `note_refus`).
+- **Chrono**, tolérance (normale et petits ingrédients), « Habituel : chargement X min · mélange Y min » (médianes).
+- **Plan de chargement** dans l'ordre imposé : `#`, aliment, cible kg, pesé kg.
+- **Ingrédient en cours** :
+  - « Fais la tare (zéro), puis charge : l'écran doit afficher X kg net » (R12) ;
+  - photo de l'écran de pesée (`ctx.photoEtape`, `lireChiffre: true`, `exemples: 'ecran_pesee'`, presque obligatoire) ; le chiffre lu remplit la case et reste corrigeable ;
+  - écart à la cible ; hors tolérance : « ajoute environ X kg » ou « trop chargé de X kg », et le bouton devient « Garder quand même » ;
+  - « Pas chargé (0 kg) », avec confirmation.
+- **Temps de mélange** imposé (5 min) : compte à rebours, bouton bloqué jusqu'à la fin.
+- **Distribution** : étapes à cocher, puis « Distribution finie » → écriture des consommations.
+- **Hors réseau** : le chargement en cours est gardé sur le téléphone (`localStorage`, `arvorik_mel_v03`, sans prix).
+
+### Bouses (3 niveaux)
+
+- En haut : « À noter par <salarié des vaches> (salarié des vaches). S'il ne l'a pas encore fait, le chauffeur de la mélangeuse le fait. »
+- Photo presque obligatoire, galerie `bouses` ; l'image choisie remplit la réponse (`choixExemple.reponse.bouses`).
+- Liquides / Normales / Dures, pour les VL ou la prépa.
+
+### MS
+
+- Jours de MS : réglage `melangeuse.ms_jours` (le responsable d'élevage les cale avec le planning, au moins 1 fois par semaine, R10).
+- Pesées en grammes : récipient vide, avec le frais, avec le sec ; MS calculée, écart avec la MS en vigueur (rouge au-delà de 3 points).
+
+### Valider (Kevin, au plus tard 8 h 30)
+
+- Proposition du jour (règles de Kevin : bouses + rumination), effectif, % du jour, ration de base, kg à charger par tournée.
+- Valider / Modifier / Refuser, avec un commentaire. La validation garde une photo du plan (`plan_json`) : c'est la « ration de la veille » du lendemain.
+
+## Temps de référence (R3)
+
+- **Fonction réutilisable** `alim_medianeTronquee_(valeurs, pct)` (Melangeuse.gs) : retire `pct` (0,10) des valeurs en haut et en bas (arrondi à l'entier inférieur), puis prend la médiane. Les vides et les textes sont ignorés.
+- `mel_tempsReference_()` → `{VL: {chargement, melange, n, source}, PREMIX: …, PLEMY: …}` :
+  1. médiane tronquée de l'historique de la base (onglet Chargements, lignes `fin`, `duree_chargement_min` et `duree_melange_min`, 60 derniers jours) dès qu'il y a au moins 8 mesures ;
+  2. sinon les réglages `melangeuse.ref_chargement_<tournée>_min` et `melangeuse.ref_melange_<tournée>_min` (valeurs tirées de l'ancienne feuille mélangeuse, mises dans la base par Claude Arvorik ; fichier de travail hors dépôt) ;
+  3. sinon 20 min de chargement et le temps de mélange imposé.
+- Chargement = du début du chargement au dernier aliment. Mélange = du dernier aliment à « Mélange fini ».
+- Réglages : `melangeuse.ref_jours` (60), `melangeuse.ref_min_mesures` (8), `melangeuse.ref_pct_retire` (10).
+- Ces temps servent aux refus (« ne charge pas avant ») et s'affichent au chauffeur.
+
+## Planning de Kevin : chauffeur et rôles du jour (R7)
+
+L'appli planning hebdomadaire de Kevin est une page web statique. Elle reste telle quelle : **l'appli ferme ne fait que la lire** (GET), jamais d'écriture.
+
+- Propriété de script **`PLANNING_URL`** (jamais dans le code) = adresse de la page du planning, ou d'un fichier `roles.json` (format ci-dessous).
+- `mel_planningRoles_(date)` lit la page (cache 10 min) et renvoie `{roles: {melangeuse: [...], refus: [...], vaches: [...]}, source}`.
+- **Page HTML actuelle** : la page contient déjà, sur une ligne chacune, les constantes JavaScript `J14` (les 14 dates à partir du lundi), `TACHES` (familles de tâches : `{k, jours: [{d, qui, t}]}`) et `USAGES` (engins : `{e, d, qui, t, f}`). L'adaptateur en tire les rôles du jour :
+  - réglage `planning.roles` (JSON) : pour chaque rôle, les familles, les mots du texte et les engins qui le désignent. Défaut :
+    `{"melangeuse": {"familles": ["melangeuse"], "mots": ["melangeuse"]}, "refus": {"familles": ["refus"], "mots": ["refus"]}, "vaches": {"familles": ["vaches", "traite", "astreinte"], "mots": ["traite"]}}` ;
+  - prénoms : rapprochés de ceux de l'appli sans les accents, ou par le réglage `planning.alias` (JSON `{"Nom dans le planning": "Prénom dans l'appli"}`).
+- **Ordre pour le chauffeur** : choix fait aujourd'hui dans l'appli (échange de dernière minute) → planning → dernier choix (« comme hier »).
+- **Repli** : sans `PLANNING_URL`, si la page ne répond pas ou n'est pas reconnue, l'appli garde le choix manuel. L'erreur est rendue dans `planningErreur` (vue de Kevin).
+- **Messages au chauffeur** : les refus envoient le message directement au prénom du chauffeur du jour. En plus, `mel_planningSynchro()` peut être lancée par un déclencheur horaire (chaque matin vers 5 h) : elle recopie le chauffeur du planning dans le réglage du socle `messages.chauffeur_du_jour`.
+- Première exécution : Google demande l'autorisation « se connecter à un service externe » (UrlFetchApp).
+
+### Format `roles.json` (à ajouter à l'appli planning si on veut une source plus sûre que la page)
+
+```json
+{"version": 1,
+ "jours": {
+   "2026-12-08": {"melangeuse": ["Prénom"], "refus": ["Prénom"], "vaches": ["Prénom", "Prénom"]},
+   "2026-12-09": {"melangeuse": ["Prénom"]}
+ }}
+```
+
+- Une entrée par date (AAAA-MM-JJ), un tableau de prénoms par rôle (le premier = le principal). Un prénom seul (texte) est accepté.
+- **À ajouter dans l'appli planning** (par la conversation qui la tient, pas ici) : dans `planning_web.py`, au moment de construire `index.html`, écrire aussi `roles.json` à côté, à partir des tâches de la semaine (`toutes_taches` + `analyse`) : date = `LUNDI + n° du jour` ; rôle `melangeuse` = famille `melangeuse` ; rôles `refus` et `vaches` = deux nouvelles familles `refus` et `vaches` à poser dans `TAGS` (aujourd'hui, ces tâches n'ont pas de famille dédiée : l'adaptateur les reconnaît aux mots du texte). Mettre `roles.json` dans le même zip que `index.html` au déploiement. Puis régler `PLANNING_URL` sur `<adresse du planning>/roles.json`.
+
+## Lecture de la feuille mélangeuse (Melangeuse.gs, en cache 2 min)
+
+| Onglet | Ce qui est lu |
+|---|---|
+| Réglage vache | Vaches à la traite, auge vide vers, distribution, demain à, heures à couvrir, % retenu, bouses, rumination. Heures lues en texte affiché. |
+| Ration_100 | Aliment, % MS, kg MS et kg brut, code (colonne K) |
+| Pesee_VL | Blocs « MELANGEUSE n sur N » : cible = **CIBLE NET** (colonne B) de chaque mélangeuse ; secours : « Prévu total (technique) » (K) ÷ nombre de mélangeuses |
+| Réglages génisses | Jours, lots (bovins, kg MS, prémix du lot, code), composition, additifs par lot, ordre de la tournée |
+| Réglage Plémy | Génisses, jours couverts, aliments et « kg à charger » |
+| Analyse MS | MS en vigueur, date, alerte, code |
+
+v0.4 corrige la lecture de `Pesee_VL` : la colonne K est le total de la journée, pas celui d'une mélangeuse. Avec 2 mélangeuses, la v0.3 comptait la journée deux fois.
+
+Codes ferme : colonne Code de la feuille. Secours : réglage `melangeuse.codes_secours` (JSON `{"nom de l'aliment en minuscules": "A123"}`). Personnes proposées : celles du socle (onglet Personnes).
+
+## Onglets écrits dans la base de la ferme
+
+**Chargements** : une ligne `type = aliment` par pesée, une ligne `type = fin` par tournée. Colonnes :
+
+- `horodatage`, `date`, `heure`, `type`, `id_chargement` (`<id>#<ordre>` ou `<id>#fin`), `tournee`, `chauffeur`, `ordre` ;
+- `code_ferme`, `aliment`, `code_lot`, `cible_kg`, `lu_photo_kg`, `saisi_kg`, `lecture` (net / total), `pese_net_kg` ;
+- `ecart_pct`, `tolerance_pct`, `hors_tolerance`, `corrige`, `photo`, `raison_sans_photo`, `exemple_choisi` ;
+- `ration` (validée / veille / pas encore validée) ;
+- `debut`, `fin_chargement`, `fin_distribution`, `duree_chargement_min`, **`duree_melange_min`** (v0.4), `duree_totale_min`, `facteur_refus`, `note_refus`, `etapes`.
+
+**Consommations_jour** (format de la Partie Kevin, sans prix) : `date`, `code_lot`, `lot`, `code_ferme`, `aliment`, `kg_brut_charge`, `jours_couverts`, `kg_brut_jour`, `ms_pct`, `kg_ms_jour`, `animaux`, `kg_brut_animal_j`, `id_chargement`, `tournee`, `source`, `date_maj`.
+
+**Autres onglets** : Plans validés, Chauffeur du jour, Bouses, MS_fourrages (colonnes inchangées depuis la v0.3).
+
+**Photos** : Drive « Arvorik – photos appli / Mélangeuse ». Une pesée ou une fin renvoyée deux fois n'est écrite qu'une fois.
+
+## Réglages
+
+| Clé | Défaut | Origine |
+|---|---|---|
+| `melangeuse.heure_limite` | `08:30` | R8 |
+| `melangeuse.sans_validation` | `veille` | R8 ; autre valeur : `attendre` |
+| `melangeuse.temps_melange_min` | 5 | R11 |
+| `melangeuse.lecture` | `net` | R12 ; `total` si la pesée affiche le cumul |
+| `melangeuse.tolerance_pct` | 2 | proposé |
+| `melangeuse.tolerance_petits_pct` | 5 | R9 |
+| `melangeuse.petits_kg` | 100 | petit ingrédient = cible sous 100 kg |
+| `melangeuse.petits_codes` | vide | codes toujours « petits » |
+| `melangeuse.ajuster_refus` | `oui` | R13 ; `proposer` ou `non` |
+| `melangeuse.ms_jours` | `1,4` | R10 (0 = dimanche) |
+| `melangeuse.photos` | `presque` | `presque` / `oui` / `non` |
+| `melangeuse.ref_chargement_<tournée>_min`, `melangeuse.ref_melange_<tournée>_min` | vide | R3, valeurs de départ (tournée en minuscules : `vl`, `premix`, `plemy`) |
+| `melangeuse.ref_jours`, `melangeuse.ref_min_mesures`, `melangeuse.ref_pct_retire` | 60, 8, 10 | R3 |
+| `melangeuse.codes_secours` | `{}` | codes ferme de secours |
+| `planning.roles`, `planning.alias` | voir plus haut | R7 |
+
+Propriétés de script : `MEL_SHEET_ID` (obligatoire), `PLANNING_URL` (planning), `MEL_DOSSIER` (créée seule).
+
+## Actions (Apps Script)
+
+`melangeuse.plan`, `melangeuse.valider` (Kevin), `melangeuse.chauffeur`, `melangeuse.pesee`, `melangeuse.fin`, `melangeuse.bouses`, `melangeuse.ms` → `mod_melangeuse_<action>_(u, p)`.
+`plan` renvoie aussi `chauffeurSource`, `roles`, `rolesSource`, `tempsRef`.
+
+Fonctions pour les autres fichiers : `mel_chauffeurDuJour_()`, `mel_chauffeurInfo_()`, `mel_tempsReference_()`, `mel_rationJourParLot_()`, `alim_medianeTronquee_()`, `mel_planningRoles_()`, `mel_planningSynchro()` (déclencheur).
+
+## Besoins du socle
+
+Voir `docs/demandes_socle_v04.md`.
+
+## Ce qui reste
+
+- Recalage automatique des cibles après un écart (la feuille fait compenser le dernier aliment ; ici l'ajout est conseillé).
+- « Sorti réellement » par lot du prémix : pas encore pesé (la répartition suit le prévu).
+- Plessala : pas de tournée.
+
+## Tests
+
+- `node --check modules/melangeuse.js`
+- `node tests/alim_regles.test.js` : réglages par défaut (8 h 30, 5 min, net, ±5 %), bandeau, facteur des refus, répartition.
+- `node tests/alim_gs.test.js [export.json]` : feuille fictive par défaut (`tests/alim_feuille_fictive.js`) ; avec un export réel (hors dépôt), mêmes contrôles. Médiane tronquée, temps de référence (réglage puis historique), adaptateur du planning (page HTML, `roles.json`, panne → choix manuel, GET seulement), pesées en net, durée de mélange, consommations, aucune écriture dans la feuille mélangeuse.
+- `python3 tests/alim_demo.py <dossier>` : parcours complet dans Chrome sans écran (390 × 844), captures `alim_*.png`.
