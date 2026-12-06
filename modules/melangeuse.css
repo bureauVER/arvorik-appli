@@ -65,3 +65,19 @@ textarea.mg-champ{font:400 16px Inter,system-ui,sans-serif;padding:10px 14px}
 .mg-carte .mg-kv{padding:6px 0;display:grid;grid-template-columns:1fr auto;border-top:0}
 .mg-kv b{text-align:right}
 .mg-tab{width:100%;border-collapse:collapse;font-size:14px}.mg-tab th,.mg-tab td{padding:6px 4px;border-bottom:1px solid #E1E6E2;text-align:left}.mg-tab .d{text-align:right;white-space:nowrap}
+/* v0.5 – écran « Ration » (ordinateur) : bords colorés du style A (rouge urgent, orange en retard, jaune à faire, vert fait, bleu en cours) */
+.ra .ra-corps{display:flex;flex-direction:column;gap:14px}
+.ra .ra-grille{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.ra .ra-bord{border-left:6px solid #B8C2BB;background:#fff;border-radius:10px;padding:10px 12px;font-size:14px;line-height:1.4;margin-top:6px}
+.ra .ra-bord.rouge{border-left-color:#C8102E}.ra .ra-bord.orange{border-left-color:#E07A00}.ra .ra-bord.jaune{border-left-color:#E8B500}
+.ra .ra-bord.vert{border-left-color:#1E6B45}.ra .ra-bord.bleu{border-left-color:#1D5FA8}
+.ra .ra-entete{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.ra .ra-badge{font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:#EEF0EE}
+.ra .ra-badge.rouge{background:#FDEAEA;color:#8F1414}.ra .ra-badge.orange{background:#FFF1DE;color:#6B2E05}.ra .ra-badge.jaune{background:#FFF8D6;color:#5C4A00}.ra .ra-badge.vert{background:#E3F1E8;color:#154D32}
+.ra .ra-tab{width:100%;border-collapse:collapse;font-size:14px}
+.ra .ra-tab th,.ra .ra-tab td{padding:6px 6px;border-bottom:1px solid #E3E6E4;text-align:left;vertical-align:middle}
+.ra .ra-tab .d{text-align:right;font-variant-numeric:tabular-nums}
+.ra .ra-tab input.mg-champ{min-height:44px;max-width:110px}
+.ra .ra-change td{background:#EAF2FB}.ra .ra-total td{font-weight:700}
+.ra .ra-ms{display:flex;gap:6px;align-items:center}
+.ra .ra-com{margin:8px 0}

@@ -285,6 +285,46 @@ assert.ok(/mel_reglage_\("melangeuse\.heure_limite", "08:30"\)/.test(fs.readFile
   console.log('Mardi 08/12 (simulé) : Kevin refus + mélangeuse : OK (planning, refus, validation, pesées, fin, consommations).');
 }
 
+/* 9. v0.5 : ration du jour automatique (effectif Horizon, MS), ration validée pour les stocks, propositions des nutritionnistes */
+{
+  const vito = {prenom: 'Vitalac', role: 'nutritionniste', droits: ['ration']}, gou = {prenom: 'Le Gouessant', role: 'nutritionniste', droits: ['ration']};
+  ctx.U.vito = vito; ctx.U.gou = gou;
+  const fz = run('mel_lireFeuille_()'), nF = fz.reglageVache.vaches;
+  run(`stocksEffectifsHorizon_ = function () { return {date: "${auj}", source: "Horizon (test)", valeurs: {"Bréhand – Vache en lait": ${nF + 10}}, erreur: ""}; }`);
+  const fourrage = fz.analyses.find(a => a.code && a.ms);
+  run(`mod_ration_ms_(U.kevin, {code: '${fourrage.code}', fourrage: 'x', ms: ${fourrage.ms + 4}, msVigueur: ${fourrage.ms}, source: 'analyse labo'})`);
+  assert.throws(() => run(`mod_ration_ms_(U.lea, {code: '${fourrage.code}', ms: 30})`), /Seul Kevin/);
+  const pk = run('mod_melangeuse_plan_(U.kevin, {})'), rj = pk.rationJour;
+  assert.ok(rj && rj.change, 'ration du jour recalculée');
+  assert.ok(rj.changements.some(c => c.type === 'effectif') && rj.changements.some(c => c.type === 'ms'), 'effectif Horizon et nouvelle MS pris en compte');
+  const tF = pk.tournees.find(t => /^VL/.test(t.id)), tC = rj.tournees.find(t => /^VL/.test(t.id));
+  const lF = tF.lignes.find(l => l.code !== fourrage.code), lC = tC.lignes.find(l => l.code === lF.code);
+  assert.ok(Math.abs(lC.cible - Math.round(lF.cible * (nF + 10) / nF)) <= 1, 'VL × effectif Horizon ÷ effectif feuille');
+  const r100 = rj.ration100.find(a => a.code === fourrage.code);
+  if (r100) assert.ok(r100.change && Math.abs(r100.kgBrut - r100.kgMS / ((fourrage.ms + 4) / 100)) < 0.02, 'kg brut = kg MS ÷ nouvelle MS');
+  assert.strictEqual(run('mod_melangeuse_plan_(U.lea, {})').rationJour, null, 'le chauffeur ne reçoit pas le calcul');
+  /* Kevin valide la ration CALCULÉE : la mélangeuse charge celle-là, les stocks la lisent */
+  const pv = run('mod_melangeuse_valider_(U.kevin, {decision: "Validée", choix: "calculee"})');
+  assert.strictEqual(pv.validation.choix, 'calculee');
+  assert.strictEqual(pv.tournees.find(t => /^VL/.test(t.id)).lignes.find(l => l.code === lF.code).cible, lC.cible, 'chargement = ration calculée validée');
+  const rv = run('mel_rationValidee_()');
+  assert.ok(/ration validée par Kevin/.test(rv.source) && rv.lots.VL_BREHAND.animaux === nF + 10 && rv.lots.VL_BREHAND.aliments[lF.code] > 0, 'ration validée pour les stocks');
+  /* propositions : nutritionniste propose (sans prix), voit seulement les siennes ; seul Kevin décide */
+  assert.throws(() => run(`mod_ration_proposer_(U.lea, {lot: 'VL_BREHAND', aliments: [{aliment: 'x', kgMS: 1}]})`), /Seuls Kevin/);
+  assert.throws(() => run(`mod_ration_proposer_(U.vito, {lot: 'VL_BREHAND', aliments: [{aliment: 'Maïs', kgMS: 12}], commentaire: 'économie de 0,20 € par vache'})`), /Pas de prix/);
+  const e1 = run(`mod_ration_proposer_(U.vito, {lot: 'VL_BREHAND', aliments: [{code: 'A130', aliment: 'Maïs', kgMS: 12.5}, {aliment: 'Soja', kgMS: 2.4}], commentaire: 'plus de maïs'})`);
+  assert.ok(/^P-\d{8}-VI-01$/.test(e1.nouvelle), 'identifiant lisible par la Partie Kevin : ' + e1.nouvelle);
+  run(`mod_ration_proposer_(U.gou, {lot: 'PREPA', aliments: [{aliment: 'Foin', kgMS: 9}]})`);
+  const eV = run('mod_ration_etat_(U.vito, {})'), eK = run('mod_ration_etat_(U.kevin, {})');
+  assert.deepStrictEqual(eV.propositions.map(x => x.prenom), ['Vitalac'], 'un nutritionniste ne voit que ses propositions');
+  assert.strictEqual(eK.propositions.length, 2); assert.ok(eK.actuelles.VL_BREHAND.length > 0, 'ration actuelle pour comparer');
+  const mot = (JSON.stringify(eV).match(/.{0,30}(€|prix|mca|cout|coût).{0,30}/i) || [])[0]; assert.ok(!mot, "aucun prix ni MCA pour un nutritionniste : " + mot);
+  assert.throws(() => run(`mod_ration_decider_(U.vito, {id: '${e1.nouvelle}', decision: 'acceptée'})`), /Seul Kevin/);
+  const eD = run(`mod_ration_decider_(U.kevin, {id: '${e1.nouvelle}', decision: 'acceptée', commentaire: 'on essaie lundi'})`);
+  assert.strictEqual(eD.propositions.find(x => x.id === e1.nouvelle).statut, 'acceptée');
+  console.log('v0.5 ration : calculée (effectif Horizon + MS) validée par Kevin, lue par les stocks ; propositions sans prix : OK.');
+}
+
 /* Kevin voit les photos ; pas le chauffeur */
 assert.throws(() => run(`mod_refus_photo_(U.lea, {id:'photo1'})`), /réservées/);
 console.log('Onglets de la base :', BASE._onglets.map(s => s.nom).join(', '));

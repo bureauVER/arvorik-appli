@@ -63,6 +63,8 @@ function mod_melangeuse_plan_(u, p) {
   var tournees = planFeuille.tournees, validation;
   if (duJour && String(duJour.decision) === "Validée") {
     validation = { etat: "validee", par: String(duJour.prenom), a: mel_heureStr_(duJour.heure, tz), compoChangee: mel_compoChangee_(duJour, f) };
+    /* v0.5 : Kevin a validé la ration CALCULÉE (effectif Horizon, nouvelle MS) : on charge celle-là */
+    try { var sj = JSON.parse(String(duJour.plan_json || "{}")); if (sj.choix === "calculee" && sj.tournees && sj.tournees.length) { tournees = sj.tournees; validation.choix = "calculee"; validation.changements = sj.changements || []; } } catch (e) {}
   } else if (duJour && nowMin < limMin) {
     validation = { etat: "refusee", par: String(duJour.prenom), a: mel_heureStr_(duJour.heure, tz), commentaire: String(duJour.commentaire || "") };
   } else if (nowMin < limMin) {
@@ -77,8 +79,10 @@ function mod_melangeuse_plan_(u, p) {
   }
   if (duJour && String(duJour.decision) !== "Validée" && nowMin >= limMin) validation.refuseeCeMatin = String(duJour.decision);
 
-  var rv = f.reglageVache, ch = mel_chauffeurInfo_();
+  var rv = f.reglageVache, ch = mel_chauffeurInfo_(), rj = null;
+  if (u && (u.role === "kevin" || u.role === "admin")) { try { rj = mel_rationDuJour_(f, planFeuille, tz); } catch (e) { rj = { erreur: String(e.message || e).slice(0, 200) }; } }
   return {
+    rationJour: rj,
     date: auj, heure: Utilities.formatDate(now, tz, "HH:mm"), source: "Logiciel mélangeuse ARVORIK (lecture seule)",
     validation: validation, tournees: tournees, ration: f.ration100,
     vaches: rv.vaches, pct: rv.pct, rumination: rv.rumination, bousesFeuille: rv.bouses,
@@ -95,12 +99,16 @@ function mod_melangeuse_valider_(u, p) {
   var d = String(p.decision || "");
   if (["Validée", "À modifier", "Refusée"].indexOf(d) < 0) throw new Error("Décision inconnue.");
   var f = mel_lireFeuille_(true), plan = mel_construirePlan_(f), tz = mel_tz_(), m = new Date();
-  var instantane = JSON.stringify({ ration100: f.ration100, vaches: f.reglageVache.vaches, pct: f.reglageVache.pct, tournees: plan.tournees });
+  /* v0.5 : Kevin choisit la ration de la feuille ou la ration CALCULÉE par l'appli (effectif Horizon, nouvelle MS) */
+  var choix = p.choix === "calculee" ? "calculee" : "feuille", rj = choix === "calculee" ? mel_rationDuJour_(f, plan, tz) : null;
+  if (rj && !rj.change) choix = "feuille";
+  var instantane = JSON.stringify({ ration100: f.ration100, vaches: f.reglageVache.vaches, pct: f.reglageVache.pct, tournees: choix === "calculee" ? rj.tournees : plan.tournees,
+    choix: choix, changements: rj ? rj.changements : [], ration100Calculee: rj ? rj.ration100 : null });
   mel_ajouter_(MEL_PLANS, MEL_ENT_PLANS, {
     horodatage: m, date: "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd"), heure: "'" + Utilities.formatDate(m, tz, "HH:mm"), prenom: u.prenom,
-    decision: d, commentaire: String(p.commentaire || "").slice(0, 500), proposition: String(p.proposition || "").slice(0, 500), plan_json: instantane.slice(0, 49000)
+    decision: d, commentaire: String(p.commentaire || "").slice(0, 500), proposition: (String(p.proposition || "") + (choix === "calculee" ? " · ration calculée" : "")).slice(0, 500), plan_json: instantane.slice(0, 49000)
   });
-  mel_journal_(u, "validation ration", d + (p.commentaire ? " : " + p.commentaire : ""));
+  mel_journal_(u, "validation ration", d + (choix === "calculee" ? " (ration calculée)" : "") + (p.commentaire ? " : " + p.commentaire : ""));
   return mod_melangeuse_plan_(u, {});
 }
 
@@ -634,6 +642,191 @@ function mel_msDuJour_(tz) {
     if (mel_dateStr_(o.date, tz) === auj) out[String(o.code_ferme)] = { ms: Number(o.ms_pct), prenom: String(o.prenom), heure: mel_heureStr_(o.heure, tz) };
   });
   return out;
+}
+
+/* =====================================================================
+   v0.5 – Ration du jour automatique (effectif Horizon, MS, refus), ration validée pour les stocks,
+   propositions des nutritionnistes. Quantités seulement : AUCUN prix, aucune MCA (la Partie Kevin les a).
+   SEUL Kevin valide. La feuille mélangeuse reste en LECTURE SEULE : une proposition acceptée y est reportée par Kevin.
+   ===================================================================== */
+var MEL_PROPS = "Propositions_ration";
+var MEL_ENT_PROPS = ["horodatage", "id", "date", "prenom", "role", "lot", "statut", "ration_json", "commentaire", "decide_par", "decide_le", "decision_commentaire"];
+
+/* Tournées → par lot : animaux et kg brut par jour de chaque code ferme. */
+function mel_lotsDeTournees_(tournees) {
+  var lots = {};
+  (tournees || []).forEach(function (t) {
+    var j = Number(t.jours) > 0 ? Number(t.jours) : 1, al = t.animauxLots || {};
+    (t.lignes || []).forEach(function (l) {
+      var parts = {}; if (l.lot && MEL_LOTS[l.lot]) parts[l.lot] = 1; else parts = t.repartition || {};
+      var code = String(l.code || "").toUpperCase();
+      for (var c in parts) {
+        if (!MEL_LOTS[c]) continue;
+        var L = lots[c] || (lots[c] = { animaux: Number(al[c]) || ((t.lots || []).length === 1 ? Number(t.animaux) || null : null), aliments: {}, ms: {} });
+        if (!code) continue;
+        L.aliments[code] = Math.round(((L.aliments[code] || 0) + (Number(l.cible) || 0) * Number(parts[c]) / j) * 10) / 10;
+        if (Number(l.ms) > 0) L.ms[code] = Number(l.ms);
+      }
+    });
+  });
+  return lots;
+}
+/* Pour les stocks : la dernière ration VALIDÉE par Kevin (photo plan_json), sinon la ration de la feuille. */
+function mel_rationValidee_() {
+  var tz = mel_tz_(), ok = null, tournees = null, date = "", source = "";
+  mel_lignes_(MEL_PLANS, 200).forEach(function (o) { if (String(o.decision) === "Validée") ok = o; });
+  if (ok) { try { var s = JSON.parse(String(ok.plan_json || "{}")); if (s.tournees && s.tournees.length) { tournees = s.tournees; date = mel_dateStr_(ok.date, tz); source = "ration validée par " + ok.prenom + " le " + date.slice(8, 10) + "/" + date.slice(5, 7) + (s.choix === "calculee" ? " (calculée)" : ""); } } catch (e) {} }
+  if (!tournees) { tournees = mel_construirePlan_(mel_lireFeuille_()).tournees; date = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"); source = "ration de la mélangeuse (pas encore validée)"; }
+  return { date: date, source: source, lots: mel_lotsDeTournees_(tournees) };
+}
+function mel_isoFr_(s) {
+  var m = String(s || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return m[3] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2);
+  m = String(s || "").match(/^(\d{4}-\d{2}-\d{2})/); return m ? m[1] : "";
+}
+/* MS de chaque fourrage : celle de la feuille (analyse) et la dernière saisie dans l'appli (MS_fourrages).
+   La saisie de l'appli s'applique si elle est plus récente que l'analyse, de moins de N jours, et différente d'au moins 0,5 point. */
+function mel_msRecentes_(f, tz) {
+  var out = {}, auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"), jours = Number(mel_reglage_("melangeuse.ms_valide_jours", 14)) || 14;
+  (f.analyses || []).forEach(function (a) { if (a.code) out[a.code] = { code: a.code, nom: a.nom, vigueur: a.ms || null, vigueurDate: mel_isoFr_(a.date) }; });
+  mel_lignes_(MEL_MS, 300).forEach(function (o) {
+    var c = String(o.code_ferme || "").toUpperCase(), d = mel_dateStr_(o.date, tz), ms = Number(o.ms_pct);
+    if (!c || !(ms > 5 && ms < 100) || !d) return;
+    var x = out[c] || (out[c] = { code: c, nom: String(o.fourrage || c), vigueur: null, vigueurDate: "" });
+    if (!x.date || d >= x.date) { x.nouvelle = ms; x.date = d; x.par = String(o.prenom || ""); x.source = String(o.source || "pesée"); }
+  });
+  Object.keys(out).forEach(function (c) {
+    var x = out[c], age = x.date ? (Date.parse(auj) - Date.parse(x.date)) / 864e5 : 999;
+    x.applicable = !!(x.nouvelle && x.vigueur && x.date >= (x.vigueurDate || "") && age <= jours && Math.abs(x.nouvelle - x.vigueur) >= 0.5);
+    x.aVerifier = !!(x.applicable && Math.abs(x.nouvelle - x.vigueur) > 5);
+  });
+  return out;
+}
+/* Ration du jour CALCULÉE : la feuille, puis effectif VL d'Horizon (export du jour, ≤ 3 jours) et MS récentes (kg MS gardés).
+   Les refus ajustent ensuite la ration VL au chargement (R13). Rien n'est écrit dans la feuille. */
+function mel_rationDuJour_(f, plan, tz) {
+  var rv = f.reglageVache, out = { changements: [], effectif: null, ms: [], tournees: null, ration100: null, change: false };
+  var tournees = JSON.parse(JSON.stringify(plan.tournees)), auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+  var colonne = String(mel_reglage_("melangeuse.effectif_colonne", "Bréhand – Vache en lait")), eff = null, nH = null;
+  try { if (typeof stocksEffectifsHorizon_ === "function") eff = stocksEffectifsHorizon_(); } catch (e) { eff = { erreur: e.message }; }
+  if (eff && eff.date) for (var k in eff.valeurs) if (mel_norm_(k) === mel_norm_(colonne)) nH = Number(eff.valeurs[k]);
+  var age = eff && eff.date ? (Date.parse(auj) - Date.parse(eff.date)) / 864e5 : null;
+  out.effectif = { feuille: rv.vaches || null, horizon: nH, date: eff && eff.date || null, source: eff && eff.source || "", erreur: eff ? eff.erreur || "" : "export Horizon pas relié (Stocks.gs)", ancien: age !== null && age > 3 };
+  if (nH > 0 && rv.vaches > 0 && age !== null && age <= 3 && Math.abs(nH - rv.vaches) >= 1) {
+    var fac = nH / rv.vaches;
+    out.effectif.facteur = Math.round(fac * 1000) / 1000;
+    tournees.forEach(function (t) {
+      if (String(t.id).indexOf("VL") !== 0) return;
+      t.lignes.forEach(function (l) { l.cible = Math.round(l.cible * fac); });
+      t.animaux = nH; t.animauxLots = { VL_BREHAND: nH };
+    });
+    out.changements.push({ type: "effectif", texte: "Vaches à la traite : " + nH + " dans Horizon (" + eff.date.slice(8, 10) + "/" + eff.date.slice(5, 7) + ") au lieu de " + rv.vaches + " dans la feuille : ration VL × " + String(out.effectif.facteur).replace(".", ",") + "." });
+  }
+  var M = mel_msRecentes_(f, tz);
+  Object.keys(M).forEach(function (code) {
+    var x = M[code]; out.ms.push(x);
+    if (!x.applicable) return;
+    var r = x.vigueur / x.nouvelle;   // même kg de MS : kg brut × MS ancienne ÷ MS nouvelle
+    tournees.forEach(function (t) { t.lignes.forEach(function (l) { if (String(l.code).toUpperCase() === code) { l.cible = l.cible >= 100 ? Math.round(l.cible * r) : Math.round(l.cible * r * 10) / 10; l.ms = x.nouvelle; } }); });
+    out.changements.push({ type: "ms", texte: x.nom + " : MS " + String(x.nouvelle).replace(".", ",") + " % (" + (x.par || "appli") + ", " + x.date.slice(8, 10) + "/" + x.date.slice(5, 7) + ") au lieu de " + String(x.vigueur).replace(".", ",") + " % : kg brut × " + String(Math.round(r * 1000) / 1000).replace(".", ",") + (x.aVerifier ? ". Gros écart : à vérifier." : ".") });
+  });
+  out.ration100 = (f.ration100 || []).map(function (a) {
+    var x = M[a.code], ms = x && x.applicable ? x.nouvelle : a.ms;
+    return { aliment: a.aliment, code: a.code, ms: ms, kgMS: a.kgMS, kgBrut: ms ? Math.round(a.kgMS / (ms / 100) * 100) / 100 : a.kgBrut, change: !!(x && x.applicable) };
+  });
+  out.tournees = tournees;
+  out.change = out.changements.length > 0;
+  out.totaux = tournees.map(function (t, i) { var a = 0, b = 0; t.lignes.forEach(function (l) { a += Number(l.cible) || 0; }); plan.tournees[i].lignes.forEach(function (l) { b += Number(l.cible) || 0; }); return { id: t.id, titre: t.titre, feuille: Math.round(b), calculee: Math.round(a) }; });
+  return out;
+}
+
+/* ---------- module « ration » (ordinateur) : Kevin ; nutritionnistes seulement si Kevin les coche ---------- */
+function mod_ration_roles_() { return ["kevin"]; }
+function mel_estKevin_(u) { return u && (u.role === "kevin" || u.role === "admin"); }
+/* Ration actuelle par animal et par lot (kg brut, kg MS) : VL = Ration_100 de la feuille ; autres lots = tournées du jour. */
+function mel_rationsActuelles_(f, plan) {
+  var out = { VL_BREHAND: (f.ration100 || []).filter(function (a) { return a.kgMS || a.kgBrut; }).map(function (a) { return { code: a.code, aliment: a.aliment, kgBrut: a.kgBrut, kgMS: a.kgMS, ms: a.ms }; }) };
+  var lots = mel_lotsDeTournees_(plan.tournees), noms = {};
+  plan.tournees.forEach(function (t) { t.lignes.forEach(function (l) { if (l.code) noms[String(l.code).toUpperCase()] = l.aliment; }); });
+  Object.keys(lots).forEach(function (c) {
+    if (c === "VL_BREHAND") return;
+    var L = lots[c], n = Number(L.animaux) || 0;
+    if (!n) return;
+    out[c] = Object.keys(L.aliments).map(function (code) {
+      var kb = L.aliments[code] / n, ms = L.ms[code] || null;
+      return { code: code, aliment: noms[code] || code, kgBrut: Math.round(kb * 100) / 100, kgMS: ms ? Math.round(kb * ms / 100 * 100) / 100 : null, ms: ms };
+    });
+  });
+  return out;
+}
+function mel_propositions_(u) {
+  var tz = mel_tz_(), kev = mel_estKevin_(u);
+  return mel_lignes_(MEL_PROPS, 200).filter(function (o) { return kev || mel_norm_(o.prenom) === mel_norm_(u.prenom); }).reverse().slice(0, 50).map(function (o) {
+    var r = []; try { r = JSON.parse(String(o.ration_json || "[]")); } catch (e) {}
+    return { id: String(o.id), date: mel_dateStr_(o.date, tz), prenom: String(o.prenom), lot: String(o.lot), statut: String(o.statut || "à étudier"), aliments: r,
+             commentaire: String(o.commentaire || ""), decidePar: String(o.decide_par || ""), decideLe: mel_dateStr_(o.decide_le, tz), decisionCommentaire: String(o.decision_commentaire || "") };
+  });
+}
+function mod_ration_etat_(u, p) {
+  var tz = mel_tz_(), f = mel_lireFeuille_(), plan = mel_construirePlan_(f), kev = mel_estKevin_(u);
+  var rj = mel_rationDuJour_(f, plan, tz);
+  var out = { date: Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"), kevin: kev, lots: MEL_LOTS, vaches: f.reglageVache.vaches, pct: f.reglageVache.pct,
+    ration100: f.ration100, actuelles: mel_rationsActuelles_(f, plan), rationJour: { effectif: rj.effectif, ms: rj.ms, changements: rj.changements, ration100: rj.ration100, totaux: rj.totaux, change: rj.change },
+    propositions: mel_propositions_(u), source: "feuille mélangeuse (lecture seule) · quantités seulement" };
+  if (kev) {
+    var v = null; mel_lignes_(MEL_PLANS, 50).forEach(function (o) { if (mel_dateStr_(o.date, tz) === out.date) v = o; });
+    out.validation = v ? { decision: String(v.decision), par: String(v.prenom), a: mel_heureStr_(v.heure, tz), calculee: /ration calculée/.test(String(v.proposition || "")) } : null;
+    out.limite = String(mel_reglage_("melangeuse.heure_limite", "08:30"));
+  }
+  return out;
+}
+/* Proposition d'un nutritionniste (ou de Kevin) : kg MS par animal et par jour, aliment par aliment. */
+function mod_ration_proposer_(u, p) {
+  if (!(mel_estKevin_(u) || u.role === "nutritionniste")) throw new Error("Seuls Kevin et les nutritionnistes proposent une ration.");
+  var lot = MEL_LOTS[p.lot] ? p.lot : "VL_BREHAND", al = (p.aliments || []).slice(0, 30).map(function (a) {
+    return { code: String(a.code || "").toUpperCase().slice(0, 8), aliment: String(a.aliment || "").slice(0, 80), kgMS: mel_nombre_(a.kgMS, 0, 40, "kg MS de " + String(a.aliment || "l'aliment")) };
+  }).filter(function (a) { return a.aliment; });
+  if (!al.length) throw new Error("Aucun aliment dans la proposition.");
+  var com = String(p.commentaire || "").slice(0, 800);
+  if (/\u20ac|\beur(os)?\b|\bprix\b|\bco[uû]t\b|\bmca\b/i.test(com)) throw new Error("Pas de prix ni de coût ici : Kevin les voit dans sa partie.");
+  var tz = mel_tz_(), m = new Date(), jour = Utilities.formatDate(m, tz, "yyyyMMdd");
+  var ini = String(u.prenom || "XX").split(/[\s-]+/).filter(String), code = (ini.length > 1 ? ini[0][0] + ini[1][0] : String(ini[0] || "XX").slice(0, 2)).toUpperCase();
+  code = mel_norm_(code).toUpperCase().replace(/[^A-Z]/g, "X").slice(0, 2) || "XX";
+  var n = mel_lignes_(MEL_PROPS, 500).filter(function (o) { return String(o.id).indexOf("P-" + jour + "-" + code + "-") === 0; }).length + 1;
+  var id = "P-" + jour + "-" + code + "-" + ("0" + n).slice(-2);
+  mel_ajouter_(MEL_PROPS, MEL_ENT_PROPS, { horodatage: m, id: id, date: "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd"), prenom: u.prenom, role: u.role, lot: lot,
+    statut: "à étudier", ration_json: JSON.stringify(al).slice(0, 45000), commentaire: com });
+  mel_journal_(u, "proposition de ration", id + " · " + MEL_LOTS[lot] + " · " + al.length + " aliments");
+  if (!mel_estKevin_(u) && typeof messageApi_ === "function") { try { messageApi_(u.prenom, "kevin", "Nouvelle proposition de ration (" + MEL_LOTS[lot] + ") de " + u.prenom + " : " + id + ".", "ration?onglet=propositions", "ration"); } catch (e) {} }
+  var r = mod_ration_etat_(u, {}); r.nouvelle = id; return r;
+}
+/* SEUL Kevin décide. Acceptée = à reporter par Kevin dans la feuille mélangeuse (l'appli ne l'écrit pas). */
+function mod_ration_decider_(u, p) {
+  if (!mel_estKevin_(u)) throw new Error("Seul Kevin valide une proposition.");
+  var d = String(p.decision || "");
+  if (["acceptée", "refusée", "à revoir"].indexOf(d) < 0) throw new Error("Décision inconnue.");
+  var sh = SpreadsheetApp.getActive().getSheetByName(MEL_PROPS);
+  if (!sh || sh.getLastRow() < 2) throw new Error("Proposition introuvable.");
+  var ent = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0], ids = sh.getRange(2, ent.indexOf("id") + 1, sh.getLastRow() - 1, 1).getValues(), ligne = -1;
+  for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(p.id)) ligne = i + 2;
+  if (ligne < 0) throw new Error("Proposition introuvable.");
+  var tz = mel_tz_(), m = new Date(), auteur = String(sh.getRange(ligne, ent.indexOf("prenom") + 1).getValue());
+  var mettre = function (col, v) { var c = ent.indexOf(col); if (c >= 0) sh.getRange(ligne, c + 1).setValue(v); };
+  mettre("statut", d); mettre("decide_par", u.prenom); mettre("decide_le", "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd")); mettre("decision_commentaire", String(p.commentaire || "").slice(0, 500));
+  mel_journal_(u, "décision proposition", p.id + " : " + d);
+  if (auteur && mel_norm_(auteur) !== mel_norm_(u.prenom) && typeof messageApi_ === "function") { try { messageApi_(u.prenom, auteur, "Ta proposition " + p.id + " : " + d + " par Kevin." + (p.commentaire ? " « " + String(p.commentaire).slice(0, 200) + " »" : ""), "ration?onglet=propositions", "ration"); } catch (e) {} }
+  return mod_ration_etat_(u, {});
+}
+/* Kevin saisit une MS (analyse du labo, estimation) : la ration du jour est recalculée tout de suite (à valider par lui). */
+function mod_ration_ms_(u, p) {
+  if (!mel_estKevin_(u)) throw new Error("Seul Kevin saisit une MS ici (les salariés la pèsent dans la mélangeuse).");
+  var ms = mel_nombre_(p.ms, 5, 95, "MS (%)"), code = String(p.code || "").toUpperCase();
+  if (!/^(A\d{3}|P\d{2})$/.test(code)) throw new Error("Choisis le fourrage.");
+  var tz = mel_tz_(), m = new Date(), vig = Number(p.msVigueur) || "";
+  mel_ajouter_(MEL_MS, MEL_ENT_MS.concat(["source"]), { horodatage: m, date: "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd"), heure: "'" + Utilities.formatDate(m, tz, "HH:mm"), prenom: u.prenom,
+    code_ferme: code, fourrage: String(p.fourrage || "").slice(0, 80), ms_pct: ms, ms_en_vigueur_pct: vig, ecart_points: vig ? Math.round((ms - vig) * 10) / 10 : "",
+    raison_sans_photo: "saisie directe", source: String(p.source || "saisie de Kevin").slice(0, 60) });
+  mel_journal_(u, "MS (saisie directe)", code + " : " + ms + " %");
+  return mod_ration_etat_(u, {});
 }
 
 /* ---------- outils (préfixe mel_) ---------- */
