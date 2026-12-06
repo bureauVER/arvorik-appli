@@ -55,7 +55,7 @@ with sync_playwright() as p:
     verifier('Essai' in page.locator('.repro-info').inner_text(), 'essai de réglage')
     page.screenshot(path=cap('repro_04_reglages.png'))
     # Veaux
-    page.click('[data-m=veaux]'); page.wait_for_selector('.veaux-gros')
+    page.click('[data-m=veaux]'); page.click('[data-onglet=naissances]'); page.wait_for_selector('.veaux-gros')   # v0.5 : onglet Naissances
     page.click('[data-v=naissance]'); page.wait_for_selector('#vxOk')
     page.click('#vxOk')
     verifier('Il manque' in page.locator('#vxMsg').inner_text(), 'naissance incomplète refusée')

@@ -177,13 +177,15 @@ with sync_playwright() as pw:
     cap(p, "galerie_bovin_malade_autorise")
 
     # 8. L1 : Veaux, carte « Lait des veaux »
-    p = ouvrir(nav, "?module=veaux&role=kevin", page=VEAUX, attendre=".veaux-lait")
+    p = ouvrir(nav, "?module=veaux&role=kevin", page=VEAUX, attendre=".vx-onglets")
+    p.click("[data-onglet=lait]"); p.wait_for_selector(".veaux-lait")   # v0.5 : onglet « Lait tank 2 »
     t = p.inner_text(".veaux-lait")
     assert "Veaux = tank 2 + M4Use" in t and "58" in t and "*" in t, t
     assert "Seau veau" in t, "destination inconnue signalée à Kevin"
     p.query_selector(".veaux-lait").scroll_into_view_if_needed()
     num[0] += 1; p.screenshot(path=str(CAPT / f"veaux_{num[0]:02d}_lait_des_veaux_kevin.png"), full_page=True)
-    p = ouvrir(nav, "?module=veaux&role=salarie", page=VEAUX, attendre=".veaux-lait")
+    p = ouvrir(nav, "?module=veaux&role=salarie", page=VEAUX, attendre=".vx-onglets")
+    p.click("[data-onglet=lait]"); p.wait_for_selector(".veaux-lait")
     assert "Seau veau" not in p.inner_text(".veaux-lait")
     num[0] += 1; p.screenshot(path=str(CAPT / f"veaux_{num[0]:02d}_lait_des_veaux_salarie.png"), full_page=True)
     nav.close()
