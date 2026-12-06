@@ -23,4 +23,8 @@ const k = K.demo.resume();
 ok(k.mca && k.mca.site_defaut === 'Ferme' && k.mca.lignes.some(l => 'mca_reelle_eur_1000l' in l) && k.alertes.jours === 30, 'Kevin : MCA (toute la ferme par défaut), alertes 30 j');
 ok(K.reglages.mca_site.defaut === 'Ferme' && K.reglages.alertes_jours.defaut === 30, 'réglages K2 / K3');
 ok(!/claude\.ai\/artifact|https:\/\/[^'"`\s]*\/(artifact|d)\//.test(src), 'aucun lien personnel dans le code (K4)');
+/* v0.5 : pilotage : sites séparés (Bréhand, Plessala), MCA prix payé / prix de base constant côte à côte, coût alimentaire */
+ok(k.mca.sites.includes('Bréhand') && k.mca.sites.includes('Plessala') && k.mca.lignes.some(l => l.site === 'Plessala' && 'cout_alim_eur_1000l' in l), 'v0.5 : MCA calculée séparément pour Bréhand et Plessala');
+ok(/MCA prix payé/.test(src) && /MCA prix de base constant/.test(src) && /kevin-cote/.test(src), 'v0.5 : MCA prix payé et prix de base constant côte à côte');
+ok(!/ctx\.api\(['"]kevin\.(mca|prix|cout)/.test(src), 'v0.5 : chiffres d\'argent seulement par l\'API Partie Kevin');
 console.log('kevin_module_test : ' + n + ' tests OK');
