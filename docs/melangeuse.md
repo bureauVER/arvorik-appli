@@ -70,7 +70,8 @@ La ration est lue dans la feuille mélangeuse en service (identifiant dans la pr
 
 L'appli planning hebdomadaire de Kevin est une page web statique. Elle reste telle quelle : **l'appli ferme ne fait que la lire** (GET), jamais d'écriture.
 
-- Propriété de script **`PLANNING_URL`** (jamais dans le code) = adresse de la page du planning, ou d'un fichier `roles.json` (format ci-dessous).
+- **v0.4.1 (choix de Kevin, 06/12)** : source préférée = fichier Drive **`roles_planning.json`** (format ci-dessous), réécrit par la conversation du planning hebdomadaire à chaque modification, dans le dossier « Planning hebdomadaire ». La base le lit avec DriveApp : aucune requête vers le site du planning. Ordre : propriété `PLANNING_FICHIER` (identifiant Drive) → fichier trouvé par son nom (le plus récent) → `PLANNING_URL`.
+- Propriété de script **`PLANNING_URL`** (secours, jamais dans le code) = adresse de la page du planning, ou d'un fichier `roles.json` (format ci-dessous).
 - `mel_planningRoles_(date)` lit la page (cache 10 min) et renvoie `{roles: {melangeuse: [...], refus: [...], vaches: [...]}, source}`.
 - **Page HTML actuelle** : la page contient déjà, sur une ligne chacune, les constantes JavaScript `J14` (les 14 dates à partir du lundi), `TACHES` (familles de tâches : `{k, jours: [{d, qui, t}]}`) et `USAGES` (engins : `{e, d, qui, t, f}`). L'adaptateur en tire les rôles du jour :
   - réglage `planning.roles` (JSON) : pour chaque rôle, les familles, les mots du texte et les engins qui le désignent. Défaut :

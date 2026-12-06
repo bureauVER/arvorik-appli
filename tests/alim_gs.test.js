@@ -50,7 +50,7 @@ function fauxClasseur(onglets, lectureSeule) {
   };
 }
 let MEL = null, BASE = null;
-const appelsPlanning = [], PLANNING_REPONSES = {};
+const appelsPlanning = [], PLANNING_REPONSES = {}, FICHIERS_DRIVE = {};
 const PROPS = (() => { const m = {MEL_SHEET_ID: 'FAUX_ID_SHEET_MELANGEUSE',
   API_CLES: JSON.stringify({k1: {prenom: 'Kevin', role: 'kevin'}, k2: {prenom: 'Paul', role: 'salarie'}, k3: {prenom: 'Léa', role: 'chauffeur'}, k4: {prenom: 'Theo', role: 'salarie'}})};
   return {getProperty: k => m[k] || null, setProperty: (k, v) => { m[k] = v; }, deleteProperty: k => { delete m[k]; }}; })();
@@ -75,7 +75,10 @@ const ctx = {
     return {getResponseCode: () => r ? 200 : 404, getContentText: () => r || ''};
   }},
   DriveApp: (() => { const dossier = (id, nom) => ({getId: () => id, getFoldersByName: n => { const f = dossier(id + '/' + n, n); return {hasNext: () => true, next: () => f}; }, createFolder: n => dossier(id + '/' + n, n), createFile: b => { fichiers.push(b.name); return {getId: () => 'photo' + fichiers.length}; }});
-    return {getFoldersByName: n => { const f = dossier('racine', n); return {hasNext: () => true, next: () => f}; }, createFolder: n => dossier('racine', n), getFolderById: id => dossier(id, id)}; })(),
+    const fichierDrive = (id, texte) => ({getId: () => id, getLastUpdated: () => new Date(), getBlob: () => ({getDataAsString: () => texte})});
+    return {getFoldersByName: n => { const f = dossier('racine', n); return {hasNext: () => true, next: () => f}; }, createFolder: n => dossier('racine', n), getFolderById: id => dossier(id, id),
+      getFilesByName: n => { const l = (n in FICHIERS_DRIVE) ? [fichierDrive('f-' + n, FICHIERS_DRIVE[n])] : []; let i = 0; return {hasNext: () => i < l.length, next: () => l[i++]}; },
+      getFileById: id => { const n = id.replace(/^f-/, ''); if (!(n in FICHIERS_DRIVE)) throw new Error('fichier absent'); return fichierDrive(id, FICHIERS_DRIVE[n]); }}; })(),
   ContentService: {createTextOutput: () => ({setMimeType: () => ({})}), MimeType: {JSON: 'json'}},
   ScriptApp: {AuthMode: {FULL: 1}}
 };
@@ -168,6 +171,16 @@ run(`mod_melangeuse_chauffeur_(U.lea, {prenom:'Léa'})`);
 info = run('mel_chauffeurInfo_()');
 assert.deepStrictEqual([info.prenom, info.source], ['Léa', 'manuel']);
 assert.strictEqual(run('mel_chauffeurDuJour_()'), 'Léa');
+/* v0.4.1 : fichier Drive « roles_planning.json » (écrit par la conversation du planning) passe avant le site */
+FICHIERS_DRIVE['roles_planning.json'] = JSON.stringify({version: 1, jours: {[auj]: {melangeuse: ['Paul'], refus: ['Théo']}}});
+run(`CacheService.getScriptCache().remove("mel_planning_" + "${auj}")`);
+const nAppels = appelsPlanning.length;
+const r41 = run(`mel_planningRoles_("${auj}")`);
+assert.deepStrictEqual([r41.roles.melangeuse[0], r41.source], ['Paul', 'planning (json)']);
+assert.strictEqual(appelsPlanning.length, nAppels, 'fichier Drive : aucune requête vers le site du planning');
+PROPS.setProperty('PLANNING_FICHIER', 'f-roles_planning.json');
+run(`CacheService.getScriptCache().remove("mel_planning_" + "${auj}")`);
+assert.deepStrictEqual(run(`mel_planningRoles_("${auj}")`).roles.refus, ['Theo']);
 assert.throws(() => run(`mod_melangeuse_chauffeur_(U.lea, {prenom:'Paul'})`), /Seul Kevin/);
 
 /* 5. refus (R1, R2, R4, R5) puis lecture côté mélangeuse (R13) */

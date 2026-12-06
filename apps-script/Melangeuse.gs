@@ -289,16 +289,31 @@ var MEL_PLANNING_ROLES_DEFAUT = {
   refus: { familles: ["refus"], mots: ["refus"], engins: [] },
   vaches: { familles: ["vaches", "traite", "astreinte"], mots: ["traite"], engins: [] }
 };
+/* v0.4.1 (Kevin, 06/12) : source préférée = fichier Drive « roles_planning.json » écrit par la conversation du planning
+   à chaque modification (dossier « Planning hebdomadaire ») : aucune requête vers le site du planning.
+   Ordre : propriété PLANNING_FICHIER (identifiant Drive) → fichier « roles_planning.json » trouvé par son nom → PLANNING_URL. */
+var MEL_PLANNING_FICHIER_NOM = "roles_planning.json";
+function mel_planningTexte_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = String(props.getProperty("PLANNING_FICHIER") || "").trim();
+  if (id) return { texte: DriveApp.getFileById(id).getBlob().getDataAsString("UTF-8"), source: "Drive" };
+  var it = DriveApp.getFilesByName(MEL_PLANNING_FICHIER_NOM), recent = null;
+  while (it.hasNext()) { var f = it.next(); if (!recent || f.getLastUpdated() > recent.getLastUpdated()) recent = f; }
+  if (recent) return { texte: recent.getBlob().getDataAsString("UTF-8"), source: "Drive" };
+  var url = String(props.getProperty("PLANNING_URL") || "").trim();
+  if (!url) return null;
+  var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { "Cache-Control": "no-cache" } });
+  if (r.getResponseCode() !== 200) throw new Error("planning illisible (code " + r.getResponseCode() + ")");
+  return { texte: r.getContentText("UTF-8"), source: "site" };
+}
 function mel_planningRoles_(dateIso) {
-  var url = String(PropertiesService.getScriptProperties().getProperty("PLANNING_URL") || "").trim();
-  if (!url) return { roles: {}, source: "", erreur: "planning pas relié (propriété PLANNING_URL)" };
   var cache = CacheService.getScriptCache(), k = "mel_planning_" + dateIso, c = cache.get(k);
   if (c) { try { return JSON.parse(c); } catch (e) {} }
   var res;
   try {
-    var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { "Cache-Control": "no-cache" } });
-    if (r.getResponseCode() !== 200) throw new Error("planning illisible (code " + r.getResponseCode() + ")");
-    var data = mel_planningExtraire_(r.getContentText("UTF-8"));
+    var t = mel_planningTexte_();
+    if (!t) return { roles: {}, source: "", erreur: "planning pas relié (fichier « " + MEL_PLANNING_FICHIER_NOM + " » absent)" };
+    var data = mel_planningExtraire_(t.texte);
     res = { roles: mel_planningRolesDuJour_(data, dateIso, mel_planningCarte_(), mel_planningNoms_()), source: "planning (" + data.format + ")" };
   } catch (e) { res = { roles: {}, source: "", erreur: String(e.message || e).slice(0, 200) }; }
   try { cache.put(k, JSON.stringify(res), res.erreur ? 120 : 600); } catch (e) {}
