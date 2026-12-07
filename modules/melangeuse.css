@@ -84,3 +84,16 @@ textarea.mg-champ{font:400 16px Inter,system-ui,sans-serif;padding:10px 14px}
 /* téléphone : les tableaux de l'écran Ration défilent dans leur carte, la page ne dépasse pas */
 .ra .ra-tab{display:block;max-width:100%;overflow-x:auto}
 @media (max-width:600px){.ra .ra-ms{flex-direction:column;align-items:stretch}.ra .ra-tab input.mg-champ{max-width:90px}}
+/* v0.5.6 – ration VL calculée par l'appli : carte du calcul, réglages du jour, ordre de chargement */
+.mg-petit{min-height:40px;padding:4px 12px;font-size:14px;margin-left:8px;vertical-align:middle}
+.mg-pt small{font-weight:400;color:#4A5650}
+.mg-vl .mg-kv{gap:4px 12px}
+.mg-vl .mg-kv span{color:#3D4A43}
+.mg-vlreg summary{min-height:44px;display:flex;align-items:center;font-weight:700;color:#154D32;cursor:pointer}
+.mg-vlf{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.mg-vlf label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600}
+.mg-vlf input,.mg-vlf select{min-height:48px;border-radius:10px;border:1px solid #B8C2BB;padding:0 12px;font:600 17px Inter,system-ui,sans-serif;background:#fff;color:#17211B}
+.mg-ord{display:grid;grid-template-columns:1fr 52px 52px;gap:8px;align-items:center;padding:6px 16px;border-top:1px solid #E1E6E2;font-size:16px}
+.mg-fl{min-height:48px;border-radius:12px;border:1px solid #1E6B45;background:#fff;color:#154D32;font:800 20px Inter,system-ui,sans-serif;cursor:pointer}
+.mg-fl:disabled{opacity:.35;cursor:not-allowed}
+.mg-ordok{padding:10px 16px 14px}.mg-ordok .mg-btn{width:100%}

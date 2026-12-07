@@ -135,6 +135,7 @@ const store = {
 };
 
 async function charger() {
+  E.chargeA = Date.now();
   try { E.plan = await api('plan'); }
   catch (e) { if (CTX.bandeau) CTX.bandeau('Mélangeuse : ' + e.message); }
   signaler();
@@ -174,6 +175,7 @@ function dessiner() {
 /* bandeau de validation de la ration */
 function bandeauValidation(P, s) {
   const v = P.validation || {};
+  if (v.etat === 'auto') return '';
   if (v.etat === 'validee') return `<div class="mg-note ok"><b>Ration validée par ${esc0(v.par)} à ${hFr(v.a)}.</b>${v.compoChangee ? ' Attention : la ration a changé dans la mélangeuse depuis.' : ''}</div>`;
   if (v.etat === 'attente' && kevin(CTX)) return `<div class="mg-note w"><b>Tu n'as pas encore validé la ration</b> (limite ${hFr(s.limite)}). Après ${hFr(s.limite)} sans validation : ${s.sansValidation === 'attendre' ? 'le chauffeur attend ton feu vert' : 'ration de la veille'}.
     <div style="margin-top:8px"><button class="mg-btn" id="mg-vers-valider">Valider la ration</button></div></div>`;
@@ -185,14 +187,17 @@ function bandeauValidation(P, s) {
 }
 
 function dessinerChargement(c) {
-  const P = E.plan, s = reglages(CTX), t = tourneeCourante();
+  const P = E.plan, s = reglages(CTX);
+  /* v0.5.6 : pendant un chargement, la tournée est figée (copie gardée sur le téléphone) : un recalcul ne la change pas */
+  const t = E.ch && E.ch.t && !E.ch.fini && (!E.tournee || E.tournee === E.ch.tournee) ? E.ch.t : tourneeCourante();
   if (!t) { c.innerHTML = '<div class="mg-note">Pas de chargement prévu.</div>'; return; }
   E.tournee = t.id;
   let ch = E.ch && E.ch.tournee === t.id ? E.ch : null;
   const fait = (P.faits || {})[t.id];
-  const br = bandeauRefus(t, P.refus), fr = facteurRefus(t, P.refus);
+  const appli = t.calcul === 'appli';
+  const br = bandeauRefus(t, P.refus), fr = appli ? null : facteurRefus(t, P.refus);
   const facteur = ch ? ch.facteur || 1 : (fr && s.ajusterRefus === 'oui' ? fr.facteur : 1);
-  const cibles = t.lignes.map(l => l.cible * facteur);
+  const comp = compenser(t, ch, t.lignes.map(l => l.cible * facteur), s), cibles = comp.cibles;
   const animaux = t.animaux ? ' · ' + t.animaux : '';
   const bloque = (P.validation || {}).etat === 'attendre' || (P.validation || {}).etat === 'refusee';
 
@@ -214,6 +219,8 @@ function dessinerChargement(c) {
       Cibles × ${fr.facteur.toLocaleString('fr-FR')} (${pct1((fr.facteur - 1) * 100)}) ?
       <div class="mg-2" style="margin-top:8px"><button class="mg-btn" data-fr="oui">Ajuster aux refus</button><button class="mg-btn" data-fr="non">Garder la mélangeuse</button></div></div>`;
   else if (facteur !== 1) html += `<div class="mg-note i"><b>Ration ajustée toute seule aux refus : ${pct1((facteur - 1) * 100)}</b>${fr ? ` (les refus VL finissent vers ${hFr(fr.finRefus)} au lieu de ${hFr(fr.augeFeuille)})` : ''}.</div>`;
+  if (appli && !ch) html += carteVL(P, t);
+  if (comp.k > 1) html += `<div class="mg-note w"><b>Recalculé en direct :</b> ${esc0(comp.cause)} chargé ${pct1((comp.k - 1) * 100)} au-dessus. Aliments restants ${pct1((comp.kr - 1) * 100)} pour garder la ration équilibrée${comp.plafond ? ` (total gardé à ${kg(comp.plafondKg)} kg, plafond de la mélangeuse)` : ''}.</div>`;
 
   html += `<div class="mg-chrono"><div><div class="mg-mut">Chrono du chargement</div><div class="mg-big" id="mg-chrono">${ch ? mmss((ch.fin || Date.now()) - ch.debut) : '00:00'}</div></div>
     <div class="mg-tol">Tolérance<br><b>± ${s.tolerance.toLocaleString('fr-FR')} %</b><br><small>petits : ± ${s.tolerancePetits.toLocaleString('fr-FR')} %</small></div></div>
@@ -221,7 +228,9 @@ function dessinerChargement(c) {
 
   /* plan de chargement */
   let cumul = 0;
-  html += `<div class="mg-plan"><div class="mg-pt">Plan de chargement (ordre imposé)</div><div class="mg-grille"><div class="mg-h">#</div><div class="mg-h">Aliment</div><div class="mg-h d">Cible kg</div><div class="mg-h d">Pesé kg</div>`;
+  const ordreLibre = appli && !ch && !fait && t.lignes.length > 1;
+  if (ordreLibre && E.ordreEdit) html += blocOrdre(t);
+  html += `<div class="mg-plan"><div class="mg-pt">${appli ? 'Plan de chargement (dans cet ordre)' : 'Plan de chargement (ordre imposé)'}${ordreLibre && !E.ordreEdit ? ' <button class="mg-btn mg-petit" id="mg-ordre">Changer l\'ordre</button>' : ''}</div><div class="mg-grille"><div class="mg-h">#</div><div class="mg-h">Aliment</div><div class="mg-h d">Cible kg</div><div class="mg-h d">Pesé kg</div>`;
   t.lignes.forEach((l, i) => {
     const r = ch && ch.lignes[i], cur = ch && !ch.fini && i === ch.i && ch.phase === 'pesee';
     const cls = cur ? 'cur' : r ? 'fait' : '';
@@ -229,8 +238,11 @@ function dessinerChargement(c) {
     html += `<div class="${cls}">${i + 1}</div><div class="${cls}">${esc0(l.aliment)}${l.lot ? ` <small>(${esc0(LOT_NOM[l.lot] || l.lot)})</small>` : ''}</div><div class="${cls} d">${kg(cibles[i])}</div>
       <div class="${cls} d ${r ? (r.hors ? 'ko' : 'ok') : ''}">${r ? kg(r.net) : cur ? '…' : ''}</div>`;
   });
-  html += `</div></div><div id="mg-action"></div><div id="mg-msg"></div>`;
-  if (fait && !ch) html = `<div class="mg-note ok"><b>Chargement fait</b> par ${esc0(fait.chauffeur)} : fini à ${hFr(fait.fin)}, ${fait.duree} min, ${fait.hors ? fait.hors + ' écart(s) hors tolérance' : 'écarts dans la tolérance'}.</div>` + html;
+  const totCible = cibles.reduce((a, x) => a + (x || 0), 0);
+  html += `</div>${t.lignes.length ? `<div class="mg-kv"><span>Total ${ch ? 'à charger' : 'prévu'}</span><b>${kg(totCible)} kg</b></div>` : ''}</div><div id="mg-action"></div><div id="mg-msg"></div>`;
+  if (fait && !ch) html = (fait.source === 'feuille'
+    ? `<div class="mg-note ok"><b>Mélangeuse faite dans l'ancienne feuille</b>${fait.chauffeur ? ' par ' + esc0(fait.chauffeur) : ''}${fait.fin ? ' (' + hFr(fait.fin) + ')' : ''} : ${kg(fait.total)} kg. L'appli en tient compte.</div>`
+    : `<div class="mg-note ok"><b>Chargement fait</b> par ${esc0(fait.chauffeur)} : fini à ${hFr(fait.fin)}, ${fait.duree} min, ${fait.hors ? fait.hors + ' écart(s) hors tolérance' : 'écarts dans la tolérance'}${fait.total ? ', ' + kg(fait.total) + ' kg' : ''}.</div>`) + html;
   c.innerHTML = html;
 
   c.querySelector('.mg-puces').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; if (E.ch && !E.ch.fini && E.ch.tournee !== b.dataset.t) { msg('Finis d\'abord le chargement en cours (' + E.ch.tournee + ').', 'w'); return; } E.tournee = b.dataset.t; dessiner(); });
@@ -238,13 +250,17 @@ function dessinerChargement(c) {
   c.querySelector('#mg-vers-bouses')?.addEventListener('click', () => { E.onglet = 'bouses'; E.bouses.lot = lotB; dessiner(); });
   c.querySelector('#mg-vers-valider')?.addEventListener('click', () => { E.onglet = 'valider'; dessiner(); });
   c.querySelector('#mg-choix')?.addEventListener('change', e => { if (e.target.value) choisirChauffeur(e.target.value); });
+  c.querySelector('#mg-ordre')?.addEventListener('click', () => { E.ordreEdit = true; dessiner(); });
+  brancherOrdre(c, t);
+  brancherVL(c);
   c.querySelectorAll('[data-fr]').forEach(b => b.addEventListener('click', () => { E.frChoix = b.dataset.fr; E.frFacteur = fr.facteur; demarrer(t, b.dataset.fr === 'oui' ? fr.facteur : 1, b.dataset.fr === 'oui' ? 'ajusté aux refus' : 'mélangeuse gardée'); }));
 
   const zone = c.querySelector('#mg-action');
+  if (!ch && !t.lignes.length) { zone.innerHTML = fait ? '' : '<div class="mg-note">Rien à charger pour cette mélangeuse.</div>'; return; }
   if (!ch) {
     zone.innerHTML = fait ? `<button class="mg-grand gris" id="mg-go">Recommencer un chargement</button>`
       : `<button class="mg-grand${br.attendre ? ' orange' : ''}" id="mg-go" ${bloque ? 'disabled' : ''}>${br.attendre ? 'Commencer quand même (avant ' + hFr(br.pasAvant) + ')' : 'Commencer le chargement'}</button>`;
-    zone.querySelector('#mg-go').addEventListener('click', () => demarrer(t, fr && s.ajusterRefus === 'oui' ? fr.facteur : (E.frChoix === 'oui' ? E.frFacteur : 1), fr ? (s.ajusterRefus === 'oui' || E.frChoix === 'oui' ? 'ajusté aux refus' : 'mélangeuse gardée') : ''));
+    zone.querySelector('#mg-go').addEventListener('click', () => { if (E.ordreEdit) enregistrerOrdre(t); demarrer(t, fr && s.ajusterRefus === 'oui' ? fr.facteur : (E.frChoix === 'oui' ? E.frFacteur : 1), fr ? (s.ajusterRefus === 'oui' || E.frChoix === 'oui' ? 'ajusté aux refus' : 'mélangeuse gardée') : (appli ? 'calculée par l\'appli (refus ' + ((P.vl || {}).refus ? 'notés' : 'pas encore notés') + ')' : '')); });
     return;
   }
   if (ch.phase === 'pesee') dessinerPesee(zone, t, ch, cibles, s);
@@ -252,6 +268,104 @@ function dessinerChargement(c) {
   else if (ch.phase === 'melange') dessinerMelange(zone, t, ch, s);
   else if (ch.phase === 'distribution') dessinerDistribution(zone, t, ch);
   else if (ch.phase === 'fini') dessinerFini(zone, t, ch);
+}
+
+/* ---------- v0.5.6 : ration VL calculée par l'appli ---------- */
+const n1v = n => n === null || n === undefined || isNaN(n) ? '—' : Number(n).toLocaleString('fr-FR', {maximumFractionDigits: 1});
+const dateFr = d => d ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) : '';
+/* Trop chargé d'un aliment (au-delà de la tolérance) → les aliments RESTANTS augmentent dans la même proportion,
+   pour garder la ration équilibrée ; le total ne dépasse pas le plafond (11 000 kg), puis on garde le total (Kevin, 07/12). */
+function compenser(t, ch, base, s) {
+  const out = {cibles: base.slice(), k: 1, kr: 1, cause: '', plafond: false, plafondKg: 0};
+  if (!ch || t.calcul !== 'appli') return out;
+  let k = 1, cause = '';
+  for (let i = 0; i < t.lignes.length; i++) {
+    const r = ch.lignes[i]; if (!r || !(base[i] > 0)) continue;
+    const vise = base[i] * k, tol = toleranceDe(t.lignes[i], vise, s);
+    if (r.net > vise * (1 + tol / 100) && r.net / base[i] > k) { k = r.net / base[i]; cause = t.lignes[i].aliment; }
+  }
+  if (k <= 1) return Object.assign(out, {cibles: base.map((c, i) => ch.lignes[i] && ch.lignes[i].cible !== undefined ? ch.lignes[i].cible : c)});
+  let charge = 0, resteBase = 0;
+  base.forEach((c, i) => { if (ch.lignes[i]) charge += ch.lignes[i].net; else resteBase += c; });
+  const prevu = base.reduce((a, x) => a + x, 0), plafond = Math.max(Number(t.plafondMax) || 11000, prevu);
+  let kr = k;
+  if (resteBase > 0 && charge + resteBase * k > plafond) { kr = Math.max(0, (plafond - charge) / resteBase); out.plafond = true; out.plafondKg = plafond; }
+  return Object.assign(out, {k, kr, cause, cibles: base.map((c, i) => ch.lignes[i] ? (ch.lignes[i].cible !== undefined ? ch.lignes[i].cible : c) : c * kr)});
+}
+function carteVL(P, t) {
+  const V = P.vl;
+  if (!V) return '';
+  if (V.erreur) return `<div class="mg-note b">Ration VL pas calculée : ${esc0(V.erreur)}</div>`;
+  const R = V.rythme || {}, h = V.heures || {}, pr = V.precedent, nbTxt = V.nb > 1 ? V.nb + ' mélangeuses' : '1 mélangeuse';
+  const mels = (V.melangeuses || []).map(m => `<span>Mélangeuse ${m.num}${m.heure ? ' · ' + hFr(m.heure) : ''}</span><b>${kg(m.total)} kg${m.fait ? (m.source === 'feuille' ? ' ✓ ancienne feuille' : ' ✓') : ''}</b>`).join('');
+  const rythme = !R.connu ? '' : R.jourPremix ? `Jour prémix génisses + Plémy : 1 seule mélangeuse VL (${kg(V.cap)} kg au plus).`
+    : R.demainPremix ? `Demain (${dateFr(R.prochain)}) : prémix génisses + Plémy, 1 seule mélangeuse VL de ${kg(V.cap)} kg au plus : l'avance se charge aujourd'hui.` : `Prochain prémix génisses : ${dateFr(R.prochain)}.`;
+  return `<div class="mg-carte mg-vl"><div class="mg-q">Ration VL du jour : ${kg(V.total)} kg</div>
+    <div class="mg-mut">${esc0(V.vaches)} vaches (${esc0(V.vachesSource)}) · ration de base ${n1v(V.baseTotal)} kg brut/VL (validée par Kevin) · <b>${n1v(V.pct)} %</b>${V.pctForce ? ' (forcé par Kevin)' : ''}</div>
+    ${V.refus ? `<div class="mg-note ok">Refus notés par ${esc0(V.refus.prenom)} à ${hFr(V.refus.heure)} : auge vide vers <b>${hFr(V.refus.augeVide)}</b>${h.refusJetes ? ' (refus jetés)' : ''}. Ration recalculée.</div>`
+      : `<div class="mg-note w"><b>Refus VL pas encore notés</b> : ration provisoire (vitesse d'hier sur 24 h). Elle se recalcule dès que les refus sont notés.</div>`}
+    <div class="mg-kv">
+      ${pr ? `<span>Hier ${dateFr(pr.date)}${pr.source === 'feuille' ? ' (ancienne feuille)' : pr.deuxSources ? ' (appli + feuille)' : ''}</span><b>${kg(pr.kg)} kg · ${n1v(pr.pct)} %</b>
+      <span>Mangé de ${hFr(pr.debutMange)} à l'auge vide</span><b>${V.heuresCouvertes ? n1v(V.heuresCouvertes) + ' h' : '—'}</b>` : ''}
+      <span>Les VL mangent</span><b>${n1v(V.consoVL24)} kg/VL/24 h</b>
+      <span>À couvrir : ${hFr(h.debutMange)} → demain ${hFr(h.demain)}</span><b>${n1v(h.aCouvrir)} h + ${n1v(V.marge * 100)} %</b>
+      ${V.anticipation ? `<span>Avance pour demain</span><b>+ ${kg(V.anticipation)} kg</b>` : ''}
+      ${mels}
+    </div>
+    <div class="mg-mut">${esc0(rythme)} ${nbTxt}${V.nbChoisi ? ' (choisi)' : ' (automatique)'}.</div>
+    ${(V.avertissements || []).map(a => `<div class="mg-note w">${esc0(a)}</div>`).join('')}
+    <details class="mg-vlreg"><summary>Heures, nombre de mélangeuses${kevin(CTX) ? ', % du jour' : ''}</summary>
+      <div class="mg-vlf">
+        <label>Mélangeuse 1 : distribution vers<input type="time" data-vl="mel1" value="${esc0(h.mel1 || '')}"></label>
+        <label>Mélangeuse 2 : distribution vers<input type="time" data-vl="mel2" value="${esc0(h.mel2 || '')}"></label>
+        <label>Demain, 1re distribution<input type="time" data-vl="demain" value="${esc0(h.demain || '')}"></label>
+        <label>Nombre de mélangeuses<select data-vl="nb"><option value="auto">Automatique (${esc0(V.nbAuto)})</option>${[1, 2, 3].map(n => `<option value="${n}"${V.nbChoisi && V.nb === n ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+        ${kevin(CTX) ? `<label>% du jour forcé (vide = calcul : ${n1v(V.pctCalcule)} %)<input inputmode="decimal" data-vl="pctForce" value="${V.pctForce ? esc0(String(V.pctForce).replace('.', ',')) : ''}"></label>` : ''}
+        ${pr ? `<label>Hier : % vraiment distribué (actuel ${n1v(pr.pct)} %)<input inputmode="decimal" data-vl="pctVeille" value=""></label>
+        <label>Hier : heure de la 1re distribution (actuel ${hFr(pr.debut)})<input type="time" data-vl="debutVeille" value=""></label>` : ''}
+        <button class="mg-btn" id="mg-vlok">Recalculer</button>
+      </div></details></div>`;
+}
+function brancherVL(c) {
+  const b = c.querySelector('#mg-vlok'); if (!b) return;
+  b.addEventListener('click', async () => {
+    const V = E.plan.vl || {}, h = V.heures || {}, val = k => { const x = c.querySelector(`[data-vl="${k}"]`); return x ? String(x.value || '').trim() : ''; };
+    const d = {_ecriture: true};
+    ['mel1', 'mel2', 'demain'].forEach(k => { if (val(k) && val(k) !== h[k]) d[k] = val(k); });
+    const nb = val('nb');
+    if (nb === 'auto') { if (V.nbChoisi) d.nb = 'auto'; }
+    else if (nb && (!V.nbChoisi || Number(nb) !== V.nb)) d.nb = nb;
+    if (kevin(CTX)) { const pf = val('pctForce'); if (pf ? nombre(pf) !== V.pctForce : V.pctForce) d.pctForce = pf || 'auto'; }
+    if (val('pctVeille')) d.pctVeille = val('pctVeille');
+    if (val('debutVeille')) d.debutVeille = val('debutVeille');
+    if (Object.keys(d).length === 1) { msg('Rien de changé.', 'i'); return; }
+    b.disabled = true;
+    try { E.plan = await api('vljour', d) || E.plan; dessiner(); msg('Ration recalculée.', 'ok'); }
+    catch (e) { b.disabled = false; msg(e.message); }
+  });
+}
+/* ordre de chargement : choisi sur le téléphone, gardé pour le lendemain (Kevin, 07/12) */
+function blocOrdre(t) {
+  return `<div class="mg-plan mg-ordre"><div class="mg-pt">Ordre de chargement <small>(gardé pour les prochaines fois)</small></div>
+    ${t.lignes.map((l, i) => `<div class="mg-ord"><span><b>${i + 1}.</b> ${esc0(l.aliment)}</span>
+      <button class="mg-fl" data-haut="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Monter ${esc0(l.aliment)}">↑</button>
+      <button class="mg-fl" data-bas="${i}" ${i === t.lignes.length - 1 ? 'disabled' : ''} aria-label="Descendre ${esc0(l.aliment)}">↓</button></div>`).join('')}
+    <div class="mg-ordok"><button class="mg-btn" id="mg-ordok">OK, garder cet ordre</button></div></div>`;
+}
+const cleL = l => l.cle || String(l.code || '').toUpperCase() || String(l.aliment || '').toLowerCase();
+function appliquerOrdre(cles) {
+  ((E.plan && E.plan.tournees) || []).forEach(x => { if (x.calcul !== 'appli') return; x.lignes.sort((a, b) => { const i = cles.indexOf(cleL(a)), j = cles.indexOf(cleL(b)); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); }); });
+}
+function brancherOrdre(c, t) {
+  const bouger = (i, d) => { const L = t.lignes, j = i + d; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; appliquerOrdre(L.map(cleL)); dessiner(); };
+  c.querySelectorAll('[data-haut]').forEach(b => b.addEventListener('click', () => bouger(Number(b.dataset.haut), -1)));
+  c.querySelectorAll('[data-bas]').forEach(b => b.addEventListener('click', () => bouger(Number(b.dataset.bas), 1)));
+  c.querySelector('#mg-ordok')?.addEventListener('click', () => { enregistrerOrdre(t); E.ordreEdit = false; dessiner(); msg('Ordre gardé : il revient la prochaine fois.', 'ok'); });
+}
+async function enregistrerOrdre(t) {
+  const ordre = t.lignes.map(cleL);
+  E.ordreEdit = false;
+  try { await api('ordre', {_ecriture: true, ordre, sansPlan: true}); } catch (e) { msg('Ordre pas enregistré : ' + e.message + ' (il est gardé pour ce chargement).', 'w'); }
 }
 
 const SOURCE_CH = {planning: 'planning', manuel: "choisi aujourd'hui", veille: 'comme hier'};
@@ -269,7 +383,8 @@ function demarrer(t, facteur, noteRefus) {
   const v = (E.plan.validation || {}).etat;
   E.ch = {date: aujourdhui(), tournee: t.id, id: 'C' + Date.now().toString(36) + '-' + t.id, debut: Date.now(), i: 0, phase: 'pesee', facteur: facteur || 1,
     noteRefus: noteRefus || '', ration: v === 'validee' ? 'validée' : v === 'veille' ? 'veille' : v === 'attente' ? 'pas encore validée' : (v || ''),
-    lignes: t.lignes.map(() => null), etapes: [], fini: false, avantFait: {}};
+    lignes: t.lignes.map(() => null), etapes: [], fini: false, avantFait: {}, t: JSON.parse(JSON.stringify(t))};
+  E.ordreEdit = false;
   store.ecrire(E.ch); dessiner();
 }
 
@@ -305,7 +420,7 @@ function dessinerPesee(zone, t, ch, cibles, s) {
     const z = zone.querySelector('#mg-ecart');
     z.className = 'mg-ecart ' + (hors ? 'ko' : 'ok');
     z.innerHTML = net < 0 ? 'Le total est plus petit que le cumul déjà chargé : vérifie le chiffre.'
-      : `Net ${kg(net)} kg · écart ${pct1(ec)}${hors ? ` : hors tolérance (± ${tol.toLocaleString('fr-FR')} %)${net < cible ? ' · ajoute environ ' + kg(cible - net) + ' kg' : ' · trop chargé de ' + kg(net - cible) + ' kg'}` : ' · OK'}`;
+      : `Net ${kg(net)} kg · écart ${pct1(ec)}${hors ? ` : hors tolérance (± ${tol.toLocaleString('fr-FR')} %)${net < cible ? ' · ajoute environ ' + kg(cible - net) + ' kg' : ' · trop chargé de ' + kg(net - cible) + ' kg' + (t.calcul === 'appli' && i < t.lignes.length - 1 ? ' : si tu le gardes, les aliments suivants seront augmentés pour garder la ration' : '')}` : ' · OK'}`;
     bOk.disabled = net < 0 || (!photo && s.photos !== 'non');
     bOk.textContent = hors ? 'Garder quand même · aliment suivant' : 'Valider · aliment suivant';
     return {v, net, ec, hors};
@@ -328,7 +443,7 @@ function dessinerPesee(zone, t, ch, cibles, s) {
     if (!x) return;
     if (!forceZero && !photo && s.photos !== 'non') { msg('Prends la photo de l\'écran (ou choisis pourquoi pas).', 'w'); return; }
     const p = photo || {};
-    const ligne = {net: Math.max(0, Math.round(x.net)), lu: p.chiffreLu ? p.chiffreLu.nombre : null, saisi: x.v, ecart: Math.round(x.ec * 10) / 10, hors: x.hors, heure: hm(new Date()), raison: p.raison || (forceZero ? 'pas chargé' : ''), corrige: !!(p.chiffreLu && Math.round(p.chiffreLu.nombre) !== Math.round(x.v))};
+    const ligne = {net: Math.max(0, Math.round(x.net)), cible: Math.round(cible * 10) / 10, lu: p.chiffreLu ? p.chiffreLu.nombre : null, saisi: x.v, ecart: Math.round(x.ec * 10) / 10, hors: x.hors, heure: hm(new Date()), raison: p.raison || (forceZero ? 'pas chargé' : ''), corrige: !!(p.chiffreLu && Math.round(p.chiffreLu.nombre) !== Math.round(x.v))};
     ch.lignes[i] = ligne;
     const envoi = {_ecriture: true, id: ch.id, tournee: t.id, ordre: i + 1, code: l.code, aliment: l.aliment, lot: l.lot || '', cible: Math.round(cible), lu: ligne.lu, saisi: ligne.saisi,
       net: ligne.net, ecart: ligne.ecart, horsTolerance: ligne.hors, tolerance: tol, lecture: parTotal ? 'total' : 'net', corrige: ligne.corrige, heure: ligne.heure,
@@ -403,6 +518,12 @@ function dessinerFini(zone, t, ch) {
 function tic() {
   if (!EL || !document.body.contains(EL)) { clearInterval(E.minuteur); E.minuteur = null; return; }
   const ch = E.ch, z = EL.querySelector('#mg-chrono');
+  /* v0.5.6 : hors chargement, la ration se recalcule toute seule (refus notés, mélangeuse faite ailleurs) */
+  if ((!ch || ch.fini) && E.onglet === 'chargement' && !document.hidden && !E.recharge && Date.now() - (E.chargeA || 0) > 120000
+      && !(EL.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) && !(EL.querySelector('details[open]'))) {
+    E.recharge = true;
+    charger().then(() => { E.recharge = false; if (!E.ch || E.ch.fini) dessiner(); }).catch(() => { E.recharge = false; });
+  }
   if (z && ch) z.textContent = mmss((ch.fin || Date.now()) - ch.debut);
   if (ch && ch.phase === 'melange') {
     const s = reglages(CTX), m = EL.querySelector('#mg-mel'), b = EL.querySelector('#mg-melok'), reste = ch.melangeDebut + s.melange * 60000 - Date.now();
@@ -588,11 +709,65 @@ function demoPlan() {
   const refus = {};
   const R = D.refus && D.refus.lots;
   if (R) Object.keys(R).forEach(c => { if (R[c].dernier) refus[c] = R[c].dernier; });
-  let tournees = m.tournees;
+  let tournees = m.tournees, vl = null, faits = m.faits;
   if (v && v.decision === 'Validée' && v.choix === 'calculee') { tournees = demoRationJour(m).tournees; validation.choix = 'calculee'; }
-  return JSON.parse(JSON.stringify({rationJour: kevin(CTX) ? demoRationJour(m) : null, date: aujourdhui(), heure: hm(now), chauffeur: m.chauffeur, chauffeurSource: m.chauffeurSource, roles: m.roles, rolesSource: m.rolesSource,
+  /* v0.5.6 : ration VL calculée par l'appli (démo : réglage melangeuse.vl_calcul = appli) */
+  if (/^appli/.test(String(CTX && typeof CTX.reglage === 'function' ? CTX.reglage('melangeuse.vl_calcul', 'feuille') : 'feuille'))) {
+    const calc = demoVL(m, refus);
+    vl = calc.vl; validation = {etat: 'auto'};
+    tournees = calc.tournees.concat(m.tournees.filter(t => t.id !== 'VL'));
+  }
+  return JSON.parse(JSON.stringify({rationJour: kevin(CTX) ? demoRationJour(m) : null, vl, date: aujourdhui(), heure: hm(now), chauffeur: m.chauffeur, chauffeurSource: m.chauffeurSource, roles: m.roles, rolesSource: m.rolesSource,
     personnes: m.personnes, tempsRef: m.tempsRef, vaches: m.vaches, pct: m.pct, rumination: m.rumination, bousesFeuille: m.bousesFeuille,
-    ration: m.ration, tournees, validation, refus, ms: m.ms, bouses: m.bouses, faits: m.faits, source: 'démo (ration fictive)'}));
+    ration: m.ration, tournees, validation, refus, ms: m.ms, bouses: m.bouses, faits, source: 'démo (ration fictive)'}));
+}
+/* démo v0.5.6 : même calcul que le serveur (Melangeuse.gs, mel_vlCalcul_), valeurs FICTIVES : hier 5 600 kg distribués à 10 h,
+   mélangeuse de démo de 5 000 kg (5 500 kg au plus), demain jour prémix (une seule mélangeuse). */
+const hhmmD = x => pad(Math.floor((((x % 1440) + 1440) % 1440) / 60)) + ':' + pad((((x % 1440) + 1440) % 1440) % 60);
+const decalerJour = k => { const d = new Date(); d.setDate(d.getDate() + k); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+function demoVL(m, refus) {
+  const P = m.vlParams || {}, cap = 5000, capMax = 5500, marge = 0.03, v = m.vaches, codes = ['D001', 'D002', 'D003', 'D004', 'D005', 'D006'], msD = [88, 35, 30, 88, 86, 95];
+  const base = m.ration.map((a, i) => ({cle: codes[i], code: codes[i], aliment: a.aliment, kgBrut: a.kgBrut, ms: msD[i]}));
+  const bt = base.reduce((x, b) => x + b.kgBrut, 0);
+  const prec = {date: decalerJour(-1), debut: '10:00', debutMange: '10:00', kg: 5600, vaches: 100, source: 'appli'};
+  prec.pct = Math.round(prec.kg / (bt * prec.vaches) * 1000) / 10;
+  const rv = refus && refus.VL_BREHAND, auge = rv && minutesDe(rv.fin) !== null ? minutesDe(rv.fin) : null, avert = [];
+  let rho = null, hc = null;
+  if (auge !== null) { hc = (auge - (minutesDe(prec.debut) - 1440)) / 60; if (hc >= 12 && hc <= 48) rho = prec.kg / prec.vaches / hc; }
+  if (!rho) rho = prec.kg / prec.vaches / 24;
+  const faits = m.vlFaits || [];
+  const d1 = minutesDe(P.mel1) ?? (faits.length ? minutesDe(faits[0].heure) : null) ?? 450, d2 = minutesDe(P.mel2) ?? 1020, dem = minutesDe(P.demain) ?? 450;
+  const debutMange = auge !== null && auge > d1 && auge < d1 + 720 ? auge : d1, H = (dem + 1440 - debutMange) / 60;
+  const pctCalc = rho * H * (1 + marge) / bt, pct = P.pctForce ? P.pctForce / 100 : pctCalc;
+  const besoin = pct * bt * v, anticipation = Math.max(0, rho * 24 * (1 + marge) * v - cap), total = besoin + anticipation;
+  const nbAuto = total > cap ? 2 : 1, nb = Number(P.nb) || nbAuto;
+  let q1 = total / nb; if (nb === 2 && total - q1 > cap) q1 = total - cap;
+  const parts = nb === 1 ? [total] : nb === 2 ? [q1, total - q1] : [total / 3, total / 3, total / 3];
+  const deja = {}; let dejaT = 0; faits.forEach(f => { Object.keys(f.kg).forEach(c => { deja[c] = (deja[c] || 0) + f.kg[c]; }); dejaT += f.total; });
+  const mels = faits.map((f, i) => ({num: i + 1, fait: true, source: 'appli', total: f.total, heure: f.heure, chauffeur: f.chauffeur}));
+  const reste = Math.max(0, nb - faits.length);
+  for (let j = 0; j < reste; j++) {
+    const num = faits.length + j + 1, cib = {};
+    base.forEach(b => { cib[b.cle] = j === reste - 1 ? Math.max(0, total * b.kgBrut / bt - (deja[b.cle] || 0) - mels.filter(x => !x.fait).reduce((a, x) => a + (x.cibles[b.cle] || 0), 0)) : parts[num - 1] * b.kgBrut / bt; });
+    Object.keys(cib).forEach(c => { cib[c] = cib[c] >= 100 ? Math.round(cib[c]) : Math.round(cib[c] * 10) / 10; });
+    mels.push({num, fait: false, cibles: cib, total: Math.round(Object.values(cib).reduce((a, x) => a + x, 0)), heure: num === 1 ? hhmmD(d1) : num === 2 ? hhmmD(d2) : ''});
+  }
+  const ordre = m.ordreVL || ['D001', 'D006', 'D005', 'D003', 'D004', 'D002'], nT = mels.length;
+  const tournees = mels.map(x => ({id: nT > 1 ? 'VL' + x.num : 'VL', titre: 'Vaches laitières' + (nT > 1 ? ' · mélangeuse ' + x.num + ' sur ' + nT : ''), court: nT > 1 ? 'VL ' + x.num : 'VL',
+    lots: ['VL_BREHAND'], animaux: v, pct: Math.round(pct * 1000) / 1000, jours: 1, repartition: {VL_BREHAND: 1}, animauxLots: {VL_BREHAND: v}, etapesFin: ['Distribuer aux VL'],
+    calcul: 'appli', heure: x.heure, plafond: cap, plafondMax: capMax,
+    lignes: x.fait ? [] : base.map(b => ({code: b.code, aliment: b.aliment, cible: x.cibles[b.cle], ms: b.ms, cle: b.cle})).filter(l => l.cible > 0.5).sort((a, b) => ordre.indexOf(a.cle) - ordre.indexOf(b.cle)),
+    faitAilleurs: x.fait ? {source: 'appli', total: x.total, heure: x.heure, chauffeur: x.chauffeur} : null}));
+  if (!reste && total - dejaT > 0.05 * total) avert.push('Déjà chargé ' + Math.round(dejaT) + ' kg sur ' + Math.round(total) + ' kg (démo).');
+  const vl = {date: aujourdhui(), vaches: v, vachesSource: 'Horizon (démo)', baseTotal: Math.round(bt * 100) / 100, marge, cap, capMax,
+    refus: rv ? {prenom: rv.prenom, heure: rv.heure, augeVide: hhmmD(auge), kgRestant: rv.kgRestant} : null, precedent: prec,
+    heuresCouvertes: hc === null ? null : Math.round(hc * 10) / 10, consoVL24: Math.round(rho * 24 * 100) / 100,
+    heures: {mel1: hhmmD(d1), mel2: hhmmD(d2), demain: hhmmD(dem), debutMange: hhmmD(debutMange), aCouvrir: Math.round(H * 10) / 10},
+    pctCalcule: Math.round(pctCalc * 1000) / 10, pctForce: P.pctForce || null, pct: Math.round(pct * 1000) / 10,
+    besoin: Math.round(besoin), anticipation: Math.round(anticipation), total: Math.round(total), dejaCharge: Math.round(dejaT),
+    rythme: {connu: true, jours: 2, jourPremix: false, demainPremix: true, prochain: decalerJour(1)}, nb, nbAuto, nbChoisi: !!Number(P.nb),
+    melangeuses: mels.map(x => ({num: x.num, fait: x.fait, source: x.source || '', total: x.total, heure: x.heure, chauffeur: x.chauffeur || ''})), avertissements: avert};
+  return {tournees, vl};
 }
 /* démo v0.5 : effectif « Horizon » inventé (104 vaches) et MS du maïs saisie dans l'appli → ration calculée (valeurs FICTIVES) */
 function demoRationJour(m) {
@@ -610,7 +785,20 @@ const demo = {
   plan: () => demoPlan(),
   chauffeur: d => { demoPlan(); D.mel.chauffeur = d.prenom; D.mel.chauffeurSource = 'manuel'; if (D.refus) { D.refus.chauffeur = d.prenom; D.refus.chauffeurSource = 'manuel'; } return demoPlan(); },
   pesee: () => ({recu: true}),
-  fin: d => { demoPlan(); D.mel.faits[d.tournee] = {chauffeur: d.chauffeur, fin: d.fin, duree: d.dureeChargementMin, hors: d.horsTolerance}; return demoPlan(); },
+  fin: d => {
+    demoPlan(); D.mel.faits[d.tournee] = {chauffeur: d.chauffeur, fin: d.fin, duree: d.dureeChargementMin, hors: d.horsTolerance};
+    if (/^VL/.test(d.tournee) && /^appli/.test(String(CTX && CTX.reglage ? CTX.reglage('melangeuse.vl_calcul', 'feuille') : ''))) {
+      const kgL = {}; let tot = 0; (d.lignes || []).forEach(l => { kgL[l.code] = (kgL[l.code] || 0) + (Number(l.net) || 0); tot += Number(l.net) || 0; });
+      (D.mel.vlFaits = D.mel.vlFaits || []).push({kg: kgL, total: tot, heure: d.fin, chauffeur: d.chauffeur});
+    }
+    return demoPlan();
+  },
+  ordre: d => { demoPlan(); D.mel.ordreVL = d.ordre; return {recu: true}; },
+  vljour: d => {
+    demoPlan(); const P = D.mel.vlParams = D.mel.vlParams || {};
+    ['mel1', 'mel2', 'demain', 'nb', 'pctForce'].forEach(k => { if (d[k] === 'auto') delete P[k]; else if (d[k] !== undefined && d[k] !== '') P[k] = k === 'pctForce' ? nombre(d[k]) : d[k]; });
+    return demoPlan();
+  },
   bouses: d => { demoPlan(); D.mel.bouses[d.lot] = {niveau: d.niveau, prenom: prenom() || 'démo', heure: d.heure}; return demoPlan(); },
   ms: d => { demoPlan(); D.mel.ms.faites[d.code] = {ms: d.ms, prenom: prenom() || 'démo', heure: d.heure}; return demoPlan(); },
   valider: d => { demoPlan(); D.mel.validations.push({date: aujourdhui(), decision: d.decision, choix: d.choix, par: prenom() || 'Kevin', a: hm(new Date()), commentaire: d.commentaire}); return demoPlan(); }
@@ -630,10 +818,11 @@ A.modules.melangeuse = {
     'melangeuse.tolerance_pct': {defaut: 2, titre: 'Mélangeuse : tolérance de pesée, % (proposé)'},
     'melangeuse.tolerance_petits_pct': {defaut: 5, titre: 'Mélangeuse : tolérance des petits ingrédients, % (R9)'},
     'melangeuse.lecture': {defaut: 'net', titre: 'Mélangeuse : la pesée affiche net (tare à chaque ingrédient) ou total (R12)'},
-    'melangeuse.ajuster_refus': {defaut: 'oui', titre: 'Mélangeuse : ajuster la ration aux refus VL : oui / proposer / non (R13)'}
+    'melangeuse.ajuster_refus': {defaut: 'oui', titre: 'Mélangeuse : ajuster la ration aux refus VL : oui / proposer / non (R13)'},
+    'melangeuse.vl_calcul': {defaut: 'appli', titre: 'Mélangeuse : ration VL calculée par l\'appli (appli) ou lue dans la feuille (feuille)'}
   },
   /* pour les tests */
-  regleRation, bandeauRefus, facteurRefus, consommations, toleranceDe, estPetit, reglagesDe: reglages
+  regleRation, bandeauRefus, facteurRefus, consommations, toleranceDe, estPetit, reglagesDe: reglages, compenser
 };
 
 /* =====================================================================

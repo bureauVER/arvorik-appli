@@ -93,6 +93,8 @@ const run = code => { const r = vm.runInContext(code, ctx); return r && typeof r
 const paul = {prenom: 'Paul', role: 'salarie', droits: []}, lea = {prenom: 'Léa', role: 'chauffeur', droits: []}, kevin = {prenom: 'Kevin', role: 'kevin', droits: []};
 ctx.U = {paul, lea, kevin};
 const auj = run('Utilities.formatDate(new Date(), "Europe/Paris", "yyyy-MM-dd")');
+/* v0.5.6 : ce test couvre la ration VL LUE dans la feuille (Pesee_VL) ; la ration VL calculée par l'appli est dans melangeuse_vl_gs_test.js */
+run('ecrireReglageApi_(U.kevin, "melangeuse.vl_calcul", "feuille", "", "melangeuse")');
 
 /* 1. médiane sans les extrêmes (R3), fonction réutilisable */
 assert.strictEqual(run('alim_medianeTronquee_([1,2,3,4,5,6,7,8,9,100], 0.1)'), 5.5, '10 valeurs : 1 retirée en haut et en bas');

@@ -1,4 +1,38 @@
-# Module Mélangeuse (v0.5)
+# Module Mélangeuse (v0.5.6)
+
+## Nouveau en v0.5.6 – ration VL calculée par l'appli, recalculée en direct (décisions de Kevin du 07/12)
+Réglage `melangeuse.vl_calcul` : `appli` (défaut côté base) ou `feuille` (ancien fonctionnement : cibles de `Pesee_VL`).
+- **Ration de base** = `Ration_100` de la feuille (kg brut / VL à 100 %). Kevin ne valide plus chaque jour : seulement quand il change la ration
+  (dans la feuille). Plus de bandeau « valider avant 8 h 30 » pour la VL (`validation.etat = auto`).
+- **% du jour** (même calcul que l'onglet « Réglage vache » de l'ancienne feuille) :
+  vitesse = kg distribués hier ÷ vaches d'hier ÷ heures entre la 1re distribution d'hier (ou l'auge vide d'hier, si elle était plus tard) et
+  l'**auge vide d'aujourd'hui** (heure donnée par les refus VL notés dans l'appli) ;
+  besoin = vitesse × vaches du jour (Horizon, sinon feuille) × heures à couvrir (de l'auge vide, ou de la distribution si les refus sont jetés,
+  jusqu'à la 1re distribution de demain) × (1 + marge de refus `melangeuse.vl_marge_refus_pct`, 3 %).
+  Sans refus notés : ration provisoire (vitesse d'hier sur 24 h), recalculée dès que les refus arrivent (la page se recharge toute seule toutes les 2 min hors chargement).
+  Hors de 85–130 % : avertissement ; borné à 60–150 % ; Kevin peut forcer le % (réglage du jour).
+- **Distribution d'hier** : journées VL de l'appli (`Chargements`, lignes « fin », nouvelle colonne `animaux`) et de l'ancienne feuille (onglet `Historique` :
+  kg brut/VL × bovins, colonne « Distribution » = 1re mélangeuse) ; même jour dans les deux = on additionne (une mélangeuse dans chaque).
+  Corrigeable dans l'appli (« Hier : % vraiment distribué », « heure de la 1re distribution »).
+- **Rythme** : le jour du prémix génisses + Plémy revient tous les N jours (N = « Ration à distribuer pour » de « Réglages génisses ») à partir du dernier
+  prémix connu (appli ou `Historique rations` de la feuille ; secours : réglage `melangeuse.premix_ref` = AAAA-MM-JJ).
+  Jour prémix : 1 seule mélangeuse VL, au plus `melangeuse.vl_max_kg`. Autres jours : 2 mélangeuses si le besoin dépasse ce plafond ;
+  la veille d'un jour prémix, on charge en plus ce qui manquera le lendemain (« avance pour demain »).
+  Partage : moitié-moitié, mélangeuse 1 au moins jusqu'à l'heure de la mélangeuse 2, chaque mélangeuse sous le plafond (`melangeuse.vl_max_ajuste_kg` au plus).
+- **Mélangeuse 2 = besoin du jour − ce que la mélangeuse 1 a vraiment chargé**, aliment par aliment, qu'elle ait été faite dans l'appli ou dans l'ancienne
+  feuille (`Historique rations`, lot « Vaches laitières »). Un chargement de l'appli pas terminé n'est compté qu'après 45 min sans pesée (oubli de « fini »).
+- **Heures** (onglet `VL_jour` de la base, action `melangeuse.vljour`) : distribution de la mélangeuse 1, de la mélangeuse 2, 1re distribution de demain,
+  nombre de mélangeuses (automatique ou 1 / 2 / 3), % forcé (Kevin seul), corrections d'hier. « auto » remet le calcul. Défauts : réglages
+  `melangeuse.vl_heure_mel1`, `melangeuse.vl_heure_mel2`, `melangeuse.vl_heure_demain`.
+- **Ordre de chargement** : bouton « Changer l'ordre » (flèches ↑ ↓), gardé dans l'onglet `Ordre_chargement` (action `melangeuse.ordre`) et repris les fois suivantes ;
+  ordre de base : paille, minéral, mélange céréales, herbe, correcteur, maïs Plémy, maïs.
+- **Recalcul en direct pendant le chargement** : un aliment chargé au-delà de sa tolérance (trop) → les aliments RESTANTS augmentent dans la même proportion
+  (ration équilibrée) ; le total ne dépasse pas `plafondMax` (11 000 kg par défaut), puis il est gardé. Trop peu : message « ajoute environ … » (inchangé).
+  Pendant un chargement, la tournée est figée sur le téléphone (un recalcul ne la change pas).
+- Sortie de `melangeuse.plan` : `vl` (tout le calcul, affiché dans la carte « Ration VL du jour ») et tournées `VL` / `VL1`, `VL2`… avec `calcul: "appli"`,
+  `faitAilleurs` pour une mélangeuse déjà faite. Prémix et Plémy : toujours lus dans la feuille.
+- La feuille mélangeuse reste en **lecture seule** (lus en plus : `Historique`, `Historique rations`). Tests : `node tests/melangeuse_vl_gs_test.js`,
+  `python3 tests/melangeuse_vl_playwright.py`.
 
 ## Nouveau en v0.5
 - **Prêt pour mardi 08/12** (Kevin fait les refus ET la mélangeuse) : chauffeur et rôles lus dans `roles_planning.json` ; formats acceptés : `{jours: {date: {role: [prénoms]}}}`,
