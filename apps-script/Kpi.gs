@@ -11,7 +11,8 @@
    2. Export Horizon « Liste des dernières traites » (dossier des exports + sous-dossier « importés », le même que le
       lait des veaux) : traites/vache, refus/vache, échecs, vitesse de traite, concentré pour 100 kg de lait.
       Une ligne = une visite ; seuls les jours complets sont gardés.
-   3. Dossier Drive « KPI – données » (propriété facultative KPI_DONNEES_DOSSIER) : fichiers JSON déposés par les
+   3. Infolabo : CSV du Claude de Kevin, dossier « Infolabo – Lait livré et qualité » (lait livré, TB, TP, cellules).
+   3 bis. Dossier Drive « KPI – données » (propriété facultative KPI_DONNEES_DOSSIER) : fichiers JSON déposés par les
       Claude (Infolabo par le Claude de Kevin, MG/MP des robots par le PC…). Format (docs/kpi.md) :
       {format: "arvorik-kpi-1", source: "infolabo", jours: [{date: "2026-12-06", livre_l: 8250, tb: 42.1, tp: 34.2, cellules: 180}]}
    4. Saisies de l'appli : refus du matin des vaches laitières (onglet Refus), ration validée avant 8 h (Plans validés).
@@ -25,6 +26,7 @@
 var KPI_ONGLET = "KPI – jours";
 var KPI_SYNTHESE_NOM = "traites_brehand.json";
 var KPI_DONNEES_DOSSIER_NOM = "KPI – données";
+var KPI_INFOLABO_DOSSIER_NOM = "Infolabo – Lait livré et qualité";
 var KPI_DEBUT = "2024-01-01";
 var KPI_CACHE = "kpi_tuiles_v1";
 
@@ -261,6 +263,44 @@ function kpiDonneesJours_(o) {
   return out;
 }
 
+/* ---------- 3 bis. Infolabo : CSV déposés par le Claude de Kevin (dossier « Infolabo – Lait livré et qualité » ;
+   propriété facultative KPI_INFOLABO_DOSSIER). Colonnes : Date de collecte | Date du résultat | Litres | TB (g/L) | TP (g/L) |
+   Cellules (milliers/mL) | Germes | Inhibiteurs | Lipolyse | Source. TB/TP en g/L → g/kg (÷ densité) ; en g/kg : gardés. ---------- */
+function kpiInfolaboFichiers_() {
+  var id = String(PropertiesService.getScriptProperties().getProperty("KPI_INFOLABO_DOSSIER") || "").trim(), d = null;
+  if (id) d = DriveApp.getFolderById(id);
+  else { var it = DriveApp.getFoldersByName(KPI_INFOLABO_DOSSIER_NOM); if (it.hasNext()) d = it.next(); }
+  if (!d) return null;
+  var l = [], f = d.getFiles();
+  while (f.hasNext()) { var x = f.next(), t = String(x.getMimeType ? x.getMimeType() : ""); if (/\.(csv|txt)$/i.test(String(x.getName())) || /^text\/|spreadsheet/.test(t)) l.push(x); }
+  return l;
+}
+/* fonction pure : tableau → {iso de la collecte: {livre_l, tb, tp, cellules}} (g/kg) */
+function kpiInfolaboJours_(table, densite) {
+  var N = function (x) { return typeof veauxLaitNorm_ === "function" ? veauxLaitNorm_(x) : String(x).toLowerCase(); };
+  var dens = densite || 1.03, c = null, out = {};
+  for (var i = 0; i < Math.min(table.length, 15) && !c; i++) {
+    var h = (table[i] || []).map(N), k = function (re) { for (var j = 0; j < h.length; j++) if (re.test(h[j])) return j; return -1; };
+    var o = { ligne: i, date: k(/date de collecte|^collecte|^date$/), litres: k(/^litres?|volume|quantite/), tb: k(/^tb\b|taux butyreux/), tp: k(/^tp\b|taux proteique/), cell: k(/cellules/) };
+    if (o.date >= 0 && (o.litres >= 0 || o.tb >= 0 || o.cell >= 0)) { o.entetes = table[i]; c = o; }
+  }
+  if (!c) return out;
+  var parL = function (col) { return col >= 0 && /g\s*\/\s*l\b|g\/l$/i.test(String(c.entetes[col])) && !/kg/i.test(String(c.entetes[col])); };
+  var tbL = parL(c.tb), tpL = parL(c.tp);
+  var nb = function (v) { return typeof veauxLaitNombre_ === "function" ? veauxLaitNombre_(v) : kpiNombre_(v); };
+  for (var r = c.ligne + 1; r < table.length; r++) {
+    var L = table[r] || [], d = kpiJourCellule_(L[c.date]); if (!d) continue;
+    var j = out[d] = out[d] || {};
+    var li = c.litres >= 0 ? nb(L[c.litres]) : null, tb = c.tb >= 0 ? nb(L[c.tb]) : null, tp = c.tp >= 0 ? nb(L[c.tp]) : null, ce = c.cell >= 0 ? nb(L[c.cell]) : null;
+    if (li !== null && li > 0) j.livre_l = li;
+    if (tb !== null && tb > 0) j.tb = tbL ? tb / dens : tb;
+    if (tp !== null && tp > 0) j.tp = tpL ? tp / dens : tp;
+    if (ce !== null && ce >= 0) j.cellules = ce;
+    if (!Object.keys(j).length) delete out[d];
+  }
+  return out;
+}
+
 /* ---------- 4. saisies de l'appli : refus du matin VL, ration validée avant 8 h ---------- */
 function kpiObjets_(nom, n) {
   var sh = SpreadsheetApp.getActive().getSheetByName(nom);
@@ -369,8 +409,13 @@ function kpiVeille_(forcer) {
   try { df = kpiDonneesFichiers_(); } catch (x) { e.donnees = { erreur: texteCourtApi_((x && x.message) || x, 160) }; }
   if (df) df.forEach(function (f) { var c = "d:" + f.getId() + "@" + f.getLastUpdated().getTime(); if (forcer || !vus[c]) aLire.donnees.push({ f: f, cle: c }); });
   e.donneesDossier = df !== null;
+  aLire.infolabo = [];
+  var inf = null;
+  try { inf = kpiInfolaboFichiers_(); } catch (x) { e.infolabo = { erreur: texteCourtApi_((x && x.message) || x, 160) }; }
+  if (inf) inf.forEach(function (f) { var c = "i:" + f.getId() + "@" + f.getLastUpdated().getTime(); if (forcer || !vus[c]) aLire.infolabo.push({ f: f, cle: c }); });
+  e.infolaboDossier = inf !== null;
   var heure = Utilities.formatDate(maintenant, tzApi_(), "yyyy-MM-dd HH");
-  var aFaire = forcer || aLire.synthese || aLire.traites.length || aLire.donnees.length || e.heure !== heure;
+  var aFaire = forcer || aLire.synthese || aLire.traites.length || aLire.donnees.length || aLire.infolabo.length || e.heure !== heure;
   if (!aFaire) return { rien: true, etat: e };
 
   var lu = kpiLireTable_(), jours = {};
@@ -404,6 +449,16 @@ function kpiVeille_(forcer) {
       changes.push("données « " + texteCourtApi_(o && o.source, 30) + " »");
     } catch (y) { vus[x.cle] = Date.now(); e.donnees = { quand: quandApi_(maintenant), fichier: texteCourtApi_(x.f.getName(), 120), erreur: texteCourtApi_((y && y.message) || y, 160) }; }
   });
+  var nI = 0;
+  aLire.infolabo.sort(function (a, b) { return a.f.getLastUpdated().getTime() - b.f.getLastUpdated().getTime(); }).forEach(function (x) {
+    try {
+      var IJ = kpiInfolaboJours_(veauxLaitTableFichier_(x.f) || [], kpiDensite_());
+      Object.keys(IJ).forEach(function (d) { var j = jour(d); Object.keys(IJ[d]).forEach(function (k) { j.v[k] = IJ[d][k]; }); });
+      vus[x.cle] = Date.now(); nI++;
+      e.infolabo = { quand: quandApi_(maintenant), fichier: texteCourtApi_(x.f.getName(), 120), collectes: Object.keys(IJ).length };
+    } catch (y) { vus[x.cle] = Date.now(); e.infolabo = { quand: quandApi_(maintenant), fichier: texteCourtApi_(x.f.getName(), 120), erreur: texteCourtApi_((y && y.message) || y, 160) }; }
+  });
+  if (nI) changes.push(nI + " fichier(s) Infolabo");
   try {
     var SA = kpiSaisies_(400, maintenant);
     Object.keys(SA).forEach(function (d) { var j = jour(d); ["refus_vl", "ration_8h"].forEach(function (k) { if (SA[d][k] !== undefined) j.v[k] = SA[d][k]; }); });
@@ -495,6 +550,7 @@ function mod_kpi_tuiles_(u, p) {
   if (u.role === "kevin") {
     out.reglages = { seuils: kpiSeuils_(), salaries: kpiSalaries_() };
     out.etat = { synthese: e.synthese || null, traites: e.traites || null, donnees: e.donnees || null, donneesDossier: e.donneesDossier,
+      infolabo: e.infolabo || null, infolaboDossier: e.infolaboDossier, infolaboNom: KPI_INFOLABO_DOSSIER_NOM,
       donneesNom: KPI_DONNEES_DOSSIER_NOM, releveNotes: e.releveNotes || [], veilleInstallee: typeof rapportsVeilleInstallee_ === "function" ? rapportsVeilleInstallee_() : null };
   }
   return out;

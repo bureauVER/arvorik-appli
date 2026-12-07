@@ -47,11 +47,17 @@ Tout est rangé dans l'onglet **« KPI – jours »** de la base (une ligne par 
    traites par vache (visites avec lait ÷ vaches traites), refus par vache (« Intervalle traite mini non écoulé »),
    échecs (connexion ratée, temps mort, annulée, arrêt robot, autre ; « Heure de blocage » non comptée), vitesse de traite
    (moyenne des traites réussies), concentré pour 100 kg de lait. Seuls les jours complets du fichier sont gardés.
-3. **Dossier Drive « KPI – données »** (ou propriété `KPI_DONNEES_DOSSIER`) : fichiers JSON déposés par les Claude.
-4. **Saisies de l'appli** : refus du matin des vaches laitières (premier refus du jour, écran Refus), ration validée avant 8 h
+3. **Infolabo** : les CSV que le Claude de Kevin dépose chaque jour dans le dossier « Infolabo – Lait livré et qualité »
+   (ou propriété `KPI_INFOLABO_DOSSIER`), au format de son prompt du 06/12/2026 : Date de collecte, Litres, TB (g/L), TP (g/L),
+   Cellules… TB et TP en **g/L** sont mis en **g/kg** (÷ 1,03) pour la formule du lait à 7 % ; une colonne déjà en g/kg est gardée.
+   Volume et résultats d'une même collecte sur deux lignes : réunis.
+4. **Dossier Drive « KPI – données »** (ou propriété `KPI_DONNEES_DOSSIER`) : fichiers JSON déposés par les Claude
+   (MG/MP des robots et autres KPI Horizon à venir ; Infolabo possible aussi).
+5. **Saisies de l'appli** : refus du matin des vaches laitières (premier refus du jour, écran Refus), ration validée avant 8 h
    (« Plans validés » : oui avant 8 h, non sinon ; pas encore avant 8 h).
-5. **Relevé de l'heure**, comme « Ma journée » de Kevin : alertes rouges, alertes orange, alertes de stock, vaches à revoir
-   (santé), vêlages attendus sur 7 jours. Le relevé d'il y a 24 h est gardé (propriété `KPI_HEURES`).
+6. **Relevé de l'heure**, comme « Ma journée » de Kevin : alertes rouges, alertes orange (dont les rouges envoyées par les
+   téléphones sur 24 h), commandes d'aliments à passer (calcul de l'écran Stocks, en lecture seule), vaches à revoir (santé),
+   vêlages attendus sur 7 jours. Le relevé d'il y a 24 h est gardé (propriété `KPI_HEURES`).
 
 ### Format des fichiers de « KPI – données »
 
@@ -70,7 +76,7 @@ Un fichier par envoi (nom libre, `.json`), jamais modifié ensuite : un nouveau 
 
 | Champ | Sens | Source prévue |
 |---|---|---|
-| `livre_l` (ou `livre_kg`) | lait livré à la laiterie, par collecte | Infolabo (Claude de Kevin) |
+| `livre_l` (ou `livre_kg`) | lait livré à la laiterie, par collecte | Infolabo (normalement par le CSV ci-dessus) |
 | `tb`, `tp` | taux butyreux et protéique, **g/kg** | Infolabo |
 | `cellules` | cellules, milliers par mL | Infolabo |
 | `mg`, `mp` | MG % et MP % des robots du jour | export Horizon (PC des robots), à créer |

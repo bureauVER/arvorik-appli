@@ -154,8 +154,10 @@ function vueEtat(ctx) {
     : `lue le ${s.quand} : ${s.jours} jours, dernier jour ${frJ(s.dernier)}${s.premierReel ? ', réel depuis le ' + frJA(s.premierReel) : ''}`]);
   const t = e.traites;
   L.push(['Liste des dernières traites', !t ? 'pas encore lue' : t.erreur ? 'erreur sur « ' + t.fichier + ' » : ' + t.erreur : `« ${t.fichier} » lu le ${t.quand} (${t.jours} jours complets)`]);
+  const inf = e.infolabo;
+  L.push(['Infolabo (Claude de Kevin)', e.infolaboDossier === false ? `dossier « ${e.infolaboNom || 'Infolabo – Lait livré et qualité'} » pas trouvé` : !inf ? 'aucun fichier pour l\'instant' : inf.erreur ? 'erreur sur « ' + inf.fichier + ' » : ' + inf.erreur : `« ${inf.fichier} » lu le ${inf.quand} : ${inf.collectes} collecte${inf.collectes > 1 ? 's' : ''}`]);
   const d = e.donnees;
-  L.push(['Dossier « ' + (e.donneesNom || 'KPI – données') + ' »', e.donneesDossier === false ? 'pas encore créé : Infolabo, MG/MP… arriveront là' : !d ? 'aucun fichier pour l\'instant' : d.erreur ? 'erreur sur « ' + d.fichier + ' » : ' + d.erreur : `« ${d.fichier} » (${d.source || '?'}) lu le ${d.quand} : ${d.jours} jours, ${d.format}`]);
+  L.push(['Dossier « ' + (e.donneesNom || 'KPI – données') + ' »', e.donneesDossier === false ? 'pas encore créé : MG/MP des robots… arriveront là' : !d ? 'aucun fichier pour l\'instant' : d.erreur ? 'erreur sur « ' + d.fichier + ' » : ' + d.erreur : `« ${d.fichier} » (${d.source || '?'}) lu le ${d.quand} : ${d.jours} jours, ${d.format}`]);
   L.push(['Relevé (alertes, santé, stocks)', D.releve ? 'dernier relevé ' + D.releve + ' (toutes les heures)' + ((e.releveNotes || []).length ? ' · ' + e.releveNotes.join(' · ') : '') : 'pas encore fait']);
   if (e.veilleInstallee === false) L.push(['Relevé automatique', 'pas lancé : Kevin lance une fois « rapportsInstallerDeclencheur » dans Apps Script']);
   return `<div class="card kpi-etat"><h3>Sources des tuiles</h3>${L.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
@@ -396,7 +398,7 @@ function demoTuiles(d, ctx) {
     out.reglages = {seuils: JSON.parse(JSON.stringify(R.seuils)), salaries: R.salaries.slice()};
     out.etat = {synthese: {quand: frJ(auj) + ' 06:40', jours: 1071, dernier: dec(auj, -1), premierReel: dec(auj, -21)},
       traites: {quand: frJ(auj) + ' 05:30', fichier: auj + ' – Liste des dernières traites (Horizon) – v1.csv', jours: 7},
-      donnees: null, donneesDossier: false, donneesNom: 'KPI – données', releveNotes: [], veilleInstallee: true};
+      donnees: null, donneesDossier: false, donneesNom: 'KPI – données', infolabo: null, infolaboDossier: true, releveNotes: [], veilleInstallee: true};
   }
   return out;
 }

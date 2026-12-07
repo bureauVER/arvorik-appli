@@ -45,9 +45,10 @@ const dossier = (nom, fichiers, sous = {}) => ({getName: () => nom, getId: () =>
 const synth = [], traitesDossier = [], traitesImportes = [], donnees = [];
 let donneesExiste = false;
 const dImportes = dossier('importés', traitesImportes), dTraites = dossier('Horizon – Liste des dernières traites', traitesDossier, {'importés': dImportes});
-const dDonnees = dossier('KPI – données', donnees);
+const dDonnees = dossier('KPI – données', donnees), infolabo = [], dInfolabo = dossier('Infolabo – Lait livré et qualité', infolabo);
 const avantDossiers = G.DriveApp.getFoldersByName;
-G.DriveApp.getFoldersByName = n => n === 'Horizon – Liste des dernières traites' ? iter([dTraites]) : n === 'KPI – données' ? iter(donneesExiste ? [dDonnees] : []) : avantDossiers(n);
+G.DriveApp.getFoldersByName = n => n === 'Horizon – Liste des dernières traites' ? iter([dTraites]) : n === 'KPI – données' ? iter(donneesExiste ? [dDonnees] : [])
+  : n === 'Infolabo – Lait livré et qualité' ? iter([dInfolabo]) : avantDossiers(n);
 G.DriveApp.getFilesByName = n => iter(n === 'traites_brehand.json' ? synth : []);
 
 /* ---------- 1. synthèse (30 jours, réel depuis J-10) ---------- */
@@ -205,6 +206,22 @@ G.kpiViderCache_();
 r = g.appel(K, 'kpi.tuiles', {});
 ok(r.il24h && r.il24h.v.alertes_rouges === 4, 'tuiles : valeurs d\'il y a 24 h (relevé de la veille)');
 ok(!JSON.stringify(r).includes('€'), 'aucun « € » dans la réponse');
+
+/* ---------- Infolabo : CSV du Claude de Kevin (TB/TP en g/L → g/kg) ---------- */
+const csvI = 'Date de collecte,Date du résultat,Litres,TB (g/L),TP (g/L),Cellules (milliers/mL),Germes (milliers/mL),Inhibiteurs,Lipolyse,Source\n' +
+  J(-14) + ',' + J(-12) + ',15000,43.26,35.02,210,,négatif,,mail test\n' + J(-12) + ',,15400,,,,,,,mail test\n' + J(-12) + ',' + J(-10) + ',,42.23,35.02,230,,,,mail test\n';
+const IJ = G.kpiInfolaboJours_(G.veauxLaitTable_(csvI), 1.03);
+ok(IJ[J(-14)].livre_l === 15000 && proche(IJ[J(-14)].tb, 42) && proche(IJ[J(-14)].tp, 34) && IJ[J(-14)].cellules === 210, 'Infolabo : litres, TB/TP g/L ÷ 1,03 = g/kg, cellules');
+ok(IJ[J(-12)].livre_l === 15400 && proche(IJ[J(-12)].tb, 41) && IJ[J(-12)].cellules === 230, 'Infolabo : volume et résultats d\'une même collecte sur 2 lignes réunis');
+const IJk = G.kpiInfolaboJours_(G.veauxLaitTable_('Date de collecte,Litres,TB (g/kg),TP (g/kg)\n' + J(-14) + ',15000,42,34\n'), 1.03);
+ok(IJk[J(-14)].tb === 42, 'Infolabo : TB déjà en g/kg gardé tel quel');
+infolabo.push(fichier(J(0) + ' – Infolabo lait et qualité – v1.csv', csvI));
+e = G.kpiVeille_(false);
+ok(!e.rien && e.etat.changes.some(c => /Infolabo/.test(c)), 'relevé : fichier Infolabo lu');
+r = g.appel(K, 'kpi.serie', {id: 'l7_livre'});
+ok(r.points.some(p => p[0] === J(-14) && proche(p[1], 15000 * 76 / 70, 0.5)), 'lait 7 % livré depuis le CSV Infolabo');
+r = g.appel(K, 'kpi.tuiles', {});
+ok(r.etat.infolabo && r.etat.infolabo.collectes === 2 && r.etat.infolaboDossier === true, 'état des sources : Infolabo (2 collectes)');
 
 /* tout relire (éditeur) */
 const msg = G.kpiToutRelire();
