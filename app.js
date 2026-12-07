@@ -1479,11 +1479,21 @@ async function demarrer() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden && U.prenom) { chargerMessages(true); viderFile(); if (vueCourante === 'accueil') rendreAccueil(); } });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
   const avait = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  /* v0.5.7 : le téléphone cherche la nouvelle version à chaque retour dans l'appli et toutes les 30 minutes
+     (avant : seulement en rouvrant l'appli depuis zéro) */
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const verifier = () => { if (navigator.onLine) reg.update().catch(() => {}); };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) verifier(); });
+    setInterval(verifier, 30 * 60000);
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('message', e => {
+    const s = $('#bMajTexte'); if (s && e.data && e.data.version) s.textContent = 'Nouvelle version ' + e.data.version + ' de l\'appli installée.';
+  });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!avait) return;
-    $('#bMaj').innerHTML = '<div class="err i"><span>Nouvelle version de l\'appli installée.</span><button type="button" id="bRecharger">Ouvrir</button></div>';
+    $('#bMaj').innerHTML = '<div class="err i"><span id="bMajTexte">Nouvelle version de l\'appli installée.</span><button type="button" id="bRecharger">Ouvrir</button></div>';
     $('#bRecharger').addEventListener('click', () => location.reload());
+    try { navigator.serviceWorker.controller.postMessage('version'); } catch (e) { /* le texte reste général */ }
   });
 }
 

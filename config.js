@@ -3,7 +3,8 @@
      L'adresse seule ne donne accès à rien : il faut un lien personnel (?cle=...).
      Pour essayer sans rien enregistrer : ajouter ?demo=1 à l'adresse (ou ?demo=Matteo, ?demo=Kevin, ?demo=Vitalac).
    - version : à augmenter à CHAQUE mise en ligne (le service worker change alors de cache et le téléphone se met à jour).
-     Mettre le même numéro dans sw.js (VERSION).
+     Mettre le même numéro dans sw.js (VERSION). Règle de Kevin (07/12/2026) : toujours le NUMÉRO SUIVANT, sans lettre
+     (0.5.7, puis 0.5.8, 0.5.9, 0.5.10…) ; le même numéro dans la description du déploiement Apps Script s'il change.
    - modules : liste des modules, dans l'ordre des tuiles de l'accueil. Le socle charge modules/<nom>.js.
      v0.5 : journee (accueil « Ma journée »), consignes, equipe (Xavier et Kevin), assistant (bouton micro, pas de tuile).
      Écrire « nom+css » pour charger aussi modules/<nom>.css.
@@ -11,7 +12,7 @@
    Aucun prix, aucun mot de passe, aucune clé ici : ce fichier est public. */
 self.ARVORIK_CONFIG = {
   apiUrl: "https://script.google.com/macros/s/AKfycbwcGqu-NXALIEXoYdJeH5pTJIUE61h7eWxQOiZTm03KcSsUcgS7yisf5xCc_CCcnt9Rcw/exec",
-  version: "0.5.6e",
+  version: "0.5.7",
   modules: ["journee+css", "kpi+css", "consignes+css", "equipe+css", "assistant+css", "refus+css", "melangeuse+css", "sante+css", "pharmacie+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "rapports+css", "kevin+css"],
   tesseract: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
   /* kevinApiUrl : adresse /exec de l'API « Partie Kevin » (compte arvorik.bzh, voir docs/deploiement_partie_kevin.md).
