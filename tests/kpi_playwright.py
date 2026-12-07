@@ -1,9 +1,10 @@
-"""Test navigateur de l'« Accueil Arvorik » (v0.5.4) dans l'appli en mode démo (Chromium sans écran, 390 × 844 et 1280 × 900).
+"""Test navigateur de l'« Accueil Arvorik » (v0.5.5) dans l'appli en mode démo (Chromium sans écran, 390 × 844 et 1280 × 900).
 Vérifie : aucune erreur console ; « Arvorik » en haut à gauche ouvre l'Accueil Arvorik depuis n'importe quel écran ;
 tuiles sur 2 colonnes au téléphone, plus au PC ; couleur + mot (Normal / À surveiller / Problème) ; « Hier » pour les
 exports du matin, « Aujourd'hui » + 24 h pour l'appli ; tuiles « en attente de données » rangées à part ;
 graphique au toucher (périodes, moyenne 7 jours, estimé en gris pointillé, bulle, tableau des valeurs) ;
-Kevin : sources et « Paramètres des tuiles » (seuils, KPI des salariés) ; Xavier : seulement sa liste, pas de réglages ;
+v0.5.5 : on arrive sur l'Accueil en ouvrant l'appli ; alertes en haut (orange/rouge seulement), écrans, Lait, Ration (3 jours),
+Santé du mois (barres par mois, repère) ; profils vaches / mélangeuse réglés par Kevin ; Xavier voit tout sans réglages ;
 aucun « € ». Usage : python3 tests/kpi_playwright.py [dossier des captures]"""
 import os, pathlib, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -45,31 +46,43 @@ with sync_playwright() as p:
         page.wait_for_timeout(500)
         return page
 
-    # --- Kevin, téléphone : depuis Messages, « Arvorik » ouvre l'Accueil Arvorik
-    page = ouvrir('Kevin', hash='messages')
-    page.click('#bMarque')
+    # --- Kevin, téléphone : en ouvrant l'appli (sans lien), on arrive sur l'Accueil Arvorik
+    page = ouvrir('Kevin', hash='')
     page.wait_for_selector('#v-module .kt')
-    note(page.evaluate('location.hash') == '#m/kpi', 'le nom « Arvorik » ouvre #m/kpi (depuis Messages)')
-    note(page.locator('#v-module h2').first.inner_text() == 'Accueil Arvorik', 'titre « Accueil Arvorik » en haut')
+    note(page.evaluate('location.hash') == '#m/kpi', "à l'ouverture de l'appli : Accueil Arvorik (#m/kpi)")
+    page.wait_for_selector('#v-module .kpi-racc-l .tuile')
+    titres = page.evaluate("[...document.querySelectorAll('#v-module h3.kpi-g')].map(h => h.firstChild.textContent.trim())")
+    note(titres[:5] == ['À surveiller', 'Écrans', 'Lait', 'Ration', 'Santé du mois'], f'ordre : alertes en haut, écrans, lait, ration, santé du mois ({titres})')
+    premiers = page.evaluate("[...document.querySelectorAll('#v-module .kpi-grille')][0].querySelectorAll('.kt').length")
+    vertes = page.evaluate("[...document.querySelectorAll('#v-module .kpi-grille')][0].querySelectorAll('.kt-vert,.kt-neutre,.kt-vide').length")
+    note(premiers >= 1 and vertes == 0, f'« À surveiller » : seulement orange ou rouge ({premiers} tuiles)')
     cols = page.evaluate("getComputedStyle(document.querySelector('#v-module .kpi-grille')).gridTemplateColumns.split(' ').length")
     note(cols == 2, f'téléphone : tuiles sur 2 colonnes ({cols})')
-    n = page.locator('#v-module .kpi-grille .kt').count()
-    note(n >= 20, f'Kevin : {n} tuiles prêtes')
     egout = page.locator('#v-module .kt[data-kpi="egout_l"]')
     t = egout.inner_text()
     note('Hier · export du matin' in t and 'moy. 7 j' in t, 'égout : « Hier · export du matin », moyenne 7 jours')
-    note('kt-rouge' in egout.get_attribute('class') and 'Problème' in t and '↑' in t, 'égout de la démo (+70 L hier) : rouge, « Problème », flèche ↑')
-    refus = page.locator('#v-module .kt[data-kpi="refus_vl"]').inner_text()
-    note("Aujourd'hui" in refus and 'hier :' in refus, "refus du matin : « Aujourd'hui » + hier")
-    al = page.locator('#v-module .kt[data-kpi="alertes_rouges"]').inner_text()
-    note('il y a 24 h' in al, 'alertes : « il y a 24 h »')
-    note(page.locator('#v-module .kt-vert').count() >= 5, 'des tuiles vertes « Normal »')
-    note(page.locator('#v-module .kpi-attente summary').inner_text().startswith('En attente de données (4)'), '4 tuiles en attente de données, rangées à part')
-    note(page.locator('#v-module .kpi-etat').count() == 1 and 'Synthèse des traites' in page.locator('#v-module .kpi-etat').inner_text(), 'Kevin : carte des sources')
-    capture(page, '1_tuiles_kevin_tel')
+    note('kt-rouge' in egout.get_attribute('class') and 'Problème' in t and '↑' in t, 'égout de la démo (+70 L hier) : rouge, « Problème », flèche ↑, en haut')
+    note(page.locator('#v-module .kt[data-kpi="traites_vache"]').count() == 0, 'indicateur Horizon normal (traites par vache) : pas montré')
+    note(page.locator('#v-module .kt[data-kpi="vaches"]').count() == 1 and page.locator('#v-module .kt[data-kpi="veaux_pct"]').count() == 1 and page.locator('#v-module .kt[data-kpi="l7_prod"]').count() == 1, 'bloc Lait : vaches traites, lait aux veaux %, lait 7 % produit')
+    ms = page.locator('#v-module .kt[data-kpi="ms_vache"]').inner_text()
+    note('Moy. 3 derniers jours' in ms and "moy. 7 j d'avant" in ms, 'bloc Ration : moyenne des 3 derniers jours, comparée aux 7 jours d\'avant')
+    note(page.locator('#v-module .kt[data-kpi="conc_total_100"]').count() == 1 and page.locator('#v-module .kt[data-kpi="reste_conc"]').count() == 0, 'ration : concentré total pour 100 kg de lait ; reste de concentrés seulement si alerte')
+    mam = page.locator('#v-module .kt[data-kpi="mammites_pct"]')
+    note(any(c in mam.get_attribute('class') for c in ('kt-orange', 'kt-rouge')) and 'cas' in mam.inner_text() and 'repère' in mam.inner_text() and '(en cours)' in mam.inner_text(), 'santé du mois : mammites du mois dernier en orange/rouge, cas, mois en cours, repère')
+    sg = page.evaluate("[...document.querySelectorAll('#v-module h4.kpi-sg')].map(h => h.textContent)")
+    note(sg == ['Vaches', 'Veaux et vêlages', 'Traitements'], f'santé du mois rangée : {sg}')
+    racc = page.evaluate("[...document.querySelectorAll('#v-module .kpi-racc-l [data-aller]')].map(b => b.dataset.aller)")
+    note(len(racc) >= 3 and 'sante' in racc, f'Kevin : raccourcis vers les écrans ({racc})')
+    note(page.locator('#v-module .kpi-attente summary').inner_text().startswith('En attente de données (8)'), '8 tuiles en attente (laiterie), rangées à part')
+    note(page.locator('#v-module .kpi-etat').count() == 1 and 'KPI – données' in page.locator('#v-module .kpi-etat').inner_text(), 'Kevin : carte des sources')
+    capture(page, '1_accueil_kevin_tel')
+    avant = page.locator('#v-module .kt').count()
+    page.click('#v-module [data-voirtout]')
+    note(page.locator('#v-module .kt[data-kpi="traites_vache"]').count() == 1 and page.locator('#v-module .kt').count() > avant, '« Voir les indicateurs Horizon normaux » : tout apparaît')
+    page.click('#v-module [data-voirtout]')
 
-    # graphique
-    egout.click()
+    # graphique du jour
+    page.locator('#v-module .kt[data-kpi="egout_l"]').click()
     page.wait_for_selector('#v-module .kpi-graphe svg')
     note(page.locator('#v-module .kg-l').count() >= 1 and page.locator('#v-module .kg-m7').count() >= 1, 'graphique : courbe du KPI + moyenne 7 jours')
     note(page.locator('#v-module .kg-est').count() >= 1 and 'Estimé' in page.locator('#v-module .kg-leg').inner_text(), '30 jours : partie estimée en gris pointillé, légende « Estimé »')
@@ -85,25 +98,43 @@ with sync_playwright() as p:
     page.wait_for_timeout(100)
     info = page.locator('#v-module .kg-info')
     note(info.is_visible() and 'moy. 7 j' in info.inner_text(), 'bulle au survol : jour, valeur, moyenne 7 jours')
-    capture(page, '3_graphique_tout')
     page.click('#v-module .kg-table summary')
     note(page.locator('#v-module .kg-table tbody tr').count() == 31, 'tableau des valeurs (31 derniers jours)')
     page.click('#v-module [data-retour]')
     page.wait_for_selector('#v-module .kpi-grille')
 
-    # paramètres
+    # graphique du mois (barres)
+    page.locator('#v-module .kt[data-kpi="mammites_pct"]').click()
+    page.wait_for_selector('#v-module .kpi-graphe-mois svg')
+    note(page.locator('#v-module .kg-bar').count() == 13 and page.locator('#v-module .kg-bar-cours').count() == 1, 'santé du mois : 12 mois + le mois en cours (plus clair)')
+    note(page.locator('#v-module .kg-rep').count() == 1 and 'Repère' in page.locator('#v-module .kg-leg').inner_text(), 'repère tireté, dans la légende')
+    page.evaluate("document.querySelector('#v-module .kg-boite').scrollIntoView({block: 'center'})")
+    box = page.locator('#v-module .kg-zone').bounding_box()
+    page.mouse.move(box['x'] + box['width'] * 0.9, box['y'] + box['height'] / 2)
+    page.wait_for_timeout(100)
+    note('cas' in page.locator('#v-module .kg-info').inner_text(), 'bulle du mois : valeur et nombre de cas')
+    capture(page, '3_graphique_mois')
+    page.click('#v-module [data-periode="tout"]')
+    note(page.locator('#v-module .kg-bar').count() >= 24 and 'janv. 24' in page.locator('#v-module svg').inner_html(), 'santé du mois depuis 2024')
+    page.click('#v-module [data-retour]')
+    page.wait_for_selector('#v-module .kpi-grille')
+
+    # paramètres : seuils + ce que voient les salariés aux vaches / à la mélangeuse
     page.click('#v-module .kpi-etat [data-regler]')
     page.wait_for_selector('#v-module .kr-l')
     note(page.locator('#v-module h2').first.inner_text() == 'Paramètres des tuiles', 'Kevin : « Paramètres des tuiles »')
+    note(page.locator('#v-module input[data-pv]').count() == 61 and page.locator('#v-module input[data-pm]').count() == 61, 'une case « Vaches » et une case « Mélangeuse » par KPI (61)')
+    note(page.locator('#v-module input[data-s="mammites_pct"][data-k="orange"]').get_attribute('placeholder') == '2', 'seuil du mois réglable (mammites : 2 % par défaut)')
     capture(page, '4_parametres')
     page.fill('#v-module input[data-s="egout_l"][data-k="orange"]', '200')
     page.fill('#v-module input[data-s="egout_l"][data-k="rouge"]', '300')
-    page.uncheck('#v-module input[data-sal="refus_vache"]')
-    page.check('#v-module input[data-sal="conc_100"]')
+    page.uncheck('#v-module input[data-pv="egout_lv"]')
+    page.check('#v-module input[data-pm="conc_100"]')
     page.click('#v-module [data-enregistrer]')
     page.wait_for_selector('#v-module .kpi-grille')
-    note('kt-vert' in page.locator('#v-module .kt[data-kpi="egout_l"]').get_attribute('class'), 'seuils de Kevin (orange 200 %, rouge 300 %) : égout vert')
-    # seuil incohérent refusé
+    note(page.locator('#v-module .kt[data-kpi="egout_l"]').count() == 0, 'seuils de Kevin (orange 200 %, rouge 300 %) : égout normal, plus en haut')
+    pr = page.evaluate("ARVORIK.modules.kpi.demo.tuiles({}, {aujourdhui: (d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))(new Date()), utilisateur: {role: 'kevin'}}).reglages.profils")
+    note('egout_lv' not in pr['vaches'] and 'conc_100' in pr['melangeuse'], 'profils enregistrés (vaches sans égout/vache, mélangeuse avec concentré/100 kg)')
     page.click('#v-module .kpi-etat [data-regler]')
     page.fill('#v-module input[data-s="lait_l"][data-k="orange"]', '30')
     page.fill('#v-module input[data-s="lait_l"][data-k="rouge"]', '10')
@@ -120,26 +151,47 @@ with sync_playwright() as p:
     # --- Kevin, ordinateur : plus de colonnes
     page = ouvrir('Kevin', 1280, 900, 'm/kpi')
     page.wait_for_selector('#v-module .kt')
-    cols = page.evaluate("getComputedStyle(document.querySelector('#v-module .kpi-grille')).gridTemplateColumns.split(' ').length")
+    page.wait_for_selector('#v-module .kpi-racc-l .tuile')
+    cols = page.evaluate("getComputedStyle(document.querySelectorAll('#v-module .kpi-grille')[1]).gridTemplateColumns.split(' ').length")
     note(cols >= 4, f'ordinateur : {cols} colonnes de tuiles')
-    capture(page, '5_tuiles_pc')
-    page.locator('#v-module .kt[data-kpi="lait_l"]').click()
+    capture(page, '5_accueil_pc')
+    page.locator('#v-module .kt[data-kpi="vaches"]').click()
     page.wait_for_selector('#v-module .kpi-graphe svg')
     capture(page, '6_graphique_pc')
     page.context.close()
 
-    # --- Xavier (salarié) : sa liste seulement
-    page = ouvrir('Xavier', hash='accueil')
-    note(page.locator('#tuilesAccueil').count() == 1, 'Xavier garde son accueil en grosses tuiles')
-    page.click('#bMarque')
+    # --- Xavier (responsable) : voit tout, sans réglages
+    page = ouvrir('Xavier', hash='')
     page.wait_for_selector('#v-module .kt')
-    ids = page.evaluate("[...document.querySelectorAll('#v-module .kt')].map(b => b.dataset.kpi)")
-    note(len(ids) == 10 and 'conc_100' not in ids and 'alertes_oranges' not in ids, f'Xavier : 10 KPI choisis par Kevin ({",".join(ids)})')
+    note(page.evaluate('location.hash') == '#m/kpi', "Xavier : arrive aussi sur l'Accueil Arvorik")
+    note(page.locator('#v-module .kt[data-kpi="ms_vache"]').count() == 1 and page.locator('#v-module .kt[data-kpi="mammites_pct"]').count() == 1, 'Xavier : complet (ration et santé du mois)')
     note(page.locator('#v-module .kpi-etat').count() == 0 and page.locator('#v-module [data-regler]').count() == 0, 'Xavier : ni sources ni paramètres')
-    capture(page, '7_tuiles_xavier')
-    page.locator('#v-module .kt[data-kpi="lait_l"]').click()
+    page.click('#barre [data-v="accueil"]')
+    page.wait_for_timeout(300)
+    note(page.locator('#tuilesAccueil').is_visible(), '« Ma journée » reste à un toucher')
+    page.context.close()
+
+    # --- Alexis (aux vaches) : santé, égout, veaux, santé du mois
+    page = ouvrir('Alexis', hash='')
+    page.wait_for_selector('#v-module .kt')
+    note(page.evaluate('location.hash') == '#m/kpi', "Alexis : arrive sur l'Accueil Arvorik")
+    page.click('#v-module [data-voirtout]') if page.locator('#v-module [data-voirtout]').count() else None
+    ids = page.evaluate("[...document.querySelectorAll('#v-module .kt')].map(b => b.dataset.kpi)")
+    note('egout_pct' in ids and 'veaux_lv' in ids and 'mammites_pct' in ids and 'ms_vache' not in ids and 'conc_100' not in ids, f'Alexis : profil « vaches » ({len(ids)} KPI)')
+    note(page.locator('#v-module .kpi-etat').count() == 0 and page.locator('#v-module [data-regler]').count() == 0, 'Alexis : ni sources ni paramètres')
+    capture(page, '7_accueil_vaches')
+    page.locator('#v-module .kt[data-kpi="veaux_lv"]').click()
     page.wait_for_selector('#v-module .kpi-graphe svg')
-    note(page.locator('#v-module [data-regler]').count() == 0, 'Xavier : graphique sans bouton « Régler »')
+    note(page.locator('#v-module [data-regler]').count() == 0, 'Alexis : graphique sans bouton « Régler »')
+    page.context.close()
+
+    # --- Matteo (mélangeuse) : ration, refus, chargements, stocks
+    page = ouvrir('Matteo', hash='')
+    page.wait_for_selector('#v-module .kt')
+    page.click('#v-module [data-voirtout]') if page.locator('#v-module [data-voirtout]').count() else None
+    ids = page.evaluate("[...document.querySelectorAll('#v-module .kt')].map(b => b.dataset.kpi)")
+    note('ms_vache' in ids and 'refus_vl' in ids and 'mammites_pct' not in ids and 'egout_pct' not in ids, f'Matteo : profil « mélangeuse » ({",".join(ids)})')
+    capture(page, '8_accueil_melangeuse')
     page.context.close()
 
 nav_err = [e for e in erreurs if 'favicon' not in e]

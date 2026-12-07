@@ -1,7 +1,7 @@
 /* v0.5.4 – Test Node du calcul des tuiles de l'« Accueil Arvorik » (modules/kpi.js, fonctions pures) :
    « Hier » + moyenne des 7 jours d'avant ; « Aujourd'hui » + 24 h + moyenne 7 jours ; flèche ; couleurs vert / orange / rouge
    selon le sens (hausse mauvaise, baisse mauvaise, les deux) et le type de seuil (écart en %, valeur) ; donnée trop vieille ;
-   estimé ; moyenne glissante 7 jours des graphiques. Usage : node tests/kpi_calc_test.js */
+   estimé ; moyenne glissante 7 jours des graphiques ; v0.5.5 : ration sur 3 jours, santé du mois, démo = serveur. Usage : node tests/kpi_calc_test.js */
 'use strict';
 global.window = {};
 require('../modules/kpi.js');
@@ -75,6 +75,44 @@ const m = C.moyenne7(pts);
 ok(m[0][1] === null && m[2][1] === null && m[3][1] === 11.5, 'moyenne 7 j : au moins 4 valeurs (4e jour = moyenne de 10..13)');
 const i = pts.findIndex(p => p[0] === J(-5));
 ok(Math.abs(m[i][1] - (25 + 24 + 23 + 22 + 21 + 19) / 6) < 1e-9, 'moyenne 7 j : un jour manquant est sauté (6 valeurs)');
+
+/* v0.5.5 : ration = moyenne des 3 derniers jours, comparée aux 7 jours d'avant */
+const defT = (o = {}) => ({id: 'x', titre: 'MS', groupe: 'Alimentation', unite: 'kg MS/j', dec: 1, sens: 'deux', mode: 'trois', seuil: {type: 'pct', orange: 5, rouge: 10}, source: 'ration', ...o});
+D = {aujourdhui: AUJ, jours: jours(k => (k >= -3 && k <= -1 ? 22 + (k + 3) : k < -3 ? 24 : null))};
+t = C.calcTuile(defT(), D);
+ok(Math.abs(t.valeur - 23) < 1e-9 && /3 derniers jours/.test(t.l1) && t.moy7 === 24, 'ration : moyenne des 3 derniers jours (22, 23, 24 → 23), moyenne des 7 jours d\'avant = 24');
+ok(t.niveau === 'vert' && Math.abs(t.ecart - (-100 / 24)) < 1e-9, 'ration : −4,2 % (seuil 5 %) : vert');
+D = {aujourdhui: AUJ, jours: jours(k => (k <= -6 ? 24 : null))};
+t = C.calcTuile(defT(), D);
+ok(t.vieux && t.niveau === 'neutre' && /dernières données du/.test(t.note), 'ration : dernières données il y a 6 jours (ancienne mélangeuse) : grise, « dernières données du … »');
+
+/* v0.5.5 : santé du mois (dernier mois complet, mois en cours, même mois l'an dernier, repère) */
+const defM = (o = {}) => ({id: 'mammites_pct', titre: 'Mammites', groupe: 'Vaches', unite: '% des vaches', dec: 1, sens: 'haut', mode: 'mois', seuil: {type: 'abs', orange: 2, rouge: 3}, nb: 'mammites', nbTitre: 'cas', ...o});
+const mois = {};
+for (let k = 1; k <= 14; k++) mois[C.moisDec('2026-12', -k)] = {mammites_pct: 1.5, mammites: 3};
+mois['2026-11'] = {mammites_pct: 2.4, mammites: 5}; mois['2026-12'] = {mammites_pct: 0.5, mammites: 1}; mois['2025-11'] = {mammites_pct: 1.0, mammites: 2};
+t = C.calcTuile(defM(), {aujourdhui: AUJ, jours: {}, mois});
+ok(t.mois && t.valeur === 2.4 && t.l1 === 'novembre' && t.nb === 5, 'santé du mois : dernier mois complet = novembre (2,4 %, 5 cas)');
+ok(t.v2 === 0.5 && /décembre \(en cours\)/.test(t.l2) && t.nb2 === 1 && t.n1 === 1.0, 'santé du mois : décembre en cours (0,5 %, 1 cas), novembre 2025 = 1,0 %');
+ok(t.niveau === 'orange', 'santé du mois : 2,4 % ≥ repère 2 % : orange (seuil en valeur du mois)');
+mois['2026-11'] = {mammites_pct: 3.2, mammites: 7};
+ok(C.calcTuile(defM(), {aujourdhui: AUJ, jours: {}, mois}).niveau === 'rouge', 'santé du mois : 3,2 % ≥ 3 % : rouge');
+delete mois['2026-11'];
+t = C.calcTuile(defM(), {aujourdhui: AUJ, jours: {}, mois});
+ok(t.valeur === null && t.niveau === 'vide', 'santé du mois : pas de donnée pour le mois dernier : tuile vide');
+ok(C.moisDec('2026-01', -1) === '2025-12' && C.moisDec('2025-12', 1) === '2026-01', 'mois : passage d\'année');
+
+/* la démo suit le serveur (mêmes KPI, mêmes blocs, mêmes profils par défaut) */
+{
+  const fs = require('fs'), src = fs.readFileSync(__dirname + '/../apps-script/Kpi.gs', 'utf8');
+  const a = src.indexOf('var KPI_DEFS'), b = src.indexOf('var KPI_SALARIES_DEFAUT'), m = {exports: {}};
+  new Function('module', src.slice(a, b) + ';module.exports={KPI_DEFS,KPI_MOIS_DEFS,KPI_PROFILS_DEFAUT};')(m);
+  const S = m.exports, Dm = window.ARVORIK.modules.kpi._demo;
+  const cle = d => [d.id, d.bloc || 'sante', d.titre, d.groupe, d.unite, d.dec, d.sens, d.seuil.type, d.seuil.orange, d.seuil.rouge].join('|');
+  const serv = S.KPI_DEFS.map(cle).concat(S.KPI_MOIS_DEFS.map(cle)), demo = Dm.DEMO_DEFS.map(cle);
+  ok(JSON.stringify(serv) === JSON.stringify(demo), 'démo = serveur : mêmes ' + serv.length + ' KPI (blocs, titres, seuils)');
+  ok(JSON.stringify(S.KPI_PROFILS_DEFAUT) === JSON.stringify(Dm.DEMO_PROFILS), 'démo = serveur : mêmes profils par défaut (vaches, mélangeuse)');
+}
 
 console.log(`\n${nOk} OK, ${nKo} échec(s)`);
 process.exit(nKo ? 1 : 0);

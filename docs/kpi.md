@@ -1,7 +1,25 @@
-# Accueil Arvorik – les KPI de la ferme (v0.5.4)
+# Accueil Arvorik – les KPI de la ferme (v0.5.5)
 
-On y arrive en touchant **« Arvorik »** en haut à gauche, sur tous les écrans. L'accueil des salariés (« Ma journée » et ses
-grosses tuiles) ne change pas.
+**Tout le monde arrive ici en ouvrant l'appli** (et en touchant « Arvorik » en haut à gauche). « Ma journée » reste à un
+toucher dans la barre du bas. Des chiffres qu'Horizon ne montre pas, présentés autrement, dans cet ordre (demande de Kevin du 07/12) :
+
+| Bloc | Ce qu'il montre |
+|---|---|
+| **À surveiller** | indicateurs d'Horizon et alertes **seulement s'ils sont orange ou rouges** ; rien si tout est normal (« Voir les indicateurs Horizon normaux » en bas de page) |
+| **Écrans** | raccourcis selon le métier, avec leur état (direction : santé, mélangeuse, refus, veaux, stocks ; vaches : santé, veaux ; mélangeuse : mélangeuse, refus, stocks) |
+| **Lait** | hier + moyenne 7 jours : vaches traites, lait 7 % produit, lait 7 % livré, égout par vache et en % du lait, lait aux veaux (L, par vache, %) |
+| **Ration** | **moyenne des 3 derniers jours** (comparée aux 7 jours d'avant) : MS ingérée par vache (mélange − refus + concentré du robot), efficacité alimentaire, concentré total par vache et pour 100 kg de lait (mélange + robot), rumination, ingestion, refus du matin, ration validée avant 8 h. Le concentré du robot seul et le reste de concentrés ne sont montrés qu'en alerte |
+| **Santé du mois** | dernier mois complet + mois en cours + même mois l'an dernier + repère, rangée en Vaches / Veaux et vêlages / Traitements (mammites cliniques, métrites, non-délivrances, fièvres de lait, cétoses, caillettes, vaches > 300 000, nouvelles infections, boiteries, mortes, réformes avant 60 j, avortements, veaux morts à la naissance, mortalité des veaux nés vivants < 5 %, diarrhées et maladies respiratoires des veaux, vaches traitées aux antibiotiques, lait jeté) |
+
+**Qui voit quoi** : Kevin et Xavier (responsable) voient tout ; les salariés **aux vaches** et **à la mélangeuse** voient ce
+que Kevin coche dans « Paramètres des tuiles » (réglages `kpi.profil_vaches`, `kpi.profil_melangeuse` ; par défaut
+`KPI_PROFILS_DEFAUT` dans `apps-script/Kpi.gs`). Chauffeur = mélangeuse, autres salariés = vaches.
+
+Santé du mois : calculée sur le PC des robots par `outils/kpi_donnees.py` à partir des exports Horizon (évènements, repro et
+sorties, traitements, cellules par vache) et déposée dans « KPI – données » (`"mois": [{"mois": "2026-11", ...}]`), sauf le
+lait jeté (égout du mois, calculé par la base). Toucher une tuile du mois : barres par mois (12 mois ou depuis 2024), mois en
+cours plus clair, repère en trait tireté, nombre de cas dans la bulle et le tableau. Les veaux mâles qui ne sont pas dans
+Horizon ne sont pas comptés : à compléter avec l'EDE.
 
 ## Les tuiles
 
@@ -19,8 +37,9 @@ Téléphone : 2 colonnes ; ordinateur : autant que la largeur permet. Les KPI sa
 Toucher une tuile : le graphique (7 j, 30 j, 12 mois, depuis le 01/01/2024), courbe du KPI + moyenne 7 jours (au moins
 4 valeurs sur les 7 jours), jours « estimés » en gris pointillé, bulle au survol / au doigt, tableau des valeurs.
 
-**Kevin** : « Paramètres des tuiles » (seuils orange et rouge de chaque KPI, cases « Salariés » = KPI que voient les salariés),
-« Relire maintenant », carte « Sources des tuiles ». Réglages enregistrés : `kpi.seuils` (JSON), `kpi.salaries`, `kpi.densite` (1,03).
+**Kevin** : « Paramètres des tuiles » (seuils orange et rouge de chaque KPI, y compris ceux du mois ; cases « Vaches » et
+« Mélangeuse »), « Relire maintenant », carte « Sources des tuiles ». Réglages : `kpi.seuils` (JSON), `kpi.profil_vaches`,
+`kpi.profil_melangeuse` (`kpi.salaries` de la v0.5.4 sert encore de liste « vaches » tant que Kevin n'a rien coché), `kpi.densite` (1,03).
 
 ## Seuils
 
@@ -86,7 +105,11 @@ Un fichier par envoi (nom libre, `.json`), jamais modifié ensuite : un nouveau 
 | `libre_pct` | temps libre des robots (%) | Horizon, à créer |
 | `separees` | vaches séparées | Horizon, à créer |
 | `reste_conc` | reste de concentrés (%) | Horizon, à créer |
-| `ingestion`, `rumination` | minutes par vache et par jour | Horizon, à créer |
+| `ingestion`, `rumination` | minutes par vache et par jour | Horizon (`outils/kpi_donnees.py`, export « Activité ») |
+| `cellules_robot` | cellules moyennes du troupeau données par les robots | Horizon (aperçu troupeau) |
+
+Le fichier du PC (`"source": "horizon-pc"`, fait par `outils/kpi_donnees.py`) porte aussi `"mois": [...]` (santé du mois :
+cas, vêlages, vaches, % déjà calculés). Le script refuse d'écrire s'il voit un prix (« € »).
 
 Calculés par la base (jamais à fournir) :
 - **Lait 7 % produit** = lait des robots (L) × (MG % + MP %) ÷ 7 ;
@@ -99,9 +122,9 @@ Calculés par la base (jamais à fournir) :
 
 | Action | Qui | Rôle |
 |---|---|---|
-| `kpi.tuiles` | tous (salariés : leur liste) | définitions + seuils, 16 derniers jours, relevé d'il y a 24 h ; Kevin : réglages et état des sources |
-| `kpi.serie` `{id}` | idem | un KPI depuis le 01/01/2024 : `[[date, valeur, estimé 0/1]…]` |
-| `kpi.regler` `{seuils, salaries}` | Kevin | seuils et KPI des salariés |
+| `kpi.tuiles` | tous (salariés : leur profil) | définitions (avec `bloc`) + seuils, 16 derniers jours, mois depuis 2 ans, relevé d'il y a 24 h, `profil` ; Kevin : réglages et état des sources |
+| `kpi.serie` `{id}` | idem | un KPI depuis le 01/01/2024 : `[[date, valeur, estimé 0/1]…]` ; santé du mois : `{mois: true, points: [[aaaa-mm, valeur, 0, cas]…]}` |
+| `kpi.regler` `{seuils, profils: {vaches, melangeuse}}` | Kevin | seuils et KPI des salariés aux vaches / à la mélangeuse |
 | `kpi.actualiser` | Kevin | relire tout de suite |
 
 Pas de prix ici : la MCA et les coûts restent dans la Partie Kevin.

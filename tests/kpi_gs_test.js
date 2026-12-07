@@ -22,10 +22,13 @@ g.charger(['apps-script/Api.gs', 'apps-script/Journee.gs', 'apps-script/Veaux.gs
 const G = g.G;
 g.executer('function mel_planningRoles_(iso) { return { roles: {}, source: "planning (test)" }; }');
 g.props.API_CLES = JSON.stringify({
-  KEVINCLETEST000001: {prenom: 'Kevin', role: 'kevin', actif: true}, XAVIERCLETEST00001: {prenom: 'Xavier', role: 'salarie', actif: true}
+  KEVINCLETEST000001: {prenom: 'Kevin', role: 'kevin', actif: true}, XAVIERCLETEST00001: {prenom: 'Xavier', role: 'salarie', actif: true},
+  ALEXISCLETEST00001: {prenom: 'Alexis', role: 'salarie', actif: true}, MATTEOCLETEST00001: {prenom: 'Matteo', role: 'chauffeur', actif: true}
 });
-g.personnes([{prenom: 'Kevin', role: 'kevin', mail: 'kevin@ferme-test.invalid'}, {prenom: 'Xavier', role: 'salarie', mail: 'xavier@ferme-test.invalid'}]);
-const K = 'KEVINCLETEST000001', X = 'XAVIERCLETEST00001';
+g.personnes([{prenom: 'Kevin', role: 'kevin', mail: 'kevin@ferme-test.invalid'}, {prenom: 'Xavier', role: 'salarie', mail: 'xavier@ferme-test.invalid'},
+  {prenom: 'Alexis', role: 'salarie', mail: 'alexis@ferme-test.invalid'}, {prenom: 'Matteo', role: 'chauffeur', mail: 'matteo@ferme-test.invalid'}]);
+g.executer('function accesSemaineTestApi_() { return true; }');
+const K = 'KEVINCLETEST000001', XR = 'XAVIERCLETEST00001', X = 'ALEXISCLETEST00001', MA = 'MATTEOCLETEST00001';
 const p2 = n => String(n).padStart(2, '0');
 const iso = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
 const J = k => iso(new Date(Date.now() + k * 864e5));
@@ -147,15 +150,19 @@ ok(r.points.every(p => p[2] === 0), 'série lait : jamais « estimé » (le lait
 r = g.appel(K, 'kpi.serie', {id: 'nimporte'});
 ok(!r.ok && /inconnu/.test(r.erreur), 'série : KPI inconnu refusé');
 
-/* ---------- Xavier (salarié) ---------- */
+/* ---------- profils : Xavier (responsable) voit tout ; Alexis (salarié aux vaches) et Matteo (mélangeuse) leur liste ---------- */
+r = g.appel(XR, 'kpi.tuiles', {});
+ok(r.ok && r.profil === 'direction' && r.defs.length > 50 && !r.etat && !r.reglages, 'Xavier (responsable) : tout, sans état ni réglages (' + r.defs.length + ' KPI)');
 r = g.appel(X, 'kpi.tuiles', {});
 const ids = r.defs.map(d => d.id);
-ok(r.ok && !r.kevin && !r.etat && !r.reglages && ids.includes('egout_l') && !ids.includes('conc_100') && !ids.includes('alertes_oranges'), 'Xavier : liste par défaut, sans état ni réglages (' + ids.length + ' KPI)');
-ok(!Object.keys(r.jours[J(-2)].v).includes('conc_100'), 'Xavier : les valeurs des KPI cachés ne partent pas');
+ok(r.ok && r.profil === 'vaches' && !r.kevin && !r.etat && ids.includes('egout_pct') && ids.includes('mammites_pct') && !ids.includes('conc_100') && !ids.includes('ms_vache'), 'Alexis (vaches) : liste par défaut (' + ids.length + ' KPI)');
+ok(!Object.keys(r.jours[J(-2)].v).includes('conc_100'), 'Alexis : les valeurs des KPI cachés ne partent pas');
+r = g.appel(MA, 'kpi.tuiles', {});
+ok(r.ok && r.profil === 'melangeuse' && r.defs.some(d => d.id === 'ms_vache') && !r.defs.some(d => d.id === 'mammites_pct'), 'Matteo (mélangeuse) : ration, pas la santé');
 r = g.appel(X, 'kpi.serie', {id: 'conc_100'});
-ok(!r.ok && /Kevin/.test(r.erreur), 'Xavier : série d\'un KPI pas coché refusée');
+ok(!r.ok && /Kevin/.test(r.erreur), 'Alexis : série d\'un KPI pas coché refusée');
 r = g.appel(X, 'kpi.regler', {seuils: {}});
-ok(!r.ok && /Kevin/.test(r.erreur), 'Xavier ne peut pas régler');
+ok(!r.ok && /Kevin/.test(r.erreur), 'Alexis ne peut pas régler');
 
 /* ---------- réglages (Kevin) ---------- */
 r = g.appel(K, 'kpi.regler', {seuils: {egout_l: {orange: 30, rouge: 20}}});
@@ -163,10 +170,13 @@ ok(!r.ok && /orange/.test(r.erreur), 'seuil orange > rouge refusé');
 r = g.appel(K, 'kpi.regler', {seuils: {egout_l: {orange: 15, rouge: 35}, inconnu: {orange: 1}}, salaries: ['egout_l', 'conc_100', 'pasla']});
 ok(r.ok && r.defs.find(d => d.id === 'egout_l').seuil.orange === 15 && r.reglages.salaries.join(',') === 'egout_l,conc_100', 'Kevin règle les seuils et la liste des salariés');
 r = g.appel(X, 'kpi.tuiles', {});
-ok(r.defs.map(d => d.id).join(',') === 'egout_l,conc_100' && r.defs[0].seuil.orange === 15, 'Xavier voit la nouvelle liste et les seuils de Kevin');
-r = g.appel(K, 'kpi.regler', {salaries: []});
+ok(r.defs.map(d => d.id).join(',') === 'egout_l,conc_100' && r.defs[0].seuil.orange === 15, 'Alexis voit la nouvelle liste et les seuils de Kevin');
+r = g.appel(K, 'kpi.regler', {profils: {vaches: [], melangeuse: ['ms_vache', 'mammites_pct']}, seuils: {mammites_pct: {orange: 3, rouge: 5}}});
+ok(r.ok && r.reglages.profils.melangeuse.join(',') === 'ms_vache,mammites_pct', 'Kevin coche les KPI de chaque profil (santé du mois comprise)');
 r = g.appel(X, 'kpi.tuiles', {});
-ok(r.ok && r.defs.length === 0, 'liste vide = aucun KPI pour les salariés');
+ok(r.ok && r.defs.length === 0, 'liste vide = aucun KPI pour les salariés aux vaches');
+r = g.appel(MA, 'kpi.tuiles', {});
+ok(r.defs.map(d => d.id).join(',') === 'ms_vache,mammites_pct' && r.defs[1].seuil.orange === 3 && r.defs[1].mode === 'mois', 'Matteo : sa liste, seuil mensuel réglé par Kevin');
 
 /* ---------- 4. KPI – données (Infolabo + MG/MP) puis relevé automatique ---------- */
 donneesExiste = true;
@@ -235,6 +245,43 @@ fU.texte += J(-18) + ',' + J(-16) + ',15100,42.23,35.02,215\n'; fU.maj = new Dat
 e = G.kpiVeille_(false);
 r = g.appel(K, 'kpi.serie', {id: 'livre_l'});
 ok(r.points.some(p => p[0] === J(-18) && p[1] === 15100) && r.points.some(p => p[0] === J(-20)), 'tableur complété le lendemain : relu, nouvelle collecte ajoutée, anciennes gardées');
+
+/* ---------- ration (ancienne mélangeuse) : MS ingérée, concentré total, efficacité ---------- */
+const sR = G.SpreadsheetApp.getActive().insertSheet('Ration_100');
+for (let i = 0; i < 4; i++) sR.appendRow(['titre']);
+sR.appendRow(['Maïs silo 4', 0.40, 0, 0, 0, 0, 0, 15]); sR.appendRow(['Tourteau de soja 48', 0.88, 0, 0, 0, 0, 0, 3.6]); sR.appendRow(['Concentré robot', 0.88, 0, 0, 0, 0, 0, 5.2]);
+const sH = G.SpreadsheetApp.getActive().insertSheet('Historique rations');
+sH.appendRow(['Date', 'Heure distribution', 'Lot', 'Melangeuse', 'Ligne', 'Aliment ou etape', 'Prevu (kg)', 'Charge ou sorti (kg)', 'Ecart', 'Operateur', 'Animaux', 'Jours couverts']);
+const fr = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
+[['Maïs silo 4', '3 000'], ['Tourteau de soja 48', '500'], ['Minéral vache', '100'], ['Eau', '400']].forEach(x => sH.appendRow([fr(J(-2)), '10:00', 'Vaches laitieres', '1', 'Aliment', x[0], '', x[1], '', 'Test', '200', '1']));
+sH.appendRow([fr(J(-2)), '10:00', 'Vaches laitieres', '1', 'TOTAL', 'Total charge', '', '4 000', '', 'Test', '200', '1']);
+sH.appendRow([fr(J(-2)), '10:00', 'Premix genisses et taries', '1', 'Aliment', 'Foin', '', '900', '', 'Test', '100', '1']);
+const RJ = G.kpiRationJours_();
+ok(RJ[J(-2)] && proche(RJ[J(-2)]._mix_ms_vache, 1728 / 200) && proche(RJ[J(-2)]._mix_conc_vache, 3) && proche(RJ[J(-2)]._mix_ms_pct, 48) && RJ[J(-2)]._robot_def === 5.2,
+  'ration : MS du mélange par vache (eau et autres lots ignorés), concentrés + minéraux, % MS du mélange');
+e = G.kpiVeille_(true);
+r = g.appel(K, 'kpi.serie', {id: 'ms_vache'});
+const robot = (7.3 / 67 * 100) / 100 * 67 / 2, msv = 1728 / 200 - 150 * 0.48 / 200 + robot * 0.88;
+ok(r.points.length === 1 && proche(r.points[0][1], msv, 0.01), 'MS ingérée/vache = mélange − refus du lendemain matin + robot × 0,88 (' + (r.points[0] ? r.points[0][1] : '?') + ')');
+r = g.appel(K, 'kpi.serie', {id: 'conc_total_vache'});
+ok(proche(r.points[0][1], 3 + robot, 0.01), 'concentré total/vache = concentrés et minéraux du mélange + robot');
+r = g.appel(K, 'kpi.serie', {id: 'efficacite'});
+ok(proche(r.points[0][1], 8240 / 200 / msv, 0.01), 'efficacité = lait (kg)/vache ÷ MS ingérée');
+
+/* ---------- santé du mois (JSON du PC) et lait jeté ---------- */
+donnees.push(fichier('kpi_pc.json', JSON.stringify({format: 'arvorik-kpi-1', source: 'horizon-pc', jours: [{date: J(-3), rumination: 555, ingestion: 250, cellules_robot: 90}],
+  mois: [{mois: '2025-11', mammites: 3, mammites_pct: 2.1, vaches: 140}, {mois: J(-1).slice(0, 7), mammites: 4, mammites_pct: 2.5, vaches: 160, velages: 20, metrites: 2, metrites_pct: 10, 'mauvais champ!': 1}]})));
+e = G.kpiVeille_(false);
+ok(e.etat.changes.some(c => /santé du mois/.test(c)), 'santé du mois écrite dans « KPI – mois »');
+r = g.appel(K, 'kpi.serie', {id: 'mammites_pct'});
+ok(r.mois && r.points.length === 2 && r.points[1][1] === 2.5 && r.points[1][3] === 4, 'série mensuelle : taux et nombre de cas');
+r = g.appel(K, 'kpi.serie', {id: 'lait_jete_l'});
+ok(r.points.length >= 1 && r.points.every(p => p[1] > 0), 'lait jeté du mois = égout de la synthèse (' + r.points.map(p => p[0] + ':' + p[1]).join(' ') + ')');
+G.kpiViderCache_();
+r = g.appel(K, 'kpi.tuiles', {});
+const dm = r.defs.find(d => d.id === 'mammites_pct');
+ok(dm && dm.mode === 'mois' && dm.bloc === 'sante' && !dm.attente && r.mois[J(-1).slice(0, 7)].mammites === 4, 'tuiles : définitions et valeurs du mois');
+ok(r.defs.find(d => d.id === 'cellules_robot') && r.jours[J(-3)].v.rumination === 555, 'jour : rumination et cellules des robots (JSON du PC)');
 
 /* tout relire (éditeur) */
 const msg = G.kpiToutRelire();

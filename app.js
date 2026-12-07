@@ -1453,7 +1453,10 @@ async function demarrer() {
   menuOuvrir(false); rendreMenu(); micro();
   $('#sousTitre').textContent = ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role) + ' · v' + (CFG.version || '');
   await majCompteur();
-  afficher(location.hash.slice(1) || 'accueil');
+  /* v0.5.5 : en ouvrant l'appli, tout le monde arrive sur l'Accueil Arvorik (chiffres du jour), s'il le voit */
+  const h0 = location.hash.slice(1) || (MODS.kpi && voit('kpi') ? 'm/kpi' : 'accueil');
+  if (!location.hash.slice(1)) history.replaceState(null, '', '#' + h0);
+  afficher(h0);
   viderFile();
   setInterval(() => { if (!document.hidden && navigator.onLine) chargerMessages(true); }, 60000);
 }

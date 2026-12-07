@@ -35,50 +35,83 @@ var KPI_CACHE = "kpi_tuiles_v1";
    mode : « hier » = donnée qui arrive une fois par jour (exports du matin) ; « jour » = aujourd'hui + 24 h.
    seuil : type « pct » = écart à la moyenne 7 jours en % ; « abs » = la valeur elle-même. */
 var KPI_DEFS = [
-  { id: "lait_l", titre: "Lait produit (robots)", groupe: "Lait", unite: "L/j", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "synthese", aide: "Lait total des robots (Horizon, kg ÷ densité)." },
-  { id: "vaches", titre: "Vaches traites", groupe: "Lait", unite: "vaches", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "synthese", estimable: true, aide: "Vaches avec au moins une traite réussie dans la journée." },
-  { id: "lait_vache", titre: "Lait par vache traite", groupe: "Lait", unite: "L/vache", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "synthese", estimable: true },
-  { id: "egout_l", titre: "Lait à l'égout", groupe: "Lait", unite: "L/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true, aide: "Destination « Égout » des robots." },
-  { id: "egout_lv", titre: "Égout par vache traite", groupe: "Lait", unite: "L/vache", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
-  { id: "egout_pct", titre: "Égout en % du lait produit", groupe: "Lait", unite: "%", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
-  { id: "veaux_l", titre: "Lait aux veaux", groupe: "Lait", unite: "L/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true, aide: "M4Use + tank à lait 2 + canne à lait veau." },
-  { id: "veaux_lv", titre: "Lait aux veaux par vache traite", groupe: "Lait", unite: "L/vache", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
-  { id: "veaux_pct", titre: "Lait aux veaux en % du lait produit", groupe: "Lait", unite: "%", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
-  { id: "l7_prod", titre: "Lait 7 % produit", groupe: "Lait", unite: "L/j", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait des robots × (MG % + MP %) ÷ 7, taux des robots du jour." },
-  { id: "livre_l", titre: "Lait livré (laiterie)", groupe: "Lait", unite: "L", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Par collecte (Infolabo)." },
-  { id: "l7_livre", titre: "Lait 7 % livré", groupe: "Lait", unite: "L", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait livré × (TB + TP en g/kg) ÷ 70, par collecte (Infolabo)." },
-  { id: "ecart_l7", titre: "Écart 7 % produit − livré", groupe: "Lait", unite: "L", dec: 0, sens: "info", mode: "hier", seuil: { type: "abs", orange: null, rouge: null }, source: "donnees", aide: "Par collecte : lait 7 % produit depuis la collecte précédente − lait 7 % livré." },
-  { id: "ecart_pct", titre: "Écart produit − livré", groupe: "Lait", unite: "%", dec: 1, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 2, rouge: 4 }, source: "donnees", aide: "Écart en % du lait 7 % produit." },
-  { id: "tb", titre: "TB (laiterie)", groupe: "Lait", unite: "g/kg", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
-  { id: "tp", titre: "TP (laiterie)", groupe: "Lait", unite: "g/kg", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
-  { id: "cellules", titre: "Cellules (laiterie)", groupe: "Lait", unite: "000/mL", dec: 0, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 250, rouge: 400 }, source: "donnees" },
+  { id: "lait_l", bloc: "alertes", titre: "Lait produit (robots)", groupe: "Lait", unite: "L/j", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "synthese", aide: "Lait total des robots (Horizon, kg ÷ densité)." },
+  { id: "vaches", bloc: "lait", titre: "Vaches traites", groupe: "Lait", unite: "vaches", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "synthese", estimable: true, aide: "Vaches avec au moins une traite réussie dans la journée." },
+  { id: "lait_vache", bloc: "alertes", titre: "Lait par vache traite", groupe: "Lait", unite: "L/vache", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "synthese", estimable: true },
+  { id: "egout_l", bloc: "alertes", titre: "Lait à l'égout", groupe: "Lait", unite: "L/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true, aide: "Destination « Égout » des robots." },
+  { id: "egout_lv", bloc: "lait", titre: "Égout par vache traite", groupe: "Lait", unite: "L/vache", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "egout_pct", bloc: "lait", titre: "Égout en % du lait produit", groupe: "Lait", unite: "%", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "veaux_l", bloc: "lait", titre: "Lait aux veaux", groupe: "Lait", unite: "L/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true, aide: "M4Use + tank à lait 2 + canne à lait veau." },
+  { id: "veaux_lv", bloc: "lait", titre: "Lait aux veaux par vache traite", groupe: "Lait", unite: "L/vache", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "veaux_pct", bloc: "lait", titre: "Lait aux veaux en % du lait produit", groupe: "Lait", unite: "%", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "l7_prod", bloc: "lait", titre: "Lait 7 % produit", groupe: "Lait", unite: "L/j", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait des robots × (MG % + MP %) ÷ 7, taux des robots du jour." },
+  { id: "livre_l", bloc: "alertes", titre: "Lait livré (laiterie)", groupe: "Lait", unite: "L", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Par collecte (Infolabo)." },
+  { id: "l7_livre", bloc: "lait", titre: "Lait 7 % livré", groupe: "Lait", unite: "L", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait livré × (TB + TP en g/kg) ÷ 70, par collecte (Infolabo)." },
+  { id: "ecart_l7", bloc: "alertes", titre: "Écart 7 % produit − livré", groupe: "Lait", unite: "L", dec: 0, sens: "info", mode: "hier", seuil: { type: "abs", orange: null, rouge: null }, source: "donnees", aide: "Par collecte : lait 7 % produit depuis la collecte précédente − lait 7 % livré." },
+  { id: "ecart_pct", bloc: "lait", titre: "Écart produit − livré", groupe: "Lait", unite: "%", dec: 1, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 2, rouge: 4 }, source: "donnees", aide: "Écart en % du lait 7 % produit." },
+  { id: "tb", bloc: "alertes", titre: "TB (laiterie)", groupe: "Lait", unite: "g/kg", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
+  { id: "tp", bloc: "alertes", titre: "TP (laiterie)", groupe: "Lait", unite: "g/kg", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
+  { id: "cellules", bloc: "alertes", titre: "Cellules (laiterie)", groupe: "Lait", unite: "000/mL", dec: 0, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 250, rouge: 400 }, source: "donnees" },
 
-  { id: "traites_vache", titre: "Traites par vache", groupe: "Traite", unite: "/vache/j", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites" },
-  { id: "refus_vache", titre: "Refus par vache", groupe: "Traite", unite: "/vache/j", dec: 2, sens: "deux", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "traites", aide: "Visites « Intervalle traite mini non écoulé »." },
-  { id: "echecs", titre: "Échecs de traite", groupe: "Traite", unite: "/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "traites", aide: "Connexion ratée, temps mort, annulée, arrêt robot, autre." },
-  { id: "vitesse", titre: "Vitesse de traite", groupe: "Traite", unite: "kg/min", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites" },
-  { id: "mg", titre: "MG robots", groupe: "Traite", unite: "%", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
-  { id: "mp", titre: "MP robots", groupe: "Traite", unite: "%", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
-  { id: "ratio_mgmp", titre: "Ratio MG/MP", groupe: "Traite", unite: "", dec: 2, sens: "deux", mode: "hier", seuil: { type: "pct", orange: 4, rouge: 8 }, source: "donnees" },
-  { id: "box_min", titre: "Durée box par visite", groupe: "Traite", unite: "min", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
-  { id: "libre_pct", titre: "Temps libre des robots", groupe: "Traite", unite: "%", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 15, rouge: 30 }, source: "donnees" },
-  { id: "separees", titre: "Vaches séparées", groupe: "Traite", unite: "vaches", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 30, rouge: 60 }, source: "donnees" },
+  { id: "traites_vache", bloc: "alertes", titre: "Traites par vache", groupe: "Traite", unite: "/vache/j", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites" },
+  { id: "refus_vache", bloc: "alertes", titre: "Refus par vache", groupe: "Traite", unite: "/vache/j", dec: 2, sens: "deux", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "traites", aide: "Visites « Intervalle traite mini non écoulé »." },
+  { id: "echecs", bloc: "alertes", titre: "Échecs de traite", groupe: "Traite", unite: "/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "traites", aide: "Connexion ratée, temps mort, annulée, arrêt robot, autre." },
+  { id: "vitesse", bloc: "alertes", titre: "Vitesse de traite", groupe: "Traite", unite: "kg/min", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites" },
+  { id: "mg", bloc: "alertes", titre: "MG robots", groupe: "Traite", unite: "%", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
+  { id: "mp", bloc: "alertes", titre: "MP robots", groupe: "Traite", unite: "%", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
+  { id: "ratio_mgmp", bloc: "alertes", titre: "Ratio MG/MP", groupe: "Traite", unite: "", dec: 2, sens: "deux", mode: "hier", seuil: { type: "pct", orange: 4, rouge: 8 }, source: "donnees" },
+  { id: "box_min", bloc: "alertes", titre: "Durée box par visite", groupe: "Traite", unite: "min", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
+  { id: "libre_pct", bloc: "alertes", titre: "Temps libre des robots", groupe: "Traite", unite: "%", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 15, rouge: 30 }, source: "donnees" },
+  { id: "separees", bloc: "alertes", titre: "Vaches séparées", groupe: "Traite", unite: "vaches", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 30, rouge: 60 }, source: "donnees" },
 
-  { id: "conc_100", titre: "Concentré pour 100 kg de lait", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites", aide: "Concentré mangé au robot ÷ lait trait × 100." },
-  { id: "reste_conc", titre: "Reste de concentrés", groupe: "Alimentation", unite: "%", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "donnees" },
-  { id: "ingestion", titre: "Ingestion", groupe: "Alimentation", unite: "min/vache", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
-  { id: "rumination", titre: "Rumination", groupe: "Alimentation", unite: "min/vache", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
-  { id: "refus_vl", titre: "Refus du matin (vaches laitières)", groupe: "Alimentation", unite: "kg", dec: 0, sens: "deux", mode: "jour", seuil: { type: "pct", orange: 30, rouge: 60 }, source: "appli", aide: "Premier refus du jour saisi dans l'écran Refus." },
-  { id: "ration_8h", titre: "Ration validée avant 8 h", groupe: "Alimentation", unite: "oui/non", dec: 0, sens: "bas", mode: "jour", seuil: { type: "abs", orange: null, rouge: 0 }, source: "appli" },
+  { id: "cellules_robot", bloc: "alertes", titre: "Cellules (robots)", groupe: "Traite", unite: "000/mL", dec: 0, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 200, rouge: 300 }, source: "donnees", aide: "Comptage cellulaire moyen du troupeau donné par les robots (Horizon)." },
 
-  { id: "alertes_rouges", titre: "Alertes rouges", groupe: "Santé et alertes", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve", aide: "Toutes les alertes rouges en cours (« Ma journée » de Kevin)." },
-  { id: "alertes_oranges", titre: "Alertes orange", groupe: "Santé et alertes", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 5, rouge: 10 }, source: "releve" },
-  { id: "sante_revoir", titre: "Vaches à revoir (santé)", groupe: "Santé et alertes", unite: "vaches", dec: 0, sens: "haut", mode: "jour", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "releve", aide: "Contrôles, suivis et traitements à saisir dans Horizon." },
-  { id: "velages_7j", titre: "Vêlages attendus (7 j)", groupe: "Santé et alertes", unite: "", dec: 0, sens: "info", mode: "jour", seuil: { type: "abs", orange: null, rouge: null }, source: "releve" },
-  { id: "stocks_bas", titre: "Alertes de stock", groupe: "Stocks", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve" }
+  { id: "ms_vache", bloc: "ration", titre: "MS ingérée par vache", groupe: "Alimentation", unite: "kg MS/j", dec: 1, sens: "deux", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Mélange distribué (mélangeuse) − refus du matin, + concentré du robot, par vache du lot." },
+  { id: "efficacite", bloc: "ration", titre: "Efficacité alimentaire", groupe: "Alimentation", unite: "kg lait/kg MS", dec: 2, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Lait produit par vache ÷ MS ingérée par vache." },
+  { id: "conc_total_vache", bloc: "ration", titre: "Concentré total par vache", groupe: "Alimentation", unite: "kg/j", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)." },
+  { id: "conc_total_100", bloc: "ration", titre: "Concentré total pour 100 kg de lait", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Concentré total (mélange + robot) ÷ lait produit × 100." },
+  { id: "conc_100", bloc: "alertes", titre: "Concentré pour 100 kg de lait", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites", aide: "Concentré mangé au robot ÷ lait trait × 100." },
+  { id: "reste_conc", bloc: "alertes", titre: "Reste de concentrés", groupe: "Alimentation", unite: "%", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "donnees" },
+  { id: "ingestion", bloc: "ration", titre: "Ingestion (colliers)", groupe: "Alimentation", unite: "min/vache/j", dec: 0, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
+  { id: "rumination", bloc: "ration", titre: "Rumination", groupe: "Alimentation", unite: "min/vache/j", dec: 0, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
+  { id: "refus_vl", bloc: "ration", titre: "Refus du matin (vaches laitières)", groupe: "Alimentation", unite: "kg", dec: 0, sens: "deux", mode: "jour", seuil: { type: "pct", orange: 30, rouge: 60 }, source: "appli", aide: "Premier refus du jour saisi dans l'écran Refus." },
+  { id: "ration_8h", bloc: "ration", titre: "Ration validée avant 8 h", groupe: "Alimentation", unite: "oui/non", dec: 0, sens: "bas", mode: "jour", seuil: { type: "abs", orange: null, rouge: 0 }, source: "appli" },
+
+  { id: "alertes_rouges", bloc: "alertes", titre: "Alertes rouges", groupe: "Santé et alertes", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve", aide: "Toutes les alertes rouges en cours (« Ma journée » de Kevin)." },
+  { id: "alertes_oranges", bloc: "alertes", titre: "Alertes orange", groupe: "Santé et alertes", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 5, rouge: 10 }, source: "releve" },
+  { id: "sante_revoir", bloc: "alertes", titre: "Vaches à revoir (santé)", groupe: "Santé et alertes", unite: "vaches", dec: 0, sens: "haut", mode: "jour", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "releve", aide: "Contrôles, suivis et traitements à saisir dans Horizon." },
+  { id: "velages_7j", bloc: "alertes", titre: "Vêlages attendus (7 j)", groupe: "Santé et alertes", unite: "", dec: 0, sens: "info", mode: "jour", seuil: { type: "abs", orange: null, rouge: null }, source: "releve" },
+  { id: "stocks_bas", bloc: "alertes", titre: "Alertes de stock", groupe: "Stocks", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve" }
 ];
+/* Santé du mois (comme les logiciels de suivi de troupeau) : calculée sur le PC des robots à partir des exports Horizon
+   (outils/kpi_donnees.py), sauf le lait jeté (égout du mois, calculé ici). Repères = seuils par défaut (valeur du mois). */
+var KPI_MOIS_DEFS = [
+  { id: "mammites_pct", titre: "Mammites cliniques", groupe: "Vaches", unite: "% des vaches", dec: 1, sens: "haut", seuil: { type: "abs", orange: 2, rouge: 3 }, nb: "mammites", aide: "Cas du mois (un même épisode compté une fois sur 14 jours) ÷ vaches traites. Repère : moins de 2 % par mois." },
+  { id: "metrites_pct", titre: "Métrites", groupe: "Vaches", unite: "% des vêlages", dec: 1, sens: "haut", seuil: { type: "abs", orange: 10, rouge: 15 }, nb: "metrites", aide: "Métrites et endométrites ÷ vêlages du mois. Repère : moins de 10 %." },
+  { id: "non_delivrances_pct", titre: "Non-délivrances", groupe: "Vaches", unite: "% des vêlages", dec: 1, sens: "haut", seuil: { type: "abs", orange: 8, rouge: 12 }, nb: "non_delivrances", aide: "Repère : moins de 8 % des vêlages." },
+  { id: "fievres_lait_pct", titre: "Fièvres de lait", groupe: "Vaches", unite: "% des vêlages", dec: 1, sens: "haut", seuil: { type: "abs", orange: 3, rouge: 6 }, nb: "fievres_lait", aide: "Hypocalcémies cliniques. Repère : moins de 3 % des vêlages." },
+  { id: "cetoses_pct", titre: "Cétoses", groupe: "Vaches", unite: "% des vêlages", dec: 1, sens: "haut", seuil: { type: "abs", orange: 5, rouge: 10 }, nb: "cetoses", aide: "Cétoses cliniques saisies. Repère : moins de 5 % des vêlages." },
+  { id: "caillettes_pct", titre: "Déplacements de caillette", groupe: "Vaches", unite: "% des vêlages", dec: 1, sens: "haut", seuil: { type: "abs", orange: 2, rouge: 4 }, nb: "caillettes", aide: "Repère : moins de 2 % des vêlages." },
+  { id: "cellules_300_pct", titre: "Vaches à plus de 300 000 cellules", groupe: "Vaches", unite: "% des vaches", dec: 1, sens: "haut", seuil: { type: "abs", orange: 15, rouge: 20 }, aide: "Moyenne du mois de chaque vache (indications des robots)." },
+  { id: "nouvelles_infections_pct", titre: "Nouvelles infections (cellules)", groupe: "Vaches", unite: "% des vaches saines", dec: 1, sens: "haut", seuil: { type: "abs", orange: 5, rouge: 8 }, aide: "Vaches sous 300 000 le mois d'avant qui passent au-dessus de 500 000. Repère : 5 %." },
+  { id: "boiteries_pct", titre: "Boiteries soignées", groupe: "Vaches", unite: "% des vaches", dec: 1, sens: "haut", seuil: { type: "abs", orange: 3, rouge: 5 }, nb: "boiteries", aide: "Boiteries, phlegmons et lésions du pied saisis dans Horizon." },
+  { id: "vaches_mortes", titre: "Vaches mortes", groupe: "Vaches", unite: "vaches", dec: 0, sens: "haut", seuil: { type: "abs", orange: 1, rouge: 2 } },
+  { id: "reformes_precoces", titre: "Réformes avant 60 j de lactation", groupe: "Vaches", unite: "vaches", dec: 0, sens: "haut", seuil: { type: "abs", orange: 2, rouge: 4 }, aide: "Vaches sorties dans les 60 premiers jours de lactation (réformes subies)." },
+  { id: "avortements", titre: "Avortements", groupe: "Veaux et vêlages", unite: "", dec: 0, sens: "haut", seuil: { type: "abs", orange: 1, rouge: 3 } },
+  { id: "mort_nes_pct", titre: "Veaux morts à la naissance", groupe: "Veaux et vêlages", unite: "% des vêlages", dec: 1, sens: "haut", seuil: { type: "abs", orange: 5, rouge: 8 }, nb: "mort_nes", aide: "Nés morts (dont faute d'aide au vêlage). Les avortons sont comptés à part (avortements)." },
+  { id: "veaux_morts_pct", titre: "Mortalité des veaux nés vivants (0-2 mois)", groupe: "Veaux et vêlages", unite: "% des nés vivants", dec: 1, sens: "haut", seuil: { type: "abs", orange: 5, rouge: 8 }, nb: "veaux_morts", aide: "Veaux nés vivants morts avant 2 mois ÷ (vêlages − mort-nés). Repère : moins de 5 %. Horizon ne suit pas toujours les veaux mâles : à compléter avec l'EDE." },
+  { id: "veaux_diarrhees_pct", titre: "Diarrhées des veaux", groupe: "Veaux et vêlages", unite: "% des nés vivants", dec: 1, sens: "haut", seuil: { type: "abs", orange: 10, rouge: 20 }, nb: "veaux_diarrhees", aide: "Diarrhées et coccidioses des veaux de moins de 6 mois." },
+  { id: "veaux_respiratoires_pct", titre: "Maladies respiratoires des veaux", groupe: "Veaux et vêlages", unite: "% des nés vivants", dec: 1, sens: "haut", seuil: { type: "abs", orange: 10, rouge: 20 }, nb: "veaux_respiratoires" },
+  { id: "ab_vaches_pct", titre: "Vaches traitées aux antibiotiques", groupe: "Traitements", unite: "% des vaches", dec: 1, sens: "haut", seuil: { type: "abs", orange: 10, rouge: 15 }, nb: "ab_traitements", nbTitre: "traitements", aide: "Antibiotiques et tubes en lactation (hors tarissement), saisis dans Horizon." },
+  { id: "lait_jete_l", titre: "Lait jeté à l'égout", groupe: "Traitements", unite: "L", dec: 0, sens: "haut", seuil: { type: "pct", orange: 25, rouge: 50 }, aide: "Égout du mois (traitements, colostrum), d'après la synthèse des traites." }
+];
+var KPI_PROFILS_DEFAUT = {
+  vaches: ["vaches", "egout_lv", "egout_pct", "veaux_l", "veaux_lv", "veaux_pct", "alertes_rouges", "sante_revoir", "mammites_pct", "metrites_pct", "non_delivrances_pct",
+    "fievres_lait_pct", "cetoses_pct", "cellules_300_pct", "boiteries_pct", "mort_nes_pct", "veaux_morts_pct", "veaux_diarrhees_pct", "veaux_respiratoires_pct", "ab_vaches_pct", "lait_jete_l"],
+  melangeuse: ["ms_vache", "conc_total_vache", "rumination", "ingestion", "refus_vl", "ration_8h", "stocks_bas"]
+};
 var KPI_SALARIES_DEFAUT = ["lait_l", "vaches", "lait_vache", "egout_l", "veaux_l", "traites_vache", "refus_vache", "refus_vl", "ration_8h", "alertes_rouges"];
-var KPI_CACHES = ["_csv_lait_kg", "_csv_vaches"];   // colonnes de travail (secours si la synthèse manque un jour)
+var KPI_CACHES = ["_csv_lait_kg", "_csv_vaches", "_mix_ms_vache", "_mix_conc_vache", "_mix_ms_pct", "_mix_animaux", "_robot_def"];   // colonnes de travail
 var KPI_BRUTS = ["livre_kg"];                         // champs acceptés dans « KPI – données » mais pas montrés
 
 function mod_kpi_roles_() { return ["salarie", "chauffeur", "kevin"]; }
@@ -147,6 +180,36 @@ function kpiEcrireTable_(lu, jours) {
     changes.forEach(function (d) { sh.getRange(lu.rang[d], 1, 1, ent.length).setValues([kpiLigne_(d, jours[d], maj)]); });
   }
   return changes.length;
+}
+
+/* ---------- onglet « KPI – mois » (santé du mois) : une ligne par mois, colonnes libres (taux et nombres de cas) ---------- */
+var KPI_ONGLET_MOIS = "KPI – mois";
+function kpiLireMois_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(KPI_ONGLET_MOIS), out = {};
+  if (!sh || sh.getLastRow() < 2) return out;
+  var t = sh.getDataRange().getValues(), ent = t[0].map(function (x) { return String(x).trim(); });
+  for (var i = 1; i < t.length; i++) {
+    var mo = String(t[i][0] || "").replace(/^'/, "").trim();
+    if (t[i][0] instanceof Date) mo = Utilities.formatDate(t[i][0], tzApi_(), "yyyy-MM");
+    if (!/^\d{4}-\d{2}$/.test(mo)) continue;
+    var m = out[mo] = {};
+    ent.forEach(function (e, k) { if (k > 0 && e !== "Mis à jour") { var n = kpiNombre_(t[i][k]); if (n !== null) m[e] = n; } });
+  }
+  return out;
+}
+function kpiEcrireMois_(M) {
+  var cles = {}, mois = Object.keys(M).filter(function (x) { return x >= KPI_DEBUT.slice(0, 7); }).sort();
+  mois.forEach(function (mo) { Object.keys(M[mo]).forEach(function (k) { cles[k] = true; }); });
+  var cols = Object.keys(cles).sort(), ent = ["Mois"].concat(cols, ["Mis à jour"]), maj = quandApi_(new Date());
+  var lignes = [ent].concat(mois.map(function (mo) {
+    return ["'" + mo].concat(cols.map(function (c) { var v = M[mo][c]; return v === undefined || v === null ? "" : kpiArrondi_(v, 3); }), [maj]);
+  }));
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(KPI_ONGLET_MOIS);
+  if (!sh) { sh = ss.insertSheet(KPI_ONGLET_MOIS); sh.setFrozenRows(1); }
+  if (sh.getLastRow() > 0) sh.getRange(1, 1, sh.getLastRow(), Math.max(sh.getLastColumn(), ent.length)).clearContent();
+  sh.getRange(1, 1, lignes.length, ent.length).setValues(lignes);
+  sh.getRange(1, 1, 1, ent.length).setFontWeight("bold");
+  return mois.length;
 }
 
 /* ---------- 1. synthèse des traites (traites_brehand.json) ---------- */
@@ -263,6 +326,19 @@ function kpiDonneesJours_(o) {
   });
   return out;
 }
+/* fonction pure : objet JSON → {« aaaa-mm »: {champ: nombre}} (santé du mois : taux et nombres de cas) */
+function kpiDonneesMois_(o) {
+  var out = {};
+  if (!o || String(o.format || "") !== "arvorik-kpi-1") return out;
+  (o.mois || []).forEach(function (m) {
+    var mo = String(m && m.mois || ""); if (!/^\d{4}-\d{2}$/.test(mo)) return;
+    Object.keys(m).forEach(function (k) {
+      if (k === "mois" || !/^[a-z0-9_]{2,40}$/.test(k)) return;
+      var n = kpiNombre_(m[k]); if (n !== null) (out[mo] = out[mo] || {})[k] = n;
+    });
+  });
+  return out;
+}
 
 /* ---------- 3 bis. Infolabo : CSV déposés par le Claude de Kevin (dossier « Infolabo – Lait livré et qualité » ;
    propriété facultative KPI_INFOLABO_DOSSIER). Colonnes : Date de collecte | Date du résultat | Litres | TB (g/L) | TP (g/L) |
@@ -343,6 +419,73 @@ function kpiSaisies_(n, maintenant) {
   return out;
 }
 
+/* ---------- 4 bis. ration des vaches laitières (mélangeuse) : par jour, par vache du lot ----------
+   Nouvelle appli : onglet « Consommations_jour » (lot VL_BREHAND : kg brut, % MS, animaux).
+   Ancienne mélangeuse (jusqu'à la bascule) : onglet « Historique rations » (lot « Vaches laitieres », kg chargés),
+   % MS d'après « Ration_100 » et « Analyse MS ». Fourrages reconnus par leur nom ; tout le reste (concentrés, minéraux,
+   additifs) compte dans le concentré total ; l'eau est ignorée. */
+function kpiFourrage_(nom) { return /ma[iï]s|herbe|paille|foin|ensil|enrubann|luzerne|ray.?grass|d[ée]rob|pulpe|betterave|m[ée]teil|m[ée]tha|fourrage|ma[iï]s/i.test(String(nom || "")); }
+function kpiEau_(nom) { return /^\s*eau\b/i.test(String(nom || "")); }
+function kpiCle_(x) { return typeof veauxLaitNorm_ === "function" ? veauxLaitNorm_(x) : String(x || "").toLowerCase().trim(); }
+/* « Ration_100 » et « Analyse MS » → {nom normalisé: % MS}, et le concentré robot de la ration (kg brut/vache) */
+function kpiRationMs_() {
+  var ms = {}, robot = null, ss = SpreadsheetApp.getActive();
+  var lire = function (nom, colNom, colMs, debut) {
+    var sh = ss.getSheetByName(nom); if (!sh || sh.getLastRow() < debut) return;
+    sh.getRange(debut, 1, sh.getLastRow() - debut + 1, Math.max(colMs, 8)).getValues().forEach(function (r) {
+      var n = String(r[colNom - 1] || "").trim(), v = kpiNombre_(String(r[colMs - 1]).replace("%", ""));
+      if (!n || v === null) return;
+      if (v > 0 && v <= 1) v = v * 100;                                // 0,358 (format %) → 35,8
+      if (v > 0 && v <= 100 && ms[kpiCle_(n)] === undefined) ms[kpiCle_(n)] = v;
+      if (/concentr[ée] robot/i.test(n) && nom === "Ration_100") { var b = kpiNombre_(r[7]); if (b) robot = b; }   // « RATION A DISTRIBUER » kg brut
+    });
+  };
+  lire("Analyse MS", 1, 2, 5);
+  lire("Ration_100", 1, 2, 5);
+  return { ms: ms, robot: robot };
+}
+/* → {iso: {_mix_ms_vache, _mix_conc_vache, _mix_ms_pct, _mix_animaux, _robot_def}} */
+function kpiRationJours_() {
+  var R = kpiRationMs_(), J = {}, nouveaux = {};
+  var ajouter = function (d, aliment, kgJour, msPct, animaux) {
+    if (!d || !(kgJour > 0) || kpiEau_(aliment)) return;
+    var j = J[d] = J[d] || { ms: 0, brut: 0, conc: 0, animaux: 0, sansMs: 0 };
+    var m = msPct > 0 ? msPct : R.ms[kpiCle_(aliment)];
+    if (!(m > 0)) m = kpiFourrage_(aliment) ? null : 88;               // concentré sans % MS connu : 88 %
+    if (m) { j.ms += kgJour * m / 100; j.brut += kgJour; } else j.sansMs += kgJour;
+    if (!kpiFourrage_(aliment)) j.conc += kgJour;
+    if (animaux > j.animaux) j.animaux = animaux;
+  };
+  kpiObjets_(typeof MEL_CONSO !== "undefined" ? MEL_CONSO : "Consommations_jour", 4000).forEach(function (o) {
+    if (String(o.code_lot) !== "VL_BREHAND") return;
+    var d = kpiJourCellule_(o.date); if (!d) return; nouveaux[d] = true;
+    ajouter(d, o.aliment, kpiNombre_(o.kg_brut_jour), kpiNombre_(o.ms_pct), kpiNombre_(o.animaux) || 0);
+  });
+  kpiObjets_("Historique rations", 3000).forEach(function (o) {
+    if (!/vaches lait/i.test(kpiCle_(o["Lot"])) || String(o["Ligne"]) !== "Aliment") return;
+    var d = kpiJourCellule_(o["Date"]); if (!d || nouveaux[d]) return;
+    var jc = kpiNombre_(o["Jours couverts"]) || 1, kg = kpiNombre_(o["Charge ou sorti (kg)"]);
+    ajouter(d, o["Aliment ou etape"], kg ? kg / jc : 0, null, kpiNombre_(o["Animaux"]) || 0);
+  });
+  var out = {};
+  Object.keys(J).forEach(function (d) {
+    var j = J[d]; if (!(j.animaux > 0) || !(j.ms > 0) || j.sansMs > j.brut * 0.2) return;   // trop d'aliments sans % MS : pas de calcul
+    out[d] = { _mix_ms_vache: j.ms / j.animaux, _mix_conc_vache: j.conc / j.animaux, _mix_ms_pct: j.ms / j.brut * 100, _mix_animaux: j.animaux };
+    if (R.robot) out[d]._robot_def = R.robot;
+  });
+  return out;
+}
+/* refus du matin des vaches laitières, ancien onglet « Refus » de la v0.2 (colonne « VL (kg) ») : {iso: kg} */
+function kpiRefusV02_() {
+  var out = {};
+  kpiObjets_(typeof REFUS_ONGLET !== "undefined" ? REFUS_ONGLET : "Refus", 400).forEach(function (o) {
+    if (o["VL (kg)"] === undefined) return;
+    var d = kpiJourCellule_(o["Date"]), kg = kpiNombre_(o["VL (kg)"]);
+    if (d && kg !== null && out[d] === undefined) out[d] = kg;
+  });
+  return out;
+}
+
 /* ---------- 5. relevé de l'heure (comme Kevin le verrait) ---------- */
 function kpiReleve_() {
   var k = { prenom: "Kevin", role: "kevin" }, v = {}, notes = [];
@@ -388,6 +531,18 @@ function kpiDerives_(jours) {
     if (v.mg && v.mp) { v.ratio_mgmp = v.mg / v.mp; if (v.lait_l) v.l7_prod = v.lait_l * (v.mg + v.mp) / 7; }
     if (v.livre_l && v.tb && v.tp) v.l7_livre = v.livre_l * (v.tb + v.tp) / 70;
   });
+  /* ration : MS ingérée, concentré total, efficacité (refus du matin du lendemain = reste de la ration du jour) */
+  dates.forEach(function (d) {
+    var v = jours[d].v; delete v.ms_vache; delete v.conc_total_vache; delete v.conc_total_100; delete v.efficacite;
+    if (!v._mix_ms_vache) return;
+    var robot = v.conc_100 && v._csv_lait_kg && v._csv_vaches ? v.conc_100 / 100 * v._csv_lait_kg / v._csv_vaches : (v._robot_def || 0);
+    var lend = jours[kpiDecale_(d, 1)], refus = lend && lend.v.refus_vl !== undefined ? lend.v.refus_vl : null;
+    var refusMs = refus && v._mix_animaux ? refus * (v._mix_ms_pct || 40) / 100 / v._mix_animaux : 0;
+    v.ms_vache = v._mix_ms_vache - refusMs + robot * 0.88;
+    v.conc_total_vache = v._mix_conc_vache + robot;
+    var laitKg = v.lait_l && v.vaches ? v.lait_l * kpiDensite_() / v.vaches : null;
+    if (laitKg && v.ms_vache > 0) { v.efficacite = laitKg / v.ms_vache; v.conc_total_100 = v.conc_total_vache / laitKg * 100; }
+  });
   /* écart par collecte : lait 7 % produit des jours [collecte précédente ; veille de cette collecte] − lait 7 % livré */
   var collectes = dates.filter(function (d) { return jours[d].v.l7_livre; });
   collectes.forEach(function (c, i) {
@@ -425,7 +580,7 @@ function kpiVeille_(forcer) {
   var aFaire = forcer || aLire.synthese || aLire.traites.length || aLire.donnees.length || aLire.infolabo.length || e.heure !== heure;
   if (!aFaire) return { rien: true, etat: e };
 
-  var lu = kpiLireTable_(), jours = {};
+  var lu = kpiLireTable_(), jours = {}, mois = null, moisModifies = false;
   Object.keys(lu.jours).forEach(function (d) { jours[d] = { statut: lu.jours[d].statut, v: JSON.parse(JSON.stringify(lu.jours[d].v)) }; });
   var jour = function (d) { return jours[d] || (jours[d] = { statut: "", v: {} }); };
   if (aLire.synthese) {
@@ -449,8 +604,12 @@ function kpiVeille_(forcer) {
   if (nT) changes.push(nT + " export(s) des traites");
   aLire.donnees.forEach(function (x) {
     try {
-      var o = JSON.parse(x.f.getBlob().getDataAsString("UTF-8")), DJ = kpiDonneesJours_(o);
+      var o = JSON.parse(x.f.getBlob().getDataAsString("UTF-8")), DJ = kpiDonneesJours_(o), DM = kpiDonneesMois_(o);
       Object.keys(DJ).forEach(function (d) { var j = jour(d); Object.keys(DJ[d]).forEach(function (k) { j.v[k] = DJ[d][k]; }); });
+      if (Object.keys(DM).length) {
+        mois = mois || kpiLireMois_(); moisModifies = true;
+        Object.keys(DM).forEach(function (mo) { var m = mois[mo] = mois[mo] || {}; Object.keys(DM[mo]).forEach(function (k) { m[k] = DM[mo][k]; }); });
+      }
       vus[x.cle] = Date.now();
       e.donnees = { quand: quandApi_(maintenant), fichier: texteCourtApi_(x.f.getName(), 120), source: texteCourtApi_(o && o.source, 40), jours: Object.keys(DJ).length, format: o && o.format === "arvorik-kpi-1" ? "ok" : "format inconnu (attendu arvorik-kpi-1)" };
       changes.push("données « " + texteCourtApi_(o && o.source, 30) + " »");
@@ -469,7 +628,15 @@ function kpiVeille_(forcer) {
   try {
     var SA = kpiSaisies_(400, maintenant);
     Object.keys(SA).forEach(function (d) { var j = jour(d); ["refus_vl", "ration_8h"].forEach(function (k) { if (SA[d][k] !== undefined) j.v[k] = SA[d][k]; }); });
+    var R2 = kpiRefusV02_();
+    Object.keys(R2).forEach(function (d) { var j = jour(d); if (j.v.refus_vl === undefined) j.v.refus_vl = R2[d]; });
   } catch (x) { e.saisies = { erreur: texteCourtApi_((x && x.message) || x, 160) }; }
+  try {
+    var RJ = kpiRationJours_();
+    Object.keys(jours).forEach(function (d) { ["_mix_ms_vache", "_mix_conc_vache", "_mix_ms_pct", "_mix_animaux", "_robot_def"].forEach(function (k) { delete jours[d].v[k]; }); });
+    Object.keys(RJ).forEach(function (d) { var j = jour(d); Object.keys(RJ[d]).forEach(function (k) { j.v[k] = RJ[d][k]; }); });
+    e.ration = { quand: quandApi_(maintenant), jours: Object.keys(RJ).length, dernier: Object.keys(RJ).sort().pop() || "" };
+  } catch (x) { e.ration = { quand: quandApi_(maintenant), erreur: texteCourtApi_((x && x.message) || x, 160) }; }
   /* relevé de l'heure : la valeur du jour est écrasée jusqu'à minuit (= la dernière du jour) ; « il y a 24 h » gardé à part */
   var auj = kpiIso_(maintenant);
   if (forcer || e.heure !== heure) {
@@ -483,6 +650,12 @@ function kpiVeille_(forcer) {
   }
   kpiDerives_(jours);
   var n = kpiEcrireTable_(lu, jours);
+  /* lait jeté du mois = égout (synthèse des traites) ; mois écrits seulement s'ils ont changé */
+  mois = mois || kpiLireMois_();
+  var avantMois = moisModifies ? "" : JSON.stringify(mois), egout = {};
+  Object.keys(jours).forEach(function (d) { var x = jours[d].v.egout_l; if (x !== undefined && x !== null) egout[d.slice(0, 7)] = (egout[d.slice(0, 7)] || 0) + x; });
+  Object.keys(egout).forEach(function (mo) { (mois[mo] = mois[mo] || {}).lait_jete_l = Math.round(egout[mo]); });
+  if (JSON.stringify(mois) !== avantMois) { e.moisEcrits = kpiEcrireMois_(mois); changes.push("santé du mois"); }
   var cles = Object.keys(vus).sort(function (a, b) { return vus[b] - vus[a]; }).slice(0, 150), garde = {};
   cles.forEach(function (k) { garde[k] = vus[k]; });
   props.setProperty("KPI_VUS", JSON.stringify(garde));
@@ -493,7 +666,7 @@ function kpiVeille_(forcer) {
 }
 function kpiViderCache_() {
   var c = CacheService.getScriptCache(); c.remove(KPI_CACHE);
-  KPI_DEFS.forEach(function (d) { c.remove("kpi_serie_v1_" + d.id); });
+  KPI_DEFS.concat(KPI_MOIS_DEFS).forEach(function (d) { c.remove("kpi_serie_v1_" + d.id); });
 }
 
 /* ---------- réglages ---------- */
@@ -501,28 +674,50 @@ function kpiSeuils_() {
   var s = {}; try { s = JSON.parse(reglageApi_("kpi.seuils", "") || "{}") || {}; } catch (e) { s = {}; }
   return s;
 }
-function kpiSalaries_() {
-  var r = String(reglageApi_("kpi.salaries", "") || "").trim();
-  if (!r) return KPI_SALARIES_DEFAUT.slice();
-  if (r === "aucun") return [];
-  return r.split(/\s*[;,]\s*/).filter(function (x) { return !!kpiDef_(x); });
+/* profils (décision de Kevin du 07/12) : Kevin et les responsables (Xavier) voient tout ; les salariés aux vaches et les
+   salariés à la mélangeuse (rôle chauffeur) voient ce que Kevin a coché pour leur profil (réglages kpi.profil_vaches,
+   kpi.profil_melangeuse ; l'ancien kpi.salaries vaut pour les vaches tant que le nouveau n'est pas réglé). */
+function kpiProfil_(u) {
+  if (u.role === "kevin" || (typeof estResponsableApi_ === "function" && estResponsableApi_(u))) return "direction";
+  return u.role === "chauffeur" ? "melangeuse" : "vaches";
 }
+function kpiTousIds_() { return KPI_DEFS.map(function (d) { return d.id; }).concat(KPI_MOIS_DEFS.map(function (d) { return d.id; })); }
+function kpiListeProfil_(profil) {
+  var r = String(reglageApi_("kpi.profil_" + profil, "") || "").trim();
+  if (!r && profil === "vaches") r = String(reglageApi_("kpi.salaries", "") || "").trim();
+  if (!r) return KPI_PROFILS_DEFAUT[profil].slice();
+  if (r === "aucun") return [];
+  var ok = {}; kpiTousIds_().forEach(function (x) { ok[x] = true; });
+  return r.split(/\s*[;,]\s*/).filter(function (x) { return ok[x]; });
+}
+function kpiSalaries_() { return kpiListeProfil_("vaches"); }                    // compatibilité v0.5.4
 function kpiVisibles_(u) {
-  if (u.role === "kevin") return KPI_DEFS.map(function (d) { return d.id; });
-  var l = kpiSalaries_(), ok = {};
-  l.forEach(function (x) { ok[x] = true; });
-  return KPI_DEFS.map(function (d) { return d.id; }).filter(function (x) { return ok[x]; });
+  var p = kpiProfil_(u);
+  if (p === "direction") return kpiTousIds_();
+  var ok = {}; kpiListeProfil_(p).forEach(function (x) { ok[x] = true; });
+  return kpiTousIds_().filter(function (x) { return ok[x]; });
+}
+function kpiDefMois_(id) { return KPI_MOIS_DEFS.filter(function (d) { return d.id === id; })[0] || null; }
+function kpiSeuilFusion_(d, S) {
+  var s = { type: d.seuil.type, orange: d.seuil.orange, rouge: d.seuil.rouge }, r = S[d.id];
+  if (r && typeof r === "object") {
+    if (r.orange !== undefined) s.orange = r.orange === "" || r.orange === null ? null : kpiNombre_(r.orange);
+    if (r.rouge !== undefined) s.rouge = r.rouge === "" || r.rouge === null ? null : kpiNombre_(r.rouge);
+  }
+  return s;
 }
 function kpiDefsPour_(ids) {
   var S = kpiSeuils_(), ok = {}; ids.forEach(function (x) { ok[x] = true; });
   return KPI_DEFS.filter(function (d) { return ok[d.id]; }).map(function (d) {
-    var s = { type: d.seuil.type, orange: d.seuil.orange, rouge: d.seuil.rouge }, r = S[d.id];
-    if (r && typeof r === "object") {
-      if (r.orange !== undefined) s.orange = r.orange === "" || r.orange === null ? null : kpiNombre_(r.orange);
-      if (r.rouge !== undefined) s.rouge = r.rouge === "" || r.rouge === null ? null : kpiNombre_(r.rouge);
-    }
-    return { id: d.id, titre: d.titre, groupe: d.groupe, unite: d.unite, dec: d.dec, sens: d.sens, mode: d.mode, seuil: s,
+    return { id: d.id, bloc: d.bloc, titre: d.titre, groupe: d.groupe, unite: d.unite, dec: d.dec, sens: d.sens, mode: d.mode, seuil: kpiSeuilFusion_(d, S),
       seuilDefaut: d.seuil, estimable: !!d.estimable, source: d.source, aide: d.aide || "" };
+  });
+}
+function kpiDefsMoisPour_(ids) {
+  var S = kpiSeuils_(), ok = {}; ids.forEach(function (x) { ok[x] = true; });
+  return KPI_MOIS_DEFS.filter(function (d) { return ok[d.id]; }).map(function (d) {
+    return { id: d.id, bloc: "sante", titre: d.titre, groupe: d.groupe, unite: d.unite, dec: d.dec, sens: d.sens, mode: "mois", seuil: kpiSeuilFusion_(d, S),
+      seuilDefaut: d.seuil, nb: d.nb || "", nbTitre: d.nbTitre || "cas", aide: d.aide || "" };
   });
 }
 
@@ -540,7 +735,9 @@ function mod_kpi_tuiles_(u, p) {
     var H; try { H = JSON.parse(PropertiesService.getScriptProperties().getProperty("KPI_HEURES") || "{}") || {}; } catch (e) { H = {}; }
     var cible = Utilities.formatDate(new Date(Date.now() - 24 * 3600000), tzApi_(), "yyyy-MM-dd HH"), h24 = null;
     Object.keys(H).sort().forEach(function (k) { if (k <= cible) h24 = { heure: k, v: H[k] }; });
-    B = { aujourdhui: auj, jours: jours, avec: avec, il24h: h24 };
+    var M = kpiLireMois_(), mois = {}, avecMois = {}, debutMois = kpiDecale_(auj, -800).slice(0, 7);
+    Object.keys(M).forEach(function (mo) { Object.keys(M[mo]).forEach(function (k) { avecMois[k] = true; }); if (mo >= debutMois) mois[mo] = M[mo]; });
+    B = { aujourdhui: auj, jours: jours, avec: avec, il24h: h24, mois: mois, avecMois: avecMois };
     try { c.put(KPI_CACHE, JSON.stringify(B), 600); } catch (e) { /* trop gros : relu la prochaine fois */ }
   }
   var ids = kpiVisibles_(u), ok = {}; ids.forEach(function (x) { ok[x] = true; });
@@ -552,20 +749,30 @@ function mod_kpi_tuiles_(u, p) {
     ["refus_vl", "ration_8h"].forEach(function (k) { if (ok[k] && SA[k] !== undefined) ja.v[k] = SA[k]; });
   } catch (e) { /* le relevé fera */ }
   var e = kpiEtat_(), defs = kpiDefsPour_(ids).map(function (d) { d.attente = !B.avec[d.id] && !(d.source === "appli" || d.source === "releve"); return d; });
-  var out = { aujourdhui: B.aujourdhui, maj: e.veille || "", releve: e.releve || "", defs: defs, jours: jours,
-    il24h: B.il24h ? { heure: B.il24h.heure, v: filtre(B.il24h.v) } : null, kevin: u.role === "kevin" };
+  var defsMois = kpiDefsMoisPour_(ids).map(function (d) { d.attente = !(B.avecMois || {})[d.id]; return d; });
+  var okMois = {}; defsMois.forEach(function (d) { okMois[d.id] = true; if (d.nb) okMois[d.nb] = true; });
+  ["vaches", "velages", "veaux_vivants", "naissances", "ab_vaches"].forEach(function (k) { okMois[k] = true; });
+  var mois = {}; Object.keys(B.mois || {}).forEach(function (mo) { var o = {}; Object.keys(B.mois[mo]).forEach(function (k) { if (okMois[k]) o[k] = B.mois[mo][k]; }); mois[mo] = o; });
+  var out = { aujourdhui: B.aujourdhui, maj: e.veille || "", releve: e.releve || "", defs: defs.concat(defsMois), jours: jours, mois: mois,
+    il24h: B.il24h ? { heure: B.il24h.heure, v: filtre(B.il24h.v) } : null, kevin: u.role === "kevin", profil: kpiProfil_(u) };
   if (u.role === "kevin") {
-    out.reglages = { seuils: kpiSeuils_(), salaries: kpiSalaries_() };
+    out.reglages = { seuils: kpiSeuils_(), salaries: kpiSalaries_(), profils: { vaches: kpiListeProfil_("vaches"), melangeuse: kpiListeProfil_("melangeuse") } };
     out.etat = { synthese: e.synthese || null, traites: e.traites || null, donnees: e.donnees || null, donneesDossier: e.donneesDossier,
       infolabo: e.infolabo || null, infolaboDossier: e.infolaboDossier, infolaboNom: KPI_INFOLABO_DOSSIER_NOM,
-      donneesNom: KPI_DONNEES_DOSSIER_NOM, releveNotes: e.releveNotes || [], veilleInstallee: typeof rapportsVeilleInstallee_ === "function" ? rapportsVeilleInstallee_() : null };
+      donneesNom: KPI_DONNEES_DOSSIER_NOM, ration: e.ration || null, moisEcrits: e.moisEcrits || null, releveNotes: e.releveNotes || [], veilleInstallee: typeof rapportsVeilleInstallee_ === "function" ? rapportsVeilleInstallee_() : null };
   }
   return out;
 }
 /* {id} → {id, points: [[iso, valeur, estimé 0/1]…]} depuis le 01/01/2024 */
 function mod_kpi_serie_(u, p) {
-  var id = String(p && p.id || ""), d = kpiDef_(id);
-  if (!d) throw new Error("KPI inconnu : " + id);
+  var id = String(p && p.id || ""), d = kpiDef_(id), dm = d ? null : kpiDefMois_(id);
+  if (!d && !dm) throw new Error("KPI inconnu : " + id);
+  if (dm) {                                                            // santé du mois : [[« aaaa-mm », taux, 0, nombre de cas]…]
+    if (kpiVisibles_(u).indexOf(id) < 0) throw new Error("Ce KPI n'est pas dans ta liste. Demande à Kevin.");
+    var M = kpiLireMois_(), pm = [];
+    Object.keys(M).sort().forEach(function (mo) { var v = M[mo][id]; if (v === undefined || v === null) return; pm.push([mo, kpiArrondi_(v, dm.dec + 1), 0, dm.nb ? (M[mo][dm.nb] || 0) : null]); });
+    return { id: id, mois: true, points: pm };
+  }
   if (kpiVisibles_(u).indexOf(id) < 0) throw new Error("Ce KPI n'est pas dans ta liste. Demande à Kevin.");
   var c = CacheService.getScriptCache(), k = "kpi_serie_v1_" + id, brut = c.get(k);
   if (brut) { try { return JSON.parse(brut); } catch (e) {} }
@@ -578,13 +785,13 @@ function mod_kpi_serie_(u, p) {
   try { c.put(k, JSON.stringify(out), 600); } catch (e) { /* trop gros pour le cache */ }
   return out;
 }
-/* Kevin : {seuils: {id: {orange, rouge}}, salaries: [ids]} */
+/* Kevin : {seuils: {id: {orange, rouge}}, profils: {vaches: [ids], melangeuse: [ids]}} (salaries : ancien nom des « vaches ») */
 function mod_kpi_regler_(u, p) {
   kevinSeulApi_(u);
   if (p.seuils !== undefined) {
     var S = {};
     Object.keys(p.seuils || {}).forEach(function (id) {
-      var d = kpiDef_(id), r = p.seuils[id]; if (!d || !r || typeof r !== "object") return;
+      var d = kpiDef_(id) || kpiDefMois_(id), r = p.seuils[id]; if (!d || !r || typeof r !== "object") return;
       var o = {};
       ["orange", "rouge"].forEach(function (k) {
         if (r[k] === undefined) return;
@@ -598,9 +805,11 @@ function mod_kpi_regler_(u, p) {
     });
     reglageEcrireApi_("kpi.seuils", S);
   }
-  if (p.salaries !== undefined) {
-    var l = (p.salaries || []).map(String).filter(function (x) { return !!kpiDef_(x); });
-    reglageEcrireApi_("kpi.salaries", l.length ? l.join(" ; ") : "aucun");
+  var ok = {}; kpiTousIds_().forEach(function (x) { ok[x] = true; });
+  var liste = function (l) { l = (l || []).map(String).filter(function (x) { return ok[x]; }); return l.length ? l.join(" ; ") : "aucun"; };
+  if (p.salaries !== undefined) { reglageEcrireApi_("kpi.salaries", liste(p.salaries)); if (!p.profils) reglageEcrireApi_("kpi.profil_vaches", liste(p.salaries)); }
+  if (p.profils && typeof p.profils === "object") {
+    ["vaches", "melangeuse"].forEach(function (k) { if (p.profils[k] !== undefined) reglageEcrireApi_("kpi.profil_" + k, liste(p.profils[k])); });
   }
   CacheService.getScriptCache().remove("reglages_v03");
   return mod_kpi_tuiles_(u, {});
