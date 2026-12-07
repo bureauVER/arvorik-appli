@@ -321,10 +321,11 @@ function ctxPour(nom, params) {
     esc, fr, num, heure, aujourdhui: aujourdhui(),
     bandeau: (msg, niveau) => bandeau(msg, niveau),
     aller: (n, p) => aller(n, p),
-    photo: src => photo(src),
+    photo: (src, max) => photo(src, max || 1600),
     photoEtape: (el, opts) => photoEtape(el, opts || {}, nom),
     images: categorie => images(categorie),
     lireChiffre: ph => lireChiffre(ph),
+    lireTexte: ph => lireTexte(ph),
     reglage: (cle, defaut) => reglage(cle, defaut, nom),
     reglageEcrire: (cle, valeur) => reglageEcrire(cle, valeur, nom),
     messages: {envoyer: m => envoyerMessage(m, nom), nonLus: () => MSG.nonLus},
@@ -588,6 +589,21 @@ async function lireChiffre(ph) {
     const texte = String(data.text || '').trim();
     return {texte, nombre: extraireNombre(texte), confiance: Math.round(data.confidence || 0)};
   } catch (e) { return {texte: '', nombre: null, confiance: 0, erreur: e.message || 'Lecture impossible.'}; }
+}
+
+/* v0.5.6e : ctx.lireTexte(photo) → {texte, confiance} : texte libre d'une étiquette (nom d'un médicament, contenance) ;
+   texte = '' si rien de lu (on corrige à la main). Lecture « texte épars » (étiquettes, flacons), sans liste de caractères. */
+let workerTxtP = null;
+async function lireTexte(ph) {
+  try {
+    const src = ph && ph.dataUrl ? ph.dataUrl : (ph && ph.base64 ? 'data:' + (ph.type || 'image/jpeg') + ';base64,' + ph.base64 : ph);
+    if (!src) return {texte: '', confiance: 0, erreur: 'Pas de photo.'};
+    const T = await chargerTesseract();
+    if (!workerTxtP) workerTxtP = T.createWorker('eng', 1).then(async w => { await w.setParameters({tessedit_pageseg_mode: '11'}); return w; }).catch(e => { workerTxtP = null; throw e; });
+    const w = await workerTxtP;
+    const {data} = await w.recognize(await pretraiter(src));
+    return {texte: String(data.text || '').trim(), confiance: Math.round(data.confidence || 0)};
+  } catch (e) { return {texte: '', confiance: 0, erreur: e.message || 'Lecture impossible.'}; }
 }
 
 /* ---------- images de comparaison (servies par l'API ; cache local autorisé : pas de prix) ----------

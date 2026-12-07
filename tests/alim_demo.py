@@ -220,6 +220,9 @@ with sync_playwright() as p:
     expect(r.locator(".ra-bord.bleu").first).to_contain_text("Horizon")
     r.fill("[data-msi='0']", "32")
     r.click("[data-msok='0']")
+    expect(r.locator("#ra-msg")).to_contain_text("Fais une 2e analyse")   # v0.5.6c : plus de 2 points d'écart avec l'analyse
+    r.fill("[data-msi2='0']", "32")
+    r.click("[data-msok='0']")
     expect(r.locator("#ra-msg")).to_contain_text("Ration recalculée")
     expect(r.locator(".ra-bord.bleu", has_text="MS 32")).to_be_visible()
     capture(r, "16_ration_du_jour_pc")

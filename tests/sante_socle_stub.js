@@ -34,6 +34,7 @@
     num: s => { const v = parseFloat(String(s ?? '').replace(/\s/g, '').replace(',', '.')); return isNaN(v) ? null : v; },
     async api(action, d) {
       await new Promise(r => setTimeout(r, 60));
+      if (action === 'photos.enregistrer') { log('écriture photos.enregistrer', {module: d.module, cle: d.cle, ref: d.ref, chiffreLu: d.chiffreLu, chiffreRetenu: d.chiffreRetenu, photo: !!(d.photo && d.photo.base64)}); return {ok: true, id: 'P' + Date.now()}; }
       const f = mod().demo[action] || mod().demo[action.replace(/^(sante|pharmacie)\./, '')] || (self.ARVORIK.modules[action.split('.')[0]] || {demo: {}}).demo[action];
       if (!f) throw new Error('Action démo inconnue : ' + action);
       const copie = Object.assign({}, d || {}); if (copie.base64) copie.base64 = '(' + copie.base64.length + ' caractères)';
@@ -54,6 +55,8 @@
       const l = [{id: cat + '_1', titre: c.titre, url: svg(cat, c.titre), source: 'démo (image de remplacement)'}];
       if (q.get('bm')) l.unshift({id: cat + '_bm', titre: c.titre, url: svg('bm' + cat, 'BM ' + c.titre), source: 'Le bovin malade – démo'});
       return Promise.resolve(l); },
+    /* v0.5.6e : texte « lu » sur une photo d'étiquette : window.TEXTES_LUS (le premier à chaque photo) ou &texte= */
+    lireTexte() { const l = window.TEXTES_LUS || []; return new Promise(r => setTimeout(() => r({texte: l.length ? l.shift() : (q.get('texte') || ''), confiance: 70}), 120)); },
     lireChiffre() { const t = q.get('chiffre') || '39,6'; return Promise.resolve({texte: t, nombre: parseFloat(t.replace(',', '.')), confiance: 0.8}); }
   };
   /* imitation de ctx.photoEtape (contrat v0.3) : photo presque obligatoire + galerie + lecture du chiffre */

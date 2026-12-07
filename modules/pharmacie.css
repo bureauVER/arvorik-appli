@@ -27,3 +27,37 @@
 .ph-form .champ{min-height:44px}
 .ph-deux{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .ph-pre{white-space:pre-wrap;background:var(--soft,#EEF0EE);border-radius:10px;padding:10px;font:14px/1.4 ui-monospace,monospace;margin:0}
+/* v0.5.6e – inventaire en photos : gros bouton vert, une carte par photo (nom lu, contenu, nombre, flacon entamé), récapitulatif */
+.ph-photo-bt{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:64px;border:0;border-radius:14px;background:var(--p-vert);color:#fff;font:800 19px Inter,system-ui,sans-serif;cursor:pointer}
+.ph-photo-bt:active{filter:brightness(.92)}
+.ph-it{margin:0;display:flex;flex-direction:column;gap:10px;border-left:6px solid var(--p-vert);min-width:0}
+.ph-it-h{display:flex;gap:10px;align-items:center}.ph-it-h>div{display:flex;flex-direction:column;min-width:0}
+.ph-mini{width:52px;height:52px;flex:none;object-fit:cover;border-radius:8px;background:var(--soft,#EEF0EE);display:block}
+.ph-mini.grand{width:96px;height:96px}
+.ph-champ{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:700;min-width:0}
+.ph-champ .champ{min-height:48px;font-size:17px;min-width:0}
+.ph-nom{font-weight:800}
+.ph-cont{display:flex;gap:6px;min-width:0}.ph-cont input{flex:1;width:0;text-align:right}.ph-cont select{flex:none;width:76px;padding:0 4px}
+.ph-pm{display:flex;gap:6px;align-items:stretch;min-width:0}.ph-pm .btn{flex:none;width:48px;min-height:48px;padding:0;font-size:26px;font-weight:800;line-height:1}
+.ph-pm input{flex:1;width:0;text-align:center;font-size:22px;font-weight:800}
+.ph-inv .ph-deux{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.ph-pcts{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.ph-pcts .ph-chip:first-child{grid-column:1/-1}
+.ph-chip{min-height:44px;padding:6px 12px;border-radius:999px;border:1px solid var(--line,#D5DBD6);background:var(--card,#fff);color:var(--ink,#17211B);font:700 15px Inter,system-ui,sans-serif;cursor:pointer}
+.ph-chip[aria-pressed=true]{background:var(--p-vert);border-color:var(--p-vert);color:#fff}
+.ph-sugg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.ph-sugg:empty{display:none}.ph-sugg .mut{font-size:13px}
+.ph-nouv{font-size:13px;color:var(--mut,#4A5650);line-height:1.35}
+.ph-attn{color:var(--p-orange);font-weight:800}
+.ph-tot{font-size:19px;font-weight:800;color:var(--p-vert)}
+.ph-it-r{display:flex;align-items:center;gap:10px;background:var(--card,#fff);border:1px solid var(--line,#D5DBD6);border-left:6px solid var(--p-vert);border-radius:12px;padding:6px 8px;min-width:0}
+.ph-it-r>span{flex:1;display:flex;flex-direction:column;min-width:0}.ph-it-r small{color:var(--mut,#4A5650);font-size:13px}
+.ph-it-r .btn{flex:none}
+#ph-items{display:flex;flex-direction:column;gap:8px}#ph-items:empty{display:none}
+.ph-recap{margin:0;display:flex;flex-direction:column;gap:4px}
+.ph-rl{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:40px;border-top:1px solid var(--line,#E3E7E4);padding-top:4px}
+.ph-rl>span{min-width:0;overflow-wrap:anywhere}.ph-rl>b{flex:none}.ph-rl .ph-chip{flex:none;min-height:40px;font-size:14px}
+.ph-nv{font-style:normal;font-size:12px;font-weight:800;color:#fff;background:var(--p-bleu);border-radius:999px;padding:1px 7px}
+.ph-pas{margin-top:6px}
+.ph-plus{margin:0}.ph-plus summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}.ph-plus[open]{display:flex;flex-direction:column;gap:8px}
+.ph-armoire{margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ph-ok{color:var(--p-vert);font-weight:700;font-size:14px}

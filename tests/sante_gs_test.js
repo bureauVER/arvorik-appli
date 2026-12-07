@@ -241,6 +241,18 @@ ok(ecr('X', 'pharmacie.recu', {commande: idc}).ok && appel('X', 'pharmacie.etat'
 x = appel('K', 'pharmacie.consommation', {du: J(-30), au: J(0)});
 ok(x.ok && x.lignes.length === 3 && !JSON.stringify(x).match(/prix|€|co[uû]t/i), 'consommation par mois (quantités, pour la Partie Kevin), aucun prix');
 ok(!appel('M', 'pharmacie.consommation', {}).ok, 'consommation : pas pour un salarié');
+/* v0.5.6e : inventaire en photos : médicament pas dans la liste ajouté, retrouvé par un nom Horizon, contenance apprise */
+ecr('X', 'pharmacie.produit', {nom: 'Excenel', unite: 'flacon', seuil: 1});
+x = ecr('X', 'pharmacie.inventaire', {raison: 'photos des médicaments (3)', comptes: [{nom: 'Tolfine', quantite: 2.5, contenance: 100, unite_contenance: 'ml', remarque: '3 flacons, dont 1 entamé à ½ de 100 ml (photo)'},
+  {nom: 'mamivet forte', quantite: 7}, {nom: 'EXCENEL', quantite: 1.25, contenance: 50, unite_contenance: 'ml'}, {id: 'PH003', quantite: 5, contenance: 20}]});
+ok(x.ok && x.crees.join() === 'Tolfine', 'inventaire en photos : Tolfine (pas dans la liste) ajouté');
+x = appel('X', 'pharmacie.etat', {});
+const st2 = Object.fromEntries(x.produits.map(p => [p.nom, p]));
+ok(st2.Tolfine && st2.Tolfine.unite === 'flacon' && Number(st2.Tolfine.contenance) === 100 && st2.Tolfine.stock === 2.5, 'Tolfine : 2,5 flacons de 100 ml');
+ok(st2.Mamivet.inventaire.quantite === 7, 'retrouvé par son nom dans Horizon (MAMIVET FORTE) : 7 injecteurs');
+ok(Number(st2.Excenel.contenance) === 50 && st2.Excenel.unite_contenance === 'ml' && st2.Excenel.stock === 1.25, 'contenance lue gardée (le produit n\'en avait pas)');
+ok(!st2.Calcibol.contenance && st2.Calcibol.stock === 5, 'bolus : pas de contenance ajoutée');
+ok(g.feuilles.Pharmacie_mouvements.d.some(l => l[3] === 'Tolfine' && /entamé à ½/.test(l[10])), 'détail de la photo gardé en remarque');
 x = ecr('M', 'pharmacie.signaler', {produit: 'Calcibol', texte: 'plus que 2'});
 ok(x.ok && x.a.join() === 'Xavier', 'un salarié signale un produit presque vide : message à Xavier');
 

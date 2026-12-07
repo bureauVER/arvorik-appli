@@ -71,6 +71,7 @@ const DEMO = {
   commandes: [], inventaireMois: false,
   inconnus: [{date: '2026-12-05', animal: '9903', produit: 'Produit inconnu X', dose: '10 cc', raison: 'produit pas dans la pharmacie'}]
 };
+const memeNom = (a, b) => { const f = x => normP(String(x ?? '').replace(/\(d[ée]mo\)/i, '')); return !!f(a) && f(a) === f(b); };
 const statutDemo = p => p.stock === null ? 'inconnu' : p.stock <= 0 ? 'rupture' : p.stock <= p.seuil ? 'sous_seuil' : 'ok';
 const DEMO_API = {
   etat: (d, ctx) => {
@@ -86,8 +87,15 @@ const DEMO_API = {
   produit: d => { let p = DEMO.produits.find(x => x.id === d.id); if (!p) { p = {id: 'PH' + String(DEMO.produits.length + 1).padStart(3, '0'), stock: null}; DEMO.produits.push(p); }
     Object.assign(p, {nom: d.nom, unite: d.unite, contenance: d.contenance, unite_contenance: d.unite_contenance, seuil: numP(d.seuil) || 0, vise: numP(d.vise) || 0, alias: d.alias || ''}); return {enregistre: true, id: p.id}; },
   inventaire: d => { if (!d.photo && !d.raison) throw new Error("Prends la photo de l'armoire, ou dis pourquoi tu ne peux pas.");
-    const ecarts = []; (d.comptes || []).forEach(c => { const p = DEMO.produits.find(x => x.id === c.id); if (!p) return; if (p.stock !== null && p.stock !== numP(c.quantite)) ecarts.push(p.nom + ' : compté ' + c.quantite + ', calculé ' + p.stock); p.stock = numP(c.quantite); });
-    DEMO.inventaireMois = true; return {enregistre: true, ecarts, photo: !!d.photo}; },
+    const ecarts = [], crees = [];
+    (d.comptes || []).forEach(c => {
+      let p = c.id ? DEMO.produits.find(x => x.id === c.id) : DEMO.produits.find(x => memeNom(x.nom, c.nom) || String(x.alias || '').split(/\s*;\s*/).some(a => a && memeNom(a, c.nom)));
+      const cont = numP(c.contenance);
+      if (!p && !c.id && String(c.nom || '').trim()) { p = {id: 'PH' + String(DEMO.produits.length + 1).padStart(3, '0'), nom: String(c.nom).trim(), unite: 'flacon', contenance: cont || '', unite_contenance: cont ? (c.unite_contenance || 'ml') : '', seuil: 0, vise: 0, alias: '', stock: null}; DEMO.produits.push(p); crees.push(p.nom); }
+      if (!p) return;
+      if (cont && !numP(p.contenance) && ['flacon', 'ml'].includes(p.unite)) { p.contenance = cont; p.unite_contenance = c.unite_contenance || 'ml'; }
+      if (p.stock !== null && p.stock !== numP(c.quantite)) ecarts.push(p.nom + ' : compté ' + c.quantite + ', calculé ' + p.stock); p.stock = numP(c.quantite); });
+    DEMO.inventaireMois = true; return {enregistre: true, ecarts, photo: !!d.photo, crees}; },
   entree: d => { const p = DEMO.produits.find(x => x.id === d.id); p.stock = (p.stock || 0) + numP(d.quantite); return {enregistre: true}; },
   commander: d => { const l = []; (d.lignes || []).forEach(x => { const p = DEMO.produits.find(y => y.id === x.id); if (!p) return; DEMO.commandes.push({id: 'C' + Date.now().toString(36) + l.length, produit_id: p.id, produit: p.nom, quantite: numP(x.quantite), unite: p.unite, statut: 'commandée', commandee: new Date().toISOString().slice(0, 10)}); l.push(p.nom + ' : ' + x.quantite + ' ' + p.unite); });
     return {enregistre: true, texte: 'Commande pharmacie (' + new Date().toLocaleDateString('fr-FR') + ') :\n' + l.join('\n')}; },
@@ -114,6 +122,117 @@ if (typeof document !== 'undefined' && typeof addEventListener === 'function') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && EFFACER) EFFACER(); });
   addEventListener('pagehide', () => { if (EFFACER) EFFACER(); });
 }
+
+/* ---------- v0.5.6e : inventaire en photos (une photo par médicament, à la chaîne) ----------
+   Chaque photo : l'appli lit le nom et la contenance (ctx.lireTexte), propose le produit le plus proche de la liste
+   (noms et « noms dans Horizon », fautes de lecture tolérées), on corrige si besoin, on dit combien on en a et à combien
+   est rempli le flacon entamé. Stock compté = (flacons − 1) + part du flacon entamé (en ml si le produit se compte en ml).
+   Plusieurs photos du même produit s'additionnent. Brouillon gardé sur le téléphone (photos en petit) tant que ce n'est
+   pas enregistré : rien de perdu si l'appli se recharge pendant la photo. Un médicament pas encore dans la liste est
+   ajouté par le serveur à l'enregistrement (seuil à mettre ensuite dans « Produits »). */
+const CLE_INV = 'arvorik_pharmacie_inventaire_photos';
+const PCTS = [{v: null, t: 'Aucun entamé'}, {v: 90, t: '90 %'}, {v: 80, t: '80 %'}, {v: 75, t: '¾'}, {v: 70, t: '70 %'}, {v: 200 / 3, t: '⅔'}, {v: 60, t: '60 %'},
+  {v: 50, t: '½'}, {v: 40, t: '40 %'}, {v: 100 / 3, t: '⅓'}, {v: 30, t: '30 %'}, {v: 25, t: '¼'}, {v: 20, t: '20 %'}, {v: 10, t: '10 %'}];
+const MOTS_VIDES = new Set(['solution', 'injectable', 'injection', 'pour', 'bovins', 'bovin', 'bovine', 'cattle', 'flacon', 'usage', 'veterinaire', 'veterinary', 'les', 'des', 'avec',
+  'and', 'the', 'demo', 'suspension', 'sterile', 'lot', 'exp', 'mg', 'ml', 'voie', 'intramusculaire', 'sous', 'cutanee', 'intraveineuse', 'intramammaire', 'vaches', 'vache', 'lait']);
+const motsP = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\(demo\)/g, ' ').split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !/^\d+$/.test(w));
+function lev(a, b) {
+  if (a === b) return 0; const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+  let prev = Array.from({length: n + 1}, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[n];
+}
+const sansDemo = s => String(s ?? '').replace(/\s*\(d[ée]mo\)\s*/i, ' ').trim();
+/* candidats = [{nom, noms:[…]}] → les 3 plus proches du texte lu (score 0,6 à 1) */
+function devinerProduit(texte, cands) {
+  const mots = motsP(texte), plat = normP(texte);
+  if (!mots.length && plat.length < 4) return [];
+  return (cands || []).map(c => {
+    let best = 0;
+    (c.noms || [c.nom]).forEach(n => {
+      const k = normP(sansDemo(n));
+      if (k.length >= 4 && plat.includes(k)) { best = Math.max(best, 1); return; }
+      const mn = motsP(sansDemo(n)).filter(w => !MOTS_VIDES.has(w)); if (!mn.length) return;
+      let tot = 0, poids = 0;   // le 1er mot (la marque) pèse double
+      mn.forEach((w, i) => { const pw = i === 0 ? 2 : 1; let sc = 0; mots.forEach(m => { sc = Math.max(sc, 1 - lev(w, m) / Math.max(w.length, m.length)); }); tot += sc * pw; poids += pw; });
+      best = Math.max(best, tot / poids);
+    });
+    return {c, score: Math.round(best * 100) / 100};
+  }).filter(x => x.score >= 0.6).sort((a, b) => b.score - a.score).slice(0, 3);
+}
+/* aucun produit connu ne ressemble : le mot en MAJUSCULES le plus haut sur l'étiquette (souvent la marque), ex. « Metacam » */
+const MOTS_ETIQUETTE = new Set([...MOTS_VIDES, 'chiens', 'chats', 'porcins', 'ovins', 'caprins', 'ruminants', 'equins', 'animaux', 'animal', 'health', 'sante', 'antibiotique', 'vaccin',
+  'zoetis', 'msd', 'boehringer', 'ingelheim', 'vetoquinol', 'ceva', 'elanco', 'virbac', 'bayer', 'intervet', 'merial', 'dechra', 'norbrook', 'kela', 'emulsion', 'oral', 'orale',
+  'poudre', 'comprimes', 'pommade', 'seringue', 'seringues', 'injecteur', 'injecteurs', 'contient', 'composition', 'conserver', 'avant', 'ouverture', 'jours', 'temps', 'attente', 'viande', 'abats']);
+function motMarque(texte) {
+  const mots = String(texte || '').split(/[^A-Za-zÀ-ÿ0-9-]+/).filter(Boolean), ok = w => w.replace(/[^A-Za-zÀ-ÿ]/g, '').length >= 4 && !MOTS_ETIQUETTE.has(normP(w)) && !/\d{2,}/.test(w);
+  const w = mots.find(x => x === x.toUpperCase() && /[A-Z]/.test(x) && ok(x)) || mots.find(x => /^[A-ZÀ-Ý][a-zà-ÿ]{4,}$/.test(x) && ok(x));
+  return w ? w.charAt(0) + w.slice(1).toLowerCase() : '';
+}
+/* contenance lue (« 100 ml », « 250mL », « 50 cl », « 1 L », « 500 g ») : la plus grande valeur plausible (pas la posologie « 1 ml/20 kg ») */
+function lireContenance(texte) {
+  const t = ' ' + String(texte || '').replace(/[|]/g, 'l') + ' ', re = /(\d{1,4}(?:[.,]\d{1,2})?)\s?(ml|mi|m1|cl|l|g|kg)(?![a-z])/gi, l = [];
+  let m;
+  while ((m = re.exec(t))) {
+    let v = numP(m[1]); const u = m[2].toLowerCase(); if (v === null || v <= 0) continue;
+    if (u === 'cl') v *= 10; else if (u === 'l') { if (v > 10) continue; v *= 1000; } else if (u === 'kg') v *= 1000;
+    if (v >= 1 && v <= 5000) l.push({v: Math.round(v * 10) / 10, unite: /g/.test(u) ? 'g' : 'ml'});
+  }
+  return l.length ? l.sort((a, b) => b.v - a.v)[0] : null;
+}
+const uniteNb = p => p ? (p.unite === 'ml' ? 'flacon' : p.unite || 'unité') : 'flacon';
+const pluriel = (u, n = 2) => n > 1 && !/[sx]$/.test(u) ? u + 's' : u;
+const avecPct = p => !p || ['flacon', 'ml'].includes(p.unite) || /^(ml|g)$/.test(String(p.unite_contenance || ''));
+const pctTexte = v => { const x = PCTS.find(y => y.v !== null && Math.abs(y.v - v) < 0.01); return x ? x.t : frP(v, 0) + ' %'; };
+/* quantité comptée pour une photo, dans l'unité de stock du produit (null : il manque la contenance d'un produit compté en ml) */
+function quantiteItem(it, p) {
+  const nb = Math.max(0, Math.round(numP(it.nb) || 0));
+  const part = it.pct === null || it.pct === undefined || !avecPct(p) ? 1 : it.pct / 100;
+  const flacons = nb ? nb - 1 + part : 0;
+  if (p && p.unite === 'ml') { const c = numP(it.contenance) || numP(p.contenance); return c ? Math.round(flacons * c * 10) / 10 : (nb ? null : 0); }
+  return Math.round(flacons * 1000) / 1000;
+}
+function detailItem(it, p) {
+  const nb = Math.max(0, Math.round(numP(it.nb) || 0)), u = uniteNb(p), c = numP(it.contenance);
+  return nb + ' ' + pluriel(u, nb) + (nb && avecPct(p) && it.pct !== null && it.pct !== undefined ? ', dont 1 entamé à ' + pctTexte(it.pct) : '') + (c ? ' de ' + frP(c, 1) + ' ' + (it.uniteC || 'ml') : '');
+}
+let INV = null, FICHIER = null, SUR_PHOTO = null, MODE_PHOTO = 'med', ETAT_PRET = null;
+function invCharger(u) {
+  if (INV && INV.prenom === u.prenom) return INV;
+  const b = LS.lire(CLE_INV);
+  const garde = b && b.prenom === u.prenom && Date.now() - (b.quand || 0) < 3 * 864e5 && (b.items || []).length;
+  INV = {prenom: u.prenom, items: [], manuel: {}, zero: {}, armoire: null, repris: false};
+  if (garde) Object.assign(INV, {items: b.items.map(x => Object.assign(x, {photo: null, ouvert: false, lecture: x.lecture === 'en cours' ? 'rien' : x.lecture})), manuel: b.manuel || {}, zero: b.zero || {}, repris: true});
+  return INV;
+}
+function invSauver() {
+  if (!INV) return;
+  const base = {prenom: INV.prenom, quand: Date.now(), manuel: INV.manuel, zero: INV.zero};
+  const items = INV.items.map(x => { const o = Object.assign({}, x); delete o.photo; return o; });
+  try { localStorage.setItem(CLE_INV, JSON.stringify(Object.assign({}, base, {items}))); }
+  catch (e) { try { localStorage.setItem(CLE_INV, JSON.stringify(Object.assign({}, base, {items: items.map(x => Object.assign(x, {mini: ''}))}))); } catch (e2) { /* plein */ } }
+}
+function invVider() { INV = null; try { localStorage.removeItem(CLE_INV); } catch (e) { /* rien */ } }
+/* un seul champ « photo » pour toute la page (il survit aux changements d'écran : la photo prise arrive toujours) */
+function fichierPhoto() {
+  if (FICHIER && FICHIER.isConnected) return FICHIER;
+  FICHIER = document.createElement('input');
+  Object.assign(FICHIER, {type: 'file', accept: 'image/*', id: 'ph-fichier', hidden: true});
+  FICHIER.setAttribute('capture', 'environment');
+  FICHIER.addEventListener('change', () => { const f = FICHIER; if (f.files && f.files[0] && SUR_PHOTO) Promise.resolve(SUR_PHOTO(f, MODE_PHOTO)).catch(e => console.error(e)).finally(() => { f.value = ''; }); });
+  document.body.appendChild(FICHIER);
+  return FICHIER;
+}
+const urlDe = ph => ph ? (ph.dataUrl || (ph.base64 ? 'data:' + (ph.type || 'image/jpeg') + ';base64,' + ph.base64 : '')) : '';
+function miniature(dataUrl, cote = 480) {
+  return new Promise(res => {
+    if (!dataUrl || typeof Image === 'undefined') return res('');
+    const img = new Image();
+    img.onload = () => { try { const k = Math.min(1, cote / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k)); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.7)); } catch (e) { res(''); } };
+    img.onerror = () => res(''); img.src = dataUrl;
+  });
+}
+const ICONE_PHOTO = '<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M8 6l2-3h4l2 3"/></svg>';
 
 const ONGLETS = [{id: 'stock', titre: 'Stock'}, {id: 'inventaire', titre: 'Inventaire', v: true}, {id: 'commande', titre: 'Commande', v: true}, {id: 'produits', titre: 'Produits', v: true}, {id: 'couts', titre: 'Coûts', k: true}];
 let ONGLET = 'stock', ETAT = null;
@@ -143,14 +262,24 @@ ARV.modules.pharmacie = {
       return l;
     } catch (e) { const c = LS.lire(CLE_ALERTES); return c && c.prenom === u.prenom ? c.l : []; }
   },
+  /* « + » : pour celui qui fait l'inventaire (valideur, Kevin), la pharmacie s'ouvre directement sur l'inventaire en photos */
+  saisies(ctx) {
+    const u = (ctx && ctx.utilisateur) || {};
+    return estValideur(ctx, u) ? [{titre: 'Pharmacie', sous: 'inventaire : une photo par médicament', params: {onglet: 'inventaire'}}]
+      : [{titre: 'Pharmacie', sous: 'stock des médicaments, produit presque vide'}];
+  },
   rendre(el, ctx) {
     if (ctx.demo) CTX_DEMO = ctx;
     const p = ctx.params || {};
     if (p.onglet && ONGLETS.some(o => o.id === p.onglet)) ONGLET = p.onglet;
+    /* venu du « + » : l'appareil photo s'ouvre tout de suite (si le navigateur le permet encore, sinon le gros bouton vert) */
+    if (ONGLET === 'inventaire' && p.saisie && estValideur(ctx, ctx.utilisateur) && typeof navigator !== 'undefined' && navigator.userActivation && navigator.userActivation.isActive) {
+      MODE_PHOTO = 'med'; try { fichierPhoto().click(); } catch (e) { /* le bouton reste là */ }
+    }
     vue(el, ctx).afficher();
   },
   demo: {},
-  _outils: {coutsPharmacie, estValideur, DEMO_API}
+  _outils: {coutsPharmacie, estValideur, DEMO_API, devinerProduit, lireContenance, quantiteItem, motMarque}
 };
 Object.keys(DEMO_API).forEach(k => { const f = (d, c) => DEMO_API[k](d || {}, c || CTX_DEMO); ARV.modules.pharmacie.demo[k] = f; ARV.modules.pharmacie.demo['pharmacie.' + k] = f; });
 
@@ -158,6 +287,7 @@ function vue(el, ctx) {
   const esc = ctx.esc || escP, u = ctx.utilisateur || {}, kevin = estKevin(u), val = estValideur(ctx, u);
   const api = (a, d) => ctx.api('pharmacie.' + a, d || {});
   const bandeau = (m, n) => { if (ctx.bandeau) ctx.bandeau(m, n); };
+  if (val) SUR_PHOTO = (input, mode) => { invCharger(u); return ajouterPhoto(input, mode); };
   let couts = null;   // coûts de Kevin : en mémoire seulement, effacés quand l'appli passe en arrière-plan
   EFFACER = () => { couts = null; const z = el.querySelector('#ph-couts'); if (z && z.innerHTML) z.innerHTML = '<div class="mut">Chiffres effacés (appli en arrière-plan). Touche « Voir les coûts ».</div>'; };
 
@@ -175,7 +305,8 @@ function vue(el, ctx) {
     if (!val && ONGLET !== 'stock') ONGLET = 'stock';
     if (!kevin && ONGLET === 'couts') ONGLET = 'stock';
     el.innerHTML = `<div class="ph">${tete('Pharmacie')}<div class="mut">Chargement…</div></div>`;
-    await charger();
+    ETAT_PRET = charger();
+    await ETAT_PRET;
     ({stock: ecranStock, inventaire: ecranInventaire, commande: ecranCommande, produits: ecranProduits, couts: ecranCouts})[ONGLET]();
   }
   const carte = p => `<div class="card ph-prod ${COULEUR[p.statut] || ''}"><div class="ph-prod-h"><b>${esc(p.nom)}</b><span class="badge ${p.statut === 'rupture' ? 'b' : p.statut === 'sous_seuil' ? 'w' : p.statut === 'ok' ? 'o' : ''}">${esc(LIBELLE[p.statut] || p.statut)}</span></div>
@@ -187,6 +318,7 @@ function vue(el, ctx) {
     el.innerHTML = `<div class="ph">${tete('Stock de la pharmacie')}
       ${ETAT.erreur ? `<div class="alert w">${esc(ETAT.erreur)}</div>` : ''}${ETAT.horsReseau ? `<div class="alert w">Pas de réseau : stock du ${esc(new Date(ETAT.horsReseau).toLocaleString('fr-FR'))}.</div>` : ''}
       <div class="ph-info">Le stock baisse tout seul avec les traitements saisis dans Horizon (export du matin). C'est ${esc(valideurs(ctx).join(', ') || 'Kevin')} qui commande à la clinique.</div>
+      ${val ? `<button type="button" class="btn ph-photo-bt" data-o="inventaire">${ICONE_PHOTO}<span>Inventaire en photos</span></button>` : ''}
       ${l.length ? l.map(carte).join('') : '<div class="alert i">Aucun produit encore. ' + (val ? 'Ajoute-les dans l\'onglet « Produits ».' : '') + '</div>'}
       ${val ? `<div class="ph-barre"><button type="button" class="btn" data-act="decompter">Relire Horizon et décompter</button>${ETAT.depuis ? `<span class="mut">Décompte depuis le ${esc(String(ETAT.depuis).split('-').reverse().join('/'))}</span>` : '<span class="mut">Le décompte commence au premier inventaire.</span>'}</div>
         ${(ETAT.inconnus || []).length ? `<div class="card ph-prod jaune"><b>Traitements Horizon pas décomptés</b>${ETAT.inconnus.map(x => `<div class="mut">${esc(String(x.date).split('-').reverse().join('/'))} · ${esc(x.animal)} · ${esc(x.produit)} · ${esc(x.dose)} : ${esc(x.raison)}</div>`).join('')}
@@ -194,26 +326,195 @@ function vue(el, ctx) {
       <div id="ph-msg"></div></div>`;
     brancher();
   }
+  /* ----- inventaire en photos ----- */
+  const produits = () => (ETAT && ETAT.produits) || [];
+  function produitParNom(nom) {
+    const k = normP(sansDemo(nom)); if (!k) return null;
+    return produits().find(p => normP(sansDemo(p.nom)) === k || String(p.alias || '').split(/\s*;\s*/).some(a => a && normP(a) === k)) || null;
+  }
+  function nomsSante() {
+    try { const b = (JSON.parse(localStorage.getItem('arvorik_sante_base') || 'null') || {}).base || {}; return Object.values(b.pharmacie || {}).map(x => x && x.nom).filter(Boolean); } catch (e) { return []; }
+  }
+  function candidats() {
+    const l = produits().map(p => ({nom: p.nom, noms: [p.nom, ...String(p.alias || '').split(/\s*;\s*/)].filter(Boolean)}));
+    const vus = new Set(l.map(c => normP(sansDemo(c.nom))));
+    nomsSante().forEach(n => { const k = normP(n); if (k && !vus.has(k)) { vus.add(k); l.push({nom: n, noms: [n]}); } });
+    return l;
+  }
+  const texteLecture = it => ({'en cours': 'Lecture du nom et du contenu…', ok: 'Lu sur la photo : vérifie le nom et le contenu.', rien: 'Rien de lisible : tape le nom ou choisis-le dans la liste.',
+    erreur: 'Lecture automatique indisponible : tape le nom.', reprise: 'Photo gardée en petit (inventaire repris).'})[it.lecture] || '';
+  function noteProduit(it) {
+    const nom = String(it.nom || '').trim(); if (!nom) return '<span class="ph-attn">Nom du médicament ?</span>';
+    const p = produitParNom(nom);
+    if (!p) return "<b>Nouveau :</b> pas encore dans la liste, il sera ajouté à l'enregistrement (mets ensuite son seuil dans « Produits »).";
+    return 'Dans la liste · stock calculé : ' + (p.stock === null || p.stock === undefined ? '?' : esc(frP(p.stock))) + ' ' + esc(p.unite);
+  }
+  function totalTexte(it) {
+    const p = produitParNom(it.nom), q = quantiteItem(it, p), c = numP(it.contenance);
+    if (q === null) return 'Contenu d\'un flacon ? (ce produit se compte en ml)';
+    if (p && p.unite === 'ml') return '= ' + frP(q, 1) + ' ml';
+    const u = uniteNb(p);
+    return '= ' + frP(q) + ' ' + pluriel(u, q) + (c && q && avecPct(p) ? ' (' + frP(q * c, 1) + ' ' + (it.uniteC || 'ml') + ')' : '');
+  }
+  function carteItem(it, i) {
+    const p = produitParNom(it.nom), u = uniteNb(p), mini = it.mini || urlDe(it.photo);
+    if (!it.ouvert) return `<div class="ph-it-r" data-k="${esc(it.k)}">${mini ? `<img class="ph-mini" src="${esc(mini)}" alt="">` : '<span class="ph-mini"></span>'}
+      <span><b>${esc(it.nom || 'Nom ?')}</b><small>${esc(detailItem(it, p))} ${esc(totalTexte(it))}</small></span><button type="button" class="btn petit" data-ouvrir="${esc(it.k)}">Modifier</button></div>`;
+    const sugg = (it.sugg || []).filter(x => normP(x) !== normP(it.nom));
+    return `<div class="card ph-it" data-k="${esc(it.k)}">
+      <div class="ph-it-h">${mini ? `<img class="ph-mini grand" src="${esc(mini)}" alt="Photo ${i + 1}">` : ''}<div><b>Photo ${i + 1}</b><span class="mut ph-lect">${esc(texteLecture(it))}</span></div></div>
+      <label class="ph-champ">Médicament<input class="champ ph-nom" data-f="nom" list="ph-noms-inv" value="${esc(it.nom || '')}" placeholder="nom du médicament" autocomplete="off" enterkeyhint="done"></label>
+      <div class="ph-sugg">${sugg.length ? '<span class="mut">C\'est peut-être :</span>' + sugg.map(x => `<button type="button" class="ph-chip" data-sugg="${esc(x)}">${esc(x)}</button>`).join('') : ''}</div>
+      <div class="ph-nouv">${noteProduit(it)}</div>
+      <div class="ph-deux">
+        <label class="ph-champ">Contenu d'un ${esc(u)}<span class="ph-cont"><input class="champ" data-f="contenance" inputmode="decimal" value="${esc(it.contenance === null || it.contenance === undefined ? '' : String(it.contenance).replace('.', ','))}" placeholder="ex. 100">
+          <select class="champ" data-f="uniteC">${['ml', 'g', 'doses'].map(x => `<option${(it.uniteC || 'ml') === x ? ' selected' : ''}>${x}</option>`).join('')}</select></span></label>
+        <div class="ph-champ">Combien de ${esc(pluriel(u))} ?<div class="ph-pm"><button type="button" class="btn" data-pm="-1" aria-label="Un de moins">−</button><input class="champ" data-f="nb" inputmode="numeric" value="${esc(it.nb)}" aria-label="Nombre de ${esc(pluriel(u))}"><button type="button" class="btn" data-pm="1" aria-label="Un de plus">+</button></div></div>
+      </div>
+      ${avecPct(p) ? `<div class="ph-champ">Un ${esc(u)} entamé ? Il est rempli à :</div>
+        <div class="ph-pcts">${PCTS.map((x, n) => `<button type="button" class="ph-chip" data-pct="${n}" aria-pressed="${(it.pct === null || it.pct === undefined) ? x.v === null : x.v !== null && Math.abs(x.v - it.pct) < 0.01}">${x.t}</button>`).join('')}</div>` : ''}
+      <div class="ph-tot">${esc(totalTexte(it))}</div>
+      <div class="ph-barre"><button type="button" class="btn petit" data-retirer="${esc(it.k)}">Retirer cette photo</button><button type="button" class="btn petit" data-fermer="${esc(it.k)}">OK, replier</button></div>
+    </div>`;
+  }
+  function recap() {
+    const m = new Map();
+    INV.items.forEach(it => {
+      const nom = String(it.nom || '').trim(); if (!nom) return;
+      const p = produitParNom(nom), k = p ? p.id : 'n:' + normP(sansDemo(nom)), q = quantiteItem(it, p);
+      const r = m.get(k) || {p, nom: p ? p.nom : nom, q: 0, n: 0, manque: false, items: []};
+      if (q === null) r.manque = true; else r.q = Math.round((r.q + q) * 1000) / 1000;
+      r.n++; r.items.push(it); m.set(k, r);
+    });
+    return m;
+  }
+  function dessinerRecap() {
+    const z = el.querySelector('#ph-recap'); if (!z) return;
+    const m = recap(), l = [...m.values()], pas = produits().filter(p => !m.has(p.id));
+    const man = id => String(INV.manuel[id] ?? '').trim() !== '' && numP(INV.manuel[id]) !== null;
+    z.innerHTML = `<div class="card ph-recap"><b>${l.length ? 'Compté en photos : ' + l.length + ' médicament' + (l.length > 1 ? 's' : '') : 'Rien de compté pour l\'instant.'}</b>
+      ${l.map(r => `<div class="ph-rl"><span>${esc(r.nom)}${r.p ? '' : ' <em class="ph-nv">nouveau</em>'}${r.n > 1 ? ` <small>(${r.n} photos)</small>` : ''}</span><b>${r.manque ? '<span class="ph-attn">contenu ?</span>' : esc(frP(r.q)) + ' ' + esc(pluriel(r.p ? r.p.unite : 'flacon', r.q))}</b></div>`).join('')}
+      ${pas.length ? `<div class="mut ph-pas">Pas encore comptés (${pas.length}) : prends-les en photo, ou touche « Plus rien » s'il n'y en a plus.</div>
+        ${pas.map(p => `<div class="ph-rl"><span>${esc(p.nom)}${man(p.id) ? ` <small>compté à la main : ${esc(INV.manuel[p.id])}</small>` : ''}</span>${man(p.id) ? '' : `<button type="button" class="ph-chip" data-zero="${esc(p.id)}" aria-pressed="${!!INV.zero[p.id]}">Plus rien</button>`}</div>`).join('')}` : ''}</div>`;
+    const b = el.querySelector('[data-act="inventaire"]'), n = l.length + pas.filter(p => man(p.id) || INV.zero[p.id]).length;
+    if (b) b.textContent = n ? `Enregistrer l'inventaire (${n} produit${n > 1 ? 's' : ''})` : "Enregistrer l'inventaire";
+  }
+  function dessinerItems() {
+    const z = el.querySelector('#ph-items'); if (!z) return;
+    z.innerHTML = INV.items.map(carteItem).join('');
+    const b = el.querySelector('[data-act="photo-med"] span'); if (b) b.textContent = INV.items.length ? 'Photo du médicament suivant' : "Photo d'un médicament";
+    dessinerRecap();
+  }
+  function majCarte(it, doux) {
+    const c = el.querySelector(`[data-k="${CSS.escape(it.k)}"]`); if (!c || !c.parentNode) return;
+    const i = INV.items.indexOf(it);
+    if (!doux || !c.contains(document.activeElement) || !c.classList.contains('ph-it')) { c.outerHTML = carteItem(it, i); dessinerRecap(); return; }
+    /* on est en train de taper dans cette carte : on ne remplace que ce qui a changé (le clavier reste ouvert) */
+    const f = k => c.querySelector(`[data-f="${k}"]`);
+    if (f('nom') && document.activeElement !== f('nom')) f('nom').value = it.nom || '';
+    if (f('contenance') && document.activeElement !== f('contenance')) f('contenance').value = it.contenance === null || it.contenance === undefined ? '' : String(it.contenance).replace('.', ',');
+    if (f('uniteC')) f('uniteC').value = it.uniteC || 'ml';
+    const sugg = (it.sugg || []).filter(x => normP(x) !== normP(it.nom));
+    c.querySelector('.ph-sugg').innerHTML = sugg.length ? '<span class="mut">C\'est peut-être :</span>' + sugg.map(x => `<button type="button" class="ph-chip" data-sugg="${esc(x)}">${esc(x)}</button>`).join('') : '';
+    c.querySelector('.ph-lect').textContent = texteLecture(it);
+    c.querySelector('.ph-nouv').innerHTML = noteProduit(it);
+    c.querySelector('.ph-tot').textContent = totalTexte(it);
+    dessinerRecap();
+  }
+  function choisirNom(it, nom, parToi) {
+    it.nom = nom; if (parToi) it.nomTouche = true;
+    const p = produitParNom(nom);
+    if (p && numP(p.contenance) && it.contSource !== 'toi' && it.contSource !== 'lu') { it.contenance = numP(p.contenance); it.uniteC = p.unite_contenance || 'ml'; it.contSource = 'produit'; }
+  }
+  async function lecture(it) {
+    const r = typeof ctx.lireTexte === 'function' ? await ctx.lireTexte(it.photo) : {texte: '', erreur: 'indisponible'};
+    it.texte = String((r && r.texte) || '').slice(0, 600);
+    try { await ETAT_PRET; } catch (e) { /* liste vide */ }
+    const sugg = devinerProduit(it.texte, candidats()), c = lireContenance(it.texte);
+    it.sugg = sugg.map(x => x.c.nom);
+    if (c && it.contSource !== 'toi') { it.contenance = c.v; it.uniteC = c.unite; it.contSource = 'lu'; }
+    const marque = sugg.length ? '' : motMarque(it.texte);
+    if (!it.nomTouche && sugg[0]) choisirNom(it, sugg[0].c.nom, false);
+    else if (!it.nomTouche && marque) choisirNom(it, marque, false);
+    it.lecture = r && r.erreur && !it.texte ? 'erreur' : (sugg.length || marque || c ? 'ok' : 'rien');
+    invSauver();
+    if (INV && INV.items.includes(it)) majCarte(it, true);
+  }
+  async function ajouterPhoto(input, mode) {
+    const ph = ctx.photo ? await ctx.photo(input, 1600) : null; if (!ph) return;
+    if (!ph.dataUrl) { try { Object.defineProperty(ph, 'dataUrl', {value: urlDe(ph), enumerable: false, writable: true, configurable: true}); } catch (e) { /* rien */ } }
+    if (mode === 'armoire') { INV.armoire = ph; const z = el.querySelector('#ph-armoire-etat'); if (z) z.innerHTML = '<span class="ph-ok">Photo de l\'armoire prise.</span>'; return; }
+    INV.items.forEach(x => { x.ouvert = false; });
+    const it = {k: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), photo: ph, mini: await miniature(urlDe(ph)), lecture: 'en cours', texte: '', sugg: [],
+      nom: '', nomTouche: false, contenance: '', contSource: '', uniteC: 'ml', nb: 1, pct: null, ouvert: true};
+    INV.items.push(it); invSauver(); dessinerItems();
+    const c = el.querySelector(`[data-k="${CSS.escape(it.k)}"]`); if (c && c.scrollIntoView) c.scrollIntoView({block: 'start', behavior: 'smooth'});
+    lecture(it);
+  }
   function ecranInventaire() {
-    const l = ETAT.produits || [];
-    el.innerHTML = `<div class="ph">${tete('Inventaire du mois')}
-      ${ETAT.inventaire_mois ? '<div class="alert o">Inventaire de ce mois déjà fait. Tu peux en refaire un (il devient le nouveau point de départ).</div>' : '<div class="alert i">Une fois par mois : la photo de l\'armoire, puis le compte de chaque produit.</div>'}
-      <div class="card"><div id="ph-photo"></div></div>
-      ${l.map(p => `<label class="ph-ligne"><span><b>${esc(p.nom)}</b><small>calculé : ${p.stock === null ? '?' : esc(frP(p.stock))} ${esc(p.unite)}</small></span>
-        <input class="champ ph-nb" inputmode="decimal" data-compte="${esc(p.id)}" value="${p.stock === null ? '' : esc(String(p.stock).replace('.', ','))}" aria-label="Compté : ${esc(p.nom)}"><span>${esc(p.unite)}</span></label>`).join('')}
+    invCharger(u);
+    SUR_PHOTO = (input, mode) => ajouterPhoto(input, mode);
+    const noms = [...new Set([...produits().map(p => p.nom), ...nomsSante()])].sort((a, b) => a.localeCompare(b));
+    el.innerHTML = `<div class="ph ph-inv">${tete('Inventaire en photos')}
+      ${INV.repris ? `<div class="alert i">Inventaire commencé repris (${INV.items.length} photo${INV.items.length > 1 ? 's' : ''}). <button type="button" class="btn petit" data-act="inv-vider">Tout recommencer</button></div>` : ''}
+      ${ETAT.inventaire_mois ? '<div class="alert o">Inventaire de ce mois déjà fait. Tu peux en refaire un : il devient le nouveau point de départ.</div>' : ''}
+      <div class="ph-info">Une photo par médicament : l'appli lit le nom et le contenu (corrige si besoin), tu dis combien tu en as et à combien est rempli le flacon entamé. Puis photo suivante.</div>
+      <div id="ph-items"></div>
+      <button type="button" class="btn ph-photo-bt" data-act="photo-med">${ICONE_PHOTO}<span>Photo d'un médicament</span></button>
+      <div id="ph-recap"></div>
+      <details class="card ph-plus"><summary>Compter sans photo</summary>
+        <div class="mut">Seulement les produits que tu ne prends pas en photo (une case vide = pas compté).</div>
+        ${produits().map(p => `<label class="ph-ligne"><span><b>${esc(p.nom)}</b><small>calculé : ${p.stock === null ? '?' : esc(frP(p.stock))} ${esc(p.unite)}</small></span>
+          <input class="champ ph-nb" inputmode="decimal" data-manuel="${esc(p.id)}" value="${esc(INV.manuel[p.id] ?? '')}" aria-label="Compté : ${esc(p.nom)}"><span>${esc(p.unite)}</span></label>`).join('') || '<div class="mut">Aucun produit dans la liste.</div>'}
+      </details>
+      <div class="card ph-armoire"><div><b>Photo de l'armoire</b> <span class="mut">(facultatif)</span><div id="ph-armoire-etat">${INV.armoire ? '<span class="ph-ok">Photo de l\'armoire prise.</span>' : ''}</div></div>
+        <button type="button" class="btn petit" data-act="photo-armoire">Prendre</button></div>
+      <datalist id="ph-noms-inv">${noms.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
       <div id="ph-msg"></div><button type="button" class="btn p ph-gros" data-act="inventaire">Enregistrer l'inventaire</button></div>`;
     brancher();
-    const z = el.querySelector('#ph-photo'), etat = {photo: null, raison: null};
-    el._inv = etat;
-    const rs = reglageP(ctx, 'photos.raisons', 'Appareil en panne ; Urgence ; Autre');
-    const opts = {cle: 'armoire', titre: "Photo de l'armoire à pharmacie", aide: 'Portes ouvertes, toutes les étagères visibles.', exemples: 'pharmacie_armoire', categories: [], obligatoire: 'presque', envoyer: false,
-      raisons: Array.isArray(rs) ? rs : String(rs).split(/\s*;\s*/).filter(Boolean),
-      surChange: r => { etat.photo = r && r.photo; etat.raison = r && !r.photo ? r.raison : null; }};
-    if (typeof ctx.photoEtape === 'function') Promise.resolve(ctx.photoEtape(z, opts)).then(opts.surChange).catch(() => {});
-    else {
-      z.innerHTML = `<label class="btn p ph-gros">Photo de l'armoire<input type="file" accept="image/*" capture="environment" hidden></label><button type="button" class="btn petit" data-act="sansphoto">Pas de photo possible</button>`;
-      z.querySelector('input').addEventListener('change', async e => { const p = ctx.photo ? await ctx.photo(e.target) : null; if (p) { etat.photo = p; z.insertAdjacentHTML('beforeend', '<div class="alert o">Photo prise.</div>'); } });
+    fichierPhoto();
+    INV.items.forEach(it => { if (it.lecture === 'rien' && !it.photo && it.mini && INV.repris) it.lecture = 'reprise'; });
+    dessinerItems();
+  }
+  async function enregistrerInventaire(b, msg) {
+    const sansNom = INV.items.findIndex(it => !String(it.nom || '').trim());
+    if (sansNom >= 0) { INV.items.forEach((x, n) => { x.ouvert = n === sansNom; }); dessinerItems(); msg.innerHTML = `<div class="alert b">Photo ${sansNom + 1} : quel médicament ? Tape son nom.</div>`; return; }
+    const m = recap(), comptes = [];
+    for (const r of m.values()) {
+      if (r.manque) { msg.innerHTML = `<div class="alert b">${esc(r.nom)} se compte en ml : mets le contenu d'un flacon.</div>`; return; }
+      const avecC = r.items.find(it => numP(it.contenance));
+      const c = {quantite: r.q, remarque: r.items.map(it => detailItem(it, r.p)).join(' + ') + ' (photo)'};
+      if (avecC && avecPct(r.p)) Object.assign(c, {contenance: numP(avecC.contenance), unite_contenance: avecC.uniteC || 'ml'});
+      comptes.push(r.p ? Object.assign(c, {id: r.p.id}) : Object.assign(c, {nom: r.nom}));
     }
+    produits().filter(p => !m.has(p.id)).forEach(p => {
+      const v = String(INV.manuel[p.id] ?? '').trim();
+      if (v !== '' && numP(v) !== null && numP(v) >= 0) comptes.push({id: p.id, quantite: numP(v), remarque: 'compté sans photo'});
+      else if (INV.zero[p.id]) comptes.push({id: p.id, quantite: 0, remarque: 'plus rien'});
+    });
+    if (!comptes.length) { msg.innerHTML = '<div class="alert b">Prends la photo d\'un médicament (ou compte un produit sans photo).</div>'; return; }
+    const nbPhotos = INV.items.filter(it => it.photo || it.mini).length;
+    b.disabled = true; b.textContent = 'Enregistrement…';
+    try {
+      const r = await api('inventaire', {_ecriture: true, _file: !!INV.armoire, photo: INV.armoire ? {base64: INV.armoire.base64, type: INV.armoire.type || 'image/jpeg'} : null,
+        raison: INV.armoire ? '' : (nbPhotos ? 'photos des médicaments (' + nbPhotos + ')' : 'compté sans photo'), comptes});
+      /* les photos des médicaments : dans Administration › Photos (par la file d'envoi : rien de perdu sans réseau) */
+      INV.items.forEach(it => {
+        const ph = it.photo || (it.mini ? {base64: it.mini.split(',')[1], type: 'image/jpeg'} : null); if (!ph || !ph.base64) return;
+        const p = produitParNom(it.nom), lu = String(it.texte || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+        Promise.resolve(ctx.api('photos.enregistrer', {_ecriture: true, _file: true, module: 'pharmacie', cle: 'inventaire_medicament', ref: (it.nom + ' · ' + detailItem(it, p)).slice(0, 60),
+          photo: {base64: ph.base64, type: ph.type || 'image/jpeg', largeur: ph.largeur || 0, hauteur: ph.hauteur || 0}, raison: '', exemple: '',
+          chiffreLu: lu ? 'lu : ' + lu : '', chiffreRetenu: quantiteItem(it, p)})).catch(() => { /* la file réessaie */ });
+      });
+      const crees = (r && r.crees) || [], ecarts = (r && r.ecarts) || [];
+      invVider();
+      await afficher();
+      const z = el.querySelector('#ph-msg');
+      if (z) z.innerHTML = `<div class="alert o">${r && r.enAttente ? 'Pas de réseau : l\'inventaire partira dès que possible.' : 'Inventaire enregistré : ' + comptes.length + ' produit' + (comptes.length > 1 ? 's' : '') + '.'}
+        ${crees.length ? '<br>Ajouté' + (crees.length > 1 ? 's' : '') + ' à la liste : ' + crees.map(esc).join(', ') + ' (mets leur seuil dans « Produits »).' : ''}
+        ${ecarts.length ? '<br>Écarts avec le stock calculé : ' + ecarts.map(esc).join(' ; ') : ''}</div>`;
+      bandeau(r && r.enAttente ? 'Inventaire en attente de réseau.' : 'Inventaire enregistré.', 'o');
+    } catch (x) { msg.innerHTML = `<div class="alert w">${esc(x.message || x)}</div>`; b.disabled = false; dessinerRecap(); }
   }
   function ecranCommande() {
     const l = ETAT.commande || [];
@@ -284,24 +585,27 @@ function vue(el, ctx) {
       if (sig) { const p = (ETAT.produits || []).find(x => x.id === sig.dataset.sig); try { const r = await api('signaler', {_ecriture: true, produit: p.nom, texte: 'presque vide'}); bandeau(r && r.enAttente ? 'Pas de réseau : le message partira dès que possible.' : 'Prévenu : ' + ((r && r.a) || valideurs(ctx)).join(', ') + '.', 'o'); sig.disabled = true; } catch (x) { bandeau(x.message); } return; }
       const mod = e.target.closest('[data-mod]');
       if (mod) { const p = (ETAT.produits || []).find(x => x.id === mod.dataset.mod), f = el.querySelector('#ph-form'); ['id', 'nom', 'unite', 'contenance', 'unite_contenance', 'seuil', 'vise', 'alias'].forEach(k => { if (f.elements[k]) f.elements[k].value = p[k] ?? ''; }); el.querySelector('#ph-form-t').textContent = 'Modifier ' + p.nom; f.scrollIntoView({behavior: 'smooth'}); return; }
+      /* inventaire en photos */
+      const k = e.target.closest('[data-k]'), it = k && INV ? INV.items.find(x => x.k === k.dataset.k) : null;
+      if (it) {
+        const t = e.target.closest('[data-ouvrir],[data-fermer],[data-retirer],[data-sugg],[data-pm],[data-pct]');
+        if (t && t.dataset.ouvrir !== undefined) { INV.items.forEach(x => { x.ouvert = x === it; }); dessinerItems(); const c = el.querySelector(`[data-k="${CSS.escape(it.k)}"]`); if (c && c.scrollIntoView) c.scrollIntoView({block: 'start'}); return; }
+        if (t && t.dataset.fermer !== undefined) { it.ouvert = false; invSauver(); return majCarte(it); }
+        if (t && t.dataset.retirer !== undefined) { INV.items = INV.items.filter(x => x !== it); invSauver(); return dessinerItems(); }
+        if (t && t.dataset.sugg !== undefined) { choisirNom(it, t.dataset.sugg, true); invSauver(); return majCarte(it); }
+        if (t && t.dataset.pm !== undefined) { it.nb = Math.max(0, Math.round(numP(it.nb) || 0) + Number(t.dataset.pm)); invSauver(); const f = k.querySelector('[data-f="nb"]'); if (f) f.value = it.nb; k.querySelector('.ph-tot').textContent = totalTexte(it); return dessinerRecap(); }
+        if (t && t.dataset.pct !== undefined) { it.pct = PCTS[+t.dataset.pct].v; invSauver(); k.querySelectorAll('[data-pct]').forEach(x => x.setAttribute('aria-pressed', String(x === t))); k.querySelector('.ph-tot').textContent = totalTexte(it); return dessinerRecap(); }
+      }
+      const z0 = e.target.closest('[data-zero]');
+      if (z0 && INV) { INV.zero[z0.dataset.zero] = !INV.zero[z0.dataset.zero]; invSauver(); return dessinerRecap(); }
       const rec = e.target.closest('[data-recu]');
       if (rec) { try { await api('recu', {_ecriture: true, commande: rec.dataset.recu}); bandeau('Reçu : stock mis à jour.', 'o'); afficher(); } catch (x) { bandeau(x.message); } return; }
       const b = e.target.closest('[data-act]'); if (!b) return;
       const msg = el.querySelector('#ph-msg'), a = b.dataset.act;
       if (a === 'decompter') { b.disabled = true; try { const r = await api('decompter', {}); bandeau(r.decompte && r.decompte.attente ? r.decompte.attente : 'Décompte fait : ' + ((r.decompte || {}).sorties || 0) + ' sortie(s).', 'o'); afficher(); } catch (x) { bandeau(x.message); b.disabled = false; } return; }
-      if (a === 'sansphoto') { el._inv.raison = 'pas de photo possible'; b.textContent = 'Sans photo (raison notée)'; return; }
-      if (a === 'inventaire') {
-        const inv = el._inv || {};
-        if (!inv.photo && !inv.raison) { msg.innerHTML = '<div class="alert b">Prends la photo de l\'armoire, ou choisis pourquoi tu ne peux pas.</div>'; return; }
-        const comptes = [...el.querySelectorAll('[data-compte]')].filter(i => i.value.trim() !== '').map(i => ({id: i.dataset.compte, quantite: numP(i.value)})).filter(c => c.quantite !== null && c.quantite >= 0);
-        if (!comptes.length) { msg.innerHTML = '<div class="alert b">Compte au moins un produit.</div>'; return; }
-        b.disabled = true;
-        try {
-          const r = await api('inventaire', {_ecriture: true, _file: !!inv.photo, photo: inv.photo ? {base64: inv.photo.base64, type: inv.photo.type || 'image/jpeg'} : null, raison: inv.raison || '', comptes});
-          msg.innerHTML = `<div class="alert o">${r && r.enAttente ? 'Pas de réseau : l\'inventaire partira dès que possible.' : 'Inventaire enregistré.'}${(r && r.ecarts || []).length ? '<br>Écarts : ' + r.ecarts.map(esc).join(' ; ') : ''}</div>`;
-        } catch (x) { msg.innerHTML = `<div class="alert w">${esc(x.message || x)}</div>`; b.disabled = false; }
-        return;
-      }
+      if (a === 'photo-med' || a === 'photo-armoire') { MODE_PHOTO = a === 'photo-armoire' ? 'armoire' : 'med'; fichierPhoto().click(); return; }
+      if (a === 'inv-vider') { invVider(); return afficher(); }
+      if (a === 'inventaire') return enregistrerInventaire(b, msg);
       if (a === 'copier') { const t = texteCommande(); try { await navigator.clipboard.writeText(t); bandeau('Liste copiée.', 'o'); } catch (x) { msg.innerHTML = `<pre class="ph-pre">${esc(t)}</pre>`; } return; }
       if (a === 'commander') {
         const lignes = [...el.querySelectorAll('[data-cmd]')].filter(c => c.checked).map(c => ({id: c.dataset.cmd, quantite: numP(el.querySelector(`[data-qte="${CSS.escape(c.dataset.cmd)}"]`).value)})).filter(x => x.quantite > 0);
@@ -311,6 +615,25 @@ function vue(el, ctx) {
         return;
       }
       if (a === 'couts') return voirCouts();
+    };
+    el.oninput = e => {
+      if (!INV) return;
+      const f = e.target.closest('[data-f]'), k = f && f.closest('[data-k]'), it = k ? INV.items.find(x => x.k === k.dataset.k) : null;
+      if (it) {
+        const c = f.dataset.f;
+        if (c === 'nom') { it.nom = f.value; it.nomTouche = true; k.querySelector('.ph-nouv').innerHTML = noteProduit(it); }
+        else if (c === 'contenance') { it.contenance = f.value; it.contSource = 'toi'; }
+        else if (c === 'uniteC') it.uniteC = f.value;
+        else if (c === 'nb') it.nb = f.value;
+        k.querySelector('.ph-tot').textContent = totalTexte(it); invSauver(); return dessinerRecap();
+      }
+      const m = e.target.closest('[data-manuel]'); if (m) { INV.manuel[m.dataset.manuel] = m.value; invSauver(); dessinerRecap(); }
+    };
+    /* nom choisi (liste) ou fini de taper : la carte se redessine (unité, flacon entamé, contenance du produit) */
+    el.onchange = e => {
+      if (!INV) return;
+      const f = e.target.closest('[data-f="nom"]'), k = f && f.closest('[data-k]'), it = k ? INV.items.find(x => x.k === k.dataset.k) : null;
+      if (it && f.value !== it._nomVu) { it._nomVu = f.value; choisirNom(it, f.value, true); invSauver(); setTimeout(() => majCarte(it), 0); }
     };
   }
   return {afficher};

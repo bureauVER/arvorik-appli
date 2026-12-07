@@ -61,14 +61,34 @@ et renvoie `{ok, lignes:[{produit, unite, prix_eur_ht_unite, date, fournisseur, 
 « ferme » ni pour un nutritionniste. Le nom du produit doit être celui de la pharmacie de la ferme ; l'unité, celle du stock (sinon le coût
 n'est pas calculé et la ligne le dit). Tant que l'action n'existe pas, l'onglet Coûts affiche l'erreur de la Partie Kevin.
 
+## v0.5.6e – inventaire en photos (demande de Kevin du 07/12)
+- **« + » = vrai raccourci** : pour celui qui fait l'inventaire (valideurs, Kevin), « Pharmacie · inventaire : une photo par médicament »
+  ouvre directement l'inventaire, et l'appareil photo s'ouvre tout de suite quand le navigateur le permet (sinon un gros bouton vert).
+  Les salariés gardent « Pharmacie · stock des médicaments, produit presque vide ».
+- **Une photo par médicament, à la chaîne** : à chaque photo, l'appli lit l'étiquette (`ctx.lireTexte`, Tesseract « texte épars »),
+  propose le produit le plus proche de la liste (noms, noms dans Horizon, noms de la base santé ; fautes de lecture tolérées) ou, sinon,
+  la marque lue en majuscules ; elle lit la contenance (« 100 ml », « 250mL », « 50 cl », « 1 L » ; pas la posologie « 1 ml/20 kg »).
+  Tout se corrige : nom (liste), contenu d'un flacon, **nombre de flacons** (− / +) et **flacon entamé** : aucun, 90 %, 80 %, ¾, 70 %,
+  ⅔, 60 %, ½, 40 %, ⅓, 30 %, ¼, 20 %, 10 %. Compté = (flacons − 1) + part du flacon entamé (en ml si le produit se compte en ml).
+  Pas de « flacon entamé » pour les injecteurs, bolus, tubes… Puis « Photo du médicament suivant » : la carte précédente se replie.
+- Plusieurs photos du même produit s'additionnent ; récapitulatif en direct ; « Plus rien » pour un produit absent ; « Compter sans photo »
+  (case vide = pas compté) ; photo de l'armoire devenue **facultative** (les photos des médicaments font preuve).
+- **Rien de perdu** : brouillon gardé sur le téléphone (photos en petit) tant que ce n'est pas enregistré (si l'appli se recharge
+  pendant la photo, l'inventaire reprend) ; effacé à l'enregistrement.
+- Serveur (`pharmaInventaireProduits_`) : un médicament **pas encore dans la liste est ajouté** (unité flacon, seuil à mettre ensuite
+  dans « Produits ») ; retrouvé par son nom ou un nom Horizon ; la contenance lue est gardée si le produit (flacon ou ml) n'en avait pas ;
+  le détail (« 3 flacons, dont 1 entamé à ½ de 100 ml (photo) ») va dans la remarque du mouvement. Les photos partent dans
+  Administration › Photos (module pharmacie, clé `inventaire_medicament`) par la file d'envoi.
+
 ## Tests
 - `node tests/sante_gs_test.js` : doses et unités, décompte, inventaire, stock, seuil, commande, alertes, droits, consommation sans prix.
 - `node tests/pharmacie_test.js` : contrat, coûts (calcul, pas de coût inventé), jamais gardés, démo, alertes.
-- `python3 tests/sante_v05_playwright.py` (partie 6) : stock, inventaire avec photo, commande, produits, signaler, coûts de Kevin.
+- `python3 tests/sante_v05_playwright.py` (partie 6) : stock, inventaire en photos (nom et contenu lus, 3 flacons dont 1 à ½ = 2,5,
+  appli rechargée = inventaire repris, médicament nouveau ajouté, « Plus rien », compté sans photo), commande, produits, signaler, coûts de Kevin.
 - Page d'essai : `tests/sante.html?mod=pharmacie&role=salarie&prenom=Xavier` (ou `&role=kevin`).
 
 ## Reste à faire
 - Remplir la liste des produits (Xavier ou Kevin) avec les **noms exacts de l'export Horizon**, puis faire le **premier inventaire**
-  (photo de l'armoire) : le décompte commence là.
+  (en photos, v0.5.6e : les médicaments pas encore dans la liste y sont ajoutés) : le décompte commence là.
 - Action `pharmacie_prix` : faite dans la Partie Kevin (v0.5). Reste l'onglet `Prix_pharmacie` à remplir (prix des factures de la clinique, par Claude Arvorik).
 - Catégorie d'images `pharmacie_armoire` (exemple de photo bien prise) : à prendre à la ferme.

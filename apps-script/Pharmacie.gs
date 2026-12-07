@@ -236,10 +236,11 @@ function mod_pharmacie_produit_(u, p) {
 }
 function mod_pharmacie_inventaire_(u, p) {
   pharmaValideurSeul_(u);
-  var comptes = (p.comptes || []).filter(function (c) { return c && c.id && c.quantite !== "" && c.quantite !== null && c.quantite !== undefined && !isNaN(Number(c.quantite)); });
+  var comptes = (p.comptes || []).filter(function (c) { return c && (c.id || String(c.nom || "").trim()) && c.quantite !== "" && c.quantite !== null && c.quantite !== undefined && !isNaN(Number(c.quantite)) && Number(c.quantite) >= 0; });
   if (!comptes.length) throw new Error("Compte au moins un produit.");
   if (!(p.photo && p.photo.base64) && !p.raison) throw new Error("Prends la photo de l'armoire, ou dis pourquoi tu ne peux pas.");
   var idPhoto = p.photo && p.photo.base64 && typeof photoApi_ === "function" ? photoApi_(u, p.photo, "pharmacie", "armoire") : "";
+  var crees = pharmaInventaireProduits_(u, comptes);
   var produits = pharmaProduits_(), etat = pharmaStock_(produits, pharmaMouvements_()), auj = pharmaAujourdhui_(), now = new Date();
   var sh = ongletApi_(PHARMA_ONGLET_MOUV, PHARMA_ENTETES_MOUV), ecarts = [];
   comptes.forEach(function (c) {
@@ -249,7 +250,35 @@ function mod_pharmacie_inventaire_(u, p) {
     sh.appendRow([now, "'" + auj, pr.id, pr.nom, "inventaire", q, pr.unite, "", "inventaire " + auj + (idPhoto ? " (photo)" : ""), u.prenom, String(c.remarque || "").slice(0, 200)]);
   });
   ongletApi_(PHARMA_ONGLET_INV, PHARMA_ENTETES_INV).appendRow([now, "'" + auj.slice(0, 7), u.prenom, idPhoto, String(p.raison || "").slice(0, 120), comptes.length, ecarts.join(" ; ").slice(0, 3000), String(p.remarque || "").slice(0, 300)]);
-  return { enregistre: true, ecarts: ecarts, photo: !!idPhoto };
+  return { enregistre: true, ecarts: ecarts, photo: !!idPhoto, crees: crees };
+}
+/* v0.5.6e – inventaire en photos : un médicament photographié qui n'est pas encore dans la liste est AJOUTÉ (unité flacon,
+   seuil à régler ensuite dans « Produits ») ; la contenance lue sur la photo est gardée si le produit n'en avait pas.
+   Retrouvé par son nom ou un de ses « noms dans Horizon ». Renvoie les noms créés. */
+function pharmaInventaireProduits_(u, comptes) {
+  var produits = pharmaProduits_(), crees = [], sh = null;
+  var trouver = function (nom) {
+    var k = pharmaNorm_(nom).replace(/ ?demo$/, "");
+    return produits.filter(function (x) {
+      return pharmaNorm_(x.nom).replace(/ ?demo$/, "") === k || String(x.alias || "").split(/\s*;\s*/).some(function (a) { return a && pharmaNorm_(a) === k; });
+    })[0];
+  };
+  var num = function (v) { var n = Number(String(v === undefined || v === null ? "" : v).replace(",", ".")); return isNaN(n) || n <= 0 || n > 100000 ? "" : n; };
+  comptes.forEach(function (c) {
+    var pr = c.id ? produits.filter(function (x) { return x.id === String(c.id); })[0] : trouver(c.nom);
+    var cont = num(c.contenance), uc = String(c.unite_contenance || (cont ? "ml" : "")).slice(0, 20);
+    if (!pr && !c.id) {
+      var r = mod_pharmacie_produit_(u, { nom: String(c.nom).trim().slice(0, 80), unite: "flacon", contenance: cont, unite_contenance: cont ? uc : "", seuil: "", vise: "", alias: "", remarque: "ajouté par l'inventaire en photos" });
+      c.id = r.id; crees.push(String(c.nom).trim()); produits = pharmaProduits_(); return;
+    }
+    if (!pr) return;
+    c.id = pr.id;
+    if (cont && !num(pr.contenance) && /^(flacon|ml)$/.test(pharmaSingulier_(pr.unite))) {
+      sh = sh || SpreadsheetApp.getActive().getSheetByName(PHARMA_ONGLET_PRODUITS);
+      sh.getRange(pr._ligne, 4, 1, 2).setValues([[cont, uc]]); pr.contenance = cont; pr.unite_contenance = uc;
+    }
+  });
+  return crees;
 }
 function mod_pharmacie_entree_(u, p) {
   pharmaValideurSeul_(u);
