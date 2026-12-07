@@ -1,0 +1,557 @@
+/* =====================================================================
+   Arvorik v0.5.4 – « Accueil Arvorik » : les KPI de la ferme en tuiles (comme le tableau de bord Lely Horizon).
+   Côté base (aucune donnée de la ferme, aucun prix, aucun identifiant de fichier dans ce fichier : dépôt public).
+
+   Sources (lues par kpiVeille_, appelée par le relevé « rapportsVeille » toutes les 10 min ; travail lourd seulement
+   quand un fichier a changé, et au plus une fois par heure sinon) :
+   1. Synthèse des traites « traites_brehand.json » (Drive, mise à jour chaque matin ; propriété facultative
+      KPI_SYNTHESE_FICHIER = id du fichier) : lait total des robots, égout, veaux, vaches traites, jour par jour
+      depuis le 01/01/2024. Horizon compte en kg : converti en litres (÷ densité, réglage kpi.densite = 1,03 comme
+      le Rationneur). Avant le premier jour « réel », la répartition et les vaches sont « estimées ».
+   2. Export Horizon « Liste des dernières traites » (dossier des exports + sous-dossier « importés », le même que le
+      lait des veaux) : traites/vache, refus/vache, échecs, vitesse de traite, concentré pour 100 kg de lait.
+      Une ligne = une visite ; seuls les jours complets sont gardés.
+   3. Dossier Drive « KPI – données » (propriété facultative KPI_DONNEES_DOSSIER) : fichiers JSON déposés par les
+      Claude (Infolabo par le Claude de Kevin, MG/MP des robots par le PC…). Format (docs/kpi.md) :
+      {format: "arvorik-kpi-1", source: "infolabo", jours: [{date: "2026-12-06", livre_l: 8250, tb: 42.1, tp: 34.2, cellules: 180}]}
+   4. Saisies de l'appli : refus du matin des vaches laitières (onglet Refus), ration validée avant 8 h (Plans validés).
+   5. Relevé de l'heure (Kevin) : alertes rouges/orange, vaches à revoir (santé), vêlages attendus, alertes de stock.
+   Tout est rangé dans l'onglet « KPI – jours » (une ligne par jour, une colonne par KPI) : l'historique des graphiques.
+
+   Actions : kpi.tuiles (les 16 derniers jours + définitions + seuils), kpi.serie (un KPI depuis 2024),
+   kpi.regler (Kevin : seuils et KPI vus par les salariés), kpi.actualiser (Kevin : relire tout de suite).
+   Le calcul des tuiles (valeurs, moyenne 7 jours, flèche, couleur) est fait par le téléphone (modules/kpi.js).
+   ===================================================================== */
+var KPI_ONGLET = "KPI – jours";
+var KPI_SYNTHESE_NOM = "traites_brehand.json";
+var KPI_DONNEES_DOSSIER_NOM = "KPI – données";
+var KPI_DEBUT = "2024-01-01";
+var KPI_CACHE = "kpi_tuiles_v1";
+
+/* Définitions. sens : « haut » = trop haut est mauvais, « bas » = trop bas est mauvais, « deux », « info » (pas de couleur).
+   mode : « hier » = donnée qui arrive une fois par jour (exports du matin) ; « jour » = aujourd'hui + 24 h.
+   seuil : type « pct » = écart à la moyenne 7 jours en % ; « abs » = la valeur elle-même. */
+var KPI_DEFS = [
+  { id: "lait_l", titre: "Lait produit (robots)", groupe: "Lait", unite: "L/j", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "synthese", aide: "Lait total des robots (Horizon, kg ÷ densité)." },
+  { id: "vaches", titre: "Vaches traites", groupe: "Lait", unite: "vaches", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "synthese", estimable: true, aide: "Vaches avec au moins une traite réussie dans la journée." },
+  { id: "lait_vache", titre: "Lait par vache traite", groupe: "Lait", unite: "L/vache", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "synthese", estimable: true },
+  { id: "egout_l", titre: "Lait à l'égout", groupe: "Lait", unite: "L/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true, aide: "Destination « Égout » des robots." },
+  { id: "egout_lv", titre: "Égout par vache traite", groupe: "Lait", unite: "L/vache", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "egout_pct", titre: "Égout en % du lait produit", groupe: "Lait", unite: "%", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "veaux_l", titre: "Lait aux veaux", groupe: "Lait", unite: "L/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true, aide: "M4Use + tank à lait 2 + canne à lait veau." },
+  { id: "veaux_lv", titre: "Lait aux veaux par vache traite", groupe: "Lait", unite: "L/vache", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "veaux_pct", titre: "Lait aux veaux en % du lait produit", groupe: "Lait", unite: "%", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "l7_prod", titre: "Lait 7 % produit", groupe: "Lait", unite: "L/j", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait des robots × (MG % + MP %) ÷ 7, taux des robots du jour." },
+  { id: "livre_l", titre: "Lait livré (laiterie)", groupe: "Lait", unite: "L", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Par collecte (Infolabo)." },
+  { id: "l7_livre", titre: "Lait 7 % livré", groupe: "Lait", unite: "L", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait livré × (TB + TP en g/kg) ÷ 70, par collecte (Infolabo)." },
+  { id: "ecart_l7", titre: "Écart 7 % produit − livré", groupe: "Lait", unite: "L", dec: 0, sens: "info", mode: "hier", seuil: { type: "abs", orange: null, rouge: null }, source: "donnees", aide: "Par collecte : lait 7 % produit depuis la collecte précédente − lait 7 % livré." },
+  { id: "ecart_pct", titre: "Écart produit − livré", groupe: "Lait", unite: "%", dec: 1, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 2, rouge: 4 }, source: "donnees", aide: "Écart en % du lait 7 % produit." },
+  { id: "tb", titre: "TB (laiterie)", groupe: "Lait", unite: "g/kg", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
+  { id: "tp", titre: "TP (laiterie)", groupe: "Lait", unite: "g/kg", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
+  { id: "cellules", titre: "Cellules (laiterie)", groupe: "Lait", unite: "000/mL", dec: 0, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 250, rouge: 400 }, source: "donnees" },
+
+  { id: "traites_vache", titre: "Traites par vache", groupe: "Traite", unite: "/vache/j", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites" },
+  { id: "refus_vache", titre: "Refus par vache", groupe: "Traite", unite: "/vache/j", dec: 2, sens: "deux", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "traites", aide: "Visites « Intervalle traite mini non écoulé »." },
+  { id: "echecs", titre: "Échecs de traite", groupe: "Traite", unite: "/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "traites", aide: "Connexion ratée, temps mort, annulée, arrêt robot, autre." },
+  { id: "vitesse", titre: "Vitesse de traite", groupe: "Traite", unite: "kg/min", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites" },
+  { id: "mg", titre: "MG robots", groupe: "Traite", unite: "%", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
+  { id: "mp", titre: "MP robots", groupe: "Traite", unite: "%", dec: 2, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
+  { id: "ratio_mgmp", titre: "Ratio MG/MP", groupe: "Traite", unite: "", dec: 2, sens: "deux", mode: "hier", seuil: { type: "pct", orange: 4, rouge: 8 }, source: "donnees" },
+  { id: "box_min", titre: "Durée box par visite", groupe: "Traite", unite: "min", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
+  { id: "libre_pct", titre: "Temps libre des robots", groupe: "Traite", unite: "%", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 15, rouge: 30 }, source: "donnees" },
+  { id: "separees", titre: "Vaches séparées", groupe: "Traite", unite: "vaches", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 30, rouge: 60 }, source: "donnees" },
+
+  { id: "conc_100", titre: "Concentré pour 100 kg de lait", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites", aide: "Concentré mangé au robot ÷ lait trait × 100." },
+  { id: "reste_conc", titre: "Reste de concentrés", groupe: "Alimentation", unite: "%", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "donnees" },
+  { id: "ingestion", titre: "Ingestion", groupe: "Alimentation", unite: "min/vache", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
+  { id: "rumination", titre: "Rumination", groupe: "Alimentation", unite: "min/vache", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
+  { id: "refus_vl", titre: "Refus du matin (vaches laitières)", groupe: "Alimentation", unite: "kg", dec: 0, sens: "deux", mode: "jour", seuil: { type: "pct", orange: 30, rouge: 60 }, source: "appli", aide: "Premier refus du jour saisi dans l'écran Refus." },
+  { id: "ration_8h", titre: "Ration validée avant 8 h", groupe: "Alimentation", unite: "oui/non", dec: 0, sens: "bas", mode: "jour", seuil: { type: "abs", orange: null, rouge: 0 }, source: "appli" },
+
+  { id: "alertes_rouges", titre: "Alertes rouges", groupe: "Santé et alertes", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve", aide: "Toutes les alertes rouges en cours (« Ma journée » de Kevin)." },
+  { id: "alertes_oranges", titre: "Alertes orange", groupe: "Santé et alertes", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 5, rouge: 10 }, source: "releve" },
+  { id: "sante_revoir", titre: "Vaches à revoir (santé)", groupe: "Santé et alertes", unite: "vaches", dec: 0, sens: "haut", mode: "jour", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "releve", aide: "Contrôles, suivis et traitements à saisir dans Horizon." },
+  { id: "velages_7j", titre: "Vêlages attendus (7 j)", groupe: "Santé et alertes", unite: "", dec: 0, sens: "info", mode: "jour", seuil: { type: "abs", orange: null, rouge: null }, source: "releve" },
+  { id: "stocks_bas", titre: "Alertes de stock", groupe: "Stocks", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve" }
+];
+var KPI_SALARIES_DEFAUT = ["lait_l", "vaches", "lait_vache", "egout_l", "veaux_l", "traites_vache", "refus_vache", "refus_vl", "ration_8h", "alertes_rouges"];
+var KPI_CACHES = ["_csv_lait_kg", "_csv_vaches"];   // colonnes de travail (secours si la synthèse manque un jour)
+var KPI_BRUTS = ["livre_kg"];                         // champs acceptés dans « KPI – données » mais pas montrés
+
+function mod_kpi_roles_() { return ["salarie", "chauffeur", "kevin"]; }
+
+/* ---------- dates (texte « aaaa-mm-jj ») ---------- */
+function kpiIso_(d) { return Utilities.formatDate(d, tzApi_(), "yyyy-MM-dd"); }
+function kpiDecale_(iso, n) {
+  var p = String(iso).split("-").map(Number), d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
+  var deux = function (x) { return (x < 10 ? "0" : "") + x; };
+  return d.getUTCFullYear() + "-" + deux(d.getUTCMonth() + 1) + "-" + deux(d.getUTCDate());
+}
+function kpiJourCellule_(v) {
+  if (v instanceof Date) return kpiIso_(v);
+  var s = String(v === null || v === undefined ? "" : v).replace(/^'/, "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : (typeof veauxLaitDate_ === "function" ? veauxLaitDate_(s) : "");
+}
+function kpiNombre_(v) {
+  if (v === "" || v === null || v === undefined) return null;
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  var n = Number(String(v).replace(",", ".").replace(/\s/g, ""));
+  return isNaN(n) ? null : n;
+}
+function kpiArrondi_(v, n) { if (v === null || v === undefined || !isFinite(v)) return null; var f = Math.pow(10, n === undefined ? 3 : n); return Math.round(v * f) / f; }
+function kpiDensite_() { var d = Number(reglageApi_("kpi.densite", 1.03)); return d > 0.9 && d < 1.2 ? d : 1.03; }
+function kpiDef_(id) { return KPI_DEFS.filter(function (d) { return d.id === id; })[0] || null; }
+
+/* ---------- onglet « KPI – jours » ---------- */
+function kpiColonnes_() { return KPI_DEFS.map(function (d) { return d.id; }).concat(KPI_CACHES, KPI_BRUTS); }
+function kpiEntetes_() { return ["Date", "Statut traites"].concat(kpiColonnes_(), ["Mis à jour"]); }
+/* → {jours: {iso: {statut, v: {id: nombre}}}, lignes: {iso: signature}, entetesOk} */
+function kpiLireTable_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(KPI_ONGLET), out = { jours: {}, sig: {}, rang: {}, entetesOk: false };
+  if (!sh || sh.getLastRow() < 1) return out;
+  var t = sh.getDataRange().getValues(), ent = (t[0] || []).map(function (x) { return String(x).trim(); });
+  out.entetesOk = ent.join("|") === kpiEntetes_().join("|");
+  var cS = ent.indexOf("Statut traites");
+  for (var i = 1; i < t.length; i++) {
+    var d = kpiJourCellule_(t[i][0]); if (!d) continue;
+    var j = { statut: cS >= 0 ? String(t[i][cS] || "") : "", v: {} };
+    ent.forEach(function (e, k) { if (k > 1 && e !== "Mis à jour") { var n = kpiNombre_(t[i][k]); if (n !== null) j.v[e] = n; } });
+    out.jours[d] = j; out.rang[d] = i + 1; out.sig[d] = kpiSignature_(j);
+  }
+  return out;
+}
+function kpiSignature_(j) {
+  var cols = kpiColonnes_();
+  return (j.statut || "") + "|" + cols.map(function (c) { var v = j.v[c]; return v === undefined || v === null ? "" : String(kpiArrondi_(v, 4)); }).join("|");
+}
+function kpiLigne_(d, j, maj) {
+  return ["'" + d, j.statut || ""].concat(kpiColonnes_().map(function (c) { var v = j.v[c]; return v === undefined || v === null ? "" : kpiArrondi_(v, 4); }), [maj]);
+}
+/* écrit seulement ce qui a changé (ou tout, si les colonnes ont changé ou s'il y a beaucoup de jours nouveaux) */
+function kpiEcrireTable_(lu, jours) {
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(KPI_ONGLET), ent = kpiEntetes_(), maj = quandApi_(new Date());
+  var dates = Object.keys(jours).filter(function (d) { return d >= KPI_DEBUT; }).sort();
+  var changes = dates.filter(function (d) { return lu.sig[d] !== kpiSignature_(jours[d]); });
+  if (!changes.length && sh && lu.entetesOk) return 0;
+  var toutes = !sh || !lu.entetesOk || changes.some(function (d) { return !lu.rang[d]; }) || changes.length > 40;
+  if (!sh) { sh = ss.insertSheet(KPI_ONGLET); sh.setFrozenRows(1); }
+  if (toutes) {
+    var lignes = [ent].concat(dates.map(function (d) { return kpiLigne_(d, jours[d], maj); }));
+    if (sh.getLastRow() > lignes.length) sh.getRange(lignes.length + 1, 1, sh.getLastRow() - lignes.length, Math.max(sh.getLastColumn(), ent.length)).clearContent();
+    sh.getRange(1, 1, lignes.length, ent.length).setValues(lignes);
+    sh.getRange(1, 1, 1, ent.length).setFontWeight("bold");
+  } else {
+    changes.forEach(function (d) { sh.getRange(lu.rang[d], 1, 1, ent.length).setValues([kpiLigne_(d, jours[d], maj)]); });
+  }
+  return changes.length;
+}
+
+/* ---------- 1. synthèse des traites (traites_brehand.json) ---------- */
+function kpiSyntheseFichier_() {
+  var id = String(PropertiesService.getScriptProperties().getProperty("KPI_SYNTHESE_FICHIER") || "").trim();
+  if (id) return DriveApp.getFileById(id);
+  if (typeof DriveApp.getFilesByName !== "function") return null;
+  var it = DriveApp.getFilesByName(KPI_SYNTHESE_NOM), meilleur = null;
+  while (it.hasNext()) { var f = it.next(); if (typeof f.isTrashed === "function" && f.isTrashed()) continue; if (!meilleur || f.getLastUpdated().getTime() > meilleur.getLastUpdated().getTime()) meilleur = f; }
+  return meilleur;
+}
+/* fonction pure : objet de la synthèse → {iso: {statut, v}} (litres = kg ÷ densité) */
+function kpiSyntheseJours_(S, densite) {
+  var out = {}, dens = densite || 1.03;
+  ((S && S.par_jour) || []).forEach(function (j) {
+    var d = kpiJourCellule_(j.date), tot = kpiNombre_(j.lait_total_robots); if (!d || tot === null || tot <= 0) return;
+    var L = j.litres || {}, lpv = j.litres_par_vache || {}, eg = kpiNombre_(L.egout), ve = kpiNombre_(L.veaux);
+    var vaches = kpiNombre_(j.vaches_traites);
+    if (!vaches) {                                      // jours estimés : vaches = litres ÷ litres par vache (tank principal)
+      var tp = kpiNombre_(L.tank_principal), tpv = kpiNombre_(lpv.tank_principal);
+      if (tp && tpv) vaches = Math.round(tp / tpv);
+    }
+    var v = { lait_l: tot / dens };
+    if (vaches) { v.vaches = vaches; v.lait_vache = v.lait_l / vaches; }
+    if (eg !== null) { v.egout_l = eg / dens; v.egout_pct = eg / tot * 100; if (vaches) v.egout_lv = v.egout_l / vaches; }
+    if (ve !== null) { v.veaux_l = ve / dens; v.veaux_pct = ve / tot * 100; if (vaches) v.veaux_lv = v.veaux_l / vaches; }
+    out[d] = { statut: String(j.statut || "") === "réel" ? "réel" : "estimé", v: v };
+  });
+  return out;
+}
+
+/* ---------- 2. « Liste des dernières traites » (une ligne par visite) ---------- */
+function kpiTraitesColonnes_(table) {
+  var N = function (x) { return typeof veauxLaitNorm_ === "function" ? veauxLaitNorm_(x) : String(x).toLowerCase(); };
+  for (var i = 0; i < Math.min(table.length, 25); i++) {
+    var h = (table[i] || []).map(N), k = function (re) { for (var j = 0; j < h.length; j++) if (re.test(h[j])) return j; return -1; };
+    var c = { ligne: i, animal: k(/^n.{0,3}d.{0,2}animal$|^numero/), date: k(/date et heure de visite|^date/), prod: k(/production de la traite/),
+      conso: k(/consommation totale reelle/), desc: k(/^description$/), vitesse: k(/vitesse de traite/) };
+    if (c.date >= 0 && c.desc >= 0 && c.prod >= 0) return c;
+  }
+  return null;
+}
+/* fonction pure : tableau → {iso: {traites, refus, echecs, vit_s, vit_n, conc, lait, vaches (nombre), debut (minutes)}} ; jours complets seulement */
+function kpiTraitesJours_(table) {
+  var c = kpiTraitesColonnes_(table); if (!c) return {};
+  var J = {}, dMax = "";
+  for (var i = c.ligne + 1; i < table.length; i++) {
+    var r = table[i] || [], an = String(r[c.animal] === undefined ? "" : r[c.animal]).trim();
+    if (c.animal >= 0 && !/^\d+$/.test(an)) continue;                                  // lignes AVG / SUM
+    var brut = r[c.date], d = typeof veauxLaitDate_ === "function" ? veauxLaitDate_(brut) : kpiJourCellule_(brut);
+    if (!d) continue;
+    var hm = brut instanceof Date ? brut.getHours() * 60 + brut.getMinutes() : (function (m) { return m ? +m[1] * 60 + +m[2] : 0; })(/(\d{1,2}):(\d{2})/.exec(String(brut)));
+    var j = J[d] || (J[d] = { traites: 0, refus: 0, echecs: 0, vit_s: 0, vit_n: 0, conc: 0, lait: 0, vaches: {}, debut: 24 * 60 });
+    j.debut = Math.min(j.debut, hm); if (d > dMax) dMax = d;
+    var desc = typeof veauxLaitNorm_ === "function" ? veauxLaitNorm_(r[c.desc]) : String(r[c.desc] || "").toLowerCase();
+    var prod = (typeof veauxLaitNombre_ === "function" ? veauxLaitNombre_(r[c.prod]) : kpiNombre_(r[c.prod])) || 0;
+    var conso = c.conso >= 0 ? ((typeof veauxLaitNombre_ === "function" ? veauxLaitNombre_(r[c.conso]) : kpiNombre_(r[c.conso])) || 0) : 0;
+    if (/intervalle traite mini/.test(desc)) j.refus++;
+    else if (desc === "" || /heure de blocage/.test(desc)) { /* visite pendant le blocage : ni refus ni échec */ }
+    else if (!/^reussite$/.test(desc)) j.echecs++;
+    if (prod > 0) { j.traites++; j.lait += prod; }
+    if (prod > 0 && /^reussite$/.test(desc)) {
+      j.vaches[an || ("l" + i)] = true;
+      var vit = c.vitesse >= 0 ? (typeof veauxLaitNombre_ === "function" ? veauxLaitNombre_(r[c.vitesse]) : kpiNombre_(r[c.vitesse])) : null;
+      if (vit && vit > 0) { j.vit_s += vit; j.vit_n++; }
+    }
+    j.conc += conso;
+  }
+  var dates = Object.keys(J).sort(), out = {};
+  dates.forEach(function (d, k) {
+    if (d >= dMax) return;                                         // dernier jour du fichier : pas fini
+    if (k === 0 && J[d].debut > 120) return;                       // premier jour commencé après 2 h : incomplet
+    var j = J[d], nv = Object.keys(j.vaches).length;
+    out[d] = { traites: j.traites, refus: j.refus, echecs: j.echecs, vitesse: j.vit_n ? j.vit_s / j.vit_n : null, conc: j.conc, lait: j.lait, vaches: nv };
+  });
+  return out;
+}
+function kpiTraitesEnKpi_(a) {
+  var v = { echecs: a.echecs, _csv_lait_kg: a.lait, _csv_vaches: a.vaches };
+  if (a.vaches) { v.traites_vache = a.traites / a.vaches; v.refus_vache = a.refus / a.vaches; }
+  if (a.vitesse) v.vitesse = a.vitesse;
+  if (a.lait > 0) v.conc_100 = a.conc / a.lait * 100;
+  return v;
+}
+function kpiTraitesFichiers_() {
+  if (typeof veauxLaitDossier_ !== "function") return [];
+  var dossier; try { dossier = veauxLaitDossier_(); } catch (e) { return []; }
+  var l = [], prendre = function (it) { while (it.hasNext()) { var f = it.next(); if (/\.(csv|txt)$/i.test(String(f.getName())) || /^text\//.test(String(f.getMimeType ? f.getMimeType() : ""))) l.push(f); } };
+  prendre(dossier.getFiles());
+  var s = dossier.getFoldersByName("importés"); if (s.hasNext()) prendre(s.next().getFiles());
+  return l;
+}
+
+/* ---------- 3. dossier « KPI – données » (JSON des Claude) ---------- */
+function kpiDonneesFichiers_() {
+  var id = String(PropertiesService.getScriptProperties().getProperty("KPI_DONNEES_DOSSIER") || "").trim(), d = null;
+  if (id) d = DriveApp.getFolderById(id);
+  else { var it = DriveApp.getFoldersByName(KPI_DONNEES_DOSSIER_NOM); if (it.hasNext()) d = it.next(); }
+  if (!d) return null;
+  var l = [], f = d.getFiles();
+  while (f.hasNext()) { var x = f.next(); if (/\.json$/i.test(String(x.getName()))) l.push(x); }
+  return l;
+}
+/* fonction pure : objet JSON → {iso: {id: nombre}} ; seuls les KPI « donnees » et les champs bruts connus sont pris */
+function kpiDonneesJours_(o) {
+  var out = {}, permis = {};
+  KPI_DEFS.forEach(function (d) { if (d.source === "donnees") permis[d.id] = true; });
+  KPI_BRUTS.forEach(function (k) { permis[k] = true; });
+  ["l7_prod", "l7_livre", "ecart_l7", "ecart_pct", "ratio_mgmp"].forEach(function (k) { delete permis[k]; });   // toujours recalculés ici
+  if (!o || String(o.format || "") !== "arvorik-kpi-1") return out;
+  (o.jours || []).forEach(function (j) {
+    var d = kpiJourCellule_(j && j.date); if (!d) return;
+    Object.keys(j).forEach(function (k) { if (permis[k]) { var n = kpiNombre_(j[k]); if (n !== null) (out[d] = out[d] || {})[k] = n; } });
+  });
+  return out;
+}
+
+/* ---------- 4. saisies de l'appli : refus du matin VL, ration validée avant 8 h ---------- */
+function kpiObjets_(nom, n) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(nom);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var ent = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0], k = Math.min(sh.getLastRow() - 1, n);
+  return sh.getRange(sh.getLastRow() - k + 1, 1, k, ent.length).getValues().map(function (r) { var o = {}; ent.forEach(function (e, i) { o[String(e)] = r[i]; }); return o; });
+}
+function kpiHeure_(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, tzApi_(), "HH:mm");
+  var m = /(\d{1,2})[:h](\d{2})/.exec(String(v || "")); return m ? (m[1].length < 2 ? "0" : "") + m[1] + ":" + m[2] : "";
+}
+/* → {iso: {refus_vl, ration_8h}} sur les n dernières lignes ; ration_8h du jour seulement après 8 h (sinon « pas encore ») */
+function kpiSaisies_(n, maintenant) {
+  var out = {}, auj = kpiIso_(maintenant || new Date()), hNow = kpiHeure_(maintenant || new Date());
+  var R = typeof REFUS_ONGLET !== "undefined" ? REFUS_ONGLET : "Refus";
+  kpiObjets_(R, n || 400).forEach(function (o) {
+    if (String(o.code_lot) !== "VL_BREHAND") return;
+    var d = kpiJourCellule_(o.date), kg = kpiNombre_(o.kg_restant), h = kpiHeure_(o.heure); if (!d || kg === null) return;
+    var j = out[d] = out[d] || {};
+    if (j._h === undefined || h < j._h) { j._h = h; j.refus_vl = kg; }          // le premier refus du jour = celui du matin
+  });
+  var P = typeof MEL_PLANS !== "undefined" ? MEL_PLANS : "Plans validés", vus = {};
+  kpiObjets_(P, n || 400).forEach(function (o) {
+    var d = kpiJourCellule_(o.date); if (!d) return; vus[d] = true;
+    var j = out[d] = out[d] || {};
+    if (String(o.decision) === "Validée" && kpiHeure_(o.heure) < "08:00") j.ration_8h = 1;
+    else if (j.ration_8h === undefined) j.ration_8h = 0;
+  });
+  /* jours sans aucune ligne « Plans validés » depuis la première : ration pas validée (0) */
+  var dv = Object.keys(vus).sort();
+  if (dv.length) for (var d0 = dv[0]; d0 <= auj && d0 >= dv[0]; d0 = kpiDecale_(d0, 1)) { var jj = out[d0] = out[d0] || {}; if (jj.ration_8h === undefined) jj.ration_8h = 0; }
+  Object.keys(out).forEach(function (d) { delete out[d]._h; if (d === auj && out[d].ration_8h === 0 && hNow < "08:00") delete out[d].ration_8h; });
+  return out;
+}
+
+/* ---------- 5. relevé de l'heure (comme Kevin le verrait) ---------- */
+function kpiReleve_() {
+  var k = { prenom: "Kevin", role: "kevin" }, v = {}, notes = [];
+  try {
+    /* resume : les alertes rouges envoyées par les téléphones (24 h) comptent aussi */
+    var al = typeof jr_alertesPour_ === "function" ? jr_alertesPour_(k, { resume: true }) : [];
+    v.alertes_rouges = al.filter(function (a) { return a.niveau === "rouge"; }).length;
+    v.alertes_oranges = al.filter(function (a) { return a.niveau === "orange"; }).length;
+    v.stocks_bas = al.filter(function (a) { return a.module === "stocks" && (a.niveau === "rouge" || a.niveau === "orange"); }).length;
+  } catch (e) { notes.push("alertes : " + texteCourtApi_((e && e.message) || e, 80)); }
+  /* stocks : le calcul de l'écran Stocks, en LECTURE seule (pas stocksEtat_, qui marque les alertes « vues » et
+     empêcherait le message à Kevin) : commandes à passer (attention) ou urgentes */
+  try {
+    if (typeof stocksCalculer_ === "function" && typeof stocksReglages_ === "function") {
+      var tz = typeof stocksTz_ === "function" ? stocksTz_() : tzApi_(), aujS = typeof stocksAuj_ === "function" ? stocksAuj_(tz) : kpiIso_(new Date());
+      var R = stocksReglages_(), L = stocksLivraisons_(), PV = stocksPrevisionServeur_(R);
+      var E = stocksCalculer_({ livraisons: L.lignes, consommations: stocksConsommations_(tz), releves: stocksLireReleves_(tz), relevesCouloirs: stocksLireCouloirs_(tz),
+        bons: stocksBonsPourCalcul_(tz), prevision: PV.prevision }, R, aujS);
+      v.stocks_bas = (E.alertes || []).filter(function (a) { return a.niveau === "urgent" || a.niveau === "attention"; }).length;
+    }
+  } catch (e) { notes.push("stocks : " + texteCourtApi_((e && e.message) || e, 80)); }
+  try { if (typeof sante_aRevoir_ === "function") { var s = sante_aRevoir_(k), vus = {}; s.forEach(function (x) { vus[x.animal] = true; }); v.sante_revoir = Object.keys(vus).length; } }
+  catch (e) { notes.push("santé : " + texteCourtApi_((e && e.message) || e, 80)); }
+  try { if (typeof reproAttendus_ === "function") v.velages_7j = (reproAttendus_(7) || []).filter(function (x) { return !x.depasse; }).length; }
+  catch (e) { notes.push("repro : " + texteCourtApi_((e && e.message) || e, 80)); }
+  return { v: v, notes: notes };
+}
+function kpiEtat_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty("KPI_ETAT") || "{}") || {}; } catch (e) { return {}; } }
+function kpiEtatEcrire_(e) { PropertiesService.getScriptProperties().setProperty("KPI_ETAT", JSON.stringify(e).slice(0, 8500)); }
+
+/* ---------- calculs entre sources (fonction pure) ---------- */
+function kpiDerives_(jours) {
+  var dates = Object.keys(jours).sort();
+  dates.forEach(function (d) {
+    var v = jours[d].v;
+    if (v.lait_l === undefined && v._csv_lait_kg) {             // la synthèse n'a pas ce jour : l'export des traites dépanne
+      var dens = kpiDensite_(); v.lait_l = v._csv_lait_kg / dens;
+      if (v._csv_vaches) { v.vaches = v._csv_vaches; v.lait_vache = v.lait_l / v.vaches; }
+      if (!jours[d].statut) jours[d].statut = "réel";
+    }
+    if (v.livre_l === undefined && v.livre_kg) v.livre_l = v.livre_kg / kpiDensite_();
+    delete v.l7_prod; delete v.l7_livre; delete v.ratio_mgmp; delete v.ecart_l7; delete v.ecart_pct;
+    if (v.mg && v.mp) { v.ratio_mgmp = v.mg / v.mp; if (v.lait_l) v.l7_prod = v.lait_l * (v.mg + v.mp) / 7; }
+    if (v.livre_l && v.tb && v.tp) v.l7_livre = v.livre_l * (v.tb + v.tp) / 70;
+  });
+  /* écart par collecte : lait 7 % produit des jours [collecte précédente ; veille de cette collecte] − lait 7 % livré */
+  var collectes = dates.filter(function (d) { return jours[d].v.l7_livre; });
+  collectes.forEach(function (c, i) {
+    if (!i) return;
+    var p = collectes[i - 1], n = 0, somme = 0, ok = true;
+    for (var d = p; d < c; d = kpiDecale_(d, 1)) { n++; var x = jours[d] && jours[d].v.l7_prod; if (!x) { ok = false; break; } somme += x; }
+    if (!ok || n < 1 || n > 4) return;
+    jours[c].v.ecart_l7 = somme - jours[c].v.l7_livre;
+    jours[c].v.ecart_pct = (somme - jours[c].v.l7_livre) / somme * 100;
+  });
+  return jours;
+}
+
+/* ---------- relevé : appelé par rapportsVeille (toutes les 10 min) ou par Kevin (forcer) ---------- */
+function kpiVeille_(forcer) {
+  var e = kpiEtat_(), props = PropertiesService.getScriptProperties(), maintenant = new Date(), changes = [];
+  var vus; try { vus = JSON.parse(props.getProperty("KPI_VUS") || "{}") || {}; } catch (x) { vus = {}; }
+  var aLire = { synthese: null, traites: [], donnees: [] };
+  var sf = null;
+  try { sf = kpiSyntheseFichier_(); } catch (x) { e.synthese = { erreur: texteCourtApi_((x && x.message) || x, 160) }; }
+  if (sf) { var cs = "s:" + sf.getId() + "@" + sf.getLastUpdated().getTime(); if (forcer || !vus[cs]) aLire.synthese = { f: sf, cle: cs }; }
+  else if (!e.synthese || !e.synthese.erreur) e.synthese = { absent: true, nom: KPI_SYNTHESE_NOM };
+  try { kpiTraitesFichiers_().forEach(function (f) { var c = "t:" + f.getId() + "@" + f.getLastUpdated().getTime(); if (!vus[c]) aLire.traites.push({ f: f, cle: c }); }); }
+  catch (x) { e.traites = { erreur: texteCourtApi_((x && x.message) || x, 160) }; }
+  var df = null;
+  try { df = kpiDonneesFichiers_(); } catch (x) { e.donnees = { erreur: texteCourtApi_((x && x.message) || x, 160) }; }
+  if (df) df.forEach(function (f) { var c = "d:" + f.getId() + "@" + f.getLastUpdated().getTime(); if (forcer || !vus[c]) aLire.donnees.push({ f: f, cle: c }); });
+  e.donneesDossier = df !== null;
+  var heure = Utilities.formatDate(maintenant, tzApi_(), "yyyy-MM-dd HH");
+  var aFaire = forcer || aLire.synthese || aLire.traites.length || aLire.donnees.length || e.heure !== heure;
+  if (!aFaire) return { rien: true, etat: e };
+
+  var lu = kpiLireTable_(), jours = {};
+  Object.keys(lu.jours).forEach(function (d) { jours[d] = { statut: lu.jours[d].statut, v: JSON.parse(JSON.stringify(lu.jours[d].v)) }; });
+  var jour = function (d) { return jours[d] || (jours[d] = { statut: "", v: {} }); };
+  if (aLire.synthese) {
+    try {
+      var S = JSON.parse(aLire.synthese.f.getBlob().getDataAsString("UTF-8")), SJ = kpiSyntheseJours_(S, kpiDensite_());
+      Object.keys(SJ).forEach(function (d) { var j = jour(d); j.statut = SJ[d].statut; Object.keys(SJ[d].v).forEach(function (k) { j.v[k] = SJ[d].v[k]; }); });
+      vus[aLire.synthese.cle] = Date.now();
+      e.synthese = { quand: quandApi_(maintenant), jours: Object.keys(SJ).length, dernier: S.dernier_jour || "", misAJour: S.mis_a_jour || "", premierReel: Object.keys(SJ).sort().filter(function (d) { return SJ[d].statut === "réel"; })[0] || "" };
+      changes.push("synthèse");
+    } catch (x) { e.synthese = { quand: quandApi_(maintenant), erreur: texteCourtApi_((x && x.message) || x, 160) }; }
+  }
+  var nT = 0;
+  aLire.traites.sort(function (a, b) { return a.f.getLastUpdated().getTime() - b.f.getLastUpdated().getTime(); }).slice(0, 12).forEach(function (x) {
+    try {
+      var T = kpiTraitesJours_(veauxLaitTableFichier_(x.f) || []);
+      Object.keys(T).forEach(function (d) { var v = kpiTraitesEnKpi_(T[d]), j = jour(d); Object.keys(v).forEach(function (k) { if (v[k] !== null && v[k] !== undefined) j.v[k] = v[k]; }); });
+      vus[x.cle] = Date.now(); nT++;
+      e.traites = { quand: quandApi_(maintenant), fichier: texteCourtApi_(x.f.getName(), 120), jours: Object.keys(T).length };
+    } catch (y) { vus[x.cle] = Date.now(); e.traites = { quand: quandApi_(maintenant), fichier: texteCourtApi_(x.f.getName(), 120), erreur: texteCourtApi_((y && y.message) || y, 160) }; }
+  });
+  if (nT) changes.push(nT + " export(s) des traites");
+  aLire.donnees.forEach(function (x) {
+    try {
+      var o = JSON.parse(x.f.getBlob().getDataAsString("UTF-8")), DJ = kpiDonneesJours_(o);
+      Object.keys(DJ).forEach(function (d) { var j = jour(d); Object.keys(DJ[d]).forEach(function (k) { j.v[k] = DJ[d][k]; }); });
+      vus[x.cle] = Date.now();
+      e.donnees = { quand: quandApi_(maintenant), fichier: texteCourtApi_(x.f.getName(), 120), source: texteCourtApi_(o && o.source, 40), jours: Object.keys(DJ).length, format: o && o.format === "arvorik-kpi-1" ? "ok" : "format inconnu (attendu arvorik-kpi-1)" };
+      changes.push("données « " + texteCourtApi_(o && o.source, 30) + " »");
+    } catch (y) { vus[x.cle] = Date.now(); e.donnees = { quand: quandApi_(maintenant), fichier: texteCourtApi_(x.f.getName(), 120), erreur: texteCourtApi_((y && y.message) || y, 160) }; }
+  });
+  try {
+    var SA = kpiSaisies_(400, maintenant);
+    Object.keys(SA).forEach(function (d) { var j = jour(d); ["refus_vl", "ration_8h"].forEach(function (k) { if (SA[d][k] !== undefined) j.v[k] = SA[d][k]; }); });
+  } catch (x) { e.saisies = { erreur: texteCourtApi_((x && x.message) || x, 160) }; }
+  /* relevé de l'heure : la valeur du jour est écrasée jusqu'à minuit (= la dernière du jour) ; « il y a 24 h » gardé à part */
+  var auj = kpiIso_(maintenant);
+  if (forcer || e.heure !== heure) {
+    var R = kpiReleve_(), jA = jour(auj);
+    Object.keys(R.v).forEach(function (k) { jA.v[k] = R.v[k]; });
+    var H; try { H = JSON.parse(props.getProperty("KPI_HEURES") || "{}") || {}; } catch (x) { H = {}; }
+    H[heure] = R.v;
+    Object.keys(H).sort().slice(0, -30).forEach(function (k) { delete H[k]; });
+    props.setProperty("KPI_HEURES", JSON.stringify(H).slice(0, 8500));
+    e.heure = heure; e.releve = quandApi_(maintenant); e.releveNotes = R.notes;
+  }
+  kpiDerives_(jours);
+  var n = kpiEcrireTable_(lu, jours);
+  var cles = Object.keys(vus).sort(function (a, b) { return vus[b] - vus[a]; }).slice(0, 150), garde = {};
+  cles.forEach(function (k) { garde[k] = vus[k]; });
+  props.setProperty("KPI_VUS", JSON.stringify(garde));
+  e.veille = quandApi_(maintenant); e.lignesEcrites = n; e.changes = changes;
+  kpiEtatEcrire_(e);
+  kpiViderCache_();
+  return { etat: e, lignes: n };
+}
+function kpiViderCache_() {
+  var c = CacheService.getScriptCache(); c.remove(KPI_CACHE);
+  KPI_DEFS.forEach(function (d) { c.remove("kpi_serie_v1_" + d.id); });
+}
+
+/* ---------- réglages ---------- */
+function kpiSeuils_() {
+  var s = {}; try { s = JSON.parse(reglageApi_("kpi.seuils", "") || "{}") || {}; } catch (e) { s = {}; }
+  return s;
+}
+function kpiSalaries_() {
+  var r = String(reglageApi_("kpi.salaries", "") || "").trim();
+  if (!r) return KPI_SALARIES_DEFAUT.slice();
+  if (r === "aucun") return [];
+  return r.split(/\s*[;,]\s*/).filter(function (x) { return !!kpiDef_(x); });
+}
+function kpiVisibles_(u) {
+  if (u.role === "kevin") return KPI_DEFS.map(function (d) { return d.id; });
+  var l = kpiSalaries_(), ok = {};
+  l.forEach(function (x) { ok[x] = true; });
+  return KPI_DEFS.map(function (d) { return d.id; }).filter(function (x) { return ok[x]; });
+}
+function kpiDefsPour_(ids) {
+  var S = kpiSeuils_(), ok = {}; ids.forEach(function (x) { ok[x] = true; });
+  return KPI_DEFS.filter(function (d) { return ok[d.id]; }).map(function (d) {
+    var s = { type: d.seuil.type, orange: d.seuil.orange, rouge: d.seuil.rouge }, r = S[d.id];
+    if (r && typeof r === "object") {
+      if (r.orange !== undefined) s.orange = r.orange === "" || r.orange === null ? null : kpiNombre_(r.orange);
+      if (r.rouge !== undefined) s.rouge = r.rouge === "" || r.rouge === null ? null : kpiNombre_(r.rouge);
+    }
+    return { id: d.id, titre: d.titre, groupe: d.groupe, unite: d.unite, dec: d.dec, sens: d.sens, mode: d.mode, seuil: s,
+      seuilDefaut: d.seuil, estimable: !!d.estimable, source: d.source, aide: d.aide || "" };
+  });
+}
+
+/* ---------- actions de l'appli ---------- */
+/* → {maj, aujourdhui, defs, jours: {iso: {s: statut, v: {id: val}}} (16 derniers jours), il24h, kevin, reglages (Kevin), etat (Kevin)} */
+function mod_kpi_tuiles_(u, p) {
+  var c = CacheService.getScriptCache(), brut = c.get(KPI_CACHE), B = null;
+  if (brut) { try { B = JSON.parse(brut); } catch (e) { B = null; } }
+  if (!B) {
+    var lu = kpiLireTable_(), auj = kpiIso_(new Date()), debut = kpiDecale_(auj, -16), jours = {}, avec = {};
+    Object.keys(lu.jours).forEach(function (d) {
+      Object.keys(lu.jours[d].v).forEach(function (k) { avec[k] = true; });
+      if (d >= debut) jours[d] = { s: lu.jours[d].statut, v: lu.jours[d].v };
+    });
+    var H; try { H = JSON.parse(PropertiesService.getScriptProperties().getProperty("KPI_HEURES") || "{}") || {}; } catch (e) { H = {}; }
+    var cible = Utilities.formatDate(new Date(Date.now() - 24 * 3600000), tzApi_(), "yyyy-MM-dd HH"), h24 = null;
+    Object.keys(H).sort().forEach(function (k) { if (k <= cible) h24 = { heure: k, v: H[k] }; });
+    B = { aujourdhui: auj, jours: jours, avec: avec, il24h: h24 };
+    try { c.put(KPI_CACHE, JSON.stringify(B), 600); } catch (e) { /* trop gros : relu la prochaine fois */ }
+  }
+  var ids = kpiVisibles_(u), ok = {}; ids.forEach(function (x) { ok[x] = true; });
+  var filtre = function (v) { var o = {}; Object.keys(v || {}).forEach(function (k) { if (ok[k]) o[k] = v[k]; }); return o; };
+  var jours = {}; Object.keys(B.jours).forEach(function (d) { jours[d] = { s: B.jours[d].s, v: filtre(B.jours[d].v) }; });
+  /* saisies du jour : relues à chaque ouverture (léger) pour que le refus du matin apparaisse tout de suite */
+  try {
+    var SA = kpiSaisies_(40, new Date())[B.aujourdhui] || {}, ja = jours[B.aujourdhui] || (jours[B.aujourdhui] = { s: "", v: {} });
+    ["refus_vl", "ration_8h"].forEach(function (k) { if (ok[k] && SA[k] !== undefined) ja.v[k] = SA[k]; });
+  } catch (e) { /* le relevé fera */ }
+  var e = kpiEtat_(), defs = kpiDefsPour_(ids).map(function (d) { d.attente = !B.avec[d.id] && !(d.source === "appli" || d.source === "releve"); return d; });
+  var out = { aujourdhui: B.aujourdhui, maj: e.veille || "", releve: e.releve || "", defs: defs, jours: jours,
+    il24h: B.il24h ? { heure: B.il24h.heure, v: filtre(B.il24h.v) } : null, kevin: u.role === "kevin" };
+  if (u.role === "kevin") {
+    out.reglages = { seuils: kpiSeuils_(), salaries: kpiSalaries_() };
+    out.etat = { synthese: e.synthese || null, traites: e.traites || null, donnees: e.donnees || null, donneesDossier: e.donneesDossier,
+      donneesNom: KPI_DONNEES_DOSSIER_NOM, releveNotes: e.releveNotes || [], veilleInstallee: typeof rapportsVeilleInstallee_ === "function" ? rapportsVeilleInstallee_() : null };
+  }
+  return out;
+}
+/* {id} → {id, points: [[iso, valeur, estimé 0/1]…]} depuis le 01/01/2024 */
+function mod_kpi_serie_(u, p) {
+  var id = String(p && p.id || ""), d = kpiDef_(id);
+  if (!d) throw new Error("KPI inconnu : " + id);
+  if (kpiVisibles_(u).indexOf(id) < 0) throw new Error("Ce KPI n'est pas dans ta liste. Demande à Kevin.");
+  var c = CacheService.getScriptCache(), k = "kpi_serie_v1_" + id, brut = c.get(k);
+  if (brut) { try { return JSON.parse(brut); } catch (e) {} }
+  var lu = kpiLireTable_(), pts = [];
+  Object.keys(lu.jours).sort().forEach(function (j) {
+    var v = lu.jours[j].v[id]; if (v === undefined || v === null || j < KPI_DEBUT) return;
+    pts.push([j, kpiArrondi_(v, d.dec + 2), d.estimable && lu.jours[j].statut === "estimé" ? 1 : 0]);
+  });
+  var out = { id: id, points: pts };
+  try { c.put(k, JSON.stringify(out), 600); } catch (e) { /* trop gros pour le cache */ }
+  return out;
+}
+/* Kevin : {seuils: {id: {orange, rouge}}, salaries: [ids]} */
+function mod_kpi_regler_(u, p) {
+  kevinSeulApi_(u);
+  if (p.seuils !== undefined) {
+    var S = {};
+    Object.keys(p.seuils || {}).forEach(function (id) {
+      var d = kpiDef_(id), r = p.seuils[id]; if (!d || !r || typeof r !== "object") return;
+      var o = {};
+      ["orange", "rouge"].forEach(function (k) {
+        if (r[k] === undefined) return;
+        if (r[k] === "" || r[k] === null) { o[k] = null; return; }
+        var n = kpiNombre_(r[k]); if (n === null || n < 0 || n > 100000) throw new Error(d.titre + " : seuil « " + k + " » invalide.");
+        o[k] = n;
+      });
+      var def = d.seuil, or = o.orange !== undefined ? o.orange : def.orange, ro = o.rouge !== undefined ? o.rouge : def.rouge;
+      if (or !== null && ro !== null && d.seuil.type === "pct" && or > ro) throw new Error(d.titre + " : le seuil orange doit être plus petit que le rouge.");
+      if (Object.keys(o).length) S[id] = o;
+    });
+    reglageEcrireApi_("kpi.seuils", S);
+  }
+  if (p.salaries !== undefined) {
+    var l = (p.salaries || []).map(String).filter(function (x) { return !!kpiDef_(x); });
+    reglageEcrireApi_("kpi.salaries", l.length ? l.join(" ; ") : "aucun");
+  }
+  CacheService.getScriptCache().remove("reglages_v03");
+  return mod_kpi_tuiles_(u, {});
+}
+function mod_kpi_actualiser_(u, p) {
+  kevinSeulApi_(u);
+  var r = verrouApi_(function () { return kpiVeille_(true); });
+  var t = mod_kpi_tuiles_(u, {});
+  t.relu = r && r.etat ? { changes: r.etat.changes || [], lignes: r.lignes || 0 } : null;
+  return t;
+}
+/* À lancer à la main dans l'éditeur Apps Script (Kevin) : relit tout (synthèse, exports, données) et remplit « KPI – jours ». */
+function kpiToutRelire() {
+  PropertiesService.getScriptProperties().deleteProperty("KPI_VUS");
+  var r = kpiVeille_(true);
+  return "KPI relus : " + (r.etat.changes || []).join(", ") + " · " + r.lignes + " jour(s) écrits dans « " + KPI_ONGLET + " ».";
+}

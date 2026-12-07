@@ -1,0 +1,101 @@
+# Accueil Arvorik – les KPI de la ferme (v0.5.4)
+
+On y arrive en touchant **« Arvorik »** en haut à gauche, sur tous les écrans. L'accueil des salariés (« Ma journée » et ses
+grosses tuiles) ne change pas.
+
+## Les tuiles
+
+Une tuile = un KPI. Deux façons d'afficher :
+
+| Donnée | Ce que montre la tuile |
+|---|---|
+| Une fois par jour (exports Horizon du matin, Infolabo) | **Hier · export du matin** (ou « Collecte du jj/mm ») + **moy. 7 j** = moyenne des 7 jours complets d'avant |
+| Faite dans l'appli (refus, ration, alertes, santé, stocks) | **Aujourd'hui** (depuis minuit) + **hier** ou **il y a 24 h** + **moy. 7 j** (les 7 jours d'avant) |
+
+Flèche ↑ ↓ → : sens de l'écart à la moyenne 7 jours. Couleur et mot écrit : **vert = Normal**, **orange = À surveiller**,
+**rouge = Problème**. Gris : pas de couleur (KPI « pour information », moins de 4 jours d'historique, ou donnée de plus de 3 jours).
+Téléphone : 2 colonnes ; ordinateur : autant que la largeur permet. Les KPI sans donnée sont rangés dans « En attente de données ».
+
+Toucher une tuile : le graphique (7 j, 30 j, 12 mois, depuis le 01/01/2024), courbe du KPI + moyenne 7 jours (au moins
+4 valeurs sur les 7 jours), jours « estimés » en gris pointillé, bulle au survol / au doigt, tableau des valeurs.
+
+**Kevin** : « Paramètres des tuiles » (seuils orange et rouge de chaque KPI, cases « Salariés » = KPI que voient les salariés),
+« Relire maintenant », carte « Sources des tuiles ». Réglages enregistrés : `kpi.seuils` (JSON), `kpi.salaries`, `kpi.densite` (1,03).
+
+## Seuils
+
+- type **% d'écart** : écart à la moyenne 7 jours, dans le mauvais sens (« hausse » mauvaise, « baisse » mauvaise, ou les deux) ;
+- type **valeur** : la valeur elle-même (ex. alertes rouges : orange dès 1, rouge dès 3 ; cellules : orange 250, rouge 400 ;
+  écart produit − livré : orange 2 %, rouge 4 % ; ration validée avant 8 h : rouge si non).
+
+Valeurs par défaut dans `apps-script/Kpi.gs` (`KPI_DEFS`) ; Kevin les change dans l'appli.
+
+## Sources (côté base, `apps-script/Kpi.gs`)
+
+Relevé par `rapportsVeille` (toutes les 10 min) : travail seulement si un fichier a changé, sinon une fois par heure.
+Tout est rangé dans l'onglet **« KPI – jours »** de la base (une ligne par jour depuis le 01/01/2024, une colonne par KPI).
+À la main (éditeur Apps Script) : `kpiToutRelire()`.
+
+1. **Synthèse des traites** `traites_brehand.json` (Drive, dossier « Synthese traites », mise à jour chaque matin ; trouvée par
+   son nom, ou propriété de script `KPI_SYNTHESE_FICHIER`). Horizon compte en **kg** (les « litres » du fichier sont des kg :
+   la somme des destinations = lait total des robots) → litres = kg ÷ 1,03 (comme le Rationneur, Paramètres « Lait Lely (kg) ÷ 1,03 »).
+   - Lait produit, vaches traites, lait par vache ;
+   - **Égout** : L/j, L par vache traite, % du lait produit ;
+   - **Lait aux veaux** (M4Use + tank à lait 2 + canne) : L/j, L par vache traite, % du lait produit.
+   - Avant le premier jour « réel » (16/11/2026) : répartition et vaches **estimées** (gris pointillé). Le lait total est exact.
+2. **« Liste des dernières traites »** (export Horizon du matin, même dossier que le lait des veaux, et « importés ») :
+   traites par vache (visites avec lait ÷ vaches traites), refus par vache (« Intervalle traite mini non écoulé »),
+   échecs (connexion ratée, temps mort, annulée, arrêt robot, autre ; « Heure de blocage » non comptée), vitesse de traite
+   (moyenne des traites réussies), concentré pour 100 kg de lait. Seuls les jours complets du fichier sont gardés.
+3. **Dossier Drive « KPI – données »** (ou propriété `KPI_DONNEES_DOSSIER`) : fichiers JSON déposés par les Claude.
+4. **Saisies de l'appli** : refus du matin des vaches laitières (premier refus du jour, écran Refus), ration validée avant 8 h
+   (« Plans validés » : oui avant 8 h, non sinon ; pas encore avant 8 h).
+5. **Relevé de l'heure**, comme « Ma journée » de Kevin : alertes rouges, alertes orange, alertes de stock, vaches à revoir
+   (santé), vêlages attendus sur 7 jours. Le relevé d'il y a 24 h est gardé (propriété `KPI_HEURES`).
+
+### Format des fichiers de « KPI – données »
+
+```json
+{
+  "format": "arvorik-kpi-1",
+  "source": "infolabo",
+  "jours": [
+    {"date": "2026-12-06", "livre_l": 16250, "tb": 41.8, "tp": 34.1, "cellules": 185},
+    {"date": "2026-12-04", "livre_l": 16010, "tb": 42.0, "tp": 34.0}
+  ]
+}
+```
+
+Un fichier par envoi (nom libre, `.json`), jamais modifié ensuite : un nouveau fichier pour de nouvelles dates. Champs acceptés :
+
+| Champ | Sens | Source prévue |
+|---|---|---|
+| `livre_l` (ou `livre_kg`) | lait livré à la laiterie, par collecte | Infolabo (Claude de Kevin) |
+| `tb`, `tp` | taux butyreux et protéique, **g/kg** | Infolabo |
+| `cellules` | cellules, milliers par mL | Infolabo |
+| `mg`, `mp` | MG % et MP % des robots du jour | export Horizon (PC des robots), à créer |
+| `box_min` | durée box par visite (min) | Horizon, à créer |
+| `libre_pct` | temps libre des robots (%) | Horizon, à créer |
+| `separees` | vaches séparées | Horizon, à créer |
+| `reste_conc` | reste de concentrés (%) | Horizon, à créer |
+| `ingestion`, `rumination` | minutes par vache et par jour | Horizon, à créer |
+
+Calculés par la base (jamais à fournir) :
+- **Lait 7 % produit** = lait des robots (L) × (MG % + MP %) ÷ 7 ;
+- **Lait 7 % livré** = lait livré × (TB + TP en g/kg) ÷ 70 (même formule « lait à 7 % » que le Rationneur : Lait × (TB + TP) / 70) ;
+- **Écart produit − livré**, par collecte : lait 7 % produit des jours depuis la collecte précédente (jusqu'à la veille de
+  celle-ci) − lait 7 % livré de la collecte, en litres et en % du produit ;
+- ratio MG/MP.
+
+## Actions
+
+| Action | Qui | Rôle |
+|---|---|---|
+| `kpi.tuiles` | tous (salariés : leur liste) | définitions + seuils, 16 derniers jours, relevé d'il y a 24 h ; Kevin : réglages et état des sources |
+| `kpi.serie` `{id}` | idem | un KPI depuis le 01/01/2024 : `[[date, valeur, estimé 0/1]…]` |
+| `kpi.regler` `{seuils, salaries}` | Kevin | seuils et KPI des salariés |
+| `kpi.actualiser` | Kevin | relire tout de suite |
+
+Pas de prix ici : la MCA et les coûts restent dans la Partie Kevin.
+
+Tests : `node tests/kpi_gs_test.js` (base), `node tests/kpi_calc_test.js` (calcul des tuiles), `python3 tests/kpi_playwright.py` (écran).

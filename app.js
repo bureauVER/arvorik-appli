@@ -823,6 +823,8 @@ function sousNav(g, actif, titre) {
   sn.innerHTML = l.map(n => `<button type="button" data-h="m/${esc(n)}" aria-current="${n === actif}">${esc(MODS[n].titre || n)}</button>`).join('');
 }
 $('#sousNav') && $('#sousNav').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) naviguer(b.dataset.h); });
+/* v0.5.4 : le nom « Arvorik » en haut à gauche ouvre l'Accueil Arvorik (KPI de la ferme) ; sans le module : Ma journée */
+$('#bMarque') && $('#bMarque').addEventListener('click', () => { if (!U.prenom) return; if (MODS.kpi && voit('kpi')) aller('kpi'); else naviguer('accueil'); });
 function afficher(h) {
   if (!U.prenom) return;
   h = h || 'accueil';

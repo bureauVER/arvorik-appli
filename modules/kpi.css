@@ -1,0 +1,64 @@
+/* Arvorik v0.5.4 – Accueil Arvorik : KPI en tuiles (2 colonnes au téléphone, plus au PC) et graphique. */
+.kpi-sous{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 2px 8px}
+.kpi-resume{margin:0 2px 6px}.kpi-resume .etiq{font-size:14px;padding:4px 10px}
+.kpi-g{font-size:15px;margin:14px 2px 6px;color:var(--mut)}
+.kpi-grille{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media (min-width:720px){.kpi-grille{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
+.kt{appearance:none;font:inherit;text-align:left;color:var(--ink);background:var(--card);border:1px solid var(--line);border-left:6px solid var(--line);
+  border-radius:12px;padding:10px 10px 8px;min-height:132px;display:flex;flex-direction:column;gap:2px;cursor:pointer;min-width:0}
+.kt:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+.kt-vert{border-left-color:var(--vert)}.kt-orange{border-left-color:var(--orange);background:var(--warnbg)}.kt-rouge{border-left-color:var(--rouge);background:var(--badbg)}
+.kt-neutre,.kt-vide{border-left-color:var(--line)}
+.kt-t{font-weight:700;font-size:14px;line-height:1.2;overflow-wrap:anywhere}
+.kt-l1{font-size:12px;color:var(--mut);margin-top:2px}.kt-l1 .etiq{font-size:11px;padding:0 6px;margin:0}
+.kt-v{display:flex;align-items:baseline;gap:4px;flex-wrap:wrap;line-height:1.1}
+.kt-v b{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.kt-v small{font-size:13px;color:var(--mut)}
+.kt-f{font-size:20px;font-weight:800;margin-left:auto}
+.kt-l{font-size:13px;color:var(--mut)}.kt-l b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.kt-n{font-size:13px;font-weight:700;margin-top:2px}
+.kt-vert .kt-n{color:var(--ok)}.kt-orange .kt-n{color:var(--warnink)}.kt-rouge .kt-n{color:var(--bad)}
+.kt-note{font-size:11px;color:var(--mut);margin-top:auto;padding-top:2px}
+.kt-vide{font-size:14px;color:var(--mut);margin:8px 0}
+.kt-seule{cursor:default;min-height:0}
+.kpi-attente summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kpi-attente ul{margin:8px 0 0;padding-left:20px}.kpi-attente li{margin:4px 0}
+.kpi-attente{margin-top:16px}
+.kpi-etat{margin-top:16px}
+.kpi-etat .kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
+.kpi-etat .kv span{color:var(--mut)}.kpi-etat .kv b{text-align:right;font-weight:600;white-space:normal}
+.kpi-etat .btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+/* graphique : bleu = le KPI, vert d'eau tireté = moyenne 7 jours, gris pointillé = estimé (palette validée clair/sombre) */
+.kpi-graphe{--kg-c1:#1F6FB2;--kg-c2:#00a888;margin:4px 0 8px}
+@supports (color:light-dark(#000,#fff)){.kpi-graphe{--kg-c1:light-dark(#1F6FB2,#5b9be6)}}
+.kg-leg{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin:0 2px 6px}
+.kg-leg span{display:inline-flex;align-items:center;gap:6px}
+.kg-leg i{display:inline-block;width:22px;height:0;border-top:2px solid var(--kg-c1)}
+.kg-leg i.kg-s2{border-top:2px dashed var(--kg-c2)}.kg-leg i.kg-s3{border-top:2px dotted var(--mut)}
+.kg-boite{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 4px 0}
+.kg-boite svg{display:block;width:100%;height:auto;touch-action:pan-y}
+.kg-grille{stroke:var(--line);stroke-width:1}
+.kg-ty{font-size:12px;fill:var(--mut);text-anchor:end;font-variant-numeric:tabular-nums}
+.kg-tx{font-size:12px;fill:var(--mut)}
+.kg-l{fill:none;stroke:var(--kg-c1);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.kg-est{fill:none;stroke:var(--mut);stroke-width:2;stroke-dasharray:2 4;stroke-linecap:round}
+.kg-m7{fill:none;stroke:var(--kg-c2);stroke-width:2;stroke-dasharray:7 5}
+/* longues périodes : valeurs du jour en trait fin, la moyenne 7 jours par-dessus */
+.kg-fin{stroke-width:1;opacity:.55}.kg-est.kg-fin{stroke-dasharray:1 2;opacity:.6}.kg-m7-long{stroke-width:2.5;stroke-dasharray:none}
+.kg-p{fill:var(--kg-c1);stroke:var(--card);stroke-width:2}.kg-pe{fill:var(--mut);stroke:var(--card);stroke-width:2}
+.kg-curseur{stroke:var(--ink);stroke-width:1;opacity:.5}.kg-curseur.hide{display:none}
+.kg-info{position:absolute;top:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px;
+  box-shadow:0 2px 8px rgba(0,0,0,.12);pointer-events:none;display:flex;flex-direction:column;min-width:140px}
+.kg-info.hide{display:none}.kg-info span{color:var(--mut);font-variant-numeric:tabular-nums}
+.kg-resume{margin:6px 2px}
+.kg-table summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--info);font-weight:600}
+.kg-table table{width:100%;font-size:14px;border-collapse:collapse}.kg-table td,.kg-table th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+.kpi-dh{margin-bottom:6px;max-width:440px}
+.kpi-detail .chips .chip{min-height:44px;padding:6px 14px}
+/* paramètres (Kevin) */
+.kr-l{display:grid;grid-template-columns:1fr 78px 78px;gap:6px 8px;align-items:end;padding:8px 0;border-bottom:1px solid var(--line)}
+.kr-t{grid-column:1/-1}.kr-t b{display:block}.kr-t small{color:var(--mut);font-size:13px}
+.kr-c{margin:0;font-size:12px;font-weight:600}.kr-c span{display:block;color:var(--mut)}.kr-c input{min-height:44px;padding:6px 8px}
+.kr-sal{margin:0;display:flex;align-items:center;gap:6px;font-size:14px;grid-column:1;grid-row:2}
+@media (min-width:720px){.kr-l{grid-template-columns:1fr 100px 100px 120px}.kr-t{grid-column:1}.kr-sal{grid-column:4;grid-row:1}}
+.kr-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}

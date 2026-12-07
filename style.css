@@ -341,3 +341,8 @@ nav#barre.hide,.tiroir.hide{display:none}   /* écran de connexion, semaine de t
 .bv-l{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.bv-l span{flex:1}.bv-l small{display:block;color:var(--mut);font-size:13px}
 .bv-sig label{margin-top:8px;display:block}.bv-sig input{width:100%;min-height:48px}
 .bv-choix{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.bv-choix .btn[aria-pressed=true]{background:var(--actbg);border-color:var(--act);color:var(--actink);font-weight:800}
+
+/* ---------- v0.5.4 ---------- */
+/* nom « Arvorik » en haut à gauche : bouton vers l'Accueil Arvorik (sur tous les écrans) */
+.marque-btn{appearance:none;background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;cursor:pointer;text-align:left;min-height:32px}
+.marque-btn:focus-visible{outline:3px solid var(--act);outline-offset:2px;border-radius:6px}

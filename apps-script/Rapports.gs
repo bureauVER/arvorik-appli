@@ -201,6 +201,9 @@ function rapportsVeille() {
     try { e.sante = rapportsVeilleSante_(e.sante); } catch (x) { e.sante = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     try { e.repro = rapportsVeilleRepro_(e.repro); } catch (x) { e.repro = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     try { if (L && L.dossier) e.matin = rapportsVeilleMatin_(L.rapports, e.sante, e.matin); } catch (x) { e.matin = { erreur: texteCourtApi_((x && x.message) || x, 200) }; }
+    /* v0.5.4 : KPI de l'« Accueil Arvorik » (travail lourd seulement si un fichier a changé, sinon une fois par heure) */
+    try { if (typeof kpiVeille_ === "function") { var k = kpiVeille_(false); if (!k.rien) e.kpi = { quand: quandApi_(new Date()), lignes: k.lignes || 0, changes: (k.etat && k.etat.changes) || [] }; } }
+    catch (x) { e.kpi = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     e.veille = quandApi_(new Date());
     rapportsEtatEcrire_(e);
     return e;

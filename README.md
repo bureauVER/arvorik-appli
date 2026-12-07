@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.5.3)
+# Arvorik – appli de la ferme (v0.5.4)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).
@@ -10,10 +10,19 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Mode démo** : `?demo=Kevin`, `?demo=Matteo`, `?demo=Xavier`, `?demo=Elise`, `?demo=Vitalac` (ou `config.js` sans adresse d'API).
   Rien n'est enregistré ; les chiffres et les numéros d'animaux de la démo sont inventés.
 - **Contrat des modules** : `docs/socle.md` ; chaque module a sa page `docs/<module>.md`.
-- **Tests** : `node tests/*.js` (dont `auth_journal_gs_test.js` : connexion par code mail, historique ; `journee_gs_test.js` : Ma journée, consignes, équipe, semaine de test, résumé du matin), `python3 tests/test_socle.py`, `python3 tests/parcours_demo.py` (parcours complet, 390 × 844 et ordinateur), `python3 tests/repli_v04_playwright.py` (appli v0.5 avec une base encore v0.4), `node tests/rapports_gs_test.js` et `python3 tests/rapports_playwright.py` (Rapports, v0.5.1), `python3 tests/bovins_v053_playwright.py` (Bovins à consulter, diagnostic guidé, refus en heures, v0.5.3).
+- **Tests** : `node tests/*.js` (dont `auth_journal_gs_test.js` : connexion par code mail, historique ; `journee_gs_test.js` : Ma journée, consignes, équipe, semaine de test, résumé du matin), `python3 tests/test_socle.py`, `python3 tests/parcours_demo.py` (parcours complet, 390 × 844 et ordinateur), `python3 tests/repli_v04_playwright.py` (appli v0.5 avec une base encore v0.4), `node tests/rapports_gs_test.js` et `python3 tests/rapports_playwright.py` (Rapports, v0.5.1), `python3 tests/bovins_v053_playwright.py` (Bovins à consulter, diagnostic guidé, refus en heures, v0.5.3), `node tests/kpi_gs_test.js`, `node tests/kpi_calc_test.js` et `python3 tests/kpi_playwright.py` (Accueil Arvorik, v0.5.4).
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.5.4 (07/12/2026, demande de Kevin) : **Accueil Arvorik** : « Arvorik » en haut à gauche ouvre la page des KPI de la ferme en
+  tuiles (comme le tableau de bord Lely Horizon) : lait, **égout** et **lait aux veaux** (L/j, L par vache traite, % du lait produit),
+  traites et refus par vache, échecs, vitesse, concentré pour 100 kg, refus du matin, ration validée avant 8 h, alertes, santé, stocks ;
+  lait 7 % produit / livré et leur écart dès que MG/MP et Infolabo arrivent (dossier Drive « KPI – données », format `arvorik-kpi-1`).
+  « Hier » pour les exports du matin, « Aujourd'hui » + 24 h pour l'appli, moyenne des 7 jours, flèche, vert / orange / rouge
+  (seuils de Kevin). Toucher une tuile = graphique 7 j / 30 j / 12 mois / depuis 2024 avec la moyenne 7 jours, jours estimés en
+  gris pointillé. Salariés : les KPI cochés par Kevin. Base : `Kpi.gs` (onglet « KPI – jours ») + relevé dans `Rapports.gs`,
+  nouvelle version à déployer. Voir `docs/kpi.md`. Tests : `node tests/kpi_gs_test.js`, `node tests/kpi_calc_test.js`,
+  `python3 tests/kpi_playwright.py`.
 - v0.5.3 (07/12/2026, demande de Kevin) : **Bovins à consulter** (ancien « Vaches à voir »), premier écran de Santé : vaches de la
   liste Horizon avec le **premier diagnostic de Claude** (`arbres.js`, d'après l'historique 2023–2026 de la ferme), bovins signalés
   par un salarié (`sante.signaler`), soins dont le contrôle est dû (sautés quand Horizon montre la guérison : plus d'alerte du robot,
