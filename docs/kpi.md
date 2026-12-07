@@ -11,9 +11,20 @@ toucher dans la barre du bas. Des chiffres qu'Horizon ne montre pas, présentés
 | **Ration** | **moyenne des 3 derniers jours** (comparée aux 7 jours d'avant) : MS ingérée par vache (mélange − refus + concentré du robot), efficacité alimentaire, concentré total par vache et pour 100 kg de lait (mélange + robot), rumination, ingestion, refus du matin, ration validée avant 8 h. Le concentré du robot seul et le reste de concentrés ne sont montrés qu'en alerte |
 | **Santé du mois** | dernier mois complet + mois en cours + même mois l'an dernier + repère, rangée en Vaches / Veaux et vêlages / Traitements (mammites cliniques, métrites, non-délivrances, fièvres de lait, cétoses, caillettes, vaches > 300 000, nouvelles infections, boiteries, mortes, réformes avant 60 j, avortements, veaux morts à la naissance, mortalité des veaux nés vivants < 5 %, diarrhées et maladies respiratoires des veaux, vaches traitées aux antibiotiques, lait jeté) |
 
-**Qui voit quoi** : Kevin et Xavier (responsable) voient tout ; les salariés **aux vaches** et **à la mélangeuse** voient ce
-que Kevin coche dans « Paramètres des tuiles » (réglages `kpi.profil_vaches`, `kpi.profil_melangeuse` ; par défaut
-`KPI_PROFILS_DEFAUT` dans `apps-script/Kpi.gs`). Chauffeur = mélangeuse, autres salariés = vaches.
+**Qui voit quoi** : Kevin et Xavier (responsable) voient tout. Trois profils : **vaches**, **mélangeuse** et **robots** ; Kevin
+coche les KPI de chaque profil et le(s) profil(s) de chaque salarié dans « Paramètres des tuiles » (réglages `kpi.profil_vaches`,
+`kpi.profil_melangeuse`, `kpi.profil_robots`, `kpi.profils_personnes` = JSON {prénom: [profils]} ; par défaut `KPI_PROFILS_DEFAUT`
+et `KPI_PROFILS_PERSONNES_DEFAUT` dans `apps-script/Kpi.gs`). Sans réglage : chauffeur = mélangeuse, autres salariés = vaches.
+Décision de Kevin du 07/12 : **Alexis = mélangeuse + robots**.
+
+**Profil robots** (pannes et alertes des robots, capteur d'aliment, qualité de traite, mammites qui reviennent) : traites et refus
+par vache, échecs, **échecs au robot le plus touché**, vitesse, **temps mort de traite** (moyen et **au pire quartier**), durée de
+box, temps libre, concentré pour 100 kg, **écart de concentré entre robots** (le robot le plus éloigné de la moyenne des 4 : un
+distributeur ou un capteur d'aliment qui se dérègle), reste de concentrés, cellules des robots, **alertes des robots** (rappels
+d'Horizon relevés par le passage santé), mammites, **mammites récidivantes** (nouvelle mammite moins de 90 jours après la
+précédente), cellules. Les quatre KPI « robots » du jour sont calculés par la base sur la liste des dernières traites (colonnes
+« Adresse périph. », « Consommation totale réelle » et les 4 colonnes « Temps mort de traite »). Le quartier des mammites n'est écrit
+dans Horizon que pour 1 mammite sur 5 : « même quartier » n'est donc pas encore calculable de façon fiable.
 
 Santé du mois : calculée sur le PC des robots par `outils/kpi_donnees.py` à partir des exports Horizon (évènements, repro et
 sorties, traitements, cellules par vache) et déposée dans « KPI – données » (`"mois": [{"mois": "2026-11", ...}]`), sauf le

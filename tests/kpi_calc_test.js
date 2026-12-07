@@ -106,12 +106,13 @@ ok(C.moisDec('2026-01', -1) === '2025-12' && C.moisDec('2025-12', 1) === '2026-0
 {
   const fs = require('fs'), src = fs.readFileSync(__dirname + '/../apps-script/Kpi.gs', 'utf8');
   const a = src.indexOf('var KPI_DEFS'), b = src.indexOf('var KPI_SALARIES_DEFAUT'), m = {exports: {}};
-  new Function('module', src.slice(a, b) + ';module.exports={KPI_DEFS,KPI_MOIS_DEFS,KPI_PROFILS_DEFAUT};')(m);
+  new Function('module', src.slice(a, b) + ';module.exports={KPI_DEFS,KPI_MOIS_DEFS,KPI_PROFILS_DEFAUT,KPI_PROFILS_PERSONNES_DEFAUT};')(m);
   const S = m.exports, Dm = window.ARVORIK.modules.kpi._demo;
   const cle = d => [d.id, d.bloc || 'sante', d.titre, d.groupe, d.unite, d.dec, d.sens, d.seuil.type, d.seuil.orange, d.seuil.rouge].join('|');
   const serv = S.KPI_DEFS.map(cle).concat(S.KPI_MOIS_DEFS.map(cle)), demo = Dm.DEMO_DEFS.map(cle);
   ok(JSON.stringify(serv) === JSON.stringify(demo), 'démo = serveur : mêmes ' + serv.length + ' KPI (blocs, titres, seuils)');
-  ok(JSON.stringify(S.KPI_PROFILS_DEFAUT) === JSON.stringify(Dm.DEMO_PROFILS), 'démo = serveur : mêmes profils par défaut (vaches, mélangeuse)');
+  ok(JSON.stringify(S.KPI_PROFILS_DEFAUT) === JSON.stringify(Dm.DEMO_PROFILS), 'démo = serveur : mêmes profils par défaut (vaches, mélangeuse, robots)');
+  ok(JSON.stringify(S.KPI_PROFILS_PERSONNES_DEFAUT) === JSON.stringify(Dm.DEMO_PERSONNES) && Dm.DEMO_PERSONNES.Alexis.join('+') === 'melangeuse+robots', 'démo = serveur : Alexis = mélangeuse + robots');
 }
 
 console.log(`\n${nOk} OK, ${nKo} échec(s)`);

@@ -24,8 +24,10 @@ with sync_playwright() as p:
     page.goto(base + 'index.html?demo=Xavier#m/vaches_voir')
     page.wait_for_selector('.bv')
     premier = page.locator('.bv').first
-    note(premier.locator('.n').inner_text() == '4521' and 'à revoir (passage de 13 h)' in premier.inner_text(), 'vache vue ce matin qui va moins bien : en premier, « à revoir (passage de 13 h) » et les raisons')
+    note(premier.locator('.n').inner_text() == '4521' and 'examinée ce matin · à revoir (passage de 13 h)' in premier.inner_text(), 'vache examinée ce matin qui va moins bien : en premier, « à revoir (passage de 13 h) » et les raisons')
     note(premier.locator('[data-act=court]').count() == 1 and premier.locator('[data-act=diag]').count() == 1, '« Contrôle court » et « Diagnostic complet »')
+    pas = page.locator('.bv', has_text='3987')
+    note('pas encore examinée · va moins bien' in pas.inner_text() and pas.locator('[data-act=court]').count() == 0 and pas.locator('[data-act=diag]').count() == 1, 'vache pas encore examinée qui va moins bien : diagnostic complet, pas de contrôle court')
     premier.locator('[data-act=court]').click()
     c = page.locator('.bv-court')
     c.wait_for(state='visible')

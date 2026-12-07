@@ -6,7 +6,10 @@
 - À 13 h / 17 h, une vache **vue ce matin** n'est revue (champ `revoir` de la liste) que si : lait de la dernière traite < 70 %
   de sa normale ou −20 % depuis le matin ; rumination des 4 dernières heures < 50 % de sa normale ou encore en baisse ; T° du
   lait ≥ 39,5 °C, conductivité en hausse ou nouvelle alerte du robot ; pas venue au robot depuis 12 h.
-- La base passe `passage`, `vueMatin` et `revoir` {heure, raisons, aFaire} au téléphone (`santeApi_`, Api.gs). Le relevé de
+- La base passe `passage`, `vueMatin` et `revoir` {heure, raisons, aFaire} au téléphone (`santeApi_`, Api.gs). **« Vue le matin »
+  (réponse de Kevin) = examinée dans l'appli aujourd'hui avant la liste** (diagnostic, soin, contrôle ou bovin signalé vu :
+  `santeExamineesDuJour_`) ; une vache de la liste du matin que personne n'a examinée et qui va moins bien remonte en premier,
+  mais pour un diagnostic complet (pas de contrôle court). Le relevé de
   10 min (Rapports.gs → `santeRevoirPrevenir_`) envoie **un message aux salariés (Xavier compris)** à chaque nouvelle liste
   de 13 h / 17 h qui a des vaches à revoir.
 - « Bovins à consulter » : ces vaches passent en premier, avec **Contrôle court** (on ne refait pas le matin : ce qui n'a pas

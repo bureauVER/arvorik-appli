@@ -424,6 +424,12 @@ function santeApi_() {
         out.laitSepare.push({ numero: v.numero, jusquau: t.lait_separe_jusqu_au, maladie: t.maladie || "" });
     });
     out.vaches.sort(function (a, b) { return b.niveau - a.niveau; });
+    /* v0.5.5 : « vue le matin » = examinée dans l'appli aujourd'hui avant cette liste (réponse de Kevin du 07/12) */
+    if (out.vaches.some(function (v) { return v.vueMatin; })) {
+      var ex = []; try { if (typeof santeExamineesDuJour_ === "function") ex = santeExamineesDuJour_(L.genere_le ? new Date(L.genere_le) : now); } catch (e) { ex = []; }
+      var meme = function (a, b) { return typeof santeMemeAnimal_ === "function" ? santeMemeAnimal_(a, b) : String(a) === String(b); };
+      out.vaches.forEach(function (v) { if (v.vueMatin) v.vueMatin = ex.some(function (a) { return meme(a, v.numero); }); });
+    }
     out.suivi = (L.suivi || []).slice(0, 80).map(function (x) {
       return { numero: String(x.numero || ""), mesures: santeMesuresApi_(x.mesures), normale: santeNormaleApi_(x.normale), courbes: String(x.courbes_depuis_traitement || "").slice(0, 20) };
     });

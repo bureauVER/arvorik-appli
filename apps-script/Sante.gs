@@ -688,7 +688,8 @@ function mod_sante_signale_vu_(u, p) {
    alerte du robot ; pas venue au robot depuis 12 h. Normale = médiane de J-14 à J-7, recalculée chaque matin (PC des robots).
    La revisite est un CONTRÔLE COURT (on ne refait pas le matin : seulement ce qui n'a pas été fait + marche, température,
    appétit ; on creuse si ça ne va pas). Ensuite : « Penses-tu que c'était nécessaire de la revoir ? » (si non : pourquoi,
-   écrit ou dicté). Onglet « Sante_revisites ». Quand une vache va moins bien à 13 h ou 17 h : message aux salariés (Xavier compris). */
+   écrit ou dicté). Onglet « Sante_revisites ». Quand une vache va moins bien à 13 h ou 17 h : message aux salariés (Xavier compris).
+   « Vue le matin » (réponse de Kevin) = examinée dans l'appli aujourd'hui avant la liste ; sinon : diagnostic complet, pas de contrôle court. */
 var SANTE_ONGLET_REVISITES = "Sante_revisites";
 var SANTE_ENTETES_REVISITES = ["Id", "Horodatage", "Date", "Passage", "Prénom", "Animal", "Raisons", "Pas fait ce matin, fait maintenant", "Marche bien", "T° rectale",
   "Mange / rumine", "Résultat", "Nécessaire de la revoir", "Pourquoi (si non)", "Dicté"];
@@ -713,6 +714,21 @@ function mod_sante_revisite_(u, p) {
   journalApi_(u, "santé", "contrôle court " + animal + (res ? " : " + (res === "ok" ? "ça va" : "à creuser") : "") + " ; nécessaire : " + nec);
   return { enregistre: true, id: id };
 }
+/* v0.5.5 (réponse de Kevin du 07/12) : « vue le matin » = un salarié l'a vraiment examinée dans l'appli aujourd'hui, avant la
+   liste de 13 h / 17 h (diagnostic, soin, contrôle ou bovin signalé vu). → [numéros] ; lecture seule, 400 dernières lignes. */
+function santeExamineesDuJour_(avant) {
+  var ss = SpreadsheetApp.getActive(), auj = santeAujourdhui_(), tz = santeTz_(), lim = avant instanceof Date && !isNaN(avant.getTime()) ? avant : new Date(), out = [];
+  var lire = function (nom, colH, colA) {
+    var sh = ss.getSheetByName(nom); if (!sh || sh.getLastRow() < 2) return;
+    var n = Math.min(sh.getLastRow() - 1, 400), v = sh.getRange(sh.getLastRow() - n + 1, 1, n, Math.max(colH, colA)).getValues();
+    v.forEach(function (r) {
+      var h = r[colH - 1]; if (!(h instanceof Date) || isNaN(h.getTime()) || h > lim || Utilities.formatDate(h, tz, "yyyy-MM-dd") !== auj) return;
+      var a = String(r[colA - 1] === undefined ? "" : r[colA - 1]).replace(/^'/, "").trim(); if (a) out.push(a);
+    });
+  };
+  lire(SANTE_ONGLET_PASSAGES, 1, 7); lire(SANTE_ONGLET_SOINS, 2, 5); lire(SANTE_ONGLET_CONTROLES, 1, 4); lire(SANTE_ONGLET_SIGNALES, 12, 6);
+  return out;
+}
 /* relevé de 10 min (Rapports.gs) : nouvelle liste de 13 h ou 17 h avec des vaches à revoir → message aux salariés, une fois par liste */
 function santeRevoirPrevenir_(s) {
   s = s || {};
@@ -722,9 +738,12 @@ function santeRevoirPrevenir_(s) {
   var R = (L.vaches || []).filter(function (v) { return v.revoir; }), n = { genere: L.genere, passage: L.passage || "", vaches: R.length, quand: quandApi_(new Date()) };
   if (R.length && /^(13|17)/.test(String(L.passage || ""))) {
     var h = String(L.passage).replace(/^(\d+).*/, "$1 h");
-    messageApi_("Appli", "salarie", "Passage santé de " + h + " : " + (R.length > 1 ? R.length + " vaches vues ce matin vont moins bien" : "une vache vue ce matin va moins bien") + ". " +
-      R.slice(0, 6).map(function (v) { return v.numero + ((v.revoir.raisons || [])[0] ? " (" + v.revoir.raisons[0] + ")" : ""); }).join(" ; ") +
-      ". Contrôle court dans « Bovins à consulter ».", "vaches_voir", "sante");
+    var vues = R.filter(function (v) { return v.vueMatin; }), pas = R.filter(function (v) { return !v.vueMatin; });
+    var liste = function (l) { return l.slice(0, 6).map(function (v) { return v.numero + ((v.revoir.raisons || [])[0] ? " (" + v.revoir.raisons[0] + ")" : ""); }).join(" ; "); };
+    messageApi_("Appli", "salarie", "Passage santé de " + h + " : " +
+      (vues.length ? (vues.length > 1 ? vues.length + " vaches examinées ce matin vont moins bien : " : "une vache examinée ce matin va moins bien : ") + liste(vues) + ", contrôle court. " : "") +
+      (pas.length ? (pas.length > 1 ? pas.length + " vaches pas encore examinées vont moins bien : " : "une vache pas encore examinée va moins bien : ") + liste(pas) + ", diagnostic complet. " : "") +
+      "Dans « Bovins à consulter ».", "vaches_voir", "sante");
     n.prevenu = true;
   }
   return n;

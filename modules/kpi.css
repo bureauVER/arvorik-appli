@@ -61,7 +61,7 @@
 .kr-c{margin:0;font-size:12px;font-weight:600}.kr-c span{display:block;color:var(--mut)}.kr-c input{min-height:44px;padding:6px 8px}
 .kr-p{grid-column:1/-1;display:flex;gap:16px;flex-wrap:wrap}.kr-p label{margin:0;display:flex;align-items:center;gap:6px;font-size:14px;min-height:44px}
 .kr-p input{width:22px;height:22px}
-@media (min-width:720px){.kr-l{grid-template-columns:1fr 100px 100px 230px}.kr-t{grid-column:1}.kr-p{grid-column:4;grid-row:1}}
+@media (min-width:720px){.kr-l{grid-template-columns:1fr 100px 100px 320px}.kr-t{grid-column:1}.kr-p{grid-column:4;grid-row:1}}
 .kr-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 /* v0.5.5 : blocs de l'accueil, raccourcis vers les écrans, santé du mois */
 .kpi-sg{font-size:14px;margin:10px 2px 6px;font-weight:700}
@@ -78,3 +78,5 @@
 .kg-leg i.kg-b1{height:10px;width:14px;border:0;background:var(--kg-c1);border-radius:2px}
 .kg-leg i.kg-b2{height:10px;width:14px;border:0;background:var(--kg-c1);opacity:.4;border-radius:2px}
 .kg-leg i.kg-s4{border-top:2px dashed var(--ink);opacity:.7}
+.kr-pers{grid-template-columns:1fr}.kr-pers .kr-p{grid-column:1/-1;grid-row:auto}
+@media (min-width:720px){.kr-l.kr-pers{grid-template-columns:1fr 320px}.kr-pers .kr-p{grid-column:2;grid-row:1}}

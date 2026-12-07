@@ -260,10 +260,22 @@ g.props.SANTE_LISTE_FICHIER = 'LISTE13'; delete g.cache.sante_v03;
 const avantMsg = (g.feuilles['Messages'] || {d: []}).d.length;
 let pv = G.santeRevoirPrevenir_({});
 const msgs13 = g.feuilles["Messages"].d.slice(avantMsg);
-ok(pv.prevenu && pv.vaches === 1 && msgs13.length === 1 && msgs13[0][3] === 'salarie' && /Passage santé de 13 h/.test(msgs13[0][4]) && /9921 \(lait −25 %/.test(msgs13[0][4]), '13 h : message aux salariés (Xavier compris) : 9921, raison');
+ok(pv.prevenu && pv.vaches === 1 && msgs13.length === 1 && msgs13[0][3] === 'salarie' && /Passage santé de 13 h/.test(msgs13[0][4]) && /pas encore examinée va moins bien : 9921 \(lait −25 %/.test(msgs13[0][4]) && /diagnostic complet/.test(msgs13[0][4]),
+  '13 h : message aux salariés (Xavier compris) : 9921 pas encore examinée, raison, diagnostic complet');
 ok(G.santeRevoirPrevenir_(pv) === pv && g.feuilles['Messages'].d.length === avantMsg + 1, 'même liste : pas de second message');
-const lj = G.santeApi_();
-ok(lj.passage === '13h' && lj.vaches.find(v => v.numero === '9921').revoir.raisons[0] === 'lait −25 % depuis ce matin' && lj.vaches.find(v => v.numero === '9921').vueMatin === true && lj.vaches.find(v => v.numero === '9922').revoir === null, 'liste santé : passage, revoir et « vue ce matin » passés au téléphone');
+let lj = G.santeApi_();
+ok(lj.passage === '13h' && lj.vaches.find(v => v.numero === '9921').revoir.raisons[0] === 'lait −25 % depuis ce matin' && lj.vaches.find(v => v.numero === '9921').vueMatin === false && lj.vaches.find(v => v.numero === '9922').revoir === null,
+  'liste santé : passage et revoir passés ; « vue le matin » = examinée dans l\'appli (personne ne l\'a examinée : non)');
+/* un salarié l'examine (diagnostic guidé) → à la liste suivante, « vue le matin » et contrôle court */
+ok(ecr('X', 'sante.passage', {id: 'PV9921', animal: '9921', signes: 'S1', signe_noms: 'mange moins', niveau: 'jaune'}).enregistre, 'diagnostic de la 9921 enregistré');
+g.drive.fichiers.LISTE13 = {getDataAsString: () => JSON.stringify({genere_le: J(0) + 'T23:59:00', passage: '17h', vaches: [
+  {numero: '9921', niveau_attention: 40, vue_matin: true, revoir: {heure: '17:05', raisons: ['rumination encore en baisse']}}]})};
+delete g.cache.sante_v03;
+lj = G.santeApi_();
+ok(lj.vaches[0].vueMatin === true, 'examinée aujourd\'hui avant la liste : « vue le matin »');
+pv = G.santeRevoirPrevenir_(pv);
+const m17 = g.feuilles['Messages'].d.slice(-1)[0][4];
+ok(pv.prevenu && /Passage santé de 17 h : une vache examinée ce matin va moins bien : 9921 \(rumination encore en baisse\), contrôle court/.test(m17), '17 h : message « examinée ce matin… contrôle court »');
 
 /* ---------- 8. aucun prix ni identifiant dans le code serveur ---------- */
 ['apps-script/Sante.gs', 'apps-script/Pharmacie.gs'].forEach(f => {

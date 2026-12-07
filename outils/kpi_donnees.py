@@ -250,8 +250,11 @@ def kpi_sante(evenements, repro, traitements, cellules, apercu, M):
                     if not veau and (lac or 0) < 1:
                         continue
                     k = (a, cle)
-                    if k in dernier and (dt.date.fromisoformat(d) - dt.date.fromisoformat(dernier[k])).days <= 14:
+                    ecart = (dt.date.fromisoformat(d) - dt.date.fromisoformat(dernier[k])).days if k in dernier else None
+                    if ecart is not None and ecart <= 14:
                         continue                                   # même épisode : compté une fois
+                    if cle == 'mammites' and ecart is not None and ecart <= 90:
+                        m['mammites_recidives'] += 1               # v0.5.5 : nouvelle mammite moins de 90 jours après la précédente
                     dernier[k] = d
                     m[cle] += 1
                     break

@@ -70,11 +70,14 @@ async function bovins(ctx, force) {
   (S.vaches || []).forEach(v => {
     const p = ARB ? ARB.prediagnostic(v) : {candidats: [], titre: '', stat: '', raisons: []};
     /* v0.5.5 : passage de 13 h / 17 h : vache vue ce matin qui va moins bien → contrôle court, en premier */
-    const rv = v.revoir && (v.revoir.raisons || []).length ? v.revoir : null;
+    /* « vue le matin » (réponse de Kevin) = examinée dans l'appli aujourd'hui : contrôle court ; sinon diagnostic complet */
+    const rv0 = v.revoir && (v.revoir.raisons || []).length ? v.revoir : null, rv = rv0 && v.vueMatin ? rv0 : null;
+    const pass = (S.passage || (rv0 && rv0.heure) || 'l\'après-midi').replace(/^(\d+)h?$/, '$1 h');
     ajoute({type: 'horizon', numero: String(v.numero), cat: CAT_TXT(v.categorie), nom: v.nom || '', dim: v.jours, lactation: v.lactation, robot: v.robot,
       niveau: v.niveau || 0, changement: v.changement || '', pourquoi: v.pourquoi || [], prediag: p, revoir: rv, vueMatin: !!v.vueMatin,
-      tags: rv ? ['vue ce matin · à revoir (passage de ' + (S.passage || rv.heure || 'l\'après-midi').replace(/^(\d+)h?$/, '$1 h') + ') : ' + rv.raisons.join(', ')] : v.vueMatin ? ['vue ce matin'] : [],
-      rang: rv ? 0 : (v.niveau || 0) >= 40 ? 1 : 3});
+      tags: rv ? ['examinée ce matin · à revoir (passage de ' + pass + ') : ' + rv0.raisons.join(', ')]
+        : rv0 ? ['pas encore examinée · va moins bien (passage de ' + pass + ') : ' + rv0.raisons.join(', ')] : v.vueMatin ? ['examinée ce matin'] : [],
+      rang: rv0 ? 0 : (v.niveau || 0) >= 40 ? 1 : 3});
   });
   /* 2. bovins signalés par un salarié */
   ((sig && sig.signales) || []).forEach(x => {
@@ -282,7 +285,8 @@ const DEMO_JOUR = {
       mesures: {jours: ['j-5', 'j-4', 'j-3', 'j-2', 'j-1'], rumination: [520, 540, 500, 390, 90], ingestion: [260, 110, 120, 150, 10], lait: [null, null, null, 5, null], temp_lait_max: [null, null, null, 36, null], dernieres_24h: {rumination: 150, ingestion: 5, lait: null, temp_lait_max: null}}},
     {numero: '4521', nom: 'Praline', categorie: 'vache en lactation', lactation: 3, jours: 12, robot: '102', niveau: 45, changement: 'Nouvelle', criteres: ['Chute de lait'], pourquoi: ['Rumination en baisse de 30 %', 'Lait −14 % en 24 h (28 kg)'],
       vueMatin: true, revoir: {heure: '13:05', raisons: ['lait de la dernière traite à 62 % de sa normale', 'rumination encore en baisse sur 4 h'], aFaire: ['écouter la panse']}},
-    {numero: '3987', categorie: 'vache en lactation', lactation: 2, jours: 140, robot: '104', niveau: 18, criteres: ['Conductivité AvG', 'Chute de lait'], pourquoi: ['Conductivité avant gauche en alerte', 'Lait −12 % en 24 h (31 kg)']}],
+    {numero: '3987', categorie: 'vache en lactation', lactation: 2, jours: 140, robot: '104', niveau: 18, criteres: ['Conductivité AvG', 'Chute de lait'], pourquoi: ['Conductivité avant gauche en alerte', 'Lait −12 % en 24 h (31 kg)'],
+      revoir: {heure: '13:05', raisons: ['conductivité avant gauche en hausse depuis ce matin']}}],
     suivi: [{numero: '3375', normale: {lait: 34, rumination: 560, temp_lait_max: 38.6}, mesures: {jours: ['j-5', 'j-4', 'j-3', 'j-2', 'j-1'], rumination: [480, 500, 540, 560, 570], ingestion: [200, 210, 230, 240, 250], lait: [27, 29, 31, 32, 33], temp_lait_max: [39.4, 38.9, 38.7, 38.6, 38.6], dernieres_24h: {rumination: 575, ingestion: 252, lait: 33.5, temp_lait_max: 38.6}}}],
     laitSepare: [], rappels: []}
 };

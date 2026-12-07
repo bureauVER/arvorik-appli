@@ -10,7 +10,8 @@
    - Couleur + mot (Normal / À surveiller / Problème) : jamais la couleur seule. Seuils réglables par Kevin.
    - Toucher une tuile = le graphique : courbe + moyenne 7 jours (7 j, 30 j, 12 mois, depuis 2024, estimé en gris pointillé),
      ou barres par mois avec le repère pour la santé du mois.
-   - Kevin et Xavier voient tout ; salariés aux vaches / à la mélangeuse : ce que Kevin coche (« Paramètres des tuiles »).
+   - Kevin et Xavier voient tout ; salariés aux vaches / à la mélangeuse / aux robots : ce que Kevin coche (« Paramètres des tuiles »),
+     un salarié peut avoir plusieurs profils (Alexis : mélangeuse + robots, décision de Kevin du 07/12).
    Données servies par apps-script/Kpi.gs (aucun prix). Le calcul des tuiles est ici (fonctions pures, testées). */
 (() => {
 'use strict';
@@ -184,7 +185,7 @@ function tuileHtml(ctx, t) {
   </button>`;
 }
 /* raccourcis vers les écrans, selon le profil (les tuiles des modules, avec leur état du moment) */
-const RACCOURCIS = {direction: ['sante', 'melangeuse', 'refus', 'veaux', 'stocks'], vaches: ['sante', 'veaux'], melangeuse: ['melangeuse', 'refus', 'stocks']};   // « Ma journée » est dans la barre du bas
+const RACCOURCIS = {direction: ['sante', 'melangeuse', 'refus', 'veaux', 'stocks'], vaches: ['sante', 'veaux'], melangeuse: ['melangeuse', 'refus', 'stocks'], robots: ['sante']};   // « Ma journée » est dans la barre du bas
 let voirTout = false;
 function blocHtml(ctx, titre, sous, T, vide) {
   const {esc} = ctx;
@@ -221,7 +222,7 @@ function vueTuiles(ctx) {
 async function remplirRaccourcis(el, ctx) {
   const z = el.querySelector('[data-racc]'); if (!z || !D) return;
   const S = window.ARVORIK && window.ARVORIK.socle, MODS = S && S.modules ? S.modules() : {};
-  const l = (RACCOURCIS[D.profil] || RACCOURCIS.vaches).filter(n => MODS[n] && ctx.voit(n));
+  const l = [...new Set((D.profils || [D.profil]).flatMap(p => RACCOURCIS[p] || []))].filter(n => MODS[n] && ctx.voit(n));
   if (!l.length) return;
   const T = await Promise.all(l.map(async n => { let t = null; try { t = await ctx.tuileModule(n); } catch (e) { t = null; } return [n, t || {titre: MODS[n].titre || n}]; }));
   if (!z.isConnected) return;
@@ -413,17 +414,22 @@ function brancherGraphe(el) {
 /* ---------- paramètres (Kevin) ---------- */
 function vueRegler(ctx) {
   const {esc} = ctx, R = D.reglages || {seuils: {}, profils: {}}, P = R.profils || {};
-  const pv = new Set(P.vaches || R.salaries || []), pm = new Set(P.melangeuse || []);
+  const pv = new Set(P.vaches || R.salaries || []), pm = new Set(P.melangeuse || []), pr = new Set(P.robots || []);
   const ligne = d => {
     const s = (R.seuils || {})[d.id] || {}, df = d.seuilDefaut || d.seuil || {};
     const champ = k => d.sens === 'info' ? '' : `<label class="kr-c"><span>${k === 'orange' ? 'Orange' : 'Rouge'}</span><input type="number" step="any" min="0" inputmode="decimal" data-s="${esc(d.id)}" data-k="${k}" value="${s[k] === undefined || s[k] === null ? '' : esc(String(s[k]))}" placeholder="${df[k] === null || df[k] === undefined ? '–' : esc(String(df[k]))}"></label>`;
     const quoi = d.sens === 'info' ? 'pour information, pas de couleur'
       : (df.type === 'abs' ? 'valeur' + (d.mode === 'mois' ? ' du mois' : '') + ' (' + esc(unite(d) || 'nombre') + ')' : '% d\'écart à la moyenne ' + (d.mode === 'mois' ? '12 mois' : '7 jours')) + (d.sens === 'haut' ? ', en hausse' : d.sens === 'bas' ? ', en baisse' : '');
     return `<div class="kr-l"><div class="kr-t"><b>${esc(d.titre)}</b><small>${quoi}</small></div>${champ('orange')}${champ('rouge')}
-      <div class="kr-p"><label><input type="checkbox" data-pv="${esc(d.id)}"${pv.has(d.id) ? ' checked' : ''}><span>Vaches</span></label><label><input type="checkbox" data-pm="${esc(d.id)}"${pm.has(d.id) ? ' checked' : ''}><span>Mélangeuse</span></label></div></div>`;
+      <div class="kr-p"><label><input type="checkbox" data-pv="${esc(d.id)}"${pv.has(d.id) ? ' checked' : ''}><span>Vaches</span></label><label><input type="checkbox" data-pm="${esc(d.id)}"${pm.has(d.id) ? ' checked' : ''}><span>Mélangeuse</span></label><label><input type="checkbox" data-pr="${esc(d.id)}"${pr.has(d.id) ? ' checked' : ''}><span>Robots</span></label></div></div>`;
   };
   const blocs = Object.keys(BLOCS).filter(k => (D.defs || []).some(d => d.bloc === k));
-  return `<div class="card"><p>Seuils de couleur de chaque tuile (vide = valeur par défaut, en gris). <b>Kevin et Xavier voient tout.</b> Coche ce que voient les salariés <b>aux vaches</b> et ceux <b>à la mélangeuse</b>.</p>
+  const PN = {vaches: 'Vaches', melangeuse: 'Mélangeuse', robots: 'Robots'};
+  const pers = (R.personnes || []).length ? `<h3 class="kpi-g">Profil de chaque salarié</h3><p class="mut">Kevin et les responsables voient tout. Un salarié peut avoir plusieurs profils : il voit tout ce qu'ils cochent.</p>
+    ${R.personnes.map(x => `<div class="kr-l kr-pers"><div class="kr-t"><b>${esc(x.prenom)}</b><small>${x.role === 'chauffeur' ? 'chauffeur' : 'salarié'}</small></div>
+      <div class="kr-p">${Object.keys(PN).map(k => `<label><input type="checkbox" data-pers="${esc(x.prenom)}" data-prof="${k}"${(x.profils || []).includes(k) ? ' checked' : ''}><span>${PN[k]}</span></label>`).join('')}</div></div>`).join('')}` : '';
+  return `<div class="card"><p>Seuils de couleur de chaque tuile (vide = valeur par défaut, en gris). <b>Kevin et Xavier voient tout.</b> Coche ce que voient les salariés <b>aux vaches</b>, <b>à la mélangeuse</b> et <b>aux robots</b>.</p>
+    ${pers}
     ${blocs.map(k => `<h3 class="kpi-g">${esc(BLOCS[k])}</h3>${D.defs.filter(d => d.bloc === k).map(ligne).join('')}`).join('')}
     <div class="btns kr-btns"><button class="btn p" type="button" data-enregistrer>Enregistrer</button><button class="btn" type="button" data-defaut>Seuils par défaut</button><button class="btn" type="button" data-retour>Annuler</button></div>
   </div>`;
@@ -480,13 +486,14 @@ function demoTable(auj) {
       v.mg = x(3.97, .12); v.mp = x(3.48, .08); v.ratio_mgmp = v.mg / v.mp; v.l7_prod = v.lait_l * 1.03 * (v.mg + v.mp) / 7;
       v.box_min = x(7.2, .5); v.libre_pct = x(12, 4); v.cellules_robot = Math.round(x(175, 30)); v.reste_conc = x(2.5, 1);
       v.rumination = Math.round(x(560, 25) - (d === hier ? 40 : 0)); v.ingestion = Math.round(x(277, 18));
+      v.robot_echecs_max = Math.round(2 + r() * 3); v.conc_robot_ecart = x(8, 5); v.temps_mort_s = x(12.6, .6); v.temps_mort_max_s = x(14.2, 1.2) + (d === hier ? 5 : 0);
       v.ms_vache = x(24.6, .9); v.efficacite = lv * 1.03 / v.ms_vache; v.conc_total_vache = x(7.6, .5); v.conc_total_100 = v.conc_total_vache / (lv * 1.03) * 100;
     }
     if (d >= dec(auj, -60)) {
       v.refus_vl = Math.round(120 + 160 * r()); if (d === auj) v.refus_vl = 310;
       v.ration_8h = r() > .12 ? 1 : 0; if (d === auj) v.ration_8h = 1;
       v.alertes_rouges = Math.floor(r() * 2.2); v.alertes_oranges = Math.floor(2 + r() * 5); v.sante_revoir = Math.floor(3 + r() * 6);
-      v.velages_7j = Math.floor(4 + r() * 6); v.stocks_bas = Math.floor(r() * 1.6);
+      v.velages_7j = Math.floor(4 + r() * 6); v.stocks_bas = Math.floor(r() * 1.6); v.alertes_robots = r() > .7 ? 1 : 0;
       if (d === auj) { v.alertes_rouges = 1; v.sante_revoir = 6; v.stocks_bas = 0; }
     }
     T[d] = {s: d < reel ? 'estimé' : 'réel', v};
@@ -500,7 +507,7 @@ function demoMois(auj) {
     const f = mo === cour ? part : 1, vaches = Math.round(200 + r() * 12), velages = Math.max(1, Math.round((15 + r() * 8) * f));
     const cas = (p, base) => Math.max(0, Math.round(base * p * (0.4 + r() * 1.2) * f));
     const o = {vaches, velages};
-    o.mammites = cas(.015, vaches) + (mo === prec ? 3 : 0); o.mammites_pct = o.mammites / vaches * 100;
+    o.mammites = cas(.015, vaches) + (mo === prec ? 3 : 0); o.mammites_pct = o.mammites / vaches * 100; o.mammites_recidives = Math.min(o.mammites, cas(.004, vaches));
     ['metrites:.08', 'non_delivrances:.06', 'fievres_lait:.02', 'cetoses:.03', 'caillettes:.01'].forEach(z => { const [k, p] = z.split(':'); o[k] = cas(+p, velages); o[k + '_pct'] = o[k] / velages * 100; });
     o.mort_nes = cas(.04, velages); o.mort_nes_pct = o.mort_nes / velages * 100; o.veaux_vivants = velages - o.mort_nes;
     ['veaux_morts:.035', 'veaux_diarrhees:.08', 'veaux_respiratoires:.06'].forEach(z => { const [k, p] = z.split(':'); o[k] = cas(+p, o.veaux_vivants); o[k + '_pct'] = o.veaux_vivants ? o[k] / o.veaux_vivants * 100 : 0; });
@@ -542,6 +549,11 @@ const DEMO_DEFS = [
   ["libre_pct","alertes","Temps libre des robots","Traite","%",0,"bas","hier","pct",15,30,"donnees",0,""],
   ["separees","alertes","Vaches séparées","Traite","vaches",0,"haut","hier","pct",30,60,"donnees",0,""],
   ["cellules_robot","alertes","Cellules (robots)","Traite","000/mL",0,"haut","hier","abs",200,300,"donnees",0,"Comptage cellulaire moyen du troupeau donné par les robots (Horizon)."],
+  ["robot_echecs_max","alertes","Échecs au robot le plus touché","Robots","/j",0,"haut","hier","abs",8,15,"traites",0,"Échecs de traite du robot qui en a eu le plus hier (connexion ratée, temps mort, annulée, arrêt). Un robot qui décroche des autres = robot à vérifier."],
+  ["conc_robot_ecart","alertes","Écart de concentré entre robots","Robots","%",0,"haut","hier","abs",20,30,"traites",0,"Concentré pour 100 kg de lait du robot le plus éloigné de la moyenne des 4 robots : un distributeur ou un capteur d'aliment qui se dérègle."],
+  ["temps_mort_s","alertes","Temps mort de traite (moyen)","Robots","s",0,"haut","hier","pct",15,30,"traites",0,"Temps moyen pour poser un gobelet, par quartier et par traite réussie."],
+  ["temps_mort_max_s","alertes","Temps mort au pire quartier","Robots","s",0,"haut","hier","pct",20,40,"traites",0,"Robot et quartier où la pose du gobelet prend le plus de temps : le même quartier qui traîne = gobelet, bras ou caméra à vérifier."],
+  ["alertes_robots","alertes","Alertes des robots","Robots","",0,"haut","jour","abs",1,3,"releve",0,"Rappels d'Horizon sur les robots (manchons, brosses, silos…), relevés par le passage santé."],
   ["ms_vache","ration","MS ingérée par vache","Alimentation","kg MS/j",1,"deux","trois","pct",5,10,"ration",0,"Mélange distribué (mélangeuse) − refus du matin, + concentré du robot, par vache du lot."],
   ["efficacite","ration","Efficacité alimentaire","Alimentation","kg lait/kg MS",2,"bas","trois","pct",5,10,"ration",0,"Lait produit par vache ÷ MS ingérée par vache."],
   ["conc_total_vache","ration","Concentré total par vache","Alimentation","kg/j",1,"haut","trois","pct",10,20,"ration",0,"Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)."],
@@ -565,6 +577,7 @@ const DEMO_DEFS = [
   ["caillettes_pct","sante","Déplacements de caillette","Vaches","% des vêlages",1,"haut","mois","abs",2,4,"caillettes","cas","Repère : moins de 2 % des vêlages."],
   ["cellules_300_pct","sante","Vaches à plus de 300 000 cellules","Vaches","% des vaches",1,"haut","mois","abs",15,20,"","cas","Moyenne du mois de chaque vache (indications des robots)."],
   ["nouvelles_infections_pct","sante","Nouvelles infections (cellules)","Vaches","% des vaches saines",1,"haut","mois","abs",5,8,"","cas","Vaches sous 300 000 le mois d'avant qui passent au-dessus de 500 000. Repère : 5 %."],
+  ["mammites_recidives","sante","Mammites récidivantes","Vaches","vaches",0,"haut","mois","abs",2,4,"","cas","Vaches qui refont une mammite moins de 90 jours après la précédente (au même quartier quand Horizon le dit) : souvent un problème de traite ou de robot."],
   ["boiteries_pct","sante","Boiteries soignées","Vaches","% des vaches",1,"haut","mois","abs",3,5,"boiteries","cas","Boiteries, phlegmons et lésions du pied saisis dans Horizon."],
   ["vaches_mortes","sante","Vaches mortes","Vaches","vaches",0,"haut","mois","abs",1,2,"","cas",""],
   ["reformes_precoces","sante","Réformes avant 60 j de lactation","Vaches","vaches",0,"haut","mois","abs",2,4,"","cas","Vaches sorties dans les 60 premiers jours de lactation (réformes subies)."],
@@ -578,15 +591,22 @@ const DEMO_DEFS = [
 ].map(x => x[7] === 'mois'
   ? {id: x[0], bloc: x[1], titre: x[2], groupe: x[3], unite: x[4], dec: x[5], sens: x[6], mode: 'mois', seuil: {type: x[8], orange: x[9], rouge: x[10]}, seuilDefaut: {type: x[8], orange: x[9], rouge: x[10]}, nb: x[11], nbTitre: x[12], aide: x[13]}
   : {id: x[0], bloc: x[1], titre: x[2], groupe: x[3], unite: x[4], dec: x[5], sens: x[6], mode: x[7], seuil: {type: x[8], orange: x[9], rouge: x[10]}, seuilDefaut: {type: x[8], orange: x[9], rouge: x[10]}, source: x[11], estimable: !!x[12], aide: x[13]});
-const DEMO_PROFILS = {"vaches":["vaches","egout_lv","egout_pct","veaux_l","veaux_lv","veaux_pct","alertes_rouges","sante_revoir","mammites_pct","metrites_pct","non_delivrances_pct","fievres_lait_pct","cetoses_pct","cellules_300_pct","boiteries_pct","mort_nes_pct","veaux_morts_pct","veaux_diarrhees_pct","veaux_respiratoires_pct","ab_vaches_pct","lait_jete_l"],"melangeuse":["ms_vache","conc_total_vache","rumination","ingestion","refus_vl","ration_8h","stocks_bas"]};
+const DEMO_PROFILS = {"vaches":["vaches","egout_lv","egout_pct","veaux_l","veaux_lv","veaux_pct","alertes_rouges","sante_revoir","mammites_pct","metrites_pct","non_delivrances_pct","fievres_lait_pct","cetoses_pct","cellules_300_pct","boiteries_pct","mort_nes_pct","veaux_morts_pct","veaux_diarrhees_pct","veaux_respiratoires_pct","ab_vaches_pct","lait_jete_l"],"melangeuse":["ms_vache","conc_total_vache","rumination","ingestion","refus_vl","ration_8h","stocks_bas"],"robots":["traites_vache","refus_vache","echecs","robot_echecs_max","vitesse","temps_mort_s","temps_mort_max_s","box_min","libre_pct","conc_100","conc_robot_ecart","reste_conc","cellules_robot","alertes_robots","mammites_pct","mammites_recidives","cellules_300_pct","nouvelles_infections_pct"]};
+const DEMO_PERSONNES = {"Alexis":["melangeuse","robots"]};
 /* en démo comme pour de vrai : les données de la laiterie (Infolabo) arrivent plus tard */
 const DEMO_ATTENTE = ['livre_l', 'l7_livre', 'ecart_l7', 'ecart_pct', 'tb', 'tp', 'cellules', 'separees'];
 function demoEtat(ctx) {
-  if (!DEMO_R) DEMO_R = {seuils: {}, profils: JSON.parse(JSON.stringify(DEMO_PROFILS)), table: demoTable(ctx.aujourdhui), mois: demoMois(ctx.aujourdhui)};
+  if (!DEMO_R) DEMO_R = {seuils: {}, profils: JSON.parse(JSON.stringify(DEMO_PROFILS)), personnes: JSON.parse(JSON.stringify(DEMO_PERSONNES)), table: demoTable(ctx.aujourdhui), mois: demoMois(ctx.aujourdhui)};
   return DEMO_R;
 }
-function demoProfil(u) { return u.role === 'kevin' || u.responsable ? 'direction' : u.role === 'chauffeur' ? 'melangeuse' : 'vaches'; }
-function demoIds(R, u) { const p = demoProfil(u); return p === 'direction' ? DEMO_DEFS.map(x => x.id) : (R.profils[p] || []).slice(); }
+function demoProfils(u, R) {
+  if (u.role === 'kevin' || u.responsable) return ['direction'];
+  const P = (R && R.personnes) || DEMO_PERSONNES, k = Object.keys(P).find(x => x.toLowerCase() === String(u.prenom || '').toLowerCase());
+  return k && P[k].length ? P[k].slice() : [u.role === 'chauffeur' ? 'melangeuse' : 'vaches'];
+}
+function demoProfil(u, R) { return demoProfils(u, R)[0]; }
+function demoIds(R, u) { const P = demoProfils(u, R); return P[0] === 'direction' ? DEMO_DEFS.map(x => x.id) : [...new Set(P.flatMap(p => R.profils[p] || []))]; }
+const DEMO_EQUIPE = [['Alexis', 'salarie'], ['Elise', 'salarie'], ['Kerian', 'salarie'], ['Matteo', 'chauffeur']];
 function demoTuiles(d, ctx) {
   const R = demoEtat(ctx), u = ctx.utilisateur, kev = u.role === 'kevin', auj = ctx.aujourdhui, ids = demoIds(R, u);
   const defs = DEMO_DEFS.filter(x => ids.includes(x.id)).map(x => {
@@ -601,9 +621,10 @@ function demoTuiles(d, ctx) {
   ['alertes_rouges', 'alertes_oranges', 'sante_revoir', 'velages_7j', 'stocks_bas'].forEach(i => { if (ids.includes(i)) il[i] = h[i]; });
   const okM = new Set(['vaches', 'velages', 'veaux_vivants', 'ab_vaches']); defs.filter(x => x.mode === 'mois').forEach(x => { okM.add(x.id); if (x.nb) okM.add(x.nb); });
   const mois = {}; Object.keys(R.mois).forEach(mo => { const o = {}; Object.keys(R.mois[mo]).forEach(k => { if (okM.has(k)) o[k] = R.mois[mo][k]; }); mois[mo] = o; });
-  const out = {aujourdhui: auj, maj: frJ(auj) + ' 07:10', releve: frJ(auj) + ' 07:00', defs, jours, mois, il24h: {heure: dec(auj, -1) + ' 07', v: il}, kevin: kev, profil: demoProfil(u)};
+  const out = {aujourdhui: auj, maj: frJ(auj) + ' 07:10', releve: frJ(auj) + ' 07:00', defs, jours, mois, il24h: {heure: dec(auj, -1) + ' 07', v: il}, kevin: kev, profil: demoProfil(u, R), profils: demoProfils(u, R)};
   if (kev) {
-    out.reglages = {seuils: JSON.parse(JSON.stringify(R.seuils)), salaries: R.profils.vaches.slice(), profils: JSON.parse(JSON.stringify(R.profils))};
+    out.reglages = {seuils: JSON.parse(JSON.stringify(R.seuils)), salaries: R.profils.vaches.slice(), profils: JSON.parse(JSON.stringify(R.profils)),
+      personnes: DEMO_EQUIPE.map(([prenom, role]) => ({prenom, role, profils: demoProfils({prenom, role}, R)}))};
     out.etat = {synthese: {quand: frJ(auj) + ' 06:40', jours: 1071, dernier: dec(auj, -1), premierReel: dec(auj, -21)},
       traites: {quand: frJ(auj) + ' 05:30', fichier: auj + ' – Liste des dernières traites (Horizon) – v1.csv', jours: 7},
       donnees: {quand: frJ(auj) + ' 05:40', fichier: auj + ' – KPI données Horizon (PC) – v1.json', source: 'horizon-pc', jours: 400, format: 'arvorik-kpi-1'},
@@ -622,6 +643,8 @@ A.modules.kpi = {
   reglages: {
     profil_vaches: {defaut: DEMO_PROFILS.vaches.join(' ; '), titre: 'Accueil Arvorik : KPI vus par les salariés aux vaches (réglés depuis « Paramètres des tuiles »)'},
     profil_melangeuse: {defaut: DEMO_PROFILS.melangeuse.join(' ; '), titre: 'Accueil Arvorik : KPI vus par les salariés à la mélangeuse (réglés depuis « Paramètres des tuiles »)'},
+    profil_robots: {defaut: DEMO_PROFILS.robots.join(' ; '), titre: 'Accueil Arvorik : KPI vus par les salariés aux robots (réglés depuis « Paramètres des tuiles »)'},
+    profils_personnes: {defaut: JSON.stringify(DEMO_PERSONNES), titre: 'Accueil Arvorik : profils de chaque salarié (réglés depuis « Paramètres des tuiles »)'},
     seuils: {defaut: '', titre: 'Accueil Arvorik : seuils des tuiles (réglés depuis « Paramètres des tuiles »)'},
     densite: {defaut: 1.03, titre: 'Accueil Arvorik : densité du lait (kg Horizon ÷ densité = litres, comme le Rationneur)'}
   },
@@ -649,12 +672,14 @@ A.modules.kpi = {
       }
       if (b.dataset.defaut !== undefined) { el.querySelectorAll('input[data-s]').forEach(i => { i.value = ''; }); return; }
       if (b.dataset.enregistrer !== undefined) {
-        const seuils = {}, profils = {vaches: [], melangeuse: []};
+        const seuils = {}, profils = {vaches: [], melangeuse: [], robots: []}, personnes = {};
         el.querySelectorAll('input[data-s]').forEach(i => { if (i.value !== '') (seuils[i.dataset.s] = seuils[i.dataset.s] || {})[i.dataset.k] = Number(i.value.replace(',', '.')); });
         el.querySelectorAll('input[data-pv]').forEach(i => { if (i.checked) profils.vaches.push(i.dataset.pv); });
         el.querySelectorAll('input[data-pm]').forEach(i => { if (i.checked) profils.melangeuse.push(i.dataset.pm); });
+        el.querySelectorAll('input[data-pr]').forEach(i => { if (i.checked) profils.robots.push(i.dataset.pr); });
+        el.querySelectorAll('input[data-pers]').forEach(i => { const l = personnes[i.dataset.pers] = personnes[i.dataset.pers] || []; if (i.checked) l.push(i.dataset.prof); });
         b.disabled = true;
-        try { D = await ctx.api('kpi.regler', {seuils, profils}); vue = 'tuiles'; erreur = ''; dessiner(); ctx.bandeau('Paramètres des tuiles enregistrés.', 'o'); }
+        try { D = await ctx.api('kpi.regler', {seuils, profils, personnes}); vue = 'tuiles'; erreur = ''; dessiner(); ctx.bandeau('Paramètres des tuiles enregistrés.', 'o'); }
         catch (x) { b.disabled = false; erreur = x.message; const z = el.querySelector('.kpi-msg'); if (z) z.innerHTML = `<div class="alert b">${ctx.esc(x.message)}</div>`; }
       }
     });
@@ -676,13 +701,18 @@ A.modules.kpi = {
       Object.keys(d.seuils || {}).forEach(id => { const def = DEMO_DEFS.find(x => x.id === id), s = d.seuils[id]; if (def && def.seuil.type === 'pct' && s.orange !== undefined && s.rouge !== undefined && s.orange > s.rouge) throw new Error(def.titre + ' : le seuil orange doit être plus petit que le rouge.'); });
       if (d.seuils) R.seuils = JSON.parse(JSON.stringify(d.seuils));
       if (d.salaries && !d.profils) R.profils.vaches = d.salaries.slice();
-      if (d.profils) ['vaches', 'melangeuse'].forEach(k => { if (Array.isArray(d.profils[k])) R.profils[k] = d.profils[k].slice(); });
+      if (d.profils) ['vaches', 'melangeuse', 'robots'].forEach(k => { if (Array.isArray(d.profils[k])) R.profils[k] = d.profils[k].slice(); });
+      if (d.personnes) Object.keys(d.personnes).forEach(n => {
+        const e = DEMO_EQUIPE.find(x => x[0].toLowerCase() === n.toLowerCase()); if (!e) throw new Error('Personne inconnue : ' + n);
+        Object.keys(R.personnes).forEach(x => { if (x.toLowerCase() === n.toLowerCase()) delete R.personnes[x]; });
+        R.personnes[e[0]] = (d.personnes[n] || []).filter(p => ['vaches', 'melangeuse', 'robots'].includes(p));
+      });
       return demoTuiles({}, ctx);
     },
     actualiser: (d, ctx) => { if (ctx.utilisateur.role !== 'kevin') throw new Error('Réservé à Kevin.'); return {...demoTuiles(d, ctx), relu: {changes: ['démo'], lignes: 0}}; }
   },
   /* pour les tests (fonctions pures) */
   _calc: {calcTuile, calcTuiles, calcMois, niveauDe, moyenne7, dec, moisDec},
-  _demo: {DEMO_DEFS, DEMO_PROFILS}
+  _demo: {DEMO_DEFS, DEMO_PROFILS, DEMO_PERSONNES}
 };
 })();

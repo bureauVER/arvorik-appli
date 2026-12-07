@@ -65,6 +65,12 @@ var KPI_DEFS = [
   { id: "separees", bloc: "alertes", titre: "Vaches séparées", groupe: "Traite", unite: "vaches", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 30, rouge: 60 }, source: "donnees" },
 
   { id: "cellules_robot", bloc: "alertes", titre: "Cellules (robots)", groupe: "Traite", unite: "000/mL", dec: 0, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 200, rouge: 300 }, source: "donnees", aide: "Comptage cellulaire moyen du troupeau donné par les robots (Horizon)." },
+  /* v0.5.5 (Kevin, 07/12) : profil « robots » (Alexis) : pannes et alertes des robots, capteur d'aliment, qualité de traite */
+  { id: "robot_echecs_max", bloc: "alertes", titre: "Échecs au robot le plus touché", groupe: "Robots", unite: "/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 8, rouge: 15 }, source: "traites", aide: "Échecs de traite du robot qui en a eu le plus hier (connexion ratée, temps mort, annulée, arrêt). Un robot qui décroche des autres = robot à vérifier." },
+  { id: "conc_robot_ecart", bloc: "alertes", titre: "Écart de concentré entre robots", groupe: "Robots", unite: "%", dec: 0, sens: "haut", seuil: { type: "abs", orange: 20, rouge: 30 }, mode: "hier", source: "traites", aide: "Concentré pour 100 kg de lait du robot le plus éloigné de la moyenne des 4 robots : un distributeur ou un capteur d'aliment qui se dérègle." },
+  { id: "temps_mort_s", bloc: "alertes", titre: "Temps mort de traite (moyen)", groupe: "Robots", unite: "s", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 15, rouge: 30 }, source: "traites", aide: "Temps moyen pour poser un gobelet, par quartier et par traite réussie." },
+  { id: "temps_mort_max_s", bloc: "alertes", titre: "Temps mort au pire quartier", groupe: "Robots", unite: "s", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "traites", aide: "Robot et quartier où la pose du gobelet prend le plus de temps : le même quartier qui traîne = gobelet, bras ou caméra à vérifier." },
+  { id: "alertes_robots", bloc: "alertes", titre: "Alertes des robots", groupe: "Robots", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve", aide: "Rappels d'Horizon sur les robots (manchons, brosses, silos…), relevés par le passage santé." },
 
   { id: "ms_vache", bloc: "ration", titre: "MS ingérée par vache", groupe: "Alimentation", unite: "kg MS/j", dec: 1, sens: "deux", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Mélange distribué (mélangeuse) − refus du matin, + concentré du robot, par vache du lot." },
   { id: "efficacite", bloc: "ration", titre: "Efficacité alimentaire", groupe: "Alimentation", unite: "kg lait/kg MS", dec: 2, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Lait produit par vache ÷ MS ingérée par vache." },
@@ -94,6 +100,7 @@ var KPI_MOIS_DEFS = [
   { id: "caillettes_pct", titre: "Déplacements de caillette", groupe: "Vaches", unite: "% des vêlages", dec: 1, sens: "haut", seuil: { type: "abs", orange: 2, rouge: 4 }, nb: "caillettes", aide: "Repère : moins de 2 % des vêlages." },
   { id: "cellules_300_pct", titre: "Vaches à plus de 300 000 cellules", groupe: "Vaches", unite: "% des vaches", dec: 1, sens: "haut", seuil: { type: "abs", orange: 15, rouge: 20 }, aide: "Moyenne du mois de chaque vache (indications des robots)." },
   { id: "nouvelles_infections_pct", titre: "Nouvelles infections (cellules)", groupe: "Vaches", unite: "% des vaches saines", dec: 1, sens: "haut", seuil: { type: "abs", orange: 5, rouge: 8 }, aide: "Vaches sous 300 000 le mois d'avant qui passent au-dessus de 500 000. Repère : 5 %." },
+  { id: "mammites_recidives", titre: "Mammites récidivantes", groupe: "Vaches", unite: "vaches", dec: 0, sens: "haut", seuil: { type: "abs", orange: 2, rouge: 4 }, aide: "Vaches qui refont une mammite moins de 90 jours après la précédente (au même quartier quand Horizon le dit) : souvent un problème de traite ou de robot." },
   { id: "boiteries_pct", titre: "Boiteries soignées", groupe: "Vaches", unite: "% des vaches", dec: 1, sens: "haut", seuil: { type: "abs", orange: 3, rouge: 5 }, nb: "boiteries", aide: "Boiteries, phlegmons et lésions du pied saisis dans Horizon." },
   { id: "vaches_mortes", titre: "Vaches mortes", groupe: "Vaches", unite: "vaches", dec: 0, sens: "haut", seuil: { type: "abs", orange: 1, rouge: 2 } },
   { id: "reformes_precoces", titre: "Réformes avant 60 j de lactation", groupe: "Vaches", unite: "vaches", dec: 0, sens: "haut", seuil: { type: "abs", orange: 2, rouge: 4 }, aide: "Vaches sorties dans les 60 premiers jours de lactation (réformes subies)." },
@@ -108,8 +115,14 @@ var KPI_MOIS_DEFS = [
 var KPI_PROFILS_DEFAUT = {
   vaches: ["vaches", "egout_lv", "egout_pct", "veaux_l", "veaux_lv", "veaux_pct", "alertes_rouges", "sante_revoir", "mammites_pct", "metrites_pct", "non_delivrances_pct",
     "fievres_lait_pct", "cetoses_pct", "cellules_300_pct", "boiteries_pct", "mort_nes_pct", "veaux_morts_pct", "veaux_diarrhees_pct", "veaux_respiratoires_pct", "ab_vaches_pct", "lait_jete_l"],
-  melangeuse: ["ms_vache", "conc_total_vache", "rumination", "ingestion", "refus_vl", "ration_8h", "stocks_bas"]
+  melangeuse: ["ms_vache", "conc_total_vache", "rumination", "ingestion", "refus_vl", "ration_8h", "stocks_bas"],
+  robots: ["traites_vache", "refus_vache", "echecs", "robot_echecs_max", "vitesse", "temps_mort_s", "temps_mort_max_s", "box_min", "libre_pct", "conc_100",
+    "conc_robot_ecart", "reste_conc", "cellules_robot", "alertes_robots", "mammites_pct", "mammites_recidives", "cellules_300_pct", "nouvelles_infections_pct"]
 };
+var KPI_PROFILS_NOMS = { vaches: "Vaches", melangeuse: "Mélangeuse", robots: "Robots" };
+/* profils de chaque salarié (réglage kpi.profils_personnes, JSON {prénom: [profils]}) ; sans réglage : chauffeur = mélangeuse,
+   salarié = vaches. Décision de Kevin du 07/12 : Alexis = mélangeuse + robots. */
+var KPI_PROFILS_PERSONNES_DEFAUT = { Alexis: ["melangeuse", "robots"] };
 var KPI_SALARIES_DEFAUT = ["lait_l", "vaches", "lait_vache", "egout_l", "veaux_l", "traites_vache", "refus_vache", "refus_vl", "ration_8h", "alertes_rouges"];
 var KPI_CACHES = ["_csv_lait_kg", "_csv_vaches", "_mix_ms_vache", "_mix_conc_vache", "_mix_ms_pct", "_mix_animaux", "_robot_def"];   // colonnes de travail
 var KPI_BRUTS = ["livre_kg"];                         // champs acceptés dans « KPI – données » mais pas montrés
@@ -247,7 +260,13 @@ function kpiTraitesColonnes_(table) {
   for (var i = 0; i < Math.min(table.length, 25); i++) {
     var h = (table[i] || []).map(N), k = function (re) { for (var j = 0; j < h.length; j++) if (re.test(h[j])) return j; return -1; };
     var c = { ligne: i, animal: k(/^n.{0,3}d.{0,2}animal$|^numero/), date: k(/date et heure de visite|^date/), prod: k(/production de la traite/),
-      conso: k(/consommation totale reelle/), desc: k(/^description$/), vitesse: k(/vitesse de traite/) };
+      conso: k(/consommation totale reelle/), desc: k(/^description$/), vitesse: k(/vitesse de traite/), robot: k(/adresse peri/), tm: [] };
+    /* v0.5.5 : temps mort de traite par quartier (4 colonnes AvG ArG AvD ArD sous le titre « Temps mort de traite », ligne du dessus) */
+    var g = i > 0 ? (table[i - 1] || []).map(N) : [];
+    for (var t = 0; t < g.length; t++) if (/temps mort/.test(g[t])) {
+      for (var q = t; q < t + 4 && q < h.length; q++) if (/^(av|ar)[gd]$/.test(h[q])) c.tm.push({ col: q, quartier: h[q] });
+      break;
+    }
     if (c.date >= 0 && c.desc >= 0 && c.prod >= 0) return c;
   }
   return null;
@@ -262,17 +281,23 @@ function kpiTraitesJours_(table) {
     var brut = r[c.date], d = typeof veauxLaitDate_ === "function" ? veauxLaitDate_(brut) : kpiJourCellule_(brut);
     if (!d) continue;
     var hm = brut instanceof Date ? brut.getHours() * 60 + brut.getMinutes() : (function (m) { return m ? +m[1] * 60 + +m[2] : 0; })(/(\d{1,2}):(\d{2})/.exec(String(brut)));
-    var j = J[d] || (J[d] = { traites: 0, refus: 0, echecs: 0, vit_s: 0, vit_n: 0, conc: 0, lait: 0, vaches: {}, debut: 24 * 60 });
+    var j = J[d] || (J[d] = { traites: 0, refus: 0, echecs: 0, vit_s: 0, vit_n: 0, conc: 0, lait: 0, vaches: {}, debut: 24 * 60, rob: {}, tm: {} });
+    var rb = c.robot >= 0 ? String(r[c.robot] === undefined ? "" : r[c.robot]).trim() : "", R = rb ? (j.rob[rb] || (j.rob[rb] = { echecs: 0, conc: 0, lait: 0 })) : null;
     j.debut = Math.min(j.debut, hm); if (d > dMax) dMax = d;
     var desc = typeof veauxLaitNorm_ === "function" ? veauxLaitNorm_(r[c.desc]) : String(r[c.desc] || "").toLowerCase();
     var prod = (typeof veauxLaitNombre_ === "function" ? veauxLaitNombre_(r[c.prod]) : kpiNombre_(r[c.prod])) || 0;
     var conso = c.conso >= 0 ? ((typeof veauxLaitNombre_ === "function" ? veauxLaitNombre_(r[c.conso]) : kpiNombre_(r[c.conso])) || 0) : 0;
     if (/intervalle traite mini/.test(desc)) j.refus++;
     else if (desc === "" || /heure de blocage/.test(desc)) { /* visite pendant le blocage : ni refus ni échec */ }
-    else if (!/^reussite$/.test(desc)) j.echecs++;
-    if (prod > 0) { j.traites++; j.lait += prod; }
+    else if (!/^reussite$/.test(desc)) { j.echecs++; if (R) R.echecs++; }
+    if (prod > 0) { j.traites++; j.lait += prod; if (R) R.lait += prod; }
+    if (R) R.conc += conso;
     if (prod > 0 && /^reussite$/.test(desc)) {
       j.vaches[an || ("l" + i)] = true;
+      c.tm.forEach(function (x) {
+        var m = /^(\d+):(\d{2})$/.exec(String(r[x.col] === undefined ? "" : r[x.col]).trim()); if (!m) return;
+        var cle = (rb || "?") + " " + x.quartier, o = j.tm[cle] || (j.tm[cle] = { s: 0, n: 0 }); o.s += +m[1] * 60 + +m[2]; o.n++;
+      });
       var vit = c.vitesse >= 0 ? (typeof veauxLaitNombre_ === "function" ? veauxLaitNombre_(r[c.vitesse]) : kpiNombre_(r[c.vitesse])) : null;
       if (vit && vit > 0) { j.vit_s += vit; j.vit_n++; }
     }
@@ -284,6 +309,18 @@ function kpiTraitesJours_(table) {
     if (k === 0 && J[d].debut > 120) return;                       // premier jour commencé après 2 h : incomplet
     var j = J[d], nv = Object.keys(j.vaches).length;
     out[d] = { traites: j.traites, refus: j.refus, echecs: j.echecs, vitesse: j.vit_n ? j.vit_s / j.vit_n : null, conc: j.conc, lait: j.lait, vaches: nv };
+    /* v0.5.5 : par robot (échecs, concentré pour 100 kg) et temps mort par robot et quartier */
+    var robs = Object.keys(j.rob);
+    if (robs.length) out[d].robotEchecsMax = Math.max.apply(null, robs.map(function (x) { return j.rob[x].echecs; }));
+    var c100 = robs.filter(function (x) { return j.rob[x].lait > 200; }).map(function (x) { return j.rob[x].conc / j.rob[x].lait * 100; });
+    if (c100.length >= 2) {
+      var moy = c100.reduce(function (a, b) { return a + b; }, 0) / c100.length;
+      if (moy > 0) out[d].concEcart = Math.max.apply(null, c100.map(function (v) { return Math.abs(v - moy) / moy * 100; }));
+    }
+    var tms = Object.keys(j.tm), ts = 0, tn = 0, tmax = null;
+    tms.forEach(function (k) { var o = j.tm[k]; ts += o.s; tn += o.n; if (o.n >= 20 && (tmax === null || o.s / o.n > tmax)) tmax = o.s / o.n; });
+    if (tn) out[d].tempsMort = ts / tn;
+    if (tmax !== null) out[d].tempsMortMax = tmax;
   });
   return out;
 }
@@ -292,6 +329,10 @@ function kpiTraitesEnKpi_(a) {
   if (a.vaches) { v.traites_vache = a.traites / a.vaches; v.refus_vache = a.refus / a.vaches; }
   if (a.vitesse) v.vitesse = a.vitesse;
   if (a.lait > 0) v.conc_100 = a.conc / a.lait * 100;
+  if (a.robotEchecsMax !== undefined) v.robot_echecs_max = a.robotEchecsMax;
+  if (a.concEcart !== undefined) v.conc_robot_ecart = a.concEcart;
+  if (a.tempsMort !== undefined) v.temps_mort_s = a.tempsMort;
+  if (a.tempsMortMax !== undefined) v.temps_mort_max_s = a.tempsMortMax;
   return v;
 }
 function kpiTraitesFichiers_() {
@@ -509,6 +550,8 @@ function kpiReleve_() {
   } catch (e) { notes.push("stocks : " + texteCourtApi_((e && e.message) || e, 80)); }
   try { if (typeof sante_aRevoir_ === "function") { var s = sante_aRevoir_(k), vus = {}; s.forEach(function (x) { vus[x.animal] = true; }); v.sante_revoir = Object.keys(vus).length; } }
   catch (e) { notes.push("santé : " + texteCourtApi_((e && e.message) || e, 80)); }
+  try { if (typeof santeApi_ === "function" && typeof santeListeFichier_ === "function" && santeListeFichier_()) { var L = santeApi_(); if (L && !L.erreur) v.alertes_robots = (L.rappels || []).length; } }
+  catch (e) { notes.push("robots : " + texteCourtApi_((e && e.message) || e, 80)); }
   try { if (typeof reproAttendus_ === "function") v.velages_7j = (reproAttendus_(7) || []).filter(function (x) { return !x.depasse; }).length; }
   catch (e) { notes.push("repro : " + texteCourtApi_((e && e.message) || e, 80)); }
   return { v: v, notes: notes };
@@ -677,10 +720,19 @@ function kpiSeuils_() {
 /* profils (décision de Kevin du 07/12) : Kevin et les responsables (Xavier) voient tout ; les salariés aux vaches et les
    salariés à la mélangeuse (rôle chauffeur) voient ce que Kevin a coché pour leur profil (réglages kpi.profil_vaches,
    kpi.profil_melangeuse ; l'ancien kpi.salaries vaut pour les vaches tant que le nouveau n'est pas réglé). */
-function kpiProfil_(u) {
-  if (u.role === "kevin" || (typeof estResponsableApi_ === "function" && estResponsableApi_(u))) return "direction";
-  return u.role === "chauffeur" ? "melangeuse" : "vaches";
+function kpiPersonnesProfils_() {
+  var r = reglageApi_("kpi.profils_personnes", ""), o = null;
+  if (r && typeof r === "object") o = r; else if (String(r || "").trim()) { try { o = JSON.parse(String(r)); } catch (e) { o = null; } }
+  return o && typeof o === "object" ? o : JSON.parse(JSON.stringify(KPI_PROFILS_PERSONNES_DEFAUT));
 }
+function kpiProfilsDe_(u) {
+  if (u.role === "kevin" || (typeof estResponsableApi_ === "function" && estResponsableApi_(u))) return ["direction"];
+  var P = kpiPersonnesProfils_(), l = null, k = String(u.prenom || "").toLowerCase();
+  Object.keys(P).forEach(function (x) { if (x.toLowerCase() === k && Array.isArray(P[x])) l = P[x].filter(function (y) { return KPI_PROFILS_NOMS[y]; }); });
+  if (l && l.length) return l;
+  return [u.role === "chauffeur" ? "melangeuse" : "vaches"];
+}
+function kpiProfil_(u) { return kpiProfilsDe_(u)[0]; }
 function kpiTousIds_() { return KPI_DEFS.map(function (d) { return d.id; }).concat(KPI_MOIS_DEFS.map(function (d) { return d.id; })); }
 function kpiListeProfil_(profil) {
   var r = String(reglageApi_("kpi.profil_" + profil, "") || "").trim();
@@ -692,10 +744,17 @@ function kpiListeProfil_(profil) {
 }
 function kpiSalaries_() { return kpiListeProfil_("vaches"); }                    // compatibilité v0.5.4
 function kpiVisibles_(u) {
-  var p = kpiProfil_(u);
-  if (p === "direction") return kpiTousIds_();
-  var ok = {}; kpiListeProfil_(p).forEach(function (x) { ok[x] = true; });
+  var P = kpiProfilsDe_(u);
+  if (P[0] === "direction") return kpiTousIds_();
+  var ok = {}; P.forEach(function (p) { kpiListeProfil_(p).forEach(function (x) { ok[x] = true; }); });
   return kpiTousIds_().filter(function (x) { return ok[x]; });
+}
+/* salariés (hors Kevin et responsables) et leurs profils, pour « Paramètres des tuiles » */
+function kpiPersonnesListe_() {
+  var l = typeof personnesApi_ === "function" ? personnesApi_(false) : [];
+  return l.filter(function (x) { return x.role === "salarie" || x.role === "chauffeur"; })
+    .filter(function (x) { return !(typeof estResponsableApi_ === "function" && estResponsableApi_(x)); })
+    .map(function (x) { return { prenom: x.prenom, role: x.role, profils: kpiProfilsDe_(x) }; });
 }
 function kpiDefMois_(id) { return KPI_MOIS_DEFS.filter(function (d) { return d.id === id; })[0] || null; }
 function kpiSeuilFusion_(d, S) {
@@ -754,9 +813,9 @@ function mod_kpi_tuiles_(u, p) {
   ["vaches", "velages", "veaux_vivants", "naissances", "ab_vaches"].forEach(function (k) { okMois[k] = true; });
   var mois = {}; Object.keys(B.mois || {}).forEach(function (mo) { var o = {}; Object.keys(B.mois[mo]).forEach(function (k) { if (okMois[k]) o[k] = B.mois[mo][k]; }); mois[mo] = o; });
   var out = { aujourdhui: B.aujourdhui, maj: e.veille || "", releve: e.releve || "", defs: defs.concat(defsMois), jours: jours, mois: mois,
-    il24h: B.il24h ? { heure: B.il24h.heure, v: filtre(B.il24h.v) } : null, kevin: u.role === "kevin", profil: kpiProfil_(u) };
+    il24h: B.il24h ? { heure: B.il24h.heure, v: filtre(B.il24h.v) } : null, kevin: u.role === "kevin", profil: kpiProfil_(u), profils: kpiProfilsDe_(u) };
   if (u.role === "kevin") {
-    out.reglages = { seuils: kpiSeuils_(), salaries: kpiSalaries_(), profils: { vaches: kpiListeProfil_("vaches"), melangeuse: kpiListeProfil_("melangeuse") } };
+    out.reglages = { seuils: kpiSeuils_(), salaries: kpiSalaries_(), profils: { vaches: kpiListeProfil_("vaches"), melangeuse: kpiListeProfil_("melangeuse"), robots: kpiListeProfil_("robots") }, personnes: kpiPersonnesListe_() };
     out.etat = { synthese: e.synthese || null, traites: e.traites || null, donnees: e.donnees || null, donneesDossier: e.donneesDossier,
       infolabo: e.infolabo || null, infolaboDossier: e.infolaboDossier, infolaboNom: KPI_INFOLABO_DOSSIER_NOM,
       donneesNom: KPI_DONNEES_DOSSIER_NOM, ration: e.ration || null, moisEcrits: e.moisEcrits || null, releveNotes: e.releveNotes || [], veilleInstallee: typeof rapportsVeilleInstallee_ === "function" ? rapportsVeilleInstallee_() : null };
@@ -809,7 +868,19 @@ function mod_kpi_regler_(u, p) {
   var liste = function (l) { l = (l || []).map(String).filter(function (x) { return ok[x]; }); return l.length ? l.join(" ; ") : "aucun"; };
   if (p.salaries !== undefined) { reglageEcrireApi_("kpi.salaries", liste(p.salaries)); if (!p.profils) reglageEcrireApi_("kpi.profil_vaches", liste(p.salaries)); }
   if (p.profils && typeof p.profils === "object") {
-    ["vaches", "melangeuse"].forEach(function (k) { if (p.profils[k] !== undefined) reglageEcrireApi_("kpi.profil_" + k, liste(p.profils[k])); });
+    ["vaches", "melangeuse", "robots"].forEach(function (k) { if (p.profils[k] !== undefined) reglageEcrireApi_("kpi.profil_" + k, liste(p.profils[k])); });
+  }
+  /* v0.5.5 : profils de chaque salarié {prénom: ["vaches", "melangeuse", "robots"]} */
+  if (p.personnes && typeof p.personnes === "object") {
+    var connus = {}; (typeof personnesApi_ === "function" ? personnesApi_(true) : []).forEach(function (x) { connus[x.prenom.toLowerCase()] = x.prenom; });
+    var P = kpiPersonnesProfils_();
+    Object.keys(p.personnes).forEach(function (n) {
+      var vrai = connus[String(n).toLowerCase()]; if (!vrai) throw new Error("Personne inconnue : " + n);
+      var l = (Array.isArray(p.personnes[n]) ? p.personnes[n] : []).map(String).filter(function (y) { return KPI_PROFILS_NOMS[y]; });
+      Object.keys(P).forEach(function (x) { if (x.toLowerCase() === vrai.toLowerCase()) delete P[x]; });
+      P[vrai] = l;
+    });
+    reglageEcrireApi_("kpi.profils_personnes", JSON.stringify(P));
   }
   CacheService.getScriptCache().remove("reglages_v03");
   return mod_kpi_tuiles_(u, {});

@@ -123,7 +123,8 @@ with sync_playwright() as p:
     page.click('#v-module .kpi-etat [data-regler]')
     page.wait_for_selector('#v-module .kr-l')
     note(page.locator('#v-module h2').first.inner_text() == 'Paramètres des tuiles', 'Kevin : « Paramètres des tuiles »')
-    note(page.locator('#v-module input[data-pv]').count() == 61 and page.locator('#v-module input[data-pm]').count() == 61, 'une case « Vaches » et une case « Mélangeuse » par KPI (61)')
+    note(page.locator('#v-module input[data-pv]').count() == 67 and page.locator('#v-module input[data-pm]').count() == 67 and page.locator('#v-module input[data-pr]').count() == 67, 'une case « Vaches », « Mélangeuse » et « Robots » par KPI (67)')
+    note(page.locator('#v-module input[data-pers="Alexis"][data-prof="melangeuse"]').is_checked() and page.locator('#v-module input[data-pers="Alexis"][data-prof="robots"]').is_checked() and not page.locator('#v-module input[data-pers="Alexis"][data-prof="vaches"]').is_checked(), 'profil de chaque salarié : Alexis = mélangeuse + robots')
     note(page.locator('#v-module input[data-s="mammites_pct"][data-k="orange"]').get_attribute('placeholder') == '2', 'seuil du mois réglable (mammites : 2 % par défaut)')
     capture(page, '4_parametres')
     page.fill('#v-module input[data-s="egout_l"][data-k="orange"]', '200')
@@ -171,18 +172,27 @@ with sync_playwright() as p:
     note(page.locator('#tuilesAccueil').is_visible(), '« Ma journée » reste à un toucher')
     page.context.close()
 
-    # --- Alexis (aux vaches) : santé, égout, veaux, santé du mois
-    page = ouvrir('Alexis', hash='')
+    # --- Elise (aux vaches) : santé, égout, veaux, santé du mois
+    page = ouvrir('Elise', hash='')
     page.wait_for_selector('#v-module .kt')
-    note(page.evaluate('location.hash') == '#m/kpi', "Alexis : arrive sur l'Accueil Arvorik")
+    note(page.evaluate('location.hash') == '#m/kpi', "Elise : arrive sur l'Accueil Arvorik")
     page.click('#v-module [data-voirtout]') if page.locator('#v-module [data-voirtout]').count() else None
     ids = page.evaluate("[...document.querySelectorAll('#v-module .kt')].map(b => b.dataset.kpi)")
-    note('egout_pct' in ids and 'veaux_lv' in ids and 'mammites_pct' in ids and 'ms_vache' not in ids and 'conc_100' not in ids, f'Alexis : profil « vaches » ({len(ids)} KPI)')
-    note(page.locator('#v-module .kpi-etat').count() == 0 and page.locator('#v-module [data-regler]').count() == 0, 'Alexis : ni sources ni paramètres')
+    note('egout_pct' in ids and 'veaux_lv' in ids and 'mammites_pct' in ids and 'ms_vache' not in ids and 'conc_100' not in ids, f'Elise : profil « vaches » ({len(ids)} KPI)')
+    note(page.locator('#v-module .kpi-etat').count() == 0 and page.locator('#v-module [data-regler]').count() == 0, 'Elise : ni sources ni paramètres')
     capture(page, '7_accueil_vaches')
     page.locator('#v-module .kt[data-kpi="veaux_lv"]').click()
     page.wait_for_selector('#v-module .kpi-graphe svg')
-    note(page.locator('#v-module [data-regler]').count() == 0, 'Alexis : graphique sans bouton « Régler »')
+    note(page.locator('#v-module [data-regler]').count() == 0, 'Elise : graphique sans bouton « Régler »')
+    page.context.close()
+
+    # --- Alexis (mélangeuse + robots, décision de Kevin du 07/12)
+    page = ouvrir('Alexis', hash='')
+    page.wait_for_selector('#v-module .kt')
+    page.click('#v-module [data-voirtout]') if page.locator('#v-module [data-voirtout]').count() else None
+    ids = page.evaluate("[...document.querySelectorAll('#v-module .kt')].map(b => b.dataset.kpi)")
+    note('ms_vache' in ids and 'robot_echecs_max' in ids and 'conc_robot_ecart' in ids and 'temps_mort_max_s' in ids and 'mammites_recidives' in ids and 'egout_pct' not in ids, f'Alexis : mélangeuse + robots ({len(ids)} KPI)')
+    capture(page, '9_accueil_alexis')
     page.context.close()
 
     # --- Matteo (mélangeuse) : ration, refus, chargements, stocks
