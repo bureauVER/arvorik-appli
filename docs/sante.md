@@ -29,7 +29,7 @@ traitements, doses : rien n'a changé). Tout ce qui est nouveau et pas encore va
   puis le récapitulatif **à saisir dans Horizon** (date, n° vache, maladie, produit, dose de la fiche, délai d'attente lait)
   et le bouton **« C'est saisi dans Horizon »**.
 - Les **contrôles prévus** sont affichés (J1, J3…), et les photos prises peuvent être **proposées pour la galerie**.
-- **Le lendemain** (déclencheur `santeHorizonQuotidien`, vers 7 h) : l'API relit l'export « Traitements saisis » et cherche
+- **Le lendemain** (déclencheur `santeHorizonQuotidien`, vers 7 h ; v0.5.1 : dès que l'export du jour arrive, par le relevé de `Rapports.gs`, voir `docs/rapports.md`) : l'API relit l'export « Traitements saisis » et cherche
   chaque soin avec médicament (même n°, date du soin −1 à +2 jours, même produit, nom long accepté) ; s'il manque,
   **un message groupé aux valideurs** (Xavier). Si l'export du jour n'est pas encore là, rien n'est signalé (pas de fausse alerte).
 

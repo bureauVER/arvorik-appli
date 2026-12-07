@@ -11,8 +11,8 @@
    Aucun prix, aucun mot de passe, aucune clé ici : ce fichier est public. */
 self.ARVORIK_CONFIG = {
   apiUrl: "https://script.google.com/macros/s/AKfycbwcGqu-NXALIEXoYdJeH5pTJIUE61h7eWxQOiZTm03KcSsUcgS7yisf5xCc_CCcnt9Rcw/exec",
-  version: "0.5.0",
-  modules: ["journee+css", "consignes+css", "equipe+css", "assistant+css", "refus+css", "melangeuse+css", "sante+css", "pharmacie+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "kevin+css"],
+  version: "0.5.1",
+  modules: ["journee+css", "consignes+css", "equipe+css", "assistant+css", "refus+css", "melangeuse+css", "sante+css", "pharmacie+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "rapports+css", "kevin+css"],
   tesseract: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
   /* kevinApiUrl : adresse /exec de l'API « Partie Kevin » (compte arvorik.bzh, voir docs/deploiement_partie_kevin.md).
      Vide = démo (chiffres inventés « exemple »). L'adresse seule ne donne rien : il faut un jeton personnel. */

@@ -5,7 +5,7 @@ la file hors réseau, le composant photo, et vérifie qu'il n'y a AUCUNE erreur 
 v0.5 : barre rouge du bas (Menu, Ma journée, « + », Messages, Assistant), menu (tiroir), feuille « Nouvelle saisie »,
 micro sans assistant, alertes des modules (ctx.alertesModules), ordinateur (≥ 1024 px : menu fixe), semaine de test.
 Usage : python3 tests/test_socle.py   (Playwright + Chromium ou Google Chrome)"""
-import http.server, os, socketserver, sys, threading, struct, zlib, base64, tempfile
+import http.server, os, re, socketserver, sys, threading, struct, zlib, base64, tempfile
 from playwright.sync_api import sync_playwright
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -246,8 +246,9 @@ def main():
         # ---- service worker : cache sans données ----
         page.goto(f'{base}index.html?demo=Kevin&modules='); page.wait_for_timeout(1500)
         cles = page.evaluate("caches.keys()")
-        note(cles == ['arvorik-v0.5.0'], f'Service worker : cache {cles}')
-        urls = page.evaluate("caches.open('arvorik-v0.5.0').then(c => c.keys()).then(k => k.map(r => r.url))")
+        attendu = 'arvorik-v' + re.search(r'version:\s*"([^"]+)"', open(os.path.join(RACINE, 'config.js'), encoding='utf-8').read()).group(1)   # numéro de config.js
+        note(cles == [attendu], f'Service worker : cache {cles}')
+        urls = page.evaluate(f"caches.open('{attendu}').then(c => c.keys()).then(k => k.map(r => r.url))")
         note(all('?' not in u and not u.endswith('.json') for u in urls) and any(u.endswith('app.js') for u in urls), f'Service worker : {len(urls)} fichiers, aucun avec paramètre ni JSON')
         nav.close()
     srv.shutdown()

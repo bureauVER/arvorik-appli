@@ -52,13 +52,14 @@ function creer() {
     LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock: () => {}})},
     ContentService: {createTextOutput: s => ({s, setMimeType() { return this; }}), MimeType: {JSON: 'json'}},
     ScriptApp: {AuthMode: {FULL: 1}, getProjectTriggers: () => [], deleteTrigger: () => {},
-      newTrigger: () => { const t = {timeBased: () => t, onMonthDay: () => t, atHour: () => t, everyDays: () => t, create: () => t}; return t; }},
+      newTrigger: () => { const t = {timeBased: () => t, onMonthDay: () => t, atHour: () => t, everyDays: () => t, everyMinutes: () => t, create: () => t}; return t; }},
     Session: {getScriptTimeZone: () => 'Europe/Paris'},
     MailApp: {sendEmail: (o, sujet, corps) => { boite.push(typeof o === 'object' ? {...o, quand: Date.now()} : {to: o, subject: sujet, body: corps, quand: Date.now()}); }, getRemainingDailyQuota: () => 100},
     Utilities: {
       getUuid: () => crypto.randomUUID(),
       formatDate: (dt, tz, f) => f.replace('yyyy', dt.getFullYear()).replace('MM', p2(dt.getMonth() + 1)).replace('dd', p2(dt.getDate())).replace('HH', p2(dt.getHours())).replace('mm', p2(dt.getMinutes())).replace('ss', p2(dt.getSeconds())).replace(/^u$/, String(dt.getDay() || 7)).replace(/^H$/, String(dt.getHours())).replace(/^m$/, String(dt.getMinutes())),
       base64Decode: s => Array.from(Buffer.from(s, 'base64')), base64Encode: b => Buffer.from(b).toString('base64'),
+      base64EncodeWebSafe: b => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
       newBlob: (bytes, type, name) => ({bytes, type, name, getBytes: () => bytes, getContentType: () => type}),
       DigestAlgorithm: {SHA_256: 'sha256'}, Charset: {UTF_8: 'utf8'},
       computeDigest: (alg, txt) => Array.from(crypto.createHash('sha256').update(String(txt), 'utf8').digest()).map(b => b > 127 ? b - 256 : b)

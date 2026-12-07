@@ -392,6 +392,10 @@ ou (pour `pesee`) quand le module `melangeuse` est installé.
    L'appli v0.5 peut être publiée avant : voir « Base pas encore à jour ». Tests v0.5 : `node tests/journee_gs_test.js`,
    `python3 tests/repli_v04_playwright.py` (faux serveur v0.4 : `node tests/faux_serveur_api.js v04`).
 
+7. **v0.5.1** : ajouter `Rapports.gs` (Nouvelle version), puis Kevin lance une fois `rapportsInstallerDeclencheur()` : relevé toutes les 10 min
+   (comptes rendus du PC → écran Rapports et alertes de Ma journée ; export santé relu dès son arrivée : **remplace le déclencheur de 7 h**
+   de `santeHorizonQuotidien`). Voir `docs/rapports.md`.
+
 ## 11. Ce qui reste
 
 - v0.5 : à valider par Kevin : tâches de chaque poste et heures « avant » (`journee.postes`, aucune heure limite par défaut), heures de travail par

@@ -1,0 +1,18 @@
+/* Arvorik v0.5.1 – Rapports : comptes rendus des passages du PC des robots. */
+.rap-sous{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 2px 8px}
+.rap-jour{font-size:15px;margin:14px 2px 6px;color:var(--mut)}
+.rap{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:12px;margin-bottom:8px}
+.rap-vert{border-left-color:var(--vert)}.rap-orange{border-left-color:var(--orange)}.rap-rouge{border-left-color:var(--rouge)}
+.rap summary{display:flex;align-items:center;gap:10px;min-height:56px;padding:10px 12px;cursor:pointer;list-style:none}
+.rap summary::-webkit-details-marker{display:none}
+.rap-h{font-variant-numeric:tabular-nums;font-weight:700;flex:none}
+.rap-t{flex:1;min-width:0}.rap-t b{display:block;font-size:16px;line-height:1.25}.rap-t small{display:block;color:var(--mut);font-size:13px;margin-top:2px}
+.rap .etiq.vert{background:var(--okbg);color:var(--ok)}
+.rap-corps{padding:0 12px 12px;border-top:1px solid var(--line)}
+.rap-corps p{margin:10px 0 0}
+.rap-points{margin:8px 0 0;padding-left:20px}.rap-points li{margin:3px 0}
+.rap-alertes{margin-top:10px}
+.rap-etat{margin-top:16px}
+.rap-etat .kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
+.rap-etat .kv:last-of-type{border-bottom:0}.rap-etat .kv span{color:var(--mut)}.rap-etat .kv b{text-align:right;font-weight:600;white-space:normal}
+@media (min-width:1024px){.rap-etat .kv b{max-width:70%}}
