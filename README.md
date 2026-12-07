@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.5.1)
+# Arvorik – appli de la ferme (v0.5.2)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).
@@ -14,6 +14,8 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.5.2 (07/12/2026) : surveillance automatique du matin : à 7 h 15 (réglage `rapports.heure_controle`), aucun compte rendu d'export
+  Horizon du jour → alerte orange à Kevin ; ligne « Exports Horizon du jour » dans Rapports. Base déployée (version 5 puis 6).
 - v0.5.1 (07/12/2026) : écran **Rapports** (Kevin) : comptes rendus des passages de Claude sur le PC des robots (exports Horizon de 5 h,
   relance de 6 h…), leurs alertes dans « Ma journée » ; relevé automatique toutes les 10 min (`Rapports.gs`) : l'export « Traitements saisis »
   est relu dès qu'il arrive (plus d'attente jusqu'à 7 h), les exports Repro du dossier 08 sont préparés. Voir `docs/rapports.md`.

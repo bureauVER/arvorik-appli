@@ -1,4 +1,4 @@
-# Module Rapports (v0.5.1, 07/12/2026)
+# Module Rapports (v0.5.1 → v0.5.2, 07/12/2026)
 
 Demande de Kevin du 07/12/2026 : tout compte rendu fait par Claude sur le PC des robots arrive dans l'appli, avec ses alertes
 dans « Ma journée », et les données des exports sont relues dès qu'elles sont déposées.
@@ -50,6 +50,7 @@ Jamais écrasé : un nouveau passage = un nouveau fichier.
 | `rapports.liste {jours}` | Kevin (+ cochés) | comptes rendus (30 j, 90 au plus), état des données, relevé installé ou non ; traite les comptes rendus nouveaux |
 | `rapports.veille` | Kevin | relevé tout de suite |
 | `rapportsVeille()` | déclencheur, 10 min | comptes rendus nouveaux → alertes (une fois) ; nouvel export « Traitements saisis » → `santeHorizonQuotidien()` tout de suite (au plus tard à 7 h s'il n'y a pas d'export du jour, comme avant) ; nouveaux fichiers du dossier 08 → `reproDonnees_()` préparé |
+| surveillance du matin (v0.5.2) | relevé | à 7 h 15 (réglage `rapports.heure_controle`), aucun compte rendu d'export Horizon daté du jour (ni 5 h ni relance) → alerte orange à Kevin, une fois par jour (id `rap_manque_AAAA-MM-JJ`), en disant si l'export « Traitements saisis » du jour manque aussi |
 | `rapportsInstallerDeclencheur()` | Kevin, une fois | pose le relevé ; **retire le déclencheur de 7 h de `santeHorizonQuotidien`** (remplacé) ; garde le rapport mensuel santé |
 
 - Alertes : `alerteApi_` (onglet Alertes, module `rapports`, id `rap_…`), une fois par compte rendu (propriété `RAPPORTS_TRAITES`) ;
@@ -65,9 +66,11 @@ Jamais écrasé : un nouveau passage = un nouveau fichier.
 1. Apps Script de la base : ajouter le fichier **`Rapports.gs`** › Enregistrer › Déployer › Gérer les déploiements › modifier ›
    **Nouvelle version** (l'adresse /exec ne change pas).
 2. Dans l'éditeur, choisir **`rapportsInstallerDeclencheur`** › Exécuter (une fois ; autoriser si demandé).
-3. L'appli (GitHub Pages) est déjà en v0.5.1 : l'écran attend la base tant que l'étape 1 n'est pas faite.
+3. L'appli (GitHub Pages) se met à jour toute seule à chaque publication ; l'écran attend la base tant que l'étape 1 n'est pas faite.
+
+Fait le 07/12/2026 : `Rapports.gs` ajouté, déploiement « v0.5.1 » (version 5), `rapportsInstallerDeclencheur` lancé (relevé posé).
 
 ## Tests
-- `node tests/rapports_gs_test.js` (33) : lecture, tri, montants retirés, alertes une fois, rouge = message, droits, relevé santé et repro, déclencheur.
+- `node tests/rapports_gs_test.js` (40, dont la surveillance du matin) : lecture, tri, montants retirés, alertes une fois, rouge = message, droits, relevé santé et repro, déclencheur.
 - `python3 tests/rapports_playwright.py [captures]` : écran en démo (Kevin téléphone et ordinateur, Xavier, base pas à jour).
 - Démo : 4 comptes rendus **inventés** (vaches 99xx).

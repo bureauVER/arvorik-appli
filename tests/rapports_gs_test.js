@@ -129,6 +129,27 @@ ok(r.etat && r.etat.sante && r.etat.repro && r.etat.veille, 'état des données 
 r = g.appel(K, 'rapports.veille', {});
 ok(r.ok && r.etat && r.etat.veille, 'Kevin : « Relire maintenant »');
 
+/* ---------- 4 bis. surveillance du matin (v0.5.2) ---------- */
+const nA = alertes().length;
+const exp0 = [{date: J(0), heure: '05:20', passage: 'Exports Horizon 5 h', statut: 'ok'}], autre = [{date: J(0), heure: '07:15', passage: 'Passage santé', statut: 'ok'}];
+const matin = (liste, sante, m, hm) => g.executer(`rapportsVeilleMatin_(${JSON.stringify(liste)}, ${JSON.stringify(sante)}, ${JSON.stringify(m)}, "${hm}")`);
+let m = matin(exp0, {fichier: J(0) + ' – Traitements saisis (Horizon) – v1.csv'}, null, '07:30');
+ok(m.recu && m.dernier.heure === '05:20' && !m.alerte && m.santeDuJour && alertes().length === nA, 'compte rendu d\'export du jour : pas d\'alerte');
+m = matin(autre, {fichier: J(-1) + ' – Traitements saisis (Horizon) – v1.csv'}, null, '06:30');
+ok(!m.recu && !m.alerte && m.controle === '07:15' && alertes().length === nA, 'avant 7 h 15 sans export : on attend');
+m = matin(autre, {fichier: J(-1) + ' – Traitements saisis (Horizon) – v1.csv'}, m, '07:20');
+const am = alertes().slice(nA);
+ok(m.alerte && am.length === 1 && am[0][2] === 'orange' && am[0][3] === 'kevin' && /aucun compte rendu à 07:15/.test(am[0][4]) && /Traitements saisis/.test(am[0][4]) && am[0][0] === 'rap_manque_' + J(0), 'à 7 h 15 sans export du jour : alerte orange à Kevin (export santé manquant signalé)');
+m = matin(autre, {}, m, '08:00');
+ok(alertes().length === nA + 1, 'une seule alerte par jour');
+m = matin(autre, {}, {date: J(-1), alerte: 'hier'}, '07:20');
+ok(m.date === J(0) && m.alerte && alertes().length === nA + 1, 'nouveau jour : état remis à zéro (alerte déjà ouverte : pas de double)');
+g.executer(`ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "rapports.heure_controle", "08:00", "", "rapports")`);
+m = matin(autre, {}, null, '07:30');
+ok(m.controle === '08:00' && !m.alerte, 'réglage rapports.heure_controle respecté');
+r = g.appel(K, 'rapports.liste', {});
+ok(r.etat && r.etat.matin && r.etat.matin.date === J(0) && r.etat.matin.recu === true, 'état « exports du jour » renvoyé à l\'appli (relance du jour vue)');
+
 /* ---------- 5. déclencheur ---------- */
 const poses = [], retires = [];
 const T = nom => ({getHandlerFunction: () => nom});

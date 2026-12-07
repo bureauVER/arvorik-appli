@@ -48,6 +48,10 @@ function vueEtat(ctx) {
   const s = e.sante;
   if (s && !s.absent) L.push(['Santé (traitements saisis)', s.erreur ? 'erreur : ' + s.erreur
     : `${s.fichier ? '« ' + s.fichier + ' » ' : ''}relu le ${s.quand} (${s.raison || 'relevé'}) : ${s.nouvelles || 0} ligne${s.nouvelles > 1 ? 's' : ''} nouvelle${s.nouvelles > 1 ? 's' : ''}${s.manquent ? ', ' + s.manquent + ' soin' + (s.manquent > 1 ? 's' : '') + ' pas trouvé' + (s.manquent > 1 ? 's' : '') : ''}`]);
+  const m = e.matin;
+  if (m && !m.erreur) L.push(['Exports Horizon du jour', m.recu && m.dernier
+    ? `compte rendu reçu (${m.dernier.heure}, ${m.dernier.passage}${m.dernier.statut !== 'ok' ? ', ' + (STATUT[m.dernier.statut] || STATUT.attention).t.toLowerCase() : ''})`
+    : m.alerte ? `aucun compte rendu à ${m.controle} : alerte envoyée (${m.alerte})` : `pas encore (contrôle automatique à ${m.controle || '07:15'})`]);
   const r = e.repro;
   if (r && !r.absent) L.push(['Repro (dossier 08)', r.erreur ? 'erreur : ' + r.erreur : `exports du ${fr(r.dateExport)} prêts (${r.quand})`]);
   return `<div class="card rap-etat"><h3>Données de l'appli</h3>${L.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('')}
@@ -103,7 +107,7 @@ function demoListe(d, ctx) {
       resume: 'Les 3 exports du jour sont dans Drive (démo).', points: [], alertes: [], fichiers: [], recu: fr(j(-2)) + ' 05:17'}
   ];
   return {dossier: true, dossierNom: 'Rapports Claude', rapports: R, veilleInstallee: true, kevin: ctx.utilisateur.role === 'kevin',
-    etat: {veille: fr(auj) + ' 07:00', sante: {fichier: auj + ' – Traitements saisis (Horizon) – v1.csv', quand: fr(auj) + ' 06:20', raison: 'nouvel export', nouvelles: 3, manquent: 0},
+    etat: {veille: fr(auj) + ' 07:00', matin: {date: auj, controle: '07:15', recu: true, dernier: {heure: '06:52', passage: 'Exports Horizon – relance 6 h', statut: 'attention'}}, sante: {fichier: auj + ' – Traitements saisis (Horizon) – v1.csv', quand: fr(auj) + ' 06:20', raison: 'nouvel export', nouvelles: 3, manquent: 0},
       repro: {dateExport: auj, quand: fr(auj) + ' 07:00'}}};
 }
 
@@ -114,6 +118,7 @@ A.modules.rapports = {
   roles: ['kevin'],                        // Kevin ; il coche d'autres personnes s'il veut (Administration › Droits)
   css: true,
   saisies: [],
+  reglages: {heure_controle: {defaut: '07:15', titre: 'Rapports : heure du contrôle des exports Horizon du matin (alerte à Kevin si aucun compte rendu du jour)'}},
   enAttendant: 'les comptes rendus restent dans le Drive, dossier « Rapports Claude ».',
   tuile() { return {titre: 'Rapports', sous: 'comptes rendus des passages du PC des robots', etat: ''}; },
   async rendre(el, ctx) {

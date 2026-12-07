@@ -12,7 +12,8 @@
        nouveaux comptes rendus → alertes ;
        nouvel export « Traitements saisis » → santeHorizonQuotidien() tout de suite (relecture, vérification des soins,
          décompte pharmacie ; relancer ne double rien), au plus tard vers 7 h comme avant s'il n'y a pas d'export du jour ;
-       nouveaux exports du dossier 08 → données Repro préparées (cache de Repro.gs).
+       nouveaux exports du dossier 08 → données Repro préparées (cache de Repro.gs) ;
+       v0.5.2 : à 7 h 15 (réglage rapports.heure_controle), aucun compte rendu d'export Horizon du jour → alerte orange à Kevin.
    - rapportsInstallerDeclencheur() : à lancer UNE fois par Kevin depuis l'éditeur. Il REMPLACE le déclencheur de 7 h de
      santeHorizonQuotidien (le relevé le fait, plus tôt) ; le rapport mensuel de la santé ne change pas.
    Lecture seule des fichiers (rien n'est effacé ni modifié dans Drive). Aucun prix : un montant écrit dans un compte rendu
@@ -166,6 +167,27 @@ function rapportsVeilleRepro_(s) {
   return e;
 }
 
+/* Surveillance du matin (v0.5.2) : à l'heure de contrôle (réglage rapports.heure_controle, défaut 07:15), s'il n'y a AUCUN
+   compte rendu d'export Horizon daté du jour (ni 5 h ni relance), alerte orange à Kevin, une fois par jour : le PC est peut-être
+   éteint, l'appli Claude fermée, Horizon déconnecté ou un passage bloqué. Personne n'a besoin de le vérifier à la main. */
+function rapportsVeilleMatin_(rapports, sante, m, maintenant) {
+  var auj = rapportsJour_(new Date()), limite = String(reglageApi_("rapports.heure_controle", "07:15") || "07:15");
+  if (!/^\d{2}:\d{2}$/.test(limite)) limite = "07:15";
+  m = m && m.date === auj ? m : { date: auj };
+  var ex = (rapports || []).filter(function (r) { return r.date === auj && /export/i.test(r.passage); });
+  m.controle = limite;
+  m.recu = ex.length > 0;
+  m.dernier = ex.length ? { heure: ex[0].heure, passage: ex[0].passage, statut: ex[0].statut } : null;
+  m.santeDuJour = !!(sante && String(sante.fichier || "").slice(0, 10) === auj);
+  if (!m.recu && !m.alerte && String(maintenant || Utilities.formatDate(new Date(), tzApi_(), "HH:mm")) >= limite) {
+    alerteApi_({ niveau: "orange", pour: "kevin", lien: "rapports", module: "rapports", id: "rap_manque_" + auj,
+      texte: "Exports Horizon du matin : aucun compte rendu à " + limite + " (ni 5 h ni relance de 6 h). Le PC des robots est peut-être éteint, " +
+        "l'appli Claude fermée, Horizon déconnecté ou un passage bloqué." + (m.santeDuJour ? "" : " L'export « Traitements saisis » du jour manque aussi : la Santé garde celui d'hier.") });
+    m.alerte = quandApi_(new Date());
+  }
+  return m;
+}
+
 /* déclencheur (toutes les 10 min) */
 function rapportsVeille() {
   var l = LockService.getScriptLock();
@@ -178,6 +200,7 @@ function rapportsVeille() {
     } catch (x) { e.rapports = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     try { e.sante = rapportsVeilleSante_(e.sante); } catch (x) { e.sante = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     try { e.repro = rapportsVeilleRepro_(e.repro); } catch (x) { e.repro = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
+    try { if (L && L.dossier) e.matin = rapportsVeilleMatin_(L.rapports, e.sante, e.matin); } catch (x) { e.matin = { erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     e.veille = quandApi_(new Date());
     rapportsEtatEcrire_(e);
     return e;
