@@ -252,8 +252,13 @@ assert.ok(!JSON.stringify(C).match(/€|prix|eur\b/i), 'aucun prix');
 run(`mod_melangeuse_bouses_(U.paul, {lot:'VL_BREHAND', niveau:'normales', photo:null, raison:'Animal dangereux'})`);
 assert.throws(() => run(`mod_melangeuse_bouses_(U.paul, {niveau:'molles'})`));
 const fourrage = plan0.ms.fourrages[0];
-const p3 = run(`mod_melangeuse_ms_(U.lea, {code:'${fourrage.code}', fourrage:'x', vide:0, frais:100, sec:40.5, msVigueur:${fourrage.ms}, photo:null, raison:'Autre'})`);
-assert.strictEqual(p3.ms.faites[fourrage.code].ms, 40.5);
+/* v0.5.6b : plus de 2 points d'écart avec l'analyse → 2e analyse obligatoire, moyenne des deux */
+assert.throws(() => run(`mod_melangeuse_ms_(U.lea, {code:'${fourrage.code}', fourrage:'x', vide:0, frais:100, sec:40.5, msVigueur:${fourrage.ms}, photo:null, raison:'Autre'})`), /2e analyse/);
+const p3 = run(`mod_melangeuse_ms_(U.lea, {code:'${fourrage.code}', fourrage:'x', vide:0, frais:100, sec:40.5, vide2:0, frais2:100, sec2:39.5, msVigueur:${fourrage.ms}, photo:null, raison:'Autre'})`);
+assert.strictEqual(p3.ms.faites[fourrage.code].ms, 40, 'moyenne des 2 analyses (40,5 et 39,5)');
+const p3b = run(`mod_melangeuse_ms_(U.lea, {code:'${fourrage.code}', fourrage:'x', vide:0, frais:100, sec:${fourrage.ms + 1}, msVigueur:${fourrage.ms}, photo:null, raison:'Autre'})`);
+assert.strictEqual(p3b.ms.faites[fourrage.code].ms, fourrage.ms + 1, '1 point d\'écart : une seule analyse suffit');
+run(`mod_melangeuse_ms_(U.lea, {code:'${fourrage.code}', fourrage:'x', vide:0, frais:100, sec:40, vide2:0, frais2:100, sec2:40, msVigueur:${fourrage.ms}, photo:null, raison:'Autre'})`);
 assert.throws(() => run(`mod_melangeuse_valider_(U.lea, {decision:'Validée'})`), /Seul Kevin/);
 const p4 = run(`mod_melangeuse_valider_(U.kevin, {decision:'Validée', commentaire:'ok'})`);
 assert.strictEqual(p4.validation.etat, 'validee');
@@ -294,7 +299,8 @@ assert.ok(/mel_reglage_\("melangeuse\.heure_limite", "08:30"\)/.test(fs.readFile
   const fz = run('mel_lireFeuille_()'), nF = fz.reglageVache.vaches;
   run(`stocksEffectifsHorizon_ = function () { return {date: "${auj}", source: "Horizon (test)", valeurs: {"Bréhand – Vache en lait": ${nF + 10}}, erreur: ""}; }`);
   const fourrage = fz.analyses.find(a => a.code && a.ms);
-  run(`mod_ration_ms_(U.kevin, {code: '${fourrage.code}', fourrage: 'x', ms: ${fourrage.ms + 4}, msVigueur: ${fourrage.ms}, source: 'analyse labo'})`);
+  assert.throws(() => run(`mod_ration_ms_(U.kevin, {code: '${fourrage.code}', fourrage: 'x', ms: ${fourrage.ms + 4}, msVigueur: ${fourrage.ms}, source: 'analyse labo'})`), /2e analyse/);
+  run(`mod_ration_ms_(U.kevin, {code: '${fourrage.code}', fourrage: 'x', ms: ${fourrage.ms + 4}, ms2: ${fourrage.ms + 4}, msVigueur: ${fourrage.ms}, source: 'analyse labo'})`);
   assert.throws(() => run(`mod_ration_ms_(U.lea, {code: '${fourrage.code}', ms: 30})`), /Seul Kevin/);
   const pk = run('mod_melangeuse_plan_(U.kevin, {})'), rj = pk.rationJour;
   assert.ok(rj && rj.change, 'ration du jour recalculée');

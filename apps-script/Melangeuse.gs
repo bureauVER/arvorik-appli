@@ -218,9 +218,19 @@ function mod_melangeuse_ms_(u, p) {
   var vide = mel_nombre_(p.vide || 0, 0, 100000, "Récipient vide"), frais = mel_nombre_(p.frais, 0, 100000, "Récipient + frais"), sec = mel_nombre_(p.sec, 0, 100000, "Récipient + sec");
   if (!(frais > vide && sec >= vide && sec <= frais)) throw new Error("Pesées incohérentes : vérifie les grammes.");
   var ms = Math.round((sec - vide) / (frais - vide) * 1000) / 10, vig = Number(p.msVigueur) || "";
+  /* v0.5.6b (Kevin, 07/12) : plus de 2 points d'écart avec l'analyse officielle → 2e analyse obligatoire ; on garde la moyenne */
+  var ms1 = ms, ms2 = "", seuil = Number(String(mel_reglage_("melangeuse.ms_ecart_2e_analyse", 2)).replace(",", ".")) || 2;
+  if (vig && Math.abs(ms - vig) > seuil) {
+    if (p.frais2 === undefined || p.frais2 === null || p.frais2 === "") throw new Error("Plus de " + seuil + " points d'écart avec l'analyse (" + vig + " %) : fais une 2e analyse pour valider.");
+    var v2 = mel_nombre_(p.vide2 || 0, 0, 100000, "2e analyse : récipient vide"), f2 = mel_nombre_(p.frais2, 0, 100000, "2e analyse : récipient + frais"), s2 = mel_nombre_(p.sec2, 0, 100000, "2e analyse : récipient + sec");
+    if (!(f2 > v2 && s2 >= v2 && s2 <= f2)) throw new Error("2e analyse : pesées incohérentes.");
+    ms2 = Math.round((s2 - v2) / (f2 - v2) * 1000) / 10;
+    ms = Math.round((ms1 + ms2) / 2 * 10) / 10;
+  }
   var tz = mel_tz_(), m = new Date();
   var photo = p.photo ? mel_photo_(p.photo, Utilities.formatDate(m, tz, "yyyy-MM-dd_HHmm") + "_ms_" + String(p.code) + "_" + u.prenom) : "";
-  mel_ajouter_(MEL_MS, MEL_ENT_MS, {
+  mel_ajouter_(MEL_MS, MEL_ENT_MS.concat(["ms_analyse_1", "ms_analyse_2"]), {
+    ms_analyse_1: ms2 === "" ? "" : ms1, ms_analyse_2: ms2,
     horodatage: m, date: "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd"), heure: "'" + Utilities.formatDate(m, tz, "HH:mm"), prenom: u.prenom,
     code_ferme: mel_code_(p.code, p.fourrage), fourrage: String(p.fourrage || "").slice(0, 80), vide_g: vide, frais_g: frais, sec_g: sec, ms_pct: ms,
     ms_en_vigueur_pct: vig, ecart_points: vig ? Math.round((ms - vig) * 10) / 10 : "", chiffre_lu: p.chiffreLu === null || p.chiffreLu === undefined ? "" : Number(p.chiffreLu),
@@ -844,7 +854,13 @@ function mod_ration_ms_(u, p) {
   var ms = mel_nombre_(p.ms, 5, 95, "MS (%)"), code = String(p.code || "").toUpperCase();
   if (!/^(A\d{3}|P\d{2})$/.test(code)) throw new Error("Choisis le fourrage.");
   var tz = mel_tz_(), m = new Date(), vig = Number(p.msVigueur) || "";
-  mel_ajouter_(MEL_MS, MEL_ENT_MS.concat(["source"]), { horodatage: m, date: "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd"), heure: "'" + Utilities.formatDate(m, tz, "HH:mm"), prenom: u.prenom,
+  /* v0.5.6b : plus de 2 points d'écart avec l'analyse officielle → 2e analyse obligatoire ; on garde la moyenne */
+  var ms1 = ms, ms2 = "", seuil = Number(String(mel_reglage_("melangeuse.ms_ecart_2e_analyse", 2)).replace(",", ".")) || 2;
+  if (vig && Math.abs(ms - vig) > seuil) {
+    if (p.ms2 === undefined || p.ms2 === null || p.ms2 === "") throw new Error("Plus de " + seuil + " points d'écart avec l'analyse (" + vig + " %) : tape une 2e analyse pour valider.");
+    ms2 = mel_nombre_(p.ms2, 5, 95, "2e analyse (%)"); ms = Math.round((ms1 + ms2) / 2 * 10) / 10;
+  }
+  mel_ajouter_(MEL_MS, MEL_ENT_MS.concat(["source", "ms_analyse_1", "ms_analyse_2"]), { ms_analyse_1: ms2 === "" ? "" : ms1, ms_analyse_2: ms2, horodatage: m, date: "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd"), heure: "'" + Utilities.formatDate(m, tz, "HH:mm"), prenom: u.prenom,
     code_ferme: code, fourrage: String(p.fourrage || "").slice(0, 80), ms_pct: ms, ms_en_vigueur_pct: vig, ecart_points: vig ? Math.round((ms - vig) * 10) / 10 : "",
     raison_sans_photo: "saisie directe", source: String(p.source || "saisie de Kevin").slice(0, 60) });
   mel_journal_(u, "MS (saisie directe)", code + " : " + ms + " %");

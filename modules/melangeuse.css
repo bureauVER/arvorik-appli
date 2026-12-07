@@ -120,3 +120,17 @@ body.mg-plein main{padding-top:8px;padding-bottom:16px}
 .mg-chrono .mg-big{font-size:40px}
 @media (max-width:360px){.mg-gros .mg-kg{font-size:52px}.mg-gros .mg-alim{font-size:26px}}
 body.mg-plein .mg-onglets{display:none}
+/* v0.5.6b – MS des fourrages en lignes (plus de tableau à faire glisser sur le téléphone) ; tableaux plus serrés sur petit écran */
+.ra-msl{border-top:1px solid #E1E6E2;padding:10px 0;display:flex;flex-direction:column;gap:6px}
+.ra-msl:first-of-type{border-top:0}
+.ra-msn{font-size:16px}.ra-msn small{color:#4A5650}
+.ra-msv{font-size:13px;color:#3D4A43;line-height:1.4}
+.ra .ra-msl .ra-ms{display:flex;flex-direction:row;gap:8px;flex-wrap:wrap;align-items:center}
+.ra .ra-msl .ra-ms input.mg-champ{flex:1 1 110px;width:auto;max-width:none;height:48px;min-height:48px;font-size:18px}
+.ra .ra-ms .mg-btn{flex:0 0 auto}
+.ra .hide,.mg .hide{display:none !important}
+@media (max-width:600px){
+  .ra .ra-tab{font-size:12.5px}
+  .ra .ra-tab th,.ra .ra-tab td{padding:5px 3px}
+  .mg-tab{font-size:13px}
+}

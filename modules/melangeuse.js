@@ -624,28 +624,46 @@ function formMS(z, f, s) {
     <label class="mg-lab">Récipient + fourrage frais (g)</label><input class="mg-champ" inputmode="decimal" data-g="frais">
     <div class="mg-mut">Photo de la balance avec le fourrage sec : le chiffre est lu tout seul.</div><div data-photo></div>
     <label class="mg-lab">Récipient + fourrage sec (g)</label><input class="mg-champ" inputmode="decimal" data-g="sec">
-    <div class="mg-ecart" id="mg-msres"></div><button class="mg-grand" id="mg-msok" disabled>Enregistrer la MS</button></div>`;
+    <div class="mg-ecart" id="mg-msres"></div>
+    <div id="mg-ms2" class="hide"><div class="mg-note w"><b>Plus de ${ECART_MS_2E} points d'écart avec l'analyse officielle :</b> fais une 2e analyse (un autre échantillon) pour valider. On garde la moyenne des deux.</div>
+      <label class="mg-lab">2e analyse · récipient vide (g)</label><input class="mg-champ" inputmode="decimal" data-g="vide2" value="0">
+      <label class="mg-lab">2e analyse · récipient + frais (g)</label><input class="mg-champ" inputmode="decimal" data-g="frais2">
+      <label class="mg-lab">2e analyse · récipient + sec (g)</label><input class="mg-champ" inputmode="decimal" data-g="sec2">
+      <div class="mg-ecart" id="mg-msres2"></div></div>
+    <button class="mg-grand" id="mg-msok" disabled>Enregistrer la MS</button></div>`;
   let photo = null;
   const val = k => nombre(z.querySelector(`[data-g="${k}"]`).value);
+  const msDe = (v, fr, se) => (fr === null || se === null || fr <= v || se < v || se > fr) ? null : Math.round((se - v) / (fr - v) * 1000) / 10;
   const calc = () => {
-    const v = val('vide') || 0, fr = val('frais'), se = val('sec'), r = z.querySelector('#mg-msres');
-    if (fr === null || se === null || fr <= v || se < v || se > fr) { r.textContent = fr !== null && se !== null ? 'Chiffres incohérents : vérifie les pesées.' : ''; z.querySelector('#mg-msok').disabled = true; return null; }
-    const ms = Math.round((se - v) / (fr - v) * 1000) / 10, ec = f.ms ? Math.round((ms - f.ms) * 10) / 10 : null;
-    r.className = 'mg-ecart ' + (ec !== null && Math.abs(ec) > 3 ? 'ko' : 'ok');
-    r.textContent = `MS ${ms.toLocaleString('fr-FR')} %${ec !== null ? ' · écart ' + (ec > 0 ? '+' : '') + ec.toLocaleString('fr-FR') + ' point(s) avec la MS en vigueur' + (Math.abs(ec) > 3 ? ' : Kevin est prévenu' : '') : ''}`;
-    z.querySelector('#mg-msok').disabled = !(photo || s.photos === 'non');
-    return {v, fr, se, ms, ec};
+    const v = val('vide') || 0, fr = val('frais'), se = val('sec'), r = z.querySelector('#mg-msres'), ok = z.querySelector('#mg-msok');
+    const ms = msDe(v, fr, se);
+    if (ms === null) { r.textContent = fr !== null && se !== null ? 'Chiffres incohérents : vérifie les pesées.' : ''; ok.disabled = true; z.querySelector('#mg-ms2').classList.add('hide'); return null; }
+    const ec = f.ms ? Math.round((ms - f.ms) * 10) / 10 : null, deux = ec !== null && Math.abs(ec) > ECART_MS_2E;
+    r.className = 'mg-ecart ' + (deux ? 'ko' : 'ok');
+    r.textContent = `MS ${ms.toLocaleString('fr-FR')} %${ec !== null ? ' · écart ' + (ec > 0 ? '+' : '') + ec.toLocaleString('fr-FR') + ' point(s) avec l\'analyse' : ''}`;
+    z.querySelector('#mg-ms2').classList.toggle('hide', !deux);
+    let ms2 = null, v2 = null, fr2 = null, se2 = null;
+    if (deux) {
+      v2 = val('vide2') || 0; fr2 = val('frais2'); se2 = val('sec2'); ms2 = msDe(v2, fr2, se2);
+      const r2 = z.querySelector('#mg-msres2');
+      r2.className = 'mg-ecart ' + (ms2 === null ? '' : 'ok');
+      r2.textContent = ms2 === null ? (fr2 !== null && se2 !== null ? 'Chiffres incohérents : vérifie la 2e analyse.' : '') : `2e analyse : MS ${ms2.toLocaleString('fr-FR')} % · moyenne ${(Math.round((ms + ms2) / 2 * 10) / 10).toLocaleString('fr-FR')} %`;
+    }
+    ok.disabled = !(photo || s.photos === 'non') || (deux && ms2 === null);
+    return {v, fr, se, ms, ec, deux, v2, fr2, se2, ms2};
   };
   z.querySelectorAll('[data-g]').forEach(i => i.addEventListener('input', calc));
-  photoEtape(CTX, z.querySelector('[data-photo]'), {cle: 'ms_' + f.code, titre: 'Photo de la balance', aide: 'Le chiffre de la balance, bien lisible.', exemples: 'ecran_balance', obligatoire: s.photos === 'non' ? 'non' : 'presque', lireChiffre: true})
+  photoEtape(CTX, z.querySelector('[data-photo]'), {cle: 'ms_' + f.code, titre: 'Photo de la balance', aide: 'Le chiffre de la balance, bien lisible.', obligatoire: s.photos === 'non' ? 'non' : 'presque', lireChiffre: true})
     .then(r => { photo = r || {photo: null, raison: 'Autre'}; if (r && r.chiffreLu && r.chiffreLu.nombre !== null) z.querySelector('[data-g="sec"]').value = r.chiffreLu.nombre; calc(); }).catch(() => {});
   z.querySelector('#mg-msok').addEventListener('click', async () => {
     const x = calc(); if (!x) return;
-    const p = photo || {};
+    if (x.deux && x.ms2 === null) { msg('Fais la 2e analyse pour valider cette MS.', 'w'); return; }
+    const p = photo || {}, moy = x.ms2 === null ? x.ms : Math.round((x.ms + x.ms2) / 2 * 10) / 10;
     try {
       E.plan = await api('ms', {_ecriture: true, code: f.code, fourrage: f.nom, vide: x.v, frais: x.fr, sec: x.se, ms: x.ms, msVigueur: f.ms || '', ecart: x.ec, heure: hm(new Date()),
+        vide2: x.ms2 === null ? '' : x.v2, frais2: x.ms2 === null ? '' : x.fr2, sec2: x.ms2 === null ? '' : x.se2,
         photo: p.photo || null, raison: p.raison || '', chiffreLu: p.chiffreLu ? p.chiffreLu.nombre : null}) || E.plan;
-      dessiner(); msg(`MS ${f.nom} enregistrée : ${x.ms.toLocaleString('fr-FR')} %.`, 'ok');
+      dessiner(); msg(`MS ${f.nom} enregistrée : ${moy.toLocaleString('fr-FR')} %${x.ms2 === null ? '' : ' (moyenne des 2 analyses)'}.`, 'ok');
     } catch (e) { msg(e.message); }
   });
 }
@@ -869,6 +887,7 @@ A.modules.melangeuse = {
    Rôles : Kevin ; un nutritionniste seulement si Kevin coche « ration » pour lui (Administration › Droits).
    ===================================================================== */
 const RA = {E: null, onglet: null, CTX: null, EL: null};
+const ECART_MS_2E = 2;   // v0.5.6b : points d'écart avec l'analyse officielle au-delà desquels une 2e analyse est obligatoire
 const raApi = (a, d) => RA.CTX.api('ration.' + a, d || {});
 const raPrenom = () => ((RA.CTX && RA.CTX.utilisateur) || {}).prenom || '';
 const LOTS_RA = {VL_BREHAND: 'Vaches laitières', PREPA: 'Prépa vêlage', TAR_MAGUELO: 'Maguelo taries', GEN_HANGAR: 'Génisses hangar', GEN_PLEMY: 'Génisses Plémy'};
@@ -909,22 +928,30 @@ function raJour(c) {
         ${(rj.totaux || []).map(t => `<div class="mg-kv"><span>${esc0(t.titre)}</span><b>${kg(t.feuille)}${t.calculee !== t.feuille ? ' → ' + kg(t.calculee) : ''} kg</b></div>`).join('')}</div>
     </div>
     <div class="mg-carte"><div class="mg-q">Matière sèche des fourrages</div>
-      <table class="mg-tab ra-tab"><thead><tr><th>Fourrage</th><th class="d">MS feuille</th><th class="d">Dernière MS</th><th class="d">Prise</th><th>Nouvelle MS (%)</th></tr></thead><tbody>
-      ${fourrages.map((x, i) => `<tr><td>${esc0(x.nom)} <small>${esc0(x.code)}</small></td><td class="d">${x.vigueur ? n1(x.vigueur) + ' %' : '—'}${x.vigueurDate ? `<br><small>${esc0(x.vigueurDate.slice(8, 10) + '/' + x.vigueurDate.slice(5, 7))}</small>` : ''}</td>
-        <td class="d">${x.nouvelle ? n1(x.nouvelle) + ' %<br><small>' + esc0((x.par || '') + ' ' + (x.date || '').slice(8, 10) + '/' + (x.date || '').slice(5, 7)) + '</small>' : '—'}</td>
-        <td class="d">${x.applicable ? (x.aVerifier ? '<b class="mg-ko">oui, à vérifier</b>' : '<b>oui</b>') : 'non'}</td>
-        <td><div class="ra-ms"><input class="mg-champ" inputmode="decimal" data-msi="${i}" placeholder="%" aria-label="Nouvelle MS ${esc0(x.nom)}"><button class="mg-btn" data-msok="${i}">Recalculer</button></div></td></tr>`).join('') || '<tr><td colspan="5">Pas de fourrage lu dans la feuille.</td></tr>'}
-      </tbody></table><div class="mg-mut">Une MS pesée par un salarié (mélangeuse › MS) ou saisie ici recalcule la ration : même kg de MS, kg brut corrigés. Tu valides ensuite.</div></div>
+      ${fourrages.map((x, i) => `<div class="ra-msl">
+        <div class="ra-msn"><b>${esc0(x.nom)}</b> <small>${esc0(x.code)}</small></div>
+        <div class="ra-msv">Analyse : <b>${x.vigueur ? n1(x.vigueur) + ' %' : '—'}</b>${x.vigueurDate ? ' (' + esc0(x.vigueurDate.slice(8, 10) + '/' + x.vigueurDate.slice(5, 7)) + ')' : ''}
+          · dernière : <b>${x.nouvelle ? n1(x.nouvelle) + ' %' : '—'}</b>${x.nouvelle ? ' (' + esc0((x.par || '') + ' ' + (x.date || '').slice(8, 10) + '/' + (x.date || '').slice(5, 7)) + ')' : ''}
+          ${x.nouvelle ? (x.applicable ? (x.aVerifier ? ' · <b class="mg-ko">prise, à vérifier</b>' : ' · prise') : ' · pas prise') : ''}</div>
+        <div class="ra-ms"><input class="mg-champ" inputmode="decimal" data-msi="${i}" placeholder="Nouvelle MS %" aria-label="Nouvelle MS ${esc0(x.nom)}">
+          <input class="mg-champ hide" inputmode="decimal" data-msi2="${i}" placeholder="2e analyse %" aria-label="Deuxième analyse ${esc0(x.nom)}">
+          <button class="mg-btn" data-msok="${i}">Recalculer</button></div></div>`).join('') || '<div class="mg-mut">Pas de fourrage lu dans la feuille.</div>'}
+      <div class="mg-mut">Une MS pesée par un salarié (mélangeuse › MS) ou saisie ici recalcule la ration : même kg de MS, kg brut corrigés. Plus de ${n1(ECART_MS_2E)} points d'écart avec l'analyse : une 2e analyse est obligatoire.</div></div>
     <div class="mg-carte"><div class="mg-q">Ration de base par VL (100 %)</div>
       <table class="mg-tab ra-tab"><thead><tr><th>Aliment</th><th class="d">% MS</th><th class="d">kg MS</th><th class="d">kg brut feuille</th><th class="d">kg brut calculé</th></tr></thead><tbody>
       ${(rj.ration100 || []).filter(a => a.kgMS || a.kgBrut).map(a => { const f0 = (E.ration100 || []).find(x => x.aliment === a.aliment) || {}; return `<tr class="${a.change ? 'ra-change' : ''}"><td>${esc0(a.aliment)}</td><td class="d">${n1(a.ms)}</td><td class="d">${n2(a.kgMS)}</td><td class="d">${n2(f0.kgBrut)}</td><td class="d">${n2(a.kgBrut)}</td></tr>`; }).join('')}
       </tbody></table></div>
     ${v && v.decision === 'Validée' ? '' : `<div class="mg-2">${rj.change ? '<button class="mg-grand" data-rv="calculee">Valider la ration calculée</button>' : ''}<button class="mg-grand ${rj.change ? 'gris' : ''}" data-rv="feuille">Valider la feuille</button></div>`}`;
   c.querySelectorAll('[data-msok]').forEach(b => b.addEventListener('click', async () => {
-    const x = fourrages[+b.dataset.msok], val = nombre(c.querySelector(`[data-msi="${b.dataset.msok}"]`).value);
+    const k = b.dataset.msok, x = fourrages[+k], val = nombre(c.querySelector(`[data-msi="${k}"]`).value), in2 = c.querySelector(`[data-msi2="${k}"]`), val2 = nombre(in2.value);
     if (val === null || val < 5 || val > 95) { raMsg('MS : un pourcentage entre 5 et 95.'); return; }
+    /* v0.5.6b (Kevin, 07/12) : plus de 2 points d'écart avec l'analyse officielle → 2e analyse obligatoire, on garde la moyenne */
+    if (x.vigueur && Math.abs(val - x.vigueur) > ECART_MS_2E && (val2 === null || val2 < 5 || val2 > 95)) {
+      in2.classList.remove('hide'); in2.focus();
+      raMsg(`${x.nom} : ${n1(val)} %, soit ${n1(Math.abs(val - x.vigueur))} points d'écart avec l'analyse (${n1(x.vigueur)} %). Fais une 2e analyse et tape-la pour valider.`, 'w'); return;
+    }
     b.disabled = true;
-    try { RA.E = await raApi('ms', {_ecriture: true, code: x.code, fourrage: x.nom, ms: val, msVigueur: x.vigueur || '', source: 'saisie de Kevin'}) || RA.E; raDessiner(); raMsg(`MS ${x.nom} : ${n1(val)} %. Ration recalculée.`, 'ok'); }
+    try { RA.E = await raApi('ms', {_ecriture: true, code: x.code, fourrage: x.nom, ms: val, ms2: val2 === null ? '' : val2, msVigueur: x.vigueur || '', source: 'saisie de Kevin'}) || RA.E; raDessiner(); raMsg(`MS ${x.nom} : ${n1(val2 === null ? val : (val + val2) / 2)} %${val2 === null ? '' : ' (moyenne des 2 analyses)'}. Ration recalculée.`, 'ok'); }
     catch (e) { b.disabled = false; raMsg(e.message); }
   }));
   c.querySelectorAll('[data-rv]').forEach(b => b.addEventListener('click', async () => {
