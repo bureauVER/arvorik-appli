@@ -27,6 +27,7 @@ var KPI_ONGLET = "KPI – jours";
 var KPI_SYNTHESE_NOM = "traites_brehand.json";
 var KPI_DONNEES_DOSSIER_NOM = "KPI – données";
 var KPI_INFOLABO_DOSSIER_NOM = "Infolabo – Lait livré et qualité";
+var KPI_INFOLABO_FICHIER_NOM = "Infolabo – Lait livré et qualité – Ferme d'Arvorik";   // fichier unique, complété chaque jour
 var KPI_DEBUT = "2024-01-01";
 var KPI_CACHE = "kpi_tuiles_v1";
 
@@ -266,14 +267,20 @@ function kpiDonneesJours_(o) {
 /* ---------- 3 bis. Infolabo : CSV déposés par le Claude de Kevin (dossier « Infolabo – Lait livré et qualité » ;
    propriété facultative KPI_INFOLABO_DOSSIER). Colonnes : Date de collecte | Date du résultat | Litres | TB (g/L) | TP (g/L) |
    Cellules (milliers/mL) | Germes | Inhibiteurs | Lipolyse | Source. TB/TP en g/L → g/kg (÷ densité) ; en g/kg : gardés. ---------- */
+/* v0.5.4 (07/12, 12 h 31, décision de Kevin) : le Claude de Kevin tient UN seul tableur, complété chaque jour et partagé avec
+   le compte de la base : trouvé par son nom (même s'il est dans le Drive de Kevin), en plus des fichiers du dossier. */
 function kpiInfolaboFichiers_() {
-  var id = String(PropertiesService.getScriptProperties().getProperty("KPI_INFOLABO_DOSSIER") || "").trim(), d = null;
+  var id = String(PropertiesService.getScriptProperties().getProperty("KPI_INFOLABO_DOSSIER") || "").trim(), d = null, l = [], vus = {};
+  var prendre = function (x) {
+    var t = String(x.getMimeType ? x.getMimeType() : "");
+    if (vus[x.getId()] || (typeof x.isTrashed === "function" && x.isTrashed())) return;
+    if (/\.(csv|txt|xlsx?)$/i.test(String(x.getName())) || /^text\/|spreadsheet/.test(t)) { vus[x.getId()] = true; l.push(x); }
+  };
   if (id) d = DriveApp.getFolderById(id);
   else { var it = DriveApp.getFoldersByName(KPI_INFOLABO_DOSSIER_NOM); if (it.hasNext()) d = it.next(); }
-  if (!d) return null;
-  var l = [], f = d.getFiles();
-  while (f.hasNext()) { var x = f.next(), t = String(x.getMimeType ? x.getMimeType() : ""); if (/\.(csv|txt)$/i.test(String(x.getName())) || /^text\/|spreadsheet/.test(t)) l.push(x); }
-  return l;
+  if (d) { var f = d.getFiles(); while (f.hasNext()) prendre(f.next()); }
+  if (typeof DriveApp.getFilesByName === "function") { var u = DriveApp.getFilesByName(KPI_INFOLABO_FICHIER_NOM); while (u.hasNext()) prendre(u.next()); }
+  return d || l.length ? l : null;
 }
 /* fonction pure : tableau → {iso de la collecte: {livre_l, tb, tp, cellules}} (g/kg) */
 function kpiInfolaboJours_(table, densite) {

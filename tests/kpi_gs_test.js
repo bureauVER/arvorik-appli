@@ -49,7 +49,8 @@ const dDonnees = dossier('KPI – données', donnees), infolabo = [], dInfolabo 
 const avantDossiers = G.DriveApp.getFoldersByName;
 G.DriveApp.getFoldersByName = n => n === 'Horizon – Liste des dernières traites' ? iter([dTraites]) : n === 'KPI – données' ? iter(donneesExiste ? [dDonnees] : [])
   : n === 'Infolabo – Lait livré et qualité' ? iter([dInfolabo]) : avantDossiers(n);
-G.DriveApp.getFilesByName = n => iter(n === 'traites_brehand.json' ? synth : []);
+const infolaboUnique = [];
+G.DriveApp.getFilesByName = n => iter(n === 'traites_brehand.json' ? synth : n === "Infolabo – Lait livré et qualité – Ferme d'Arvorik" ? infolaboUnique : []);
 
 /* ---------- 1. synthèse (30 jours, réel depuis J-10) ---------- */
 const parJour = [];
@@ -222,6 +223,18 @@ r = g.appel(K, 'kpi.serie', {id: 'l7_livre'});
 ok(r.points.some(p => p[0] === J(-14) && proche(p[1], 15000 * 76 / 70, 0.5)), 'lait 7 % livré depuis le CSV Infolabo');
 r = g.appel(K, 'kpi.tuiles', {});
 ok(r.etat.infolabo && r.etat.infolabo.collectes === 2 && r.etat.infolaboDossier === true, 'état des sources : Infolabo (2 collectes)');
+
+/* tableur unique du Claude de Kevin, partagé (hors du dossier), complété chaque jour : relu quand il change */
+const fU = fichier("Infolabo – Lait livré et qualité – Ferme d'Arvorik", 'Date de collecte,Date du résultat,Litres,TB (g/L),TP (g/L),Cellules (milliers/mL)\n' + J(-20) + ',' + J(-18) + ',14800,43.26,35.02,205\n');
+fU.getMimeType = () => 'text/csv';
+infolaboUnique.push(fU);
+e = G.kpiVeille_(false);
+r = g.appel(K, 'kpi.serie', {id: 'livre_l'});
+ok(!e.rien && r.points.some(p => p[0] === J(-20) && p[1] === 14800), 'tableur Infolabo unique (partagé, trouvé par son nom) : lu');
+fU.texte += J(-18) + ',' + J(-16) + ',15100,42.23,35.02,215\n'; fU.maj = new Date(Date.now() + 5000);
+e = G.kpiVeille_(false);
+r = g.appel(K, 'kpi.serie', {id: 'livre_l'});
+ok(r.points.some(p => p[0] === J(-18) && p[1] === 15100) && r.points.some(p => p[0] === J(-20)), 'tableur complété le lendemain : relu, nouvelle collecte ajoutée, anciennes gardées');
 
 /* tout relire (éditeur) */
 const msg = G.kpiToutRelire();

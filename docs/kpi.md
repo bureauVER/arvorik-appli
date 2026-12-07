@@ -47,10 +47,12 @@ Tout est rangé dans l'onglet **« KPI – jours »** de la base (une ligne par 
    traites par vache (visites avec lait ÷ vaches traites), refus par vache (« Intervalle traite mini non écoulé »),
    échecs (connexion ratée, temps mort, annulée, arrêt robot, autre ; « Heure de blocage » non comptée), vitesse de traite
    (moyenne des traites réussies), concentré pour 100 kg de lait. Seuls les jours complets du fichier sont gardés.
-3. **Infolabo** : les CSV que le Claude de Kevin dépose chaque jour dans le dossier « Infolabo – Lait livré et qualité »
-   (ou propriété `KPI_INFOLABO_DOSSIER`), au format de son prompt du 06/12/2026 : Date de collecte, Litres, TB (g/L), TP (g/L),
-   Cellules… TB et TP en **g/L** sont mis en **g/kg** (÷ 1,03) pour la formule du lait à 7 % ; une colonne déjà en g/kg est gardée.
-   Volume et résultats d'une même collecte sur deux lignes : réunis.
+3. **Infolabo** (décision de Kevin du 07/12/2026) : le Claude de Kevin vérifie la boîte arvorik.bzh à 5 h et à 13 h 30 et tient
+   **un seul tableur**, « Infolabo – Lait livré et qualité – Ferme d'Arvorik », complété au fur et à mesure et partagé avec le
+   compte de la base (trouvé par son nom ; les fichiers du dossier « Infolabo – Lait livré et qualité » ou de la propriété
+   `KPI_INFOLABO_DOSSIER` sont lus aussi). Premier onglet : Date de collecte, Date du résultat, Litres, TB, TP, Cellules…
+   Le fichier est relu à chaque modification. TB et TP en **g/L** sont mis en **g/kg** (÷ 1,03) pour la formule du lait à 7 % ;
+   une colonne déjà en g/kg est gardée. Volume et résultats d'une même collecte sur deux lignes : réunis.
 4. **Dossier Drive « KPI – données »** (ou propriété `KPI_DONNEES_DOSSIER`) : fichiers JSON déposés par les Claude
    (MG/MP des robots et autres KPI Horizon à venir ; Infolabo possible aussi).
 5. **Saisies de l'appli** : refus du matin des vaches laitières (premier refus du jour, écran Refus), ration validée avant 8 h
