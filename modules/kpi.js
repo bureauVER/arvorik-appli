@@ -180,6 +180,7 @@ function tuileHtml(ctx, t) {
       : `<span class="kt-l1">${esc(t.l1)}${t.estime ? ' <span class="etiq">estimé</span>' : ''}</span>
          <span class="kt-v"><b>${esc(valTexte(d, t.valeur))}</b>${u ? `<small>${u}</small>` : ''}${fl}</span>${t.mois && t.nb !== null && t.nb !== undefined ? `<span class="kt-l">${esc(String(nb(t.nb, 0)))} ${esc(d.nbTitre || 'cas')}</span>` : ''}`}
     ${lignes}
+    ${d.objectif !== undefined && d.objectif !== null ? `<span class="kt-l kt-obj" title="${esc(d.objectifSource || '')}">objectif : <b>${esc(valTexte(d, d.objectif))}${uCourt ? ' ' + uCourt : ''}</b></span>` : ''}
     ${etat}
     ${t.note && t.vieux ? `<span class="kt-note">${esc(t.note)}</span>` : ''}
   </button>`;
@@ -267,6 +268,8 @@ function vueDetail(ctx) {
     <div class="kpi-dh">${tuileHtml(ctx, t).replace('<button type="button" class="kt', '<div class="kt kt-seule').replace(/<\/button>\s*$/, '</div>')}</div>
     ${def.aide ? `<p class="mut">${esc(def.aide)}</p>` : ''}
     <div class="chips" role="group" aria-label="Période">${chips}</div>
+    ${def.objectif !== undefined && def.objectif !== null ? `<p class="kpi-objtxt">Objectif : <b>${esc(valTexte(def, def.objectif))} ${esc(unite(def))}</b>${def.objectifSource ? ' (' + esc(def.objectifSource) + ')' : ''}${D.kevin ? ' · réglage « kpi.objectif_' + esc(def.id) + ' »' : ''}</p>` : ''}
+    ${def.detail ? detailHtml(ctx, def) : ''}
     ${graphe}
     <p class="mut">Seuils : ${seuilTxt}.${D.kevin ? ' <button type="button" class="btn petit" data-regler>Régler</button>' : ''}</p>
   </div>`;
@@ -458,11 +461,27 @@ async function charger() {
 async function ouvrirSerie(id) {
   const def = D && (D.defs || []).find(x => x.id === id);
   ouvert = id; vue = 'detail'; periode = def && def.mode === 'mois' ? '12m' : '30j'; dessiner(); scrollTo(0, 0);
+  /* v0.5.6b : la liste derrière le chiffre (vaches, robots, jours) et des pistes, en même temps que le graphique */
+  const det = def && def.detail && !DETAILS[id] ? CTX.api('kpi.detail', {id}).then(r => { DETAILS[id] = r || {vide: true}; }).catch(e => { DETAILS[id] = {erreur: CTX.actionAbsente && CTX.actionAbsente(e) ? 'Détail bientôt disponible (mise à jour de la base).' : e.message}; }).then(() => { if (vue === 'detail' && ouvert === id) dessiner(); }) : null;
   if (!SERIES[id]) {
     try { SERIES[id] = await CTX.api('kpi.serie', {id}); }
     catch (e) { SERIES[id] = {erreur: e.message}; }
     if (vue === 'detail' && ouvert === id) dessiner();
   }
+  if (det) await det;
+}
+const DETAILS = {};
+function detailHtml(ctx, def) {
+  const {esc} = ctx, X = DETAILS[def.id];
+  if (!X) return '<div class="kpi-det"><p class="mut">Chargement du détail…</p></div>';
+  if (X.erreur) return `<div class="kpi-det"><div class="alert b">${esc(X.erreur)}</div></div>`;
+  if (X.vide) return `<div class="kpi-det"><p class="mut">${esc(X.note || 'Pas de détail.')}</p></div>`;
+  const cols = X.colonnes || [];
+  return `<div class="kpi-det">
+    <h3>${esc(X.titre || 'Détail')}</h3>${X.resume ? `<p class="mut">${esc(X.resume)}</p>` : ''}
+    ${(X.pistes || []).length ? `<div class="kpi-pistes"><b>Pistes</b><ul>${X.pistes.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}
+    ${(X.lignes || []).length ? `<div class="kpi-detl">${X.lignes.map(l => `<div class="kpi-dl">${l.map((v, i) => v === '' || v === null || v === undefined ? '' : `<span${i === 0 ? ' class="kpi-d0"' : ''}>${cols[i] && i > 0 ? '<small>' + esc(cols[i]) + ' </small>' : ''}${esc(String(v))}</span>`).join('')}</div>`).join('')}</div>` : '<p class="mut">Rien à montrer.</p>'}
+    ${X.source ? `<p class="mut">Source : ${esc(X.source)}</p>` : ''}</div>`;
 }
 
 /* le graphique suit la largeur de l'écran (téléphone tourné, fenêtre du PC) */
@@ -607,12 +626,23 @@ function demoProfils(u, R) {
 function demoProfil(u, R) { return demoProfils(u, R)[0]; }
 function demoIds(R, u) { const P = demoProfils(u, R); return P[0] === 'direction' ? DEMO_DEFS.map(x => x.id) : [...new Set(P.flatMap(p => R.profils[p] || []))]; }
 const DEMO_EQUIPE = [['Alexis', 'salarie'], ['Elise', 'salarie'], ['Kerian', 'salarie'], ['Matteo', 'chauffeur']];
+/* v0.5.6b : objectifs et détails de démo (valeurs FICTIVES) */
+const DEMO_OBJ = {ms_vache: [26.8, 'ration de base à 100 % + concentré robot'], conc_total_vache: [12, 'ration de base à 100 % + concentré robot'], conc_total_100: [25, 'repère : 250 g de concentré par kg de lait'], efficacite: [1.5, 'repère : 1,5 kg de lait par kg de MS']};
+const DEMO_DETAILS = {
+  alertes_robots: {titre: 'Alertes des robots', source: 'passage santé (démo)', colonnes: ['Alerte', 'Robot', 'Vache'], lignes: [['Manchons à changer', '101', ''], ['Silo 2 presque vide', '103', '']], pistes: ['Manchons à changer : regarde le compteur de traites des manchons dans Horizon, change les 4 en même temps.']},
+  echecs: {titre: 'Échecs de traite (démo)', source: 'export des traites (démo)', colonnes: ['Vache', 'Échecs', 'Type', 'Robot', 'Heures'], lignes: [['1234', 3, 'Connexion ratée ×3', 'robot 102', '04:10 09:55 15:20'], ['5678', 1, 'Temps mort', 'robot 101', '12:02']], resume: 'robot 102 : 3 · robot 101 : 1', pistes: ['1 vache(s) avec 2 échecs ou plus (1234) : regarde ses trayons.']},
+  ms_vache: {titre: 'Mélange distribué aux VL, jour par jour (démo)', source: 'démo', colonnes: ['Jour', 'kg brut/VL', 'kg MS/VL', '% de la ration', 'Vaches'], lignes: [['06/12', 56.6, 22.8, '102 %', '100 vaches'], ['05/12', 40.7, 16.4, '74 %', '100 vaches']], pistes: ['Jours bas : 05/12 (74 %). Une mélangeuse n\'est peut-être pas notée.']},
+  mammites_recidives: {titre: 'Vaches qui refont une mammite (moins de 90 jours)', source: 'démo', colonnes: ['Mois', 'Vache', 'Date', 'Mammite d\'avant', 'Maladie'], lignes: [['12/2026', '4521', '03/12/2026', '20/10/2026', 'Mammite AG']], pistes: []}
+};
+DEMO_DETAILS.robot_echecs_max = DEMO_DETAILS.echecs; DEMO_DETAILS.conc_total_vache = DEMO_DETAILS.conc_total_100 = DEMO_DETAILS.efficacite = DEMO_DETAILS.ms_vache;
 function demoTuiles(d, ctx) {
   const R = demoEtat(ctx), u = ctx.utilisateur, kev = u.role === 'kevin', auj = ctx.aujourdhui, ids = demoIds(R, u);
   const defs = DEMO_DEFS.filter(x => ids.includes(x.id)).map(x => {
     const s = R.seuils[x.id] || {}, y = JSON.parse(JSON.stringify(x));
     ['orange', 'rouge'].forEach(k => { if (s[k] !== undefined) y.seuil[k] = s[k]; });
     y.attente = DEMO_ATTENTE.includes(x.id);
+    if (DEMO_OBJ[x.id]) { y.objectif = DEMO_OBJ[x.id][0]; y.objectifSource = DEMO_OBJ[x.id][1]; }
+    if (DEMO_DETAILS[x.id] || DEMO_OBJ[x.id]) y.detail = true;
     return y;
   });
   const jours = {};
@@ -709,7 +739,8 @@ A.modules.kpi = {
       });
       return demoTuiles({}, ctx);
     },
-    actualiser: (d, ctx) => { if (ctx.utilisateur.role !== 'kevin') throw new Error('Réservé à Kevin.'); return {...demoTuiles(d, ctx), relu: {changes: ['démo'], lignes: 0}}; }
+    actualiser: (d, ctx) => { if (ctx.utilisateur.role !== 'kevin') throw new Error('Réservé à Kevin.'); return {...demoTuiles(d, ctx), relu: {changes: ['démo'], lignes: 0}}; },
+    detail: (d, ctx) => { const R = demoEtat(ctx), id = String(d.id || ''); if (!demoIds(R, ctx.utilisateur).includes(id)) throw new Error('Ce KPI n\'est pas dans ta liste.'); return JSON.parse(JSON.stringify(DEMO_DETAILS[id] || {vide: true, note: 'Pas de détail pour cet indicateur.'})); }
   },
   /* pour les tests (fonctions pures) */
   _calc: {calcTuile, calcTuiles, calcMois, niveauDe, moyenne7, dec, moisDec},

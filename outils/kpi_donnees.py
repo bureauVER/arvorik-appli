@@ -195,7 +195,10 @@ FAMILLES = [                                                   # (clé, motif su
 def mois_de(d):
     return d[:7]
 
-def kpi_sante(evenements, repro, traitements, cellules, apercu, M):
+ND_JOURS = 3   # v0.5.6b (Kevin, 07/12) : « métrite » soignée dans les 3 premiers jours de lactation = non-délivrance
+
+def kpi_sante(evenements, repro, traitements, cellules, apercu, M, D=None):
+    D = D if D is not None else defaultdict(lambda: defaultdict(list))   # détails : {clé: {mois: [vaches]}}
     naissance = {}                                                 # animal → date de naissance
     lignes = []
     for f in [x for x in (repro, evenements) if x]:
@@ -249,12 +252,17 @@ def kpi_sante(evenements, repro, traitements, cellules, apercu, M):
                         continue
                     if not veau and (lac or 0) < 1:
                         continue
+                    if cle == 'metrites' and jl is not None and jl <= ND_JOURS:
+                        cle = 'non_delivrances'                    # v0.5.6b : requalifiée par les jours de lactation au traitement
                     k = (a, cle)
                     ecart = (dt.date.fromisoformat(d) - dt.date.fromisoformat(dernier[k])).days if k in dernier else None
                     if ecart is not None and ecart <= 14:
                         continue                                   # même épisode : compté une fois
                     if cle == 'mammites' and ecart is not None and ecart <= 90:
                         m['mammites_recidives'] += 1               # v0.5.5 : nouvelle mammite moins de 90 jours après la précédente
+                        D['mammites_recidives'][mois_de(d)].append({'vache': a, 'date': d, 'precedente': dernier[k], 'maladie': mal})
+                    if cle in ('metrites', 'non_delivrances'):
+                        D[cle][mois_de(d)].append({'vache': a, 'date': d, 'jl': int(jl) if jl is not None else None, 'maladie': mal})
                     dernier[k] = d
                     m[cle] += 1
                     break
@@ -354,14 +362,17 @@ def main(argv=None):
         bilan['robots'] = kpi_robots(a.robots, J)
     if a.activite:
         bilan['activite'] = kpi_activite(a.activite, J, vaches_traites(a.traites), en_lait_inventaire(a.inventaire))
+    D = defaultdict(lambda: defaultdict(list))
     if a.evenements or a.repro:
-        kpi_sante(a.evenements, a.repro, a.traitements, a.cellules, a.apercu, M)
+        kpi_sante(a.evenements, a.repro, a.traitements, a.cellules, a.apercu, M, D)
         bilan['mois'] = len(M)
     jours = [dict({'date': d}, **{k: r2(v, 3) for k, v in J[d].items()}) for d in sorted(J) if a.depuis <= d < a.date]
     mois = [dict({'mois': mo}, **{k: r2(v, 2) for k, v in M[mo].items()}) for mo in sorted(M) if mo >= a.depuis[:7] and mo <= a.date[:7]]
     out = {'format': 'arvorik-kpi-1', 'source': 'horizon-pc', 'genere': a.date,
            'note': 'Calculé sur le PC des robots à partir des exports Horizon (lecture seule). Mois en cours : partiel.',
-           'jours': jours, 'mois': mois}
+           'jours': jours, 'mois': mois,
+           # v0.5.6b : listes de vaches derrière les chiffres du mois (récidives, métrites, non-délivrances) ; 12 derniers mois
+           'details': {cle: {mo: L for mo, L in sorted(pm.items()) if mo >= max(a.depuis[:7], (dt.date.fromisoformat(a.date) - dt.timedelta(days=370)).isoformat()[:7])} for cle, pm in D.items()}}
     texte = json.dumps(out, ensure_ascii=False, indent=0)
     if '€' in texte or 'euro' in texte.lower():
         sys.exit('Montant trouvé : fichier non écrit')

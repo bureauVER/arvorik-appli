@@ -66,6 +66,7 @@ with sync_playwright() as p:
     note(page.locator('#v-module .kt[data-kpi="vaches"]').count() == 1 and page.locator('#v-module .kt[data-kpi="veaux_pct"]').count() == 1 and page.locator('#v-module .kt[data-kpi="l7_prod"]').count() == 1, 'bloc Lait : vaches traites, lait aux veaux %, lait 7 % produit')
     ms = page.locator('#v-module .kt[data-kpi="ms_vache"]').inner_text()
     note('Moy. 3 derniers jours' in ms and "moy. 7 j d'avant" in ms, 'bloc Ration : moyenne des 3 derniers jours, comparée aux 7 jours d\'avant')
+    note('objectif : 26,8' in ms, 'v0.5.6b : objectif de MS ingérée en vert sur la tuile')
     note(page.locator('#v-module .kt[data-kpi="conc_total_100"]').count() == 1 and page.locator('#v-module .kt[data-kpi="reste_conc"]').count() == 0, 'ration : concentré total pour 100 kg de lait ; reste de concentrés seulement si alerte')
     mam = page.locator('#v-module .kt[data-kpi="mammites_pct"]')
     note(any(c in mam.get_attribute('class') for c in ('kt-orange', 'kt-rouge')) and 'cas' in mam.inner_text() and 'repère' in mam.inner_text() and '(en cours)' in mam.inner_text(), 'santé du mois : mammites du mois dernier en orange/rouge, cas, mois en cours, repère')
@@ -102,6 +103,13 @@ with sync_playwright() as p:
     note(page.locator('#v-module .kg-table tbody tr').count() == 31, 'tableau des valeurs (31 derniers jours)')
     page.click('#v-module [data-retour]')
     page.wait_for_selector('#v-module .kpi-grille')
+
+    # v0.5.6b : le détail derrière le chiffre (liste + pistes)
+    page.locator('#v-module .kt[data-kpi="ms_vache"]').click()
+    page.wait_for_selector('#v-module .kpi-det h3')
+    note('Pistes' in page.locator('#v-module .kpi-det').inner_text() and page.locator('#v-module .kpi-dl').count() >= 2 and 'Objectif' in page.locator('#v-module .kpi-objtxt').inner_text(), 'MS ingérée : détail jour par jour, pistes et objectif')
+    capture(page, 'detail_ms')
+    page.click('#v-module [data-retour]'); page.wait_for_selector('#v-module .kpi-grille')
 
     # graphique du mois (barres)
     page.locator('#v-module .kt[data-kpi="mammites_pct"]').click()

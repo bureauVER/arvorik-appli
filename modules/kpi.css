@@ -80,3 +80,15 @@
 .kg-leg i.kg-s4{border-top:2px dashed var(--ink);opacity:.7}
 .kr-pers{grid-template-columns:1fr}.kr-pers .kr-p{grid-column:1/-1;grid-row:auto}
 @media (min-width:720px){.kr-l.kr-pers{grid-template-columns:1fr 320px}.kr-pers .kr-p{grid-column:2;grid-row:1}}
+/* v0.5.6b : objectif en vert, détail derrière le chiffre (liste + pistes), lisible sur téléphone */
+.kt .kt-obj{color:#1E6B45}.kt .kt-obj b{color:#154D32}
+.kpi-objtxt{margin:6px 0;color:#154D32;font-size:15px}
+.kpi-det{background:#fff;border:1px solid var(--line,#D5DBD6);border-radius:14px;padding:12px 14px;margin:10px 0;display:flex;flex-direction:column;gap:8px}
+.kpi-det h3{margin:0;font-size:17px}
+.kpi-pistes{background:#FFF1DE;color:#6B2E05;border-radius:10px;padding:8px 12px;font-size:14px;line-height:1.4}
+.kpi-pistes ul{margin:4px 0 0;padding-left:18px}
+.kpi-detl{display:flex;flex-direction:column}
+.kpi-dl{display:flex;flex-wrap:wrap;gap:4px 12px;padding:8px 0;border-top:1px solid #E1E6E2;font-size:14px}
+.kpi-dl:first-child{border-top:0}
+.kpi-dl .kpi-d0{font-weight:800;min-width:56px}
+.kpi-dl small{color:#4A5650}

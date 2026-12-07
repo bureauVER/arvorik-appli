@@ -72,7 +72,7 @@ var KPI_DEFS = [
   { id: "temps_mort_max_s", bloc: "alertes", titre: "Temps mort au pire quartier", groupe: "Robots", unite: "s", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "traites", aide: "Robot et quartier où la pose du gobelet prend le plus de temps : le même quartier qui traîne = gobelet, bras ou caméra à vérifier." },
   { id: "alertes_robots", bloc: "alertes", titre: "Alertes des robots", groupe: "Robots", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve", aide: "Rappels d'Horizon sur les robots (manchons, brosses, silos…), relevés par le passage santé." },
 
-  { id: "ms_vache", bloc: "ration", titre: "MS ingérée par vache", groupe: "Alimentation", unite: "kg MS/j", dec: 1, sens: "deux", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Mélange distribué (mélangeuse) − refus du matin, + concentré du robot, par vache du lot." },
+  { id: "ms_vache", bloc: "ration", titre: "MS ingérée par vache", groupe: "Alimentation", unite: "kg MS/j", dec: 1, sens: "deux", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Tout le mélange distribué sur 7 jours (mélangeuse : appli et ancienne feuille) ÷ (vaches × 7 jours), + concentré du robot. Touche la tuile : le détail jour par jour." },
   { id: "efficacite", bloc: "ration", titre: "Efficacité alimentaire", groupe: "Alimentation", unite: "kg lait/kg MS", dec: 2, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Lait produit par vache ÷ MS ingérée par vache." },
   { id: "conc_total_vache", bloc: "ration", titre: "Concentré total par vache", groupe: "Alimentation", unite: "kg/j", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)." },
   { id: "conc_total_100", bloc: "ration", titre: "Concentré total pour 100 kg de lait", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Concentré total (mélange + robot) ÷ lait produit × 100." },
@@ -469,8 +469,20 @@ function kpiFourrage_(nom) { return /ma[iï]s|herbe|paille|foin|ensil|enrubann|l
 function kpiEau_(nom) { return /^\s*eau\b/i.test(String(nom || "")); }
 function kpiCle_(x) { return typeof veauxLaitNorm_ === "function" ? veauxLaitNorm_(x) : String(x || "").toLowerCase().trim(); }
 /* « Ration_100 » et « Analyse MS » → {nom normalisé: % MS}, et le concentré robot de la ration (kg brut/vache) */
+/* v0.5.6b : la feuille mélangeuse EN SERVICE (propriété MEL_SHEET_ID, lecture seule) ; la base n'en a qu'une vieille copie */
+function kpiMelSs_() {
+  var id = String(PropertiesService.getScriptProperties().getProperty("MEL_SHEET_ID") || "").trim();
+  if (!id) return null;
+  try { return SpreadsheetApp.openById(id); } catch (e) { return null; }
+}
+function kpiObjetsDe_(ss, nom, n) {
+  var sh = ss && ss.getSheetByName(nom);
+  if (!sh || sh.getLastRow() < 2) return [];
+  var ent = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0], k = Math.min(sh.getLastRow() - 1, n);
+  return sh.getRange(sh.getLastRow() - k + 1, 1, k, ent.length).getValues().map(function (r) { var o = {}; ent.forEach(function (e, i) { o[String(e)] = r[i]; }); return o; });   // lecture seule
+}
 function kpiRationMs_() {
-  var ms = {}, robot = null, ss = SpreadsheetApp.getActive();
+  var ms = {}, robot = null, ss = kpiMelSs_() || SpreadsheetApp.getActive(), baseMs = 0, baseConc = 0;
   var lire = function (nom, colNom, colMs, debut) {
     var sh = ss.getSheetByName(nom); if (!sh || sh.getLastRow() < debut) return;
     sh.getRange(debut, 1, sh.getLastRow() - debut + 1, Math.max(colMs, 8)).getValues().forEach(function (r) {
@@ -479,11 +491,18 @@ function kpiRationMs_() {
       if (v > 0 && v <= 1) v = v * 100;                                // 0,358 (format %) → 35,8
       if (v > 0 && v <= 100 && ms[kpiCle_(n)] === undefined) ms[kpiCle_(n)] = v;
       if (/concentr[ée] robot/i.test(n) && nom === "Ration_100") { var b = kpiNombre_(r[7]); if (b) robot = b; }   // « RATION A DISTRIBUER » kg brut
+      /* v0.5.6b : ration de base VL (kg MS et concentré par vache à 100 %) → objectifs de l'Accueil */
+      if (nom === "Ration_100" && !/total|concentr[ée] robot/i.test(n) && !kpiEau_(n)) {
+        var kms = kpiNombre_(r[6]), kb = kpiNombre_(r[7]);
+        if (!(kms > 0) && kb > 0 && v > 0) kms = kb * v / 100;         // kg MS absents : kg brut × % MS
+        if (kms > 0 && kms < 40) baseMs += kms;
+        if (kb > 0 && kb < 60 && !kpiFourrage_(n)) baseConc += kb;
+      }
     });
   };
   lire("Analyse MS", 1, 2, 5);
   lire("Ration_100", 1, 2, 5);
-  return { ms: ms, robot: robot };
+  return { ms: ms, robot: robot, baseMs: baseMs || null, baseConc: baseConc || null };
 }
 /* → {iso: {_mix_ms_vache, _mix_conc_vache, _mix_ms_pct, _mix_animaux, _robot_def}} */
 function kpiRationJours_() {
@@ -502,16 +521,19 @@ function kpiRationJours_() {
     var d = kpiJourCellule_(o.date); if (!d) return; nouveaux[d] = true;
     ajouter(d, o.aliment, kpiNombre_(o.kg_brut_jour), kpiNombre_(o.ms_pct), kpiNombre_(o.animaux) || 0);
   });
-  kpiObjets_("Historique rations", 3000).forEach(function (o) {
+  /* v0.5.6b : « Historique rations » de la feuille EN SERVICE (la base n'en a qu'une copie du 06/12) ; un même jour peut avoir
+     une mélangeuse dans l'appli et une dans la feuille : on additionne */
+  var melSs = kpiMelSs_();
+  kpiObjetsDe_(melSs || SpreadsheetApp.getActive(), "Historique rations", 3000).forEach(function (o) {
     if (!/vaches lait/i.test(kpiCle_(o["Lot"])) || String(o["Ligne"]) !== "Aliment") return;
-    var d = kpiJourCellule_(o["Date"]); if (!d || nouveaux[d]) return;
+    var d = kpiJourCellule_(o["Date"]); if (!d) return;
     var jc = kpiNombre_(o["Jours couverts"]) || 1, kg = kpiNombre_(o["Charge ou sorti (kg)"]);
     ajouter(d, o["Aliment ou etape"], kg ? kg / jc : 0, null, kpiNombre_(o["Animaux"]) || 0);
   });
   var out = {};
   Object.keys(J).forEach(function (d) {
     var j = J[d]; if (!(j.animaux > 0) || !(j.ms > 0) || j.sansMs > j.brut * 0.2) return;   // trop d'aliments sans % MS : pas de calcul
-    out[d] = { _mix_ms_vache: j.ms / j.animaux, _mix_conc_vache: j.conc / j.animaux, _mix_ms_pct: j.ms / j.brut * 100, _mix_animaux: j.animaux };
+    out[d] = { _mix_ms_vache: j.ms / j.animaux, _mix_conc_vache: j.conc / j.animaux, _mix_ms_pct: j.ms / j.brut * 100, _mix_animaux: j.animaux, _mix_brut_vache: j.brut / j.animaux };
     if (R.robot) out[d]._robot_def = R.robot;
   });
   return out;
@@ -575,15 +597,26 @@ function kpiDerives_(jours) {
     if (v.livre_l && v.tb && v.tp) v.l7_livre = v.livre_l * (v.tb + v.tp) / 70;
   });
   /* ration : MS ingérée, concentré total, efficacité (refus du matin du lendemain = reste de la ration du jour) */
+  /* v0.5.6b (Kevin, 07/12 : « 18,4 kg, il manque des données ») : une mélangeuse couvre rarement pile une journée (2 jours,
+     2 mélangeuses, distribution à 7 h puis à 14 h…) : MS = tout le mélange distribué sur 7 jours ÷ (vaches × 7 jours) + robot.
+     Calculé seulement pour un jour où il y a eu une distribution (la fenêtre finit à la ration qui couvre jusqu'au lendemain). */
+  var dens = kpiDensite_();
   dates.forEach(function (d) {
     var v = jours[d].v; delete v.ms_vache; delete v.conc_total_vache; delete v.conc_total_100; delete v.efficacite;
-    if (!v._mix_ms_vache) return;
-    var robot = v.conc_100 && v._csv_lait_kg && v._csv_vaches ? v.conc_100 / 100 * v._csv_lait_kg / v._csv_vaches : (v._robot_def || 0);
-    var lend = jours[kpiDecale_(d, 1)], refus = lend && lend.v.refus_vl !== undefined ? lend.v.refus_vl : null;
-    var refusMs = refus && v._mix_animaux ? refus * (v._mix_ms_pct || 40) / 100 / v._mix_animaux : 0;
-    v.ms_vache = v._mix_ms_vache - refusMs + robot * 0.88;
-    v.conc_total_vache = v._mix_conc_vache + robot;
-    var laitKg = v.lait_l && v.vaches ? v.lait_l * kpiDensite_() / v.vaches : null;
+    if (!v._mix_ms_vache || !v._mix_animaux) return;
+    var msT = 0, concT = 0, nDist = 0, vT = 0, nV = 0, rT = 0, nR = 0, lT = 0, nL = 0;
+    for (var k = 0; k < 7; k++) {
+      var w = jours[kpiDecale_(d, -k)]; w = w && w.v; if (!w) continue;
+      if (w._mix_ms_vache && w._mix_animaux) { msT += w._mix_ms_vache * w._mix_animaux; concT += (w._mix_conc_vache || 0) * w._mix_animaux; nDist++; }
+      var vc = w.vaches || w._csv_vaches || w._mix_animaux; if (vc) { vT += vc; nV++; }
+      var rb = w.conc_100 && w._csv_lait_kg && w._csv_vaches ? w.conc_100 / 100 * w._csv_lait_kg / w._csv_vaches : null; if (rb) { rT += rb; nR++; }
+      var lk = w.lait_l && w.vaches ? w.lait_l * dens / w.vaches : null; if (lk) { lT += lk; nL++; }
+    }
+    if (nDist < 3 || nV < 4) return;                                // pas assez de jours pour une moyenne honnête
+    var vaches = vT / nV, robot = nR ? rT / nR : (v._robot_def || 0);
+    v.ms_vache = msT / (vaches * 7) + robot * 0.88;
+    v.conc_total_vache = concT / (vaches * 7) + robot;
+    var laitKg = nL ? lT / nL : null;
     if (laitKg && v.ms_vache > 0) { v.efficacite = laitKg / v.ms_vache; v.conc_total_100 = v.conc_total_vache / laitKg * 100; }
   });
   /* écart par collecte : lait 7 % produit des jours [collecte précédente ; veille de cette collecte] − lait 7 % livré */
@@ -648,6 +681,7 @@ function kpiVeille_(forcer) {
   aLire.donnees.forEach(function (x) {
     try {
       var o = JSON.parse(x.f.getBlob().getDataAsString("UTF-8")), DJ = kpiDonneesJours_(o), DM = kpiDonneesMois_(o);
+      try { if (o && o.details) kpiDetailsEcrire_(o.details); } catch (z) { /* détails facultatifs */ }
       Object.keys(DJ).forEach(function (d) { var j = jour(d); Object.keys(DJ[d]).forEach(function (k) { j.v[k] = DJ[d][k]; }); });
       if (Object.keys(DM).length) {
         mois = mois || kpiLireMois_(); moisModifies = true;
@@ -708,7 +742,7 @@ function kpiVeille_(forcer) {
   return { etat: e, lignes: n };
 }
 function kpiViderCache_() {
-  var c = CacheService.getScriptCache(); c.remove(KPI_CACHE);
+  var c = CacheService.getScriptCache(); c.remove(KPI_CACHE); c.remove("kpi_objectifs_v1");
   KPI_DEFS.concat(KPI_MOIS_DEFS).forEach(function (d) { c.remove("kpi_serie_v1_" + d.id); });
 }
 
@@ -807,8 +841,14 @@ function mod_kpi_tuiles_(u, p) {
     var SA = kpiSaisies_(40, new Date())[B.aujourdhui] || {}, ja = jours[B.aujourdhui] || (jours[B.aujourdhui] = { s: "", v: {} });
     ["refus_vl", "ration_8h"].forEach(function (k) { if (ok[k] && SA[k] !== undefined) ja.v[k] = SA[k]; });
   } catch (e) { /* le relevé fera */ }
-  var e = kpiEtat_(), defs = kpiDefsPour_(ids).map(function (d) { d.attente = !B.avec[d.id] && !(d.source === "appli" || d.source === "releve"); return d; });
-  var defsMois = kpiDefsMoisPour_(ids).map(function (d) { d.attente = !(B.avecMois || {})[d.id]; return d; });
+  var OB = {}; try { OB = kpiObjectifs_(); } catch (x) { OB = {}; }
+  var e = kpiEtat_(), defs = kpiDefsPour_(ids).map(function (d) {
+    d.attente = !B.avec[d.id] && !(d.source === "appli" || d.source === "releve");
+    if (OB[d.id]) { d.objectif = kpiArrondi_(OB[d.id].v, d.dec + 1); d.objectifSource = OB[d.id].source; d.detail = true; }
+    if (KPI_DETAILS.indexOf(d.id) >= 0) d.detail = true;
+    return d;
+  });
+  var defsMois = kpiDefsMoisPour_(ids).map(function (d) { d.attente = !(B.avecMois || {})[d.id]; if (KPI_DETAILS.indexOf(d.id) >= 0) d.detail = true; return d; });
   var okMois = {}; defsMois.forEach(function (d) { okMois[d.id] = true; if (d.nb) okMois[d.nb] = true; });
   ["vaches", "velages", "veaux_vivants", "naissances", "ab_vaches"].forEach(function (k) { okMois[k] = true; });
   var mois = {}; Object.keys(B.mois || {}).forEach(function (mo) { var o = {}; Object.keys(B.mois[mo]).forEach(function (k) { if (okMois[k]) o[k] = B.mois[mo][k]; }); mois[mo] = o; });
@@ -897,4 +937,133 @@ function kpiToutRelire() {
   PropertiesService.getScriptProperties().deleteProperty("KPI_VUS");
   var r = kpiVeille_(true);
   return "KPI relus : " + (r.etat.changes || []).join(", ") + " · " + r.lignes + " jour(s) écrits dans « " + KPI_ONGLET + " ».";
+}
+
+
+/* =====================================================================
+   v0.5.6b (Kevin, 07/12) : « je clique, on n'a aucun détail » → kpi.detail : la liste derrière le chiffre et des pistes ;
+   objectifs en vert sur les tuiles (ration de base de la feuille, sinon réglage « kpi.objectif_<id> »).
+   ===================================================================== */
+var KPI_DETAILS = ["alertes_robots", "echecs", "robot_echecs_max", "ms_vache", "conc_total_vache", "conc_total_100", "efficacite", "mammites_recidives", "metrites_pct", "non_delivrances_pct"];
+var KPI_OBJECTIFS_DEFAUT = { conc_total_100: { v: 25, source: "repère : 250 g de concentré par kg de lait" }, efficacite: { v: 1.5, source: "repère : 1,5 kg de lait par kg de MS" } };
+var KPI_DETAILS_ONGLET = "KPI – détails";
+function kpiObjectifs_() {
+  var c = CacheService.getScriptCache(), k = "kpi_objectifs_v1", s = c.get(k);
+  if (s) { try { return JSON.parse(s); } catch (e) {} }
+  var o = {}, R = null;
+  Object.keys(KPI_OBJECTIFS_DEFAUT).forEach(function (id) { o[id] = KPI_OBJECTIFS_DEFAUT[id]; });
+  try { R = kpiRationMs_(); } catch (e) { R = null; }
+  if (R && R.baseMs) o.ms_vache = { v: R.baseMs + (R.robot || 0) * 0.88, source: "ration de base à 100 %" + (R.robot ? " + concentré robot" : "") };
+  if (R && R.baseConc) o.conc_total_vache = { v: R.baseConc + (R.robot || 0), source: "ration de base à 100 %" + (R.robot ? " + concentré robot" : "") };
+  KPI_DEFS.forEach(function (d) {
+    var r = typeof reglageApi_ === "function" ? String(reglageApi_("kpi.objectif_" + d.id, "") || "") : "", n = r ? kpiNombre_(r) : null;
+    if (n !== null) o[d.id] = { v: n, source: "réglé par Kevin" };
+  });
+  try { c.put(k, JSON.stringify(o), 3600); } catch (e) {}
+  return o;
+}
+function mod_kpi_detail_(u, p) {
+  var id = String(p && p.id || "");
+  if (kpiVisibles_(u).indexOf(id) < 0) throw new Error("Ce KPI n'est pas dans ta liste. Demande à Kevin.");
+  if (id === "alertes_robots") return kpiDetailAlertes_();
+  if (id === "echecs" || id === "robot_echecs_max") return kpiDetailEchecs_();
+  if (["ms_vache", "conc_total_vache", "conc_total_100", "efficacite"].indexOf(id) >= 0) return kpiDetailRation_(id);
+  if (["mammites_recidives", "metrites_pct", "non_delivrances_pct"].indexOf(id) >= 0) return kpiDetailMois_(id);
+  return { id: id, vide: true, note: "Pas de détail pour cet indicateur." };
+}
+/* alertes des robots : les rappels d'Horizon relevés par le passage santé */
+function kpiDetailAlertes_() {
+  var L = typeof santeApi_ === "function" ? santeApi_() : null, r = (L && L.rappels) || [];
+  var txt = function (x) { return typeof x === "string" ? x : String((x && (x.texte || x.titre || x.message || x.libelle)) || JSON.stringify(x || "")).slice(0, 240); };
+  var lignes = r.map(function (x) { return [txt(x), typeof x === "object" && x ? String(x.robot || x.peri || x.appareil || "") : "", typeof x === "object" && x ? String(x.vache || x.animal || "") : ""]; });
+  var pistes = [], n = function (re) { return lignes.filter(function (l) { return re.test(kpiCle_(l[0])); }).length; };
+  if (n(/manchon/)) pistes.push("Manchons à changer : regarde le compteur de traites des manchons dans Horizon, change les 4 en même temps.");
+  if (n(/brosse/)) pistes.push("Brosses : à nettoyer ou à changer (trayons mal préparés = cellules et échecs).");
+  if (n(/silo|aliment|concentre|dose/)) pistes.push("Aliment : vérifie le silo et la vis du robot concerné (capteur d'aliment, dose distribuée).");
+  if (n(/filtre|lait/)) pistes.push("Filtre à lait / circuit : à contrôler sur le robot concerné.");
+  if (!lignes.length) pistes.push("Aucune alerte des robots dans le dernier passage santé.");
+  return { id: "alertes_robots", titre: "Alertes des robots", source: "passage santé" + (L && L.genere ? " du " + L.genere : ""), colonnes: ["Alerte", "Robot", "Vache"], lignes: lignes, pistes: pistes };
+}
+/* échecs de traite : dernier jour complet du dernier export des traites ; par vache, par robot, par type, avec des pistes */
+function kpiDetailEchecs_() {
+  var fs = kpiTraitesFichiers_();
+  if (!fs.length) return { id: "echecs", vide: true, note: "Pas d'export des traites dans le Drive." };
+  fs.sort(function (a, b) { return b.getLastUpdated().getTime() - a.getLastUpdated().getTime(); });
+  var table = veauxLaitTableFichier_(fs[0]) || [], c = kpiTraitesColonnes_(table);
+  if (!c) return { id: "echecs", vide: true, note: "Export des traites illisible." };
+  var N = function (x) { return typeof veauxLaitNorm_ === "function" ? veauxLaitNorm_(x) : String(x || "").toLowerCase(); };
+  var echecs = [], jours = {}, dMax = "";
+  for (var i = c.ligne + 1; i < table.length; i++) {
+    var r = table[i] || [], an = String(r[c.animal] === undefined ? "" : r[c.animal]).trim();
+    if (c.animal >= 0 && !/^\d+$/.test(an)) continue;
+    var brut = r[c.date], d = typeof veauxLaitDate_ === "function" ? veauxLaitDate_(brut) : kpiJourCellule_(brut);
+    if (!d) continue; if (d > dMax) dMax = d; jours[d] = true;
+    var desc = N(r[c.desc]);
+    if (desc === "" || /^reussite$/.test(desc) || /intervalle traite mini|heure de blocage/.test(desc)) continue;
+    var h = brut instanceof Date ? Utilities.formatDate(brut, tzApi_(), "HH:mm") : ((/(\d{1,2}:\d{2})/.exec(String(brut)) || [])[1] || "");
+    echecs.push({ d: d, h: h, vache: an, robot: c.robot >= 0 ? String(r[c.robot] || "").trim() : "", type: String(r[c.desc] || "").trim(), t: desc });
+  }
+  var jour = Object.keys(jours).filter(function (x) { return x < dMax; }).sort().pop() || dMax;
+  var E = echecs.filter(function (x) { return x.d === jour; }), V = {}, Rb = {}, T = {};
+  E.forEach(function (x) {
+    var v = V[x.vache] || (V[x.vache] = { n: 0, types: {}, robots: {}, heures: [] }); v.n++; v.types[x.type] = (v.types[x.type] || 0) + 1; if (x.robot) v.robots[x.robot] = true; v.heures.push(x.h);
+    if (x.robot) Rb[x.robot] = (Rb[x.robot] || 0) + 1; T[x.type] = (T[x.type] || 0) + 1;
+  });
+  var lignes = Object.keys(V).sort(function (a, b) { return V[b].n - V[a].n || (+a) - (+b); }).map(function (a) {
+    var v = V[a]; return [a, v.n, Object.keys(v.types).map(function (t) { return t + (v.types[t] > 1 ? " ×" + v.types[t] : ""); }).join(", "), Object.keys(v.robots).map(function (x) { return "robot " + x; }).join(", "), v.heures.join(" ")];
+  });
+  var pistes = [], total = E.length, robots = Object.keys(Rb).sort(function (a, b) { return Rb[b] - Rb[a]; });
+  if (robots.length > 1 && Rb[robots[0]] >= 4 && Rb[robots[0]] >= 0.4 * total) pistes.push("Le robot " + robots[0] + " a " + Rb[robots[0]] + " des " + total + " échecs : vérifie sa caméra/laser (propre ?), les gobelets, les tuyaux et le vide.");
+  var rec = lignes.filter(function (l) { return l[1] >= 2; });
+  if (rec.length) pistes.push(rec.length + " vache(s) avec 2 échecs ou plus (" + rec.slice(0, 8).map(function (l) { return l[0]; }).join(", ") + ") : regarde leurs trayons (placement, trayons croisés, pis décroché), leur position du jour dans Horizon ; si ça continue, traite-les à la main ou corrige leurs coordonnées de trayons.");
+  var tN = function (re) { var s = 0; Object.keys(T).forEach(function (t) { if (re.test(N(t))) s += T[t]; }); return s; };
+  if (tN(/connex|branch|pose|attach|trayon/) >= 0.4 * total && total >= 4) pistes.push("Surtout des poses de gobelets ratées : caméra sale, trayons sales ou mal préparés (brosses), vaches nouvellement vêlées à recaler.");
+  if (tN(/temps mort|coup|kick|tomb|decroch/) >= 0.3 * total && total >= 4) pistes.push("Beaucoup de gobelets qui tombent ou de temps morts : vaches agitées (mouches, boiterie, chaleurs ?), manchons usés.");
+  if (tN(/arret|alarme|panne|defaut|erreur/) >= 3) pistes.push("Des arrêts du robot : regarde l'historique des alarmes du robot dans Horizon.");
+  if (!total) pistes.push("Aucun échec de traite ce jour-là.");
+  return { id: "echecs", titre: "Échecs de traite du " + jour.slice(8, 10) + "/" + jour.slice(5, 7), source: fs[0].getName(), colonnes: ["Vache", "Échecs", "Type", "Robot", "Heures"], lignes: lignes,
+    resume: robots.map(function (x) { return "robot " + x + " : " + Rb[x]; }).join(" · "), pistes: pistes };
+}
+/* ration : jour par jour, ce qui a été distribué (appli + ancienne feuille), pour voir un jour qui manque */
+function kpiDetailRation_(id) {
+  var RJ = kpiRationJours_(), R = kpiRationMs_(), auj = kpiIso_(new Date()), lignes = [], pistes = [], bas = [], hauts = [];
+  for (var k = 13; k >= 0; k--) {
+    var d = kpiDecale_(auj, -k), x = RJ[d];
+    if (!x) { lignes.push([d.slice(8, 10) + "/" + d.slice(5, 7), "—", "—", "—", "pas de mélangeuse notée"]); continue; }
+    var pct = R.baseMs ? x._mix_ms_vache / R.baseMs * 100 : null;
+    lignes.push([d.slice(8, 10) + "/" + d.slice(5, 7), Math.round(x._mix_brut_vache * 10) / 10, Math.round(x._mix_ms_vache * 10) / 10, pct === null ? "—" : Math.round(pct) + " %", Math.round(x._mix_animaux) + " vaches"]);
+    if (pct !== null && pct < 85) bas.push(d.slice(8, 10) + "/" + d.slice(5, 7) + " (" + Math.round(pct) + " %)");
+    if (pct !== null && pct > 125) hauts.push(d.slice(8, 10) + "/" + d.slice(5, 7) + " (" + Math.round(pct) + " %)");
+  }
+  if (bas.length) pistes.push("Jours bas : " + bas.join(", ") + ". Une mélangeuse n'est peut-être pas notée (vérifie l'appli et l'ancienne feuille), ou la distribution suivante est venue plus tôt.");
+  if (hauts.length) pistes.push("Jours hauts : " + hauts.join(", ") + " : la mélangeuse couvrait plus d'une journée (ou 2 mélangeuses). C'est pour ça que l'Accueil fait la moyenne sur 7 jours.");
+  if (R.baseMs) pistes.push("Objectif : " + (Math.round((R.baseMs + (R.robot || 0) * 0.88) * 10) / 10).toString().replace(".", ",") + " kg MS/vache (ration de base " + (Math.round(R.baseMs * 10) / 10).toString().replace(".", ",") + " kg MS" + (R.robot ? " + " + String(R.robot).replace(".", ",") + " kg de concentré au robot" : "") + "). Les refus ne sont pas retirés.");
+  return { id: id, titre: "Mélange distribué aux VL, jour par jour", source: "appli (Consommations_jour) + ancienne feuille (Historique rations)", colonnes: ["Jour", "kg brut/VL", "kg MS/VL", "% de la ration", "Vaches"], lignes: lignes, pistes: pistes };
+}
+/* santé du mois : listes écrites par le PC (onglet « KPI – détails ») */
+function kpiDetailsEcrire_(details) {
+  var sh = ongletApi_(KPI_DETAILS_ONGLET, ["mois", "id", "json", "maj"]), n = sh.getLastRow(), lignes = n > 1 ? sh.getRange(2, 1, n - 1, 4).getValues() : [], idx = {};
+  lignes.forEach(function (r, i) { idx[String(r[0]).replace(/^'/, "") + "|" + r[1]] = i; });
+  var maj = Utilities.formatDate(new Date(), tzApi_(), "yyyy-MM-dd HH:mm");
+  Object.keys(details || {}).forEach(function (id) {
+    if (!/^[a-z0-9_]{2,40}$/.test(id)) return;
+    var parMois = details[id] || {};
+    Object.keys(parMois).forEach(function (mo) {
+      if (!/^\d{4}-\d{2}$/.test(mo)) return;
+      var j = JSON.stringify(parMois[mo]).slice(0, 45000), cle = mo + "|" + id;
+      if (idx[cle] !== undefined) lignes[idx[cle]] = ["'" + mo, id, j, maj]; else { idx[cle] = lignes.length; lignes.push(["'" + mo, id, j, maj]); }
+    });
+  });
+  if (lignes.length) sh.getRange(2, 1, lignes.length, 4).setValues(lignes);
+}
+function kpiDetailMois_(id) {
+  var cle = id === "metrites_pct" ? "metrites" : id === "non_delivrances_pct" ? "non_delivrances" : id;
+  var sh = SpreadsheetApp.getActive().getSheetByName(KPI_DETAILS_ONGLET), M = {};
+  if (sh && sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().forEach(function (r) { if (String(r[1]) === cle) { try { M[String(r[0]).replace(/^'/, "")] = JSON.parse(String(r[2])); } catch (e) {} } });
+  var mois = Object.keys(M).sort().slice(-2).reverse(), lignes = [];
+  mois.forEach(function (mo) { (M[mo] || []).forEach(function (x) { lignes.push([mo.slice(5, 7) + "/" + mo.slice(0, 4), String(x.vache || ""), String(x.date || "").split("-").reverse().join("/"), x.precedente ? String(x.precedente).split("-").reverse().join("/") : (x.jl !== undefined && x.jl !== null ? x.jl + " j de lactation" : ""), String(x.maladie || x.quartier || "")]); }); });
+  if (!lignes.length) return { id: id, vide: true, note: "La liste des vaches arrive avec le prochain passage de 5 h (calcul sur le PC des robots)." };
+  var titre = cle === "mammites_recidives" ? "Vaches qui refont une mammite (moins de 90 jours)" : cle === "metrites" ? "Métrites (traitées après le 3e jour de lactation)" : "Non-délivrances (traitées dans les 3 premiers jours, y compris les « métrites » d'Horizon)";
+  var col4 = cle === "mammites_recidives" ? "Mammite d'avant" : "Jours de lactation";
+  return { id: id, titre: titre, source: "exports Horizon (PC des robots)", colonnes: ["Mois", "Vache", "Date", col4, "Maladie"], lignes: lignes, pistes: cle === "mammites_recidives" ? ["Même vache, même quartier : regarde le gobelet et le manchon de ce quartier, et la position du trayon (temps mort au même quartier dans l'Accueil)."] : [] };
 }

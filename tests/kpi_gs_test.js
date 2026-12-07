@@ -284,20 +284,38 @@ sR.appendRow(['Maïs silo 4', 0.40, 0, 0, 0, 0, 0, 15]); sR.appendRow(['Tourteau
 const sH = G.SpreadsheetApp.getActive().insertSheet('Historique rations');
 sH.appendRow(['Date', 'Heure distribution', 'Lot', 'Melangeuse', 'Ligne', 'Aliment ou etape', 'Prevu (kg)', 'Charge ou sorti (kg)', 'Ecart', 'Operateur', 'Animaux', 'Jours couverts']);
 const fr = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
-[['Maïs silo 4', '3 000'], ['Tourteau de soja 48', '500'], ['Minéral vache', '100'], ['Eau', '400']].forEach(x => sH.appendRow([fr(J(-2)), '10:00', 'Vaches laitieres', '1', 'Aliment', x[0], '', x[1], '', 'Test', '200', '1']));
+[-4, -3, -2].forEach(k => [['Maïs silo 4', '3 000'], ['Tourteau de soja 48', '500'], ['Minéral vache', '100'], ['Eau', '400']].forEach(x => sH.appendRow([fr(J(k)), '10:00', 'Vaches laitieres', '1', 'Aliment', x[0], '', x[1], '', 'Test', '200', '1'])));
 sH.appendRow([fr(J(-2)), '10:00', 'Vaches laitieres', '1', 'TOTAL', 'Total charge', '', '4 000', '', 'Test', '200', '1']);
 sH.appendRow([fr(J(-2)), '10:00', 'Premix genisses et taries', '1', 'Aliment', 'Foin', '', '900', '', 'Test', '100', '1']);
 const RJ = G.kpiRationJours_();
 ok(RJ[J(-2)] && proche(RJ[J(-2)]._mix_ms_vache, 1728 / 200) && proche(RJ[J(-2)]._mix_conc_vache, 3) && proche(RJ[J(-2)]._mix_ms_pct, 48) && RJ[J(-2)]._robot_def === 5.2,
   'ration : MS du mélange par vache (eau et autres lots ignorés), concentrés + minéraux, % MS du mélange');
 e = G.kpiVeille_(true);
+/* v0.5.6b : MS ingérée = mélange distribué sur 7 jours ÷ (vaches × 7) + robot × 0,88, pour un jour de distribution (3 distributions au moins) */
+const TJ7 = JSON.parse(JSON.stringify(G.kpiLireTable_().jours)), dens = G.kpiDensite_();
+const att = jour => { let msT = 0, concT = 0, nD = 0, vT = 0, nV = 0, rT = 0, nR = 0, lT = 0, nL = 0;
+  for (let k = 0; k < 7; k++) { const w = TJ7[G.kpiDecale_(jour, -k)] && TJ7[G.kpiDecale_(jour, -k)].v; if (!w) continue;
+    if (w._mix_ms_vache && w._mix_animaux) { msT += w._mix_ms_vache * w._mix_animaux; concT += w._mix_conc_vache * w._mix_animaux; nD++; }
+    const vc = w.vaches || w._csv_vaches || w._mix_animaux; if (vc) { vT += vc; nV++; }
+    const rb = w.conc_100 && w._csv_lait_kg && w._csv_vaches ? w.conc_100 / 100 * w._csv_lait_kg / w._csv_vaches : null; if (rb) { rT += rb; nR++; }
+    const lk = w.lait_l && w.vaches ? w.lait_l * dens / w.vaches : null; if (lk) { lT += lk; nL++; } }
+  if (nD < 3 || nV < 4) return null;
+  const vaches = vT / nV, robot = nR ? rT / nR : (TJ7[jour].v._robot_def || 0), ms = msT / (vaches * 7) + robot * 0.88, conc = concT / (vaches * 7) + robot;
+  return {ms, conc, eff: nL ? lT / nL / ms : null}; };
+const A2 = att(J(-2));
 r = g.appel(K, 'kpi.serie', {id: 'ms_vache'});
-const robot = (7.3 / 67 * 100) / 100 * 67 / 2, msv = 1728 / 200 - 150 * 0.48 / 200 + robot * 0.88;
-ok(r.points.length === 1 && proche(r.points[0][1], msv, 0.01), 'MS ingérée/vache = mélange − refus du lendemain matin + robot × 0,88 (' + (r.points[0] ? r.points[0][1] : '?') + ')');
+ok(A2 && r.points.length === 1 && r.points[0][0] === J(-2) && proche(r.points[0][1], A2.ms, 0.01), 'MS ingérée/vache : moyenne glissante 7 jours de distributions + robot (' + (r.points[0] ? r.points[0][1] : '?') + ')');
+ok(A2 && A2.ms < 1728 / 200, 'moins de vaches-jours servies que de jours : la moyenne 7 jours tient compte des jours sans mélangeuse');
 r = g.appel(K, 'kpi.serie', {id: 'conc_total_vache'});
-ok(proche(r.points[0][1], 3 + robot, 0.01), 'concentré total/vache = concentrés et minéraux du mélange + robot');
+ok(proche(r.points[0][1], A2.conc, 0.01), 'concentré total/vache = concentrés et minéraux du mélange (7 jours) + robot');
 r = g.appel(K, 'kpi.serie', {id: 'efficacite'});
-ok(proche(r.points[0][1], 8240 / 200 / msv, 0.01), 'efficacité = lait (kg)/vache ÷ MS ingérée');
+ok(A2.eff === null ? !r.points.length : proche(r.points[0][1], A2.eff, 0.01), 'efficacité = lait (kg)/vache ÷ MS ingérée');
+/* v0.5.6b : objectifs (ration de base de la feuille) et détail jour par jour */
+r = g.appel(K, 'kpi.tuiles', {});
+const dMs = r.defs.find(d => d.id === 'ms_vache');
+ok(dMs && dMs.detail && dMs.objectif > 0 && /ration de base/.test(dMs.objectifSource), 'objectif de MS ingérée : ration de base (' + (dMs && dMs.objectif) + ')');
+const det = g.appel(K, 'kpi.detail', {id: 'ms_vache'});
+ok(det.lignes.length === 14 && det.lignes.some(l => l[0] === J(-2).slice(8, 10) + '/' + J(-2).slice(5, 7) && l[4] === '200 vaches'), 'détail : mélange distribué jour par jour (14 jours)');
 
 /* ---------- santé du mois (JSON du PC) et lait jeté ---------- */
 donnees.push(fichier('kpi_pc.json', JSON.stringify({format: 'arvorik-kpi-1', source: 'horizon-pc', jours: [{date: J(-3), rumination: 555, ingestion: 250, cellules_robot: 90}],
