@@ -34,7 +34,14 @@ d = cas(750, 250);        // 3 h
 assert.strictEqual(d.cas, 3); assert.strictEqual(d.detail, 'Laisse les refus. Repousse pour que les vaches continuent à manger. Jette seulement les zones très pailleuses ou qui chauffent.');
 assert.strictEqual(d.fin, '10:00'); assert.strictEqual(d.chauffeur.heure, '09:34', 'fin 10 h − 26 min');
 assert.ok(/Ne charge pas avant 9 h 34\. Vaches laitières : il reste 3 h de ration \(≈ 750 kg brut\)/.test(d.chauffeur.texte));
-assert.ok(/chauffe ou est très pailleuse/.test(cas(750, 250, 'oui').detail), 'zone qui chauffe signalée');
+/* v0.5.3 (Kevin, 07/12/2026) : ça chauffe ou surtout de la paille → tout jeter ; Bréhand : hangar à paille, Plémy : jeter ; la mélangeuse vient maintenant */
+{ const j = R.decider({kg: 750, consoH: 250, chauffe: 'oui', lotCode: 'VL_BREHAND', maintenant: a7h, nomLot: 'Vaches laitières', temps: T}, s);
+  assert.strictEqual(j.consigne, 'Jette tout'); assert.ok(/hangar à paille/.test(j.detail), 'Bréhand : au hangar à paille'); assert.ok(j.jete);
+  assert.strictEqual(j.chauffeur.type, 'maintenant'); assert.strictEqual(j.fin, '10:00', 'la fin des refus (ration) reste celle des heures déclarées');
+  const p = R.decider({kg: 100, consoH: 50, mangeable: 'non', chauffe: 'non', lotCode: 'GEN_PLEMY', maintenant: a7h, nomLot: 'Génisses Plémy', temps: T}, s);
+  assert.strictEqual(p.consigne, 'Jette tout'); assert.ok(/Plémy\), on les jette/.test(p.detail), 'Plémy : on jette'); assert.ok(/plus mangeables/.test(p.detail));
+  const h = R.decider({resteMin: 120, consoH: 250, chauffe: 'non', maintenant: a7h, nomLot: 'Vaches laitières', temps: T}, s);
+  assert.strictEqual(h.kg, 500, '2 h de ration → 500 kg brut'); assert.strictEqual(h.reste, 120); }
 d = cas(50, 250);         // 12 min
 assert.strictEqual(d.chauffeur.type, 'maintenant'); assert.ok(/^Prépare maintenant/.test(d.chauffeur.texte));
 /* aucun ancien mot (R2) */

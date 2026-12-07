@@ -301,6 +301,11 @@ function construireModules(ordreConfig) {
   });
   const ordre = [];
   [...ordreConfig, ...Object.keys(A.integres), ...vrais].forEach(n => { if (MODS[n] && !ordre.includes(n)) ordre.push(n); });
+  /* v0.5.3 : un écran marqué « premier » passe en tête de SON groupe (ex. « Bovins à consulter », premier dans Santé) */
+  Object.keys(MODS).filter(n => MODS[n].premier).forEach(n => {
+    const i = ordre.indexOf(n), j = ordre.findIndex(x => x !== n && MODS[x].groupe === MODS[n].groupe);
+    if (i > j && j >= 0) { ordre.splice(i, 1); ordre.splice(j, 0, n); }
+  });
   // les intégrés gardent une place logique : leur « apres » éventuel
   ORDRE = ordre;
   Object.keys(MODS).forEach(n => { const r = MODS[n].reglages; if (r && typeof r === 'object') Object.keys(r).forEach(k => { const v = r[k], cle = k.includes('.') ? k : n + '.' + k; declarerReglage(cle, v && typeof v === 'object' && 'defaut' in v ? v.defaut : v, v && v.titre, n, v && typeof v === 'object' ? v.defautTexte : ''); }); });

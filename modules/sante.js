@@ -445,6 +445,15 @@ ARV.modules.sante = {
     const ferme = () => { el.innerHTML = '<div class="sante"><div class="alert i">Le module santé n\'est pas ouvert pour toi. Une vache malade : appelle Kevin.</div></div>'; };
     if (exclu(ctx, u)) return ferme();
     const params = ctx.params || {};
+    /* v0.5.3 : diagnostic guidé ouvert depuis « Bovins à consulter » (premier diagnostic de Claude, arbres de la ferme) */
+    if (params.diag && params.diag.numero) {
+      if (!S || !S.diag || S.diag.cle !== JSON.stringify(params.diag)) {
+        S = nouveauPassage(); S.numero = String(params.diag.numero); S.cat = params.diag.cat || 'vache';
+        S.diag = {cle: JSON.stringify(params.diag), dossier: params.diag, rep: {}, fin: null}; S.ecran = 'diag';
+      }
+      ONGLET = 'signaler';
+      delete params.diag;   // consommé : rouvrir Santé plus tard reprend ce diagnostic sans le recommencer
+    } else
     if (!S || params.nouveau || (params.numero && params.numero !== S.numero)) S = nouveauPassage();
     if (params.numero && !S.numero) S.numero = String(params.numero);
     if (params.onglet) ONGLET = ONGLETS.some(o => o.id === params.onglet) ? params.onglet : 'signaler';
@@ -537,6 +546,11 @@ const DEMO = {
     const rang = {rouge: 0, orange: 1, jaune: 2, bleu: 3, vert: 4};
     return {alertes: out.sort((a, b) => rang[a.niveau] - rang[b.niveau])};
   },
+  /* v0.5.3 : bovins signalés par un salarié (« Bovins à consulter ») */
+  signaler: d => { const x = {id: 'SG' + Date.now().toString(36), animal: String(d.animal || '').trim(), categorie: d.categorie || 'vache', motifs: d.motifs || [], motifs_txt: d.motifs_txt || '', remarque: d.remarque || '', prenom: demoU().prenom || 'démo', heure: hhmm(), date: jour()};
+    if (!x.animal) throw new Error('Écris le numéro.'); DEMO_SUIVI.signales = (DEMO_SUIVI.signales || []).filter(y => y.animal !== x.animal); DEMO_SUIVI.signales.unshift(x); return {enregistre: true, id: x.id}; },
+  signales: () => ({signales: (DEMO_SUIVI.signales || []).filter(x => !x.vu)}),
+  signale_vu: d => { const x = (DEMO_SUIVI.signales || []).find(y => y.id === d.id); if (x) { x.vu = demoU().prenom + ' ' + hhmm(); x.resultat = d.resultat || ''; } return {enregistre: true}; },
   photos_animal: d => ({numero: d.numero, photos: DEMO_SUIVI.photos.filter(p => String(p.animal) === String(d.numero).trim()).slice().reverse()}),
   proposer: d => { DEMO_SUIVI.props.push({id: 'P' + Date.now().toString(36), prenom: demoU().prenom, animal: d.animal, etape: d.etape, categorie: d.categorie, quand: hhmm(), url: svgDemo(d.categorie, 200), pret: true}); return {enregistre: true}; },
   propositions: () => { if (!estValideur(DEMO_CTX, demoU())) throw new Error('Réservé au valideur et à Kevin.'); return {propositions: DEMO_SUIVI.props.filter(p => !p.statut)}; },
@@ -565,6 +579,7 @@ function demoSoinPublic(x) {
 }
 const DEMO_SUIVI = {
   rapports: 0,
+  signales: [{id: 'SGDEMO1', animal: '3810', categorie: 'génisse', motifs: ['boite'], motifs_txt: 'Boite', remarque: '', prenom: 'Elise', heure: '07:05', date: demoJ(0)}],
   soins: [
     {id: 'DEMO1', date: demoJ(-3), prenom: 'Matteo', animal: '3375', categorie: 'vache', probleme: 'SG08', probleme_nom: 'Mammite (lait anormal, grumeaux, quartier dur)', hypothese: 'Test positif, lait modifié seulement (grade 1)',
       niveau: 'jaune', fiche: 'TS01', fiche_titre: 'Mammite clinique', etapes: '1', produit_donne: 'Produit C (démo)', saisi_horizon: 'oui', verif: 'vu', statut: 'en cours', controles: [{j: 1, date: demoJ(-2)}, {j: 3, date: demoJ(0)}]},
@@ -664,6 +679,7 @@ function vue(el, ctx) {
     if (ONGLET === 'horizon' && valideur) return ecranHz();
     if (ONGLET === 'efficacite' && valideur) return ecranEfficacite();
     ONGLET = 'signaler';
+    if (S.ecran === 'diag') return ecranDiag();
     if (S.ecran === 'liste') return ecranListe();
     if (S.ecran === 'questions') return ecranQuestions();
     if (S.ecran === 'consigne') return ecranConsigne();
@@ -792,6 +808,89 @@ function vue(el, ctx) {
   }
   function commencer(id) { S.chaine = [id]; S.resultats = {}; S.ecran = 'questions'; ecranQuestions(); }
 
+  /* ---------- v0.5.3 : diagnostic guidé de Claude (arbres de la ferme) ----------
+     Toujours la température rectale ET vaginale ; puis un tri rapide seulement pour les maladies que Horizon rend possibles ;
+     puis la branche de l'arbre : diagnostic probable, ce qui a le mieux réussi à la ferme (à valider par le Dr Simon),
+     et la fiche de soin de la base santé, ouverte avec les réponses déjà données. */
+  const ARB = () => (window.ARVORIK || {}).arbres;
+  function ecranDiag() {
+    const AR = ARB(), D = S.diag, d = D.dossier || {};
+    if (!AR) { S.ecran = 'signe'; return ecranSigne(); }
+    if (D.fin) return ecranDiagFin();
+    const Q = AR.questions(d), vis = new Set(AR.visibles(Q, D.rep).map(q => q.cle));
+    const info = [d.cat, d.nom, d.dim !== null && d.dim !== undefined && d.cat === 'vache' ? 'vêlée il y a ' + d.dim + ' jours' : ''].filter(Boolean).join(' · ');
+    const c0 = (d.candidats || [])[0];
+    el.innerHTML = `<div class="sante">${entete('Diagnostic · ' + animalTxt(), 'Premier diagnostic de Claude', 'bovins', true)}
+      <div class="card sante-diag"><div class="sante-sous">${esc(info || 'Bovin')}</div>
+        <div class="sante-diag-t">${esc(d.titre || 'Diagnostic complet')}</div>
+        ${c0 && c0.raisons && c0.raisons.length ? `<div class="mut">Pourquoi : ${esc(c0.raisons.join(', '))}</div>` : ''}
+        ${(d.pourquoi || []).length || (d.raisons || []).length ? `<ul class="sante-diag-l">${(d.pourquoi || []).map(x => `<li>${esc(x)}</li>`).join('')}${(d.raisons || []).map(x => `<li>${esc(x)} sur 24 h (Horizon)</li>`).join('')}</ul>` : ''}
+        ${d.stat ? `<div class="sante-diag-stat">${esc(d.stat)}</div>` : ''}</div>
+      <div class="sante-lbl">Vérifie sur la vache${(d.candidats || []).length > 1 ? ' (tri rapide)' : ''}</div>
+      ${Q.map(q => carteDiag(q, vis.has(q.cle))).join('')}
+      <div id="sante-msg"></div>
+      <button type="button" class="sante-go" data-act="dfin">Voir le diagnostic ${fleche()}</button>
+      <button type="button" class="btn sante-large" data-act="dautre">Ce n'est pas ça : choisir le problème</button></div>`;
+    brancher();
+    el.querySelectorAll('input[data-dcle]').forEach(i => i.addEventListener('input', () => { const v = num(i.value); D.rep[i.dataset.dcle] = v === null ? '' : v; }));
+  }
+  function carteDiag(q, visible) {
+    const v = S.diag.rep[q.cle];
+    let w = '';
+    if (q.type === 'nombre') w = `<div class="sante-nb"><input class="sante-gros" inputmode="decimal" data-dcle="${esc(q.cle)}" value="${v === undefined || v === null || v === '' ? '' : esc(fr(v, 1))}" aria-label="${esc(q.texte)}">${q.unite ? `<span>${esc(q.unite)}</span>` : ''}</div>`;
+    else {
+      const long = (q.options || []).some(o => o.length > 14) || (q.options || []).length > 3;
+      w = `<div class="sante-opts ${long ? 'n1' : 'n' + q.options.length}">${q.options.map((o, j) => `<button type="button" class="sante-opt" data-act="dopt" data-dcle="${esc(q.cle)}" data-j="${j}" aria-pressed="${v === o}">${esc(o)}</button>`).join('')}</div>`;
+    }
+    return `<div class="card sante-q" data-dq="${esc(q.cle)}"${visible ? '' : ' hidden'}><div class="sante-qt">${esc(q.texte)}</div>${w}${q.aide ? `<div class="mut">${esc(q.aide)}</div>` : ''}</div>`;
+  }
+  function diagChoix(b) {
+    const AR = ARB(), D = S.diag, Q = AR.questions(D.dossier), q = Q.find(x => x.cle === b.dataset.dcle); if (!q) return;
+    D.rep[q.cle] = q.options[+b.dataset.j];
+    el.querySelectorAll(`[data-dq="${CSS.escape(q.cle)}"] .sante-opt`).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    const vis = new Set(AR.visibles(Q, D.rep).map(x => x.cle));
+    Q.forEach(x => { const c = el.querySelector(`[data-dq="${CSS.escape(x.cle)}"]`); if (c) c.hidden = !vis.has(x.cle); if (!vis.has(x.cle)) delete D.rep[x.cle]; });
+    const c = el.querySelector(`[data-dq="${CSS.escape(q.cle)}"]`); if (c) c.classList.remove('sante-manque');
+  }
+  function diagFin() {
+    const AR = ARB(), D = S.diag, Q = AR.questions(D.dossier), manque = AR.manquantes(Q, D.rep), msg = el.querySelector('#sante-msg');
+    el.querySelectorAll('[data-dq]').forEach(c => c.classList.toggle('sante-manque', manque.includes(c.dataset.dq)));
+    if (manque.length) {
+      const t = manque.filter(k => /^T_/.test(k));
+      msg.innerHTML = `<div class="alert b">${t.length ? 'Prends la température rectale et la température vaginale. ' : ''}Réponds à ${manque.length > 1 ? 'toutes les questions encadrées' : 'la question encadrée'}.</div>`;
+      const c = el.querySelector(`[data-dq="${CSS.escape(manque[0])}"]`); if (c && c.scrollIntoView) c.scrollIntoView({behavior: 'smooth', block: 'center'});
+      return;
+    }
+    D.fin = AR.conclure(D.dossier, D.rep);
+    if (D.dossier.signaleId && !D.vu) { D.vu = true; api('signale_vu', {_ecriture: true, id: D.dossier.signaleId, animal: S.numero, resultat: D.fin.titre}).catch(() => {}); }
+    ecranDiagFin();
+  }
+  function ecranDiagFin() {
+    const AR = ARB(), c = S.diag.fin, br = c.branche || {}, f = c.trouve && base._signes[c.fiche];
+    el.innerHTML = `<div class="sante">${entete('Diagnostic · ' + animalTxt(), c.trouve ? 'Diagnostic probable' : 'Pas de diagnostic net', 'diag', true)}
+      <div class="card sante-diag ${c.trouve ? '' : 'rien'}"><div class="sante-diag-t">${esc(c.titre)}</div>
+        ${(c.pourquoi || []).length ? `<div class="mut">${esc(c.pourquoi.join(' · '))}</div>` : ''}${c.trouve ? '' : `<p>${esc(c.conseil)}</p>`}</div>
+      ${c.trouve ? `<div class="card sante-ferme"><h3>Ce qui a le mieux marché à la ferme</h3>
+        <p class="sante-ferme-t"><b>${esc(br.trt)} : ${esc(br.score)} réussis</b>${br.peu ? ' <span class="badge w">peu de cas</span>' : ''}</p>
+        <p>Produits : ${esc(br.produits)}</p>
+        <p class="mut">Toutes les « ${esc(br.titre.toLowerCase())} » : ${esc(br.toutes)} réussies (${esc(br.cas)} cas).${br.note ? ' ' + esc(br.note) : ''}</p>
+        <p class="mut">Source : ${esc(AR.SOURCE)}. Réussi = pas retraité dans les 30 jours, encore là 60 jours après, lait et rumination revenus.</p>
+        <div class="alert w">${esc(AR.A_VALIDER)} Le soin à faire est celui de la fiche validée.</div></div>
+        <button type="button" class="sante-go" data-act="dfiche">${f ? 'Suivre la fiche « ' + esc(f.nom) + ' »' : 'Choisir la fiche de soin'} ${fleche()}</button>` : ''}
+      <button type="button" class="btn sante-large" data-act="dautre">${c.trouve ? 'Ce n\'est pas ça : choisir le problème' : 'Choisir le problème'}</button>
+      <button type="button" class="btn sante-large" data-act="retour" data-vers="diag">Revenir aux vérifications</button></div>`;
+    brancher();
+  }
+  function diagVersFiche(autre) {
+    const D = S.diag, c = D.fin, d = D.dossier || {};
+    if (c && c.pourFiche) Object.entries(c.pourFiche).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') { S.rep[k] = v; S.src[k] = 'claude'; } });
+    if (d.cat === 'vache' && d.dim !== null && d.dim !== undefined && d.dim !== '') { S.rep.JV = Number(d.dim); S.src.JV = 'horizon'; }
+    S.rep.CAT = S.cat; S.src.CAT = 'claude';
+    if (c && c.trouve) S.claude = {titre: c.titre, pourquoi: (c.pourquoi || []).join(', '), branche: (c.branche || {}).id || ''};
+    if (!autre && c && c.trouve && base._signes[c.fiche]) { S.probleme = c.fiche; return commencer(c.fiche); }
+    S.ecran = 'signe'; return ecranSigne();
+  }
+
   function ecranListe() {
     const b = (base.boutons || []).find(x => x.id === S.bouton) || {titre: ''};
     const l = signesDuBouton(base, b, S.cat);
@@ -851,10 +950,11 @@ function vue(el, ctx) {
     S.conf = {};
     qs.forEach(q => { S.conf[q.cle] = confPhoto(s, q, groupes); });
     const horizon = qs.filter(q => S.src[q.cle] === 'horizon').map(q => `${q.texte.replace(/\s*\?$/, '')} : ${typeof S.rep[q.cle] === 'number' ? fr(S.rep[q.cle], 0) : S.rep[q.cle]}${q.unite ? ' ' + q.unite : ''}`);
+    const viaDiag = S.claude && S.chaine.length === 1 ? `<div class="sante-info">Diagnostic de Claude : ${esc(S.claude.titre)}${S.claude.pourquoi ? ' (' + esc(S.claude.pourquoi) + ')' : ''}. Les réponses déjà données sont reprises.</div>` : '';
     const via = S.chaine.length > 1 ? `<div class="alert i">Suite de la fiche « ${esc(signe(S.chaine[S.chaine.length - 2]).nom)} » : encore quelques vérifications.</div>` : '';
     const rougeDirect = S.chaine.length === 1 && (grav()[S.chaine[0]] || {}).couleur === 'rouge';
     el.innerHTML = `<div class="sante">${entete(animalTxt() + ' · ' + s.nom, 'Quelques vérifications', 'questions', true)}${pasapas(2)}
-      ${rougeDirect ? blocAppel('rouge', true) : ''}${via}${horizon.length ? `<div class="sante-info">Déjà lu dans Horizon : ${esc(horizon.join(' · '))}. Tu peux corriger.</div>` : ''}
+      ${rougeDirect ? blocAppel('rouge', true) : ''}${viaDiag}${via}${horizon.length ? `<div class="sante-info">Déjà lu dans Horizon : ${esc(horizon.join(' · '))}. Tu peux corriger.</div>` : ''}
       ${(s.a_savoir || []).length ? `<details class="sante-savoir"><summary>À savoir</summary>${s.a_savoir.map(x => `<p>${esc(x)}</p>`).join('')}</details>` : ''}
       ${qs.map(q => carte(q)).join('')}
       <div id="sante-msg"></div>
@@ -877,7 +977,7 @@ function vue(el, ctx) {
     } else if (q.type === 'texte') {
       w = `<textarea data-cle="${esc(k)}" rows="3" aria-label="${esc(q.texte)}">${esc(v || '')}</textarea>`;
     }
-    const src = S.src[k] === 'horizon' ? '<div class="sante-src">lu dans Horizon</div>' : S.src[k] === 'image' ? '<div class="sante-src">rempli par l\'image choisie : vérifie</div>' : '';
+    const src = S.src[k] === 'horizon' ? '<div class="sante-src">lu dans Horizon</div>' : S.src[k] === 'claude' ? '<div class="sante-src">noté au diagnostic : vérifie</div>' : S.src[k] === 'image' ? '<div class="sante-src">rempli par l\'image choisie : vérifie</div>' : '';
     return `<div class="card sante-q" id="sq-${esc(k)}" data-q="${esc(k)}"${questionVisible(q, S.rep) ? '' : ' hidden'}><div class="sante-qt">${esc(q.texte)}</div>${w}
       ${q.aide && q.type !== 'photo' ? `<div class="mut">${esc(q.aide)}</div>` : ''}${q.materiel ? `<div class="mut">Matériel : ${esc(q.materiel)}</div>` : ''}
       <div class="sante-srcz">${src}</div><div class="sante-lu"></div>${S.conf[k] ? `<div class="sante-ph" data-ph="${esc(k)}"></div>` : ''}</div>`;
@@ -892,7 +992,7 @@ function vue(el, ctx) {
     });
     const inp = c.querySelector('input[data-cle]'); if (inp && document.activeElement !== inp) inp.value = v === undefined || v === null ? '' : fr(v, 2);
     const pm = c.querySelector('.sante-pm'); if (pm) pm.setAttribute('aria-pressed', String(!!S.pasMesure[k]));
-    c.querySelector('.sante-srcz').innerHTML = S.src[k] === 'image' ? '<div class="sante-src">rempli par l\'image choisie : vérifie</div>' : S.src[k] === 'horizon' ? '<div class="sante-src">lu dans Horizon</div>' : '';
+    c.querySelector('.sante-srcz').innerHTML = S.src[k] === 'image' ? '<div class="sante-src">rempli par l\'image choisie : vérifie</div>' : S.src[k] === 'horizon' ? '<div class="sante-src">lu dans Horizon</div>' : S.src[k] === 'claude' ? '<div class="sante-src">noté au diagnostic : vérifie</div>' : '';
     c.classList.remove('sante-manque');
   }
   function questionDe(k) { for (const id of S.chaine) { const q = (signe(id).questions || []).find(x => x.cle === k); if (q) return q; } return null; }
@@ -1257,7 +1357,7 @@ function vue(el, ctx) {
     const d = Object.assign({_ecriture: true, id: S.id, date: jour(), animal: S.numero, categorie: S.cat, probleme: S.chaine[0], probleme_nom: (signe(S.chaine[0]) || {}).nom || '',
       signes: S.chaine.join(' > '), hypothese: ch ? ch.quand : '', niveau: nmax, chemin: ch ? ch.id : '', fiche: f ? f.id : '', fiche_titre: f ? f.titre : '',
       etapes: f ? ((t.etapes && t.etapes.length) ? t.etapes : []).join(',') : '', produits_proposes: [...new Set(produitsProposes(ch).map(x => x.nom))],
-      controles: sp.controles, base_version: (base.meta || {}).version || ''}, S.donne ? {produit_donne: S.donne.nom, dose: S.donne.dose || '', delai_lait: S.donne.delai || ''} : {},
+      controles: sp.controles, base_version: (base.meta || {}).version || '', diagnostic_claude: S.claude ? S.claude.titre + (S.claude.pourquoi ? ' (' + S.claude.pourquoi + ')' : '') : ''}, S.donne ? {produit_donne: S.donne.nom, dose: S.donne.dose || '', delai_lait: S.donne.delai || ''} : {},
       S.donne && S.donne.etape ? {etapes: String(S.donne.etape)} : {}, extra || {});
     S.soinEnvoye = true;
     return api('soin', d).then(r => { const z = el.querySelector('#sante-hz-enr'); if (z) z.textContent = r && r.enAttente ? 'Pas de réseau : le soin partira dès que possible.' : `Soin enregistré à ${hhmm()}.`; return r; })
@@ -1515,6 +1615,10 @@ function vue(el, ctx) {
       const b = e.target.closest('[data-act]'); if (!b || !el.contains(b)) return;
       const a = b.dataset.act, k = b.dataset.cle;
       if (a === 'retour') return retour(b.dataset.vers);
+      if (a === 'dopt') return diagChoix(b);
+      if (a === 'dfin') return diagFin();
+      if (a === 'dfiche') return diagVersFiche(false);
+      if (a === 'dautre') return diagVersFiche(true);
       if (a === 'cat') { S.cat = b.dataset.v; S.bouton = null; if (S.probleme && !problemesTries(base, S.cat, grav()).some(p => p.id === S.probleme)) S.probleme = ''; return ecranSigne(); }
       /* v0.5 */
       if (a === 'onglet') { ONGLET = b.dataset.o; REVOIR = b.dataset.o === 'revoir' ? null : REVOIR; return dessiner(); }
@@ -1580,10 +1684,13 @@ function vue(el, ctx) {
   }
   function retour(vers) {
     if (vers === 'accueil') { if (ctx.aller) ctx.aller('accueil'); return; }
+    if (vers === 'bovins') { if (ctx.aller) ctx.aller('vaches_voir'); return; }
+    if (vers === 'diag' && S.diag) { S.diag.fin = null; S.ecran = 'diag'; return ecranDiag(); }
     if (vers === 'revoir') { ONGLET = 'revoir'; return ecranRevoir(); }
     if (S.ecran === 'horizon' && vers === 'consigne') { S.ecran = 'consigne'; return ecranConsigne(); }
     if (vers === 'questions') {
       if (S.chaine.length > 1) { const id = S.chaine.pop(); delete S.resultats[id]; return ecranQuestions(); }
+      if (S.diag && S.diag.fin) { S.ecran = 'diag'; return ecranDiag(); }
       S.ecran = 'signe'; return ecranSigne();
     }
     if (vers === 'consigne') { S.ecran = 'questions'; const id = S.chaine[S.chaine.length - 1]; delete S.resultats[id]; return ecranQuestions(); }

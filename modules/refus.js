@@ -6,7 +6,11 @@
    Les refus VL donnent l'heure de fin : la mélangeuse ajuste la ration toute seule (R13).
    Aucun prix ici. Aucune donnée de la ferme dans ce fichier : les vraies valeurs sont dans les réglages
    de la base. Les photos partent dans le Drive de la ferme (jamais sur GitHub).
-   Maquettes : Refus_questions, Refus_consigne, Refus_regles. */
+   Maquettes : Refus_questions, Refus_consigne, Refus_regles.
+   v0.5.3 (demande de Kevin du 07/12/2026) : le salarié dit pour combien d'HEURES de ration il reste (boutons) ; l'appli
+   donne l'équivalent en kg brut et il confirme (« Oui » ou « À modifier ») ; nouvelle question « Les refus sont encore
+   mangeables ? » ; si ça chauffe, si c'est surtout de la paille ou si ce n'est plus mangeable : TOUT JETER (Bréhand : au
+   hangar à paille, pour les rations de Bréhand ; Plémy : jeter). */
 (function () {
 'use strict';
 const A = window.ARVORIK = window.ARVORIK || {};
@@ -40,7 +44,9 @@ function heuresTxt(min) {
   return h + ' h' + (m ? ' ' + pad(m) : '');
 }
 /* La phrase unique de l'écran (R2). */
-function phraseReste(min, kg) { return `il reste ${heuresTxt(min)} de ration (≈ ${kgFr(kg)} kg brut)`; }
+function phraseReste(min, kg) { return `il reste ${heuresTxt(min)} de ration` + (kg === null || kg === undefined || kg === '' ? '' : ` (≈ ${kgFr(kg)} kg brut)`); }
+/* v0.5.3 : boutons des heures de ration qui restent (en minutes) */
+const HEURES = [0, 30, 60, 90, 120, 150, 180, 240, 300, 360];
 
 function reglages(ctx) {
   const r = (k, d) => (ctx && typeof ctx.reglage === 'function') ? ctx.reglage(k, d) : d;
@@ -59,11 +65,18 @@ function reglages(ctx) {
     lotsRegles: listeReglage(r('refus.lots_regles', 'VL_BREHAND,PREPA')),     // consigne imposée ; les autres : conseil
     lotsMessage: listeReglage(r('refus.lots_message', 'VL_BREHAND,PREPA')),
     photos: String(r('refus.photos', 'presque')),        // R6 : 2 photos presque obligatoires
-    lots: listeReglage(r('refus.lots', LOTS.map(l => l.code).join(',')))
+    lots: listeReglage(r('refus.lots', LOTS.map(l => l.code).join(','))),
+    lotsJeter: listeReglage(r('refus.lots_jeter', 'GEN_PLEMY'))     // v0.5.3 : refus à jeter ; les autres lots : au hangar à paille (Bréhand)
   };
 }
 
 /* Consigne exacte de Kevin (R5), selon les heures de ration qui restent. */
+/* v0.5.3 : ça chauffe, c'est surtout de la paille ou ce n'est plus mangeable → tout jeter (texte de Kevin du 07/12/2026) */
+function consigneJeter(lotCode, raison, s) {
+  const jeter = s.lotsJeter.includes(lotCode);
+  return {titre: 'Jette tout', couleur: 'rouge',
+    texte: `${raison} : jette tous les refus, directement. ` + (jeter ? 'Ici (Plémy), on les jette.' : 'Vide-les au hangar à paille (pour les rations de Bréhand).') + " Nettoie toute la longueur de l'auge."};
+}
 const CONSIGNES = {
   1: {titre: "Nettoie toute l'auge", couleur: 'rouge',
       texte: "Nettoie toute la longueur de l'auge. Jette tous les refus mauvais (chauds ou très pailleux). Repousse ce qui est bon sur le dernier cornadis."},
@@ -78,9 +91,11 @@ const CONSIGNES = {
    s = reglages()                                                                                  */
 function decider(e, s) {
   const now = e.maintenant || new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
-  const kg = Math.max(0, Number(e.kg) || 0), consoH = Number(e.consoH) || 0;
-  if (!(consoH > 0)) return null;                       // consommation du lot inconnue : pas de décision
-  const reste = Math.round(kg / consoH * 60);           // minutes de ration
+  const consoH = Number(e.consoH) || 0;
+  /* v0.5.3 : le salarié donne les heures (e.resteMin) ; sinon les kg (consommation du lot connue) */
+  const kg = e.kg === null || e.kg === undefined || e.kg === '' ? (e.resteMin !== undefined && e.resteMin !== null && consoH > 0 ? Math.round(e.resteMin / 60 * consoH) : null) : Math.max(0, Number(e.kg) || 0);
+  if ((e.resteMin === undefined || e.resteMin === null) && !(consoH > 0)) return null;   // ni heures ni consommation : pas de décision
+  const reste = e.resteMin !== undefined && e.resteMin !== null ? Math.max(0, Math.round(e.resteMin)) : Math.round(kg / consoH * 60);   // minutes de ration
   const cas = reste < s.vide ? 1 : reste < s.seuil2 ? 2 : 3;
   const c = CONSIGNES[cas], lot = e.nomLot || 'le lot';
   const t = e.temps || {}, avant = (Number(t.chargement) || 0) + (Number(t.melange) || 0) || s.tempsDefaut;
@@ -89,7 +104,12 @@ function decider(e, s) {
     tempsAvant: avant, grattage: false, chauffeur: {type: 'maintenant', heure: null}};
   if (pasAvantMin <= nowMin + 5) d.chauffeur.texte = `Prépare maintenant : ${lot}, ${phraseReste(reste, kg)}.`;
   else d.chauffeur = {type: 'pas_avant', heure: versHHMM(pasAvantMin), texte: `Ne charge pas avant ${hFr(versHHMM(pasAvantMin))}. ${lot} : ${phraseReste(reste, kg)} (fin vers ${hFr(fin)}).`};
-  if (e.chauffe === 'oui' && cas === 3) d.detail += ' Ici, une partie chauffe ou est très pailleuse : jette-la.';
+  /* v0.5.3 : ça chauffe / surtout de la paille / plus mangeable → tout jeter ; la mélangeuse doit venir dès que possible */
+  if (e.chauffe === 'oui' || e.mangeable === 'non') {
+    const j = consigneJeter(e.lotCode, e.chauffe === 'oui' ? "Ça chauffe ou c'est surtout de la paille" : "Les refus ne sont plus mangeables", s || {lotsJeter: ['GEN_PLEMY']});
+    Object.assign(d, {couleur: j.couleur, consigne: j.titre, detail: j.texte, jete: true});
+    d.chauffeur = {type: 'maintenant', heure: null, texte: `Prépare maintenant : ${lot}, refus jetés (${e.chauffe === 'oui' ? "ça chauffait ou surtout de la paille" : 'plus mangeables'}).`};
+  }
   return d;
 }
 
@@ -124,7 +144,7 @@ function photoEtape(ctx, el, o) {
 const etat = {jour: null, onglet: 'refus', lot: null, vue: 'questions', rep: null, dec: null, envoi: null, id: null, fait: false};
 let CTX = null, EL = null;
 
-function nouvellesReponses() { return {kg: null, chauffe: '', gratte: '', photos: {entree: null, fond: null}}; }
+function nouvellesReponses() { return {resteMin: null, kg: null, kgConfirme: false, modifier: false, mangeable: '', chauffe: '', gratte: '', photos: {entree: null, fond: null}}; }
 const api = (action, d) => CTX.api('refus.' + action, d || {});
 const kevin = ctx => /^(kevin|admin)$/.test(((ctx && ctx.utilisateur) || {}).role || '');
 
@@ -192,19 +212,20 @@ function dessinerQuestions(c, s) {
     <div class="rf-carte" data-bloc="q1"><div class="rf-q">1. Deux photos de l'auge</div>
       <div class="rf-aide">Une photo à chaque bout.${s.photos === 'non' ? ' Facultatives.' : ' Sans photo, choisis pourquoi.'}</div>
       <div class="rf-2 rf-photos"><div><div data-photo="entree"></div><div class="rf-leg">Côté entrée</div></div><div><div data-photo="fond"></div><div class="rf-leg">Côté fond</div></div></div></div>
-    <div class="rf-carte" data-bloc="q2"><label class="rf-q" for="rf-kg">2. Combien reste-t-il dans l'auge ? (kg brut)</label>
-      <div class="rf-aide">Tout ce qui reste, bon ou mauvais. Une estimation suffit.</div>
-      <div class="rf-kgl"><button class="rf-pm" data-pas="-100" aria-label="Moins 100 kg">−100</button>
-        <input id="rf-kg" class="rf-heure" inputmode="numeric" autocomplete="off" placeholder="kg">
-        <button class="rf-pm" data-pas="100" aria-label="Plus 100 kg">+100</button></div>
-      <div class="rf-reste" id="rf-reste" aria-live="polite"></div></div>
-    <div class="rf-carte" data-bloc="q3"><div class="rf-q">3. Une partie chauffe ou est très pailleuse ?</div>
-      <div class="rf-aide">Mets la main dedans : tiède ou chaud, ça chauffe.</div>
+    <div class="rf-carte" data-bloc="q2"><div class="rf-q">2. Il reste pour combien de temps de ration ?</div>
+      <div class="rf-aide">Tout ce qui reste dans l'auge, bon ou mauvais. En heures, comme on en parle.</div>
+      <div class="rf-heures">${HEURES.map(m => `<button class="rf-h" data-min="${m}" aria-pressed="false">${heuresTxt(m)}${m === HEURES[HEURES.length - 1] ? ' ou +' : ''}</button>`).join('')}</div>
+      <div class="rf-kgl rf-fin"><button class="rf-pm" data-pasm="-15" aria-label="Moins 15 minutes">−15 min</button><b id="rf-hchoisi" class="rf-hval">—</b><button class="rf-pm" data-pasm="15" aria-label="Plus 15 minutes">+15 min</button></div>
+      <div class="rf-conf" id="rf-conf" aria-live="polite"></div></div>
+    <div class="rf-carte" data-bloc="q3"><div class="rf-q">3. Les refus sont encore mangeables ?</div>
+      <div class="rf-2">${bouton2('mangeable', 'oui', 'Oui')}${bouton2('mangeable', 'non', 'Non')}</div></div>
+    <div class="rf-carte" data-bloc="q3b"><div class="rf-q">4. Ça chauffe, ou c'est surtout de la paille ?</div>
+      <div class="rf-aide">Mets la main dedans : tiède ou chaud, ça chauffe. Oui = on jette tout.</div>
       <div class="rf-2">${bouton2('chauffe', 'oui', 'Oui')}${bouton2('chauffe', 'non', 'Non')}</div></div>
-    <div class="rf-carte" data-bloc="q4"><div class="rf-q">4. Auge grattée ce matin ?</div>
+    <div class="rf-carte" data-bloc="q4"><div class="rf-q">5. Auge grattée ce matin ?</div>
       <div class="rf-2">${bouton2('gratte', 'oui', 'Oui')}${bouton2('gratte', 'non', 'Non')}</div>
       ${surveille || info.grattage ? `<div class="rf-note ${g.niveau === 'ok' ? 'ok' : g.niveau === 'inconnu' ? '' : 'w'}">${esc0(g.texte)}</div>` : ''}</div>
-    ${consoH ? '' : `<div class="rf-note b">Consommation du lot inconnue : l'appli ne peut pas compter les heures. Kevin règle « refus.conso_kg_h_${lot.code.toLowerCase()} ».</div>`}
+    ${consoH ? '' : `<div class="rf-note b">Consommation du lot inconnue : l'appli ne peut pas donner les kg. Écris-les à la question 2 ; Kevin règle « refus.conso_kg_h_${lot.code.toLowerCase()} ».</div>`}
     <button class="rf-grand" id="rf-voir" disabled>Voir la consigne <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
     <button class="rf-lien" id="rf-passer">Pas sur place : passer ce lot</button>`;
 
@@ -214,11 +235,20 @@ function dessinerQuestions(c, s) {
     c.querySelectorAll(`.rf-oui-non[data-q="${b.dataset.q}"]`).forEach(x => x.setAttribute('aria-pressed', x === b));
     majQuestions(c, s);
   }));
-  const kgIn = c.querySelector('#rf-kg');
-  kgIn.addEventListener('input', () => { etat.rep.kg = nombre(kgIn.value); majQuestions(c, s); });
-  c.querySelectorAll('[data-pas]').forEach(b => b.addEventListener('click', () => {
-    const v = Math.max(0, (nombre(kgIn.value) || 0) + Number(b.dataset.pas)); kgIn.value = v; etat.rep.kg = v; majQuestions(c, s);
-  }));
+  /* v0.5.3 : heures de ration → kg brut à confirmer */
+  const choisirMin = m => { const r = etat.rep; r.resteMin = Math.max(0, m); r.kg = null; r.kgConfirme = false; r.modifier = false; majQuestions(c, s); };
+  c.querySelectorAll('.rf-h').forEach(b => b.addEventListener('click', () => choisirMin(Number(b.dataset.min))));
+  c.querySelectorAll('[data-pasm]').forEach(b => b.addEventListener('click', () => choisirMin((etat.rep.resteMin === null ? 0 : etat.rep.resteMin) + Number(b.dataset.pasm))));
+  c.querySelector('#rf-conf').addEventListener('click', e => {
+    const b = e.target.closest('[data-conf]'); if (!b) return;
+    const r = etat.rep, kg = Math.round(r.resteMin / 60 * consoDe(lotDe(etat.lot).code, s));
+    if (b.dataset.conf === 'oui') { r.kg = r.kg === null ? kg : r.kg; r.kgConfirme = true; r.modifier = false; }
+    else if (b.dataset.conf === 'modifier') { r.modifier = true; r.kgConfirme = false; if (r.kg === null) r.kg = kg; }
+    else if (b.dataset.conf === 'pas') { r.kg = Math.max(0, (r.kg || 0) + Number(b.dataset.v)); recalcHeures(r, s); }
+    else if (b.dataset.conf === 'bon') { r.kgConfirme = r.kg !== null; r.modifier = false; }
+    majQuestions(c, s);
+  });
+  c.querySelector('#rf-conf').addEventListener('input', e => { if (e.target.id === 'rf-kg') { etat.rep.kg = nombre(e.target.value); recalcHeures(etat.rep, s); majQuestions(c, s, true); } });
   const obligatoire = s.photos === 'non' ? 'non' : s.photos === 'oui' ? 'oui' : 'presque';
   [['entree', "Côté entrée de l'auge"], ['fond', "Côté fond de l'auge"]].forEach(([cle, titre]) => {
     const zone = c.querySelector(`[data-photo="${cle}"]`), lotPhoto = etat.lot;
@@ -237,23 +267,43 @@ function dessinerQuestions(c, s) {
   majQuestions(c, s);
 }
 
-function majQuestions(c, s) {
-  const r = etat.rep, lot = lotDe(etat.lot), consoH = consoDe(lot.code, s), z = c.querySelector('#rf-reste');
-  if (r.kg !== null && consoH) {
-    const d = decider({kg: r.kg, consoH, maintenant: new Date()}, s);
-    z.className = 'rf-reste ' + d.couleur; z.textContent = d.phrase.charAt(0).toUpperCase() + d.phrase.slice(1) + '.';
-  } else { z.className = 'rf-reste'; z.textContent = ''; }
+/* les kg corrigés à la main redonnent les heures (consommation du lot) */
+function recalcHeures(r, s) { const consoH = consoDe(lotDe(etat.lot).code, s); if (r.kg !== null && consoH) r.resteMin = Math.round(r.kg / consoH * 60); }
+function majQuestions(c, s, saisieKg) {
+  const r = etat.rep, lot = lotDe(etat.lot), consoH = consoDe(lot.code, s);
+  c.querySelectorAll('.rf-h').forEach(b => b.setAttribute('aria-pressed', String(r.resteMin !== null && Number(b.dataset.min) === r.resteMin)));
+  const hv = c.querySelector('#rf-hchoisi'); if (hv) hv.textContent = r.resteMin === null ? '—' : heuresTxt(r.resteMin);
+  const z = c.querySelector('#rf-conf');
+  if (z && !saisieKg) {
+    if (r.resteMin === null) z.innerHTML = '';
+    else if (!consoH) z.innerHTML = `<div class="rf-reste">Il reste ${heuresTxt(r.resteMin)} de ration.</div><label class="rf-aide" for="rf-kg">Combien de kg brut, à peu près ?</label>
+      <div class="rf-kgl"><button class="rf-pm" data-conf="pas" data-v="-100">−100</button><input id="rf-kg" class="rf-heure" inputmode="numeric" autocomplete="off" placeholder="kg" value="${r.kg === null ? '' : r.kg}"><button class="rf-pm" data-conf="pas" data-v="100">+100</button></div>`;
+    else {
+      const kg = r.kg === null ? Math.round(r.resteMin / 60 * consoH) : r.kg, d = decider({resteMin: r.resteMin, kg, consoH, maintenant: new Date()}, s);
+      z.innerHTML = `<div class="rf-reste ${d ? d.couleur : ''}">OK, il reste ${heuresTxt(r.resteMin)} de ration : ça fait ≈ ${kgFr(kg)} kg brut.</div>`
+        + (r.modifier ? `<label class="rf-aide" for="rf-kg">Corrige les kg brut (les heures suivent) :</label>
+          <div class="rf-kgl"><button class="rf-pm" data-conf="pas" data-v="-100">−100</button><input id="rf-kg" class="rf-heure" inputmode="numeric" autocomplete="off" value="${kg}"><button class="rf-pm" data-conf="pas" data-v="100">+100</button></div>
+          <div class="rf-2"><button class="rf-oui-non" data-conf="bon" aria-pressed="false">C'est bon</button></div>`
+        : r.kgConfirme ? `<div class="rf-note ok">Confirmé : ${kgFr(kg)} kg brut.</div><button class="rf-lien" data-conf="modifier">À modifier</button>`
+        : `<div class="rf-aide">C'est bien ça ?</div><div class="rf-2"><button class="rf-oui-non" data-conf="oui" aria-pressed="false">Oui</button><button class="rf-oui-non" data-conf="modifier" aria-pressed="false">À modifier</button></div>`);
+    }
+  } else if (z && saisieKg && consoH && r.kg !== null) {
+    const t = z.querySelector('.rf-reste'); if (t) t.textContent = `OK, il reste ${heuresTxt(r.resteMin)} de ration : ça fait ≈ ${kgFr(r.kg)} kg brut.`;
+    if (hv) hv.textContent = heuresTxt(r.resteMin);
+    c.querySelectorAll('.rf-h').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.min) === r.resteMin)));
+  }
   const photosOk = s.photos === 'non' || (r.photos.entree && r.photos.fond);
-  const ok = r.kg !== null && r.kg >= 0 && !!consoH && r.chauffe && r.gratte && photosOk;
+  const qteOk = r.resteMin !== null && (consoH ? r.kgConfirme : (r.kg !== null && r.kg >= 0));
+  const ok = qteOk && r.mangeable && r.chauffe && r.gratte && photosOk;
   const b = c.querySelector('#rf-voir'); b.disabled = !ok;
-  b.title = ok ? '' : 'Réponds aux questions' + (photosOk ? '' : ' et fais les 2 photos (ou choisis pourquoi pas)');
+  b.title = ok ? '' : (r.resteMin !== null && consoH && !r.kgConfirme ? 'Confirme les kg brut (Oui ou À modifier). ' : '') + 'Réponds aux questions' + (photosOk ? '' : ' et fais les 2 photos (ou choisis pourquoi pas)');
 }
 
 /* ---------- écran 2 : la consigne ---------- */
 async function voirConsigne(s) {
   const lot = lotDe(etat.lot), r = etat.rep, now = new Date();
   const info = ((etat.jour && etat.jour.lots) || {})[lot.code] || {};
-  const d = decider({kg: r.kg, consoH: consoDe(lot.code, s), chauffe: r.chauffe, maintenant: now, nomLot: lot.nom, temps: tempsDe(lot)}, s);
+  const d = decider({resteMin: r.resteMin, kg: r.kg, consoH: consoDe(lot.code, s), chauffe: r.chauffe, mangeable: r.mangeable, lotCode: lot.code, maintenant: now, nomLot: lot.nom, temps: tempsDe(lot)}, s);
   if (!d) return;
   d.impose = s.lotsRegles.includes(lot.code);
   /* grattage : au jour maximum, la consigne du jour devient « gratte l'auge » */
@@ -263,8 +313,9 @@ async function voirConsigne(s) {
   etat.dec = d; etat.id = 'R' + now.getTime().toString(36) + '-' + lot.code; etat.fait = false;
   const ph = r.photos;
   const donnees = {_ecriture: true, id: etat.id, lot: lot.code, nomLot: lot.nom, heure: hm(now),
-    kgRestant: Math.round(r.kg), consoKgH: Math.round(d.consoH * 10) / 10, resteMin: d.reste, fin: d.fin, chauffe: r.chauffe, gratte: r.gratte,
-    cas: d.cas, consigne: d.consigne, impose: d.impose, message: d.chauffeur.texte, pasAvant: d.chauffeur.heure || '', typeChauffeur: d.chauffeur.type,
+    kgRestant: Math.round(d.kg || 0), consoKgH: Math.round(d.consoH * 10) / 10, resteMin: d.reste, fin: d.fin, chauffe: r.chauffe, gratte: r.gratte,
+    cas: d.cas, consigne: d.consigne + (d.jete ? (r.chauffe === 'oui' ? ' (ça chauffe ou surtout de la paille)' : ' (plus mangeables)') : ''), impose: d.impose || !!d.jete,
+    mangeable: r.mangeable, message: d.chauffeur.texte, pasAvant: d.chauffeur.heure || '', typeChauffeur: d.chauffeur.type,
     photos: {entree: ph.entree && ph.entree.photo || null, fond: ph.fond && ph.fond.photo || null},
     raisons: {entree: ph.entree && ph.entree.raison || '', fond: ph.fond && ph.fond.raison || ''},
     exemples: {entree: ph.entree && ph.entree.choixExemple ? ph.entree.choixExemple.id : '', fond: ph.fond && ph.fond.choixExemple ? ph.fond.choixExemple.id : ''}};
@@ -294,12 +345,12 @@ function dessinerConsigne(c, s) {
   const nomAuge = lot.code === 'VL_BREHAND' ? 'des VL' : 'de la prépa';
   c.innerHTML = `<div class="rf-tete"><div class="rf-mut">Refus · ${esc0(lot.nom)}</div><h2>${esc0(d.phrase.charAt(0).toUpperCase() + d.phrase.slice(1))}</h2></div>
     <div class="rf-consigne ${d.couleur}">
-      <div class="rf-cl">${d.impose ? 'Consigne pour toi' : 'Conseil (rien d\'imposé pour ce lot : on note seulement)'}</div>
+      <div class="rf-cl">${d.impose || d.jete ? 'Consigne pour toi' : 'Conseil (rien d\'imposé pour ce lot : on note seulement)'}</div>
       <div class="rf-ct">${esc0(d.consigne)}</div>
       <div class="rf-cd">${esc0(d.detail)}</div>
       <button class="rf-fait" id="rf-fait" ${etat.fait ? 'disabled' : ''}>${etat.fait ? "C'est noté ✓" : "C'est fait"}</button>
     </div>
-    ${lot.code === 'VL_BREHAND' ? `<div class="rf-note ok">Fin des refus vers ${hFr(d.fin)} : la ration de la mélangeuse s'ajuste toute seule.</div>` : ''}
+    ${lot.code === 'VL_BREHAND' ? `<div class="rf-note ok">${d.jete ? `Refus jetés. Ils représentaient ${heuresTxt(d.reste)} de ration : ` : `Fin des refus vers ${hFr(d.fin)} : `}la ration de la mélangeuse s'ajuste toute seule.</div>` : ''}
     ${s.lotsMessage.includes(lot.code) ? `<div class="rf-msg"><div class="rf-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1D4E89" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg></div>
       <div><div class="rf-mut">${d.chauffeurSoi ? 'Pour toi : c\'est toi qui charges la mélangeuse aujourd\'hui' : d.messageEnvoye ? 'Envoyé tout seul à ' + esc0(chauffeur) + ' (mélangeuse)' : d.messageErreur ? 'Message pas parti : ' + esc0(d.messageErreur) : 'Message pour ' + esc0(chauffeur) + ' (mélangeuse)'}</div>
       <div class="rf-mt">${esc0(d.chauffeur.texte)}</div></div></div>` : ''}
@@ -307,8 +358,9 @@ function dessinerConsigne(c, s) {
       <div><div class="rf-at">${d.gratt.niveau === 'consigne' ? `Auge ${nomAuge} à gratter aujourd'hui` : `Auge ${nomAuge} à gratter demain au plus tard`}</div>
       <div class="rf-ad">${esc0(d.gratt.texte)} Règle : ${s.parSemaine} fois par semaine pour les VL et la prépa vêlage.</div></div></div>` : ''}
     <div class="rf-carte"><div class="rf-q" style="font-size:15px">Ce qui est enregistré</div>
-      <div class="rf-kv"><span>Reste</span><b>${heuresTxt(d.reste)} de ration</b><span>Soit</span><b>≈ ${kgFr(d.kg)} kg brut</b>
-      <span>Chauffe / très pailleux</span><b>${r.chauffe === 'oui' ? 'Oui' : 'Non'}</b>
+      <div class="rf-kv"><span>Reste</span><b>${heuresTxt(d.reste)} de ration</b><span>Soit</span><b>${d.kg === null || d.kg === undefined ? '—' : '≈ ' + kgFr(d.kg) + ' kg brut'}</b>
+      <span>Encore mangeables</span><b>${r.mangeable === 'oui' ? 'Oui' : 'Non'}</b>
+      <span>Chauffe / surtout paille</span><b>${r.chauffe === 'oui' ? 'Oui' : 'Non'}</b>
       <span>Auge grattée</span><b>${r.gratte === 'oui' ? 'Oui' : 'Non'}</b>
       <span>Photos</span><b>${nbPhotos === 2 ? '2 (entrée, fond)' : nbPhotos + (raisons.length ? ' · sans photo : ' + esc0(raisons.join(', ')) : '')}</b>
       <span>Saisi par</span><b>${esc0(qui)}, ${hFr(hm(new Date()))}</b>

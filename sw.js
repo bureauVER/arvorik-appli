@@ -4,11 +4,11 @@
    - JAMAIS de réponse de l'API (script.google.com), de la Partie Kevin, de Google Drive ou d'un autre site :
      les données ne sont jamais gardées par le service worker (ni prix, ni chiffres de la Partie Kevin) ;
    - le nom du cache contient le numéro de version : changer VERSION (ici ET dans config.js) à chaque mise en ligne. */
-const VERSION = '0.5.2';
+const VERSION = '0.5.3';
 try { importScripts('config.js'); } catch (e) { /* config illisible : on garde la liste de base */ }
 const CONF = self.ARVORIK_CONFIG || {};
 const CACHE = 'arvorik-v' + (CONF.version || VERSION);
-const BASE = ['./', './index.html', './style.css', './app.js', './integres.js', './config.js', './manifest.webmanifest',
+const BASE = ['./', './index.html', './style.css', './app.js', './integres.js', './arbres.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const MODULES = [];
 (CONF.modules || []).forEach(m => {

@@ -639,6 +639,49 @@ function mod_sante_a_revoir_(u, p) {
   return { aujourdhui: auj, dus: dus, recents: recents, valideur: santeValideur_(u), liste: sante_aRevoir_(u, auj) };
 }
 
+/* ---------- v0.5.3 : bovins signalés par un salarié (« Bovins à consulter ») ----------
+   sante.signaler (écriture) : un animal qui inquiète, pour plus tard ; sante.signales : ceux pas encore vus (3 jours) ;
+   sante.signale_vu (écriture) : vu au diagnostic guidé. Onglet « Sante_signales ». */
+var SANTE_ONGLET_SIGNALES = "Sante_signales";
+var SANTE_ENTETES_SIGNALES = ["Id", "Horodatage", "Date", "Heure", "Prénom", "Animal", "Catégorie", "Motifs", "Motifs (texte)", "Remarque", "Vu par", "Vu le", "Résultat"];
+function mod_sante_signaler_(u, p) {
+  var animal = String((p && p.animal) || "").trim().slice(0, 20);
+  if (!animal) throw new Error("Écris le numéro.");
+  if (p._id && dejaFaitApi_(p._id)) return { enregistre: true, deja: true };
+  var cat = ["vache", "génisse", "veau"].indexOf(String(p.categorie || "")) >= 0 ? String(p.categorie) : "vache";
+  var id = "SG" + new Date().getTime().toString(36), maintenant = new Date(), tz = santeTz_();
+  santeOnglet_(SANTE_ONGLET_SIGNALES, SANTE_ENTETES_SIGNALES).appendRow([id, maintenant, "'" + Utilities.formatDate(maintenant, tz, "yyyy-MM-dd"),
+    "'" + String(p.heure || Utilities.formatDate(maintenant, tz, "HH:mm")).slice(0, 5), u.prenom, "'" + animal, cat,
+    (Array.isArray(p.motifs) ? p.motifs : []).map(String).join(",").slice(0, 120), String(p.motifs_txt || "").slice(0, 200), String(p.remarque || "").slice(0, 200), "", "", ""]);
+  if (p._id) marquerFaitApi_(p._id);
+  journalApi_(u, "santé", "bovin signalé : " + animal + (p.motifs_txt ? " (" + String(p.motifs_txt).slice(0, 80) + ")" : ""));
+  return { enregistre: true, id: id };
+}
+function mod_sante_signales_(u, p) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(SANTE_ONGLET_SIGNALES);
+  if (!sh || sh.getLastRow() < 2) return { signales: [] };
+  var auj = santeAujourdhui_(), depuis = santeAjouterJours_(auj, -3), n = Math.min(sh.getLastRow() - 1, 500);
+  var v = sh.getRange(sh.getLastRow() - n + 1, 1, n, SANTE_ENTETES_SIGNALES.length).getValues(), vus = {}, out = [];
+  for (var i = v.length - 1; i >= 0; i--) {
+    var r = v[i], date = String(r[2]).replace(/^'/, ""), animal = String(r[5]).replace(/^'/, "");
+    if (date < depuis || r[10] || vus[animal]) continue;
+    vus[animal] = true;
+    out.push({ id: String(r[0]), date: date, heure: String(r[3]).replace(/^'/, ""), prenom: String(r[4]), animal: animal, categorie: String(r[6] || "vache"),
+      motifs: String(r[7] || "").split(",").filter(String), motifs_txt: String(r[8] || ""), remarque: String(r[9] || "") });
+  }
+  return { signales: out };
+}
+function mod_sante_signale_vu_(u, p) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(SANTE_ONGLET_SIGNALES), id = String((p && p.id) || "");
+  if (!sh || !id || sh.getLastRow() < 2) return { enregistre: false };
+  var ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
+  for (var i = ids.length - 1; i >= 0; i--) if (String(ids[i][0]) === id) {
+    sh.getRange(i + 2, 11, 1, 3).setValues([[u.prenom, new Date(), String(p.resultat || "").slice(0, 120)]]);
+    return { enregistre: true };
+  }
+  return { enregistre: false };
+}
+
 /* ---------- sante.controle : Mieux / Pareil / Pire + photo ---------- */
 function mod_sante_controle_(u, p) {
   var etat = String((p && p.etat) || "").toLowerCase();

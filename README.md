@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.5.2)
+# Arvorik – appli de la ferme (v0.5.3)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).
@@ -10,10 +10,19 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Mode démo** : `?demo=Kevin`, `?demo=Matteo`, `?demo=Xavier`, `?demo=Elise`, `?demo=Vitalac` (ou `config.js` sans adresse d'API).
   Rien n'est enregistré ; les chiffres et les numéros d'animaux de la démo sont inventés.
 - **Contrat des modules** : `docs/socle.md` ; chaque module a sa page `docs/<module>.md`.
-- **Tests** : `node tests/*.js` (dont `auth_journal_gs_test.js` : connexion par code mail, historique ; `journee_gs_test.js` : Ma journée, consignes, équipe, semaine de test, résumé du matin), `python3 tests/test_socle.py`, `python3 tests/parcours_demo.py` (parcours complet, 390 × 844 et ordinateur), `python3 tests/repli_v04_playwright.py` (appli v0.5 avec une base encore v0.4), `node tests/rapports_gs_test.js` et `python3 tests/rapports_playwright.py` (Rapports, v0.5.1).
+- **Tests** : `node tests/*.js` (dont `auth_journal_gs_test.js` : connexion par code mail, historique ; `journee_gs_test.js` : Ma journée, consignes, équipe, semaine de test, résumé du matin), `python3 tests/test_socle.py`, `python3 tests/parcours_demo.py` (parcours complet, 390 × 844 et ordinateur), `python3 tests/repli_v04_playwright.py` (appli v0.5 avec une base encore v0.4), `node tests/rapports_gs_test.js` et `python3 tests/rapports_playwright.py` (Rapports, v0.5.1), `python3 tests/bovins_v053_playwright.py` (Bovins à consulter, diagnostic guidé, refus en heures, v0.5.3).
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.5.3 (07/12/2026, demande de Kevin) : **Bovins à consulter** (ancien « Vaches à voir »), premier écran de Santé : vaches de la
+  liste Horizon avec le **premier diagnostic de Claude** (`arbres.js`, d'après l'historique 2023–2026 de la ferme), bovins signalés
+  par un salarié (`sante.signaler`), soins dont le contrôle est dû (sautés quand Horizon montre la guérison : plus d'alerte du robot,
+  lait à 90 % de sa normale, rumination revenue, T° du lait normale), veaux notés malades. Toucher un bovin ouvre le **diagnostic
+  guidé** : T° rectale ET vaginale, tri rapide selon la suspicion, diagnostic probable, traitement qui a le mieux réussi à la ferme
+  (« à valider par le Dr Simon »), puis la fiche de soin validée, déjà remplie. **Refus** : le salarié donne les heures de ration,
+  l'appli donne les kg brut à confirmer (Oui / À modifier) ; « refus encore mangeables ? » ; ça chauffe, surtout de la paille ou plus
+  mangeable → « Jette tout » (Bréhand : hangar à paille ; Plémy : jeter). Base : `Api.gs` (liste santé enrichie) et `Sante.gs`
+  (bovins signalés), nouvelle version à déployer. Test : `python3 tests/bovins_v053_playwright.py`.
 - v0.5.2 (07/12/2026) : surveillance automatique du matin : à 7 h 15 (réglage `rapports.heure_controle`), aucun compte rendu d'export
   Horizon du jour → alerte orange à Kevin ; ligne « Exports Horizon du jour » dans Rapports. Base déployée (version 5 puis 6).
 - v0.5.1 (07/12/2026) : écran **Rapports** (Kevin) : comptes rendus des passages de Claude sur le PC des robots (exports Horizon de 5 h,

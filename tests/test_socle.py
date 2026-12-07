@@ -76,7 +76,7 @@ def main():
         tuiles = page.locator('#tuilesAccueil .tuile').all_inner_texts()
         note(any('Exemple' in t for t in tuiles), f'accueil : tuile du module d\'exemple ({len(tuiles)} tuiles)')
         note(not any('Refus du matin' in t for t in tuiles), 'accueil : plus de tuile Refus v0.2 (remplacée par le module refus)')
-        note(any('Santé' in t for t in tuiles), 'accueil : tuile Vaches à voir (écran intégré v0.2 gardé)')
+        note(any('Bovins à consulter' in t for t in tuiles), 'accueil : tuile Bovins à consulter (ex-Vaches à voir, écran intégré gardé)')
         note(page.is_visible('#bKevin'), 'bouton Partie Kevin visible pour Kevin')
         note(page.locator('#barre button').count() == 5 and page.locator('#barre #bPlus.rond').count() == 1, 'barre du bas : 5 boutons dont le « + » rond au centre')
         fond = page.evaluate("getComputedStyle(document.querySelector('#barre')).backgroundColor")
@@ -92,7 +92,7 @@ def main():
         note(not page.is_visible('#menu.ouvert') and 'Exemple' in page.inner_text('#v-module'), 'menu : un écran choisi → menu refermé, écran ouvert')
         page.click('#bMenu'); page.wait_for_timeout(200); page.click('#voile', position={'x': 370, 'y': 400}); page.wait_for_timeout(300)
         note(not page.is_visible('#menu.ouvert'), 'menu : toucher à côté le referme')
-        for v, attendu in [('alim', 'Tableau du jour'), ('veaux', 'Exemple'), ('sante', 'Vaches'), ('plus', 'Plus'), ('accueil', 'Bonjour')]:
+        for v, attendu in [('alim', 'Tableau du jour'), ('veaux', 'Exemple'), ('sante', 'Bovins à consulter'), ('plus', 'Plus'), ('accueil', 'Bonjour')]:
             page.evaluate(f"location.hash = '{v}'")
             page.wait_for_timeout(350)
             note(attendu in page.inner_text('main'), f'groupe {v} : « {attendu} » affiché')

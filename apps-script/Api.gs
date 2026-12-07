@@ -403,7 +403,7 @@ function tacheApi_(u, p) {
 }
 /* Liste santé : lue dans Drive (fichier du passage de 5 h 30), gardée 10 min en cache. Lecture seule. */
 function santeApi_() {
-  var c = CacheService.getScriptCache(), k = "sante_v02", s = c.get(k);
+  var c = CacheService.getScriptCache(), k = "sante_v03", s = c.get(k);
   if (s) return JSON.parse(s);
   var out;
   try {
@@ -413,14 +413,39 @@ function santeApi_() {
       var t = v.traitement || {};
       out.vaches.push({ numero: v.numero, nom: v.nom || "", lactation: v.lactation, jours: v.jours_lactation, robot: v.robot || "",
         niveau: v.niveau_attention || 0, changement: v.changement_attention || "", criteres: v.criteres || [],
-        pourquoi: (v.pourquoi || []).slice(0, 5), reproduction: (v.reproduction || {}).etat || "" });
+        pourquoi: (v.pourquoi || []).slice(0, 6), reproduction: (v.reproduction || {}).etat || "",
+        /* v0.5.3 : pour le premier diagnostic de Claude et le tri des contrôles (« Bovins à consulter ») */
+        categorie: v.categorie || "", suspicions: santeSuspicionsApi_(v.suspicions), mesures: santeMesuresApi_(v.mesures), normale: santeNormaleApi_(v.normale),
+        traitement: t.maladie || t.debut ? { maladie: String(t.maladie || "").slice(0, 80), debut: String(t.debut || "").slice(0, 16), fin: String(t.fin || "").slice(0, 16) } : null,
+        courbes: String(v.courbes_depuis_traitement || "").slice(0, 20) });
       if (t.lait_separe_jusqu_au && new Date(t.lait_separe_jusqu_au) > now)
         out.laitSepare.push({ numero: v.numero, jusquau: t.lait_separe_jusqu_au, maladie: t.maladie || "" });
     });
     out.vaches.sort(function (a, b) { return b.niveau - a.niveau; });
+    out.suivi = (L.suivi || []).slice(0, 80).map(function (x) {
+      return { numero: String(x.numero || ""), mesures: santeMesuresApi_(x.mesures), normale: santeNormaleApi_(x.normale), courbes: String(x.courbes_depuis_traitement || "").slice(0, 20) };
+    });
     c.put(k, JSON.stringify(out), 600);
   } catch (e) { out = { erreur: "Liste santé illisible : " + e.message }; }
   return out;
+}
+
+/* v0.5.3 : morceaux de la liste santé passés tels quels, bornés (chiffres seulement, aucun texte libre long) */
+function santeSerieApi_(l) { return (Array.isArray(l) ? l : []).slice(-7).map(function (v) { var n = Number(v); return v === null || v === "" || isNaN(n) ? null : n; }); }
+function santeMesuresApi_(m) {
+  if (!m || typeof m !== "object") return null;
+  var d = m.dernieres_24h || {}, n = function (v) { var x = Number(v); return v === null || v === "" || v === undefined || isNaN(x) ? null : x; };
+  return { jours: (Array.isArray(m.jours) ? m.jours : []).slice(-7).map(function (j) { return String(j).slice(0, 10); }),
+    rumination: santeSerieApi_(m.rumination), ingestion: santeSerieApi_(m.ingestion), lait: santeSerieApi_(m.lait), temp_lait_max: santeSerieApi_(m.temp_lait_max),
+    dernieres_24h: { rumination: n(d.rumination), ingestion: n(d.ingestion), lait: n(d.lait), temp_lait_max: n(d.temp_lait_max) } };
+}
+function santeNormaleApi_(o) {
+  if (!o || typeof o !== "object") return null;
+  var n = function (v) { var x = Number(v); return v === null || v === "" || v === undefined || isNaN(x) ? null : x; };
+  return { lait: n(o.lait), rumination: n(o.rumination), temp_lait_max: n(o.temp_lait_max) };
+}
+function santeSuspicionsApi_(l) {
+  return (Array.isArray(l) ? l : []).slice(0, 4).map(function (x) { return { pathologie: String((x || {}).pathologie || "").slice(0, 10), motif: String((x || {}).motif || "").slice(0, 300) }; });
 }
 
 /* ---------- outils ---------- */

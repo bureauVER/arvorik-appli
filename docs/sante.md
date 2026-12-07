@@ -1,4 +1,33 @@
-# Module Santé (v0.5)
+# Module Santé (v0.5.3)
+
+## Nouveau en v0.5.3 (demande de Kevin du 07/12/2026) : « Bovins à consulter » et diagnostic guidé de Claude
+
+- **Bovins à consulter** (`integres.js`, nom interne `vaches_voir`, marqué `premier` : en tête du groupe Santé) réunit :
+  1. les vaches de la liste Horizon (passage santé, `santeApi_` d'`Api.gs`), chacune avec le **premier diagnostic de Claude**
+     (`arbres.js` › `prediagnostic`) : maladies probables dans l'ordre, la raison, et ce qu'a donné l'historique de la ferme
+     (ex. « conductivité + lait en baisse = mammite 36 fois sur 36 traitements suivis ») ;
+  2. les bovins **signalés** par un salarié (« + Signaler un bovin » : numéro, vache / génisse / veau, ce qui inquiète ;
+     « Diagnostic maintenant » ou « Pour plus tard » → `sante.signaler`, onglet `Sante_signales`, visibles 3 jours, `sante.signale_vu`) ;
+  3. les **soins dont le contrôle est dû** (`sante.a_revoir`), **sauf** si Horizon montre que la vache s'est rétablie
+     (`arbres.retablie`, choix de Kevin) : plus dans le rapport « Attentions Santé » du jour (plus d'alerte du robot, ni conductivité
+     ni T° du lait), lait des dernières 24 h ≥ 90 % de sa normale, rumination ≥ 90 % de sa normale, T° du lait pas à +1 °C.
+     La normale = champ `normale` de la liste (passage santé), sinon la médiane des jours mesurés avant le début du soin ; sans normale
+     ni chiffres : le contrôle reste à faire. Les contrôles sautés sont listés à part (« Contrôler quand même ») ;
+  4. les **veaux notés malades** (module Veaux) : à revoir aujourd'hui, en retard ou « pire » dans la liste ; les autres repliés.
+- Toucher un bovin (sauf veau et contrôle) ouvre le **diagnostic guidé** du module Santé (`params.diag`) :
+  température **rectale ET vaginale** (obligatoires) ; « elle mange ? » ; puis un **tri rapide** limité aux maladies possibles
+  (premiers jets si mammite possible, « elle boite ? », bouses, écoulement / délivrance en début de lactation, « couchée ? » dans les
+  3 jours après vêlage, test cétose) et les questions de la maladie trouvée (CMT, où elle boite, flancs creux, dos voûté, oreilles froides).
+  Conclusion (`arbres.conclure`) : la branche des arbres, le traitement qui a le mieux réussi à la ferme (produits, jamais de dose,
+  « peu de cas » sous 5 cas évaluables), **« à valider par le Dr Simon »**, puis **« Suivre la fiche … »** : la fiche de soin validée
+  de la base santé s'ouvre avec les réponses reprises (température, appétit, bouses, debout, oreilles froides, jours de lactation).
+  Le soin enregistré garde `diagnostic_claude`. Fièvre = 39,5 °C ou plus (seuil de Kevin du 06/12/2026).
+- Fiches ouvertes : mammite SG08, métrite SG13, fièvre SG04, corps étranger / indigestion SG02, diarrhée SG09, boiterie SG05,
+  cétose SG15, fièvre de lait SG07 (si la base ne les a pas : écran « Qu'est-ce qui ne va pas ? » avec le numéro).
+- `Api.gs` (liste santé) transmet en plus : `categorie`, `suspicions`, `mesures` (5 jours + 24 h), `normale`, `traitement`
+  (maladie, début, fin), `courbes`, et `suivi` (vaches surveillées hors rapport). Cache `sante_v03`.
+- Si la liste Horizon a plus de 30 h : bandeau « le passage santé du matin n'a pas tourné depuis ».
+
 
 ## Nouveau en v0.5 (demande de Kevin du 06/12/2026, 19 h 30)
 

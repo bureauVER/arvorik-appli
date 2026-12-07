@@ -1,4 +1,15 @@
-# Module Refus (v0.5)
+# Module Refus (v0.5.3)
+
+## Nouveau en v0.5.3 (demande de Kevin du 07/12/2026)
+- Question 2 : **« Il reste pour combien de temps de ration ? »** en boutons (0 h à 6 h ou +, ± 15 min). L'appli répond
+  « OK, il reste 2 h de ration : ça fait ≈ 500 kg brut. C'est bien ça ? » → **Oui** ou **À modifier** (les kg se corrigent,
+  les heures suivent). Consommation du lot inconnue : le salarié écrit les kg.
+- Nouvelle question 3 : **« Les refus sont encore mangeables ? »** Oui / Non.
+- Question 4 : **« Ça chauffe, ou c'est surtout de la paille ? »**. Oui, ou refus plus mangeables → consigne **« Jette tout »** :
+  jeter tous les refus directement ; lots de Bréhand : **les vider au hangar à paille (pour les rations de Bréhand)** ; lots du
+  réglage `refus.lots_jeter` (défaut `GEN_PLEMY`) : les jeter. Message au chauffeur : « Prépare maintenant ». La fin des refus
+  enregistrée (ajustement de la ration) reste celle des heures déclarées. La base garde la consigne avec la raison.
+
 
 ## Nouveau en v0.5
 - Même personne aux refus et à la mélangeuse (ex. Kevin le mardi 08/12, planning) : **pas de message à soi-même** ; la consigne pour la mélangeuse s'affiche

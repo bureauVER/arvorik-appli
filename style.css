@@ -329,3 +329,15 @@ nav#barre button:focus-visible{outline:3px solid #fff;outline-offset:-3px}
 nav#barre.hide,.tiroir.hide{display:none}   /* écran de connexion, semaine de test : ni barre ni menu */
 .maj-serveur{border-left:6px solid var(--bleu)}.maj-serveur h3{color:var(--info)}.maj-serveur p{margin:6px 0}
 .adm-json{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:110px}
+
+/* v0.5.3 : Bovins à consulter */
+.bv.bv-urgent{border-left:4px solid var(--bad)}
+.bv-susp{margin:8px 0 2px;padding:8px 10px;border-radius:10px;background:var(--infobg);color:var(--ink);font-size:14px}
+.bv-susp b{color:var(--info)}
+.bv-stat{margin-top:6px;font-size:13px;color:var(--mut)}
+.bv-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.bv-tags span{font-size:13px;background:var(--soft);border-radius:8px;padding:3px 8px}
+.bv .btns{margin-top:10px}
+.bv-plie summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.bv-l{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.bv-l span{flex:1}.bv-l small{display:block;color:var(--mut);font-size:13px}
+.bv-sig label{margin-top:8px;display:block}.bv-sig input{width:100%;min-height:48px}
+.bv-choix{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.bv-choix .btn[aria-pressed=true]{background:var(--actbg);border-color:var(--act);color:var(--actink);font-weight:800}

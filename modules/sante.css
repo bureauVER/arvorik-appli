@@ -156,3 +156,12 @@
   .sante-table table{font-size:14px}
 }
 @media (prefers-color-scheme:dark){.sante-ctl.vert{background:#173320}.sante-ctl.jaune{background:#3A2E0B}.sante-ctl.rouge{background:#3B1717}}
+/* v0.5.3 : diagnostic guidé de Claude */
+.sante-diag{border-left:4px solid var(--info,#1F6FB2)}
+.sante-diag.rien{border-left-color:var(--mut,#555E66)}
+.sante-diag-t{font:800 18px/1.3 Inter,system-ui,sans-serif;margin:4px 0}
+.sante-diag-l{margin:6px 0 0;padding-left:18px;font-size:14px}
+.sante-diag-stat{margin-top:8px;font-size:13px;background:var(--infobg,#E5EFFA);border-radius:10px;padding:8px 10px}
+.sante-ferme{border-left:4px solid var(--ok,#2E7D32)}
+.sante-ferme-t{font-size:17px;margin:4px 0}
+.sante-q[hidden]{display:none}
