@@ -682,6 +682,54 @@ function mod_sante_signale_vu_(u, p) {
   return { enregistre: false };
 }
 
+/* ---------- v0.5.5 : passages santé de 13 h et 17 h (décisions de Kevin du 07/12/2026) ----------
+   Une vache vue le matin n'est revue que si : lait de la dernière traite < 70 % de sa normale ou −20 % depuis le matin ;
+   rumination < 50 % de sa normale sur 4 h ou encore en baisse ; T° du lait ≥ 39,5 °C, conductivité en hausse ou nouvelle
+   alerte du robot ; pas venue au robot depuis 12 h. Normale = médiane de J-14 à J-7, recalculée chaque matin (PC des robots).
+   La revisite est un CONTRÔLE COURT (on ne refait pas le matin : seulement ce qui n'a pas été fait + marche, température,
+   appétit ; on creuse si ça ne va pas). Ensuite : « Penses-tu que c'était nécessaire de la revoir ? » (si non : pourquoi,
+   écrit ou dicté). Onglet « Sante_revisites ». Quand une vache va moins bien à 13 h ou 17 h : message aux salariés (Xavier compris). */
+var SANTE_ONGLET_REVISITES = "Sante_revisites";
+var SANTE_ENTETES_REVISITES = ["Id", "Horodatage", "Date", "Passage", "Prénom", "Animal", "Raisons", "Pas fait ce matin, fait maintenant", "Marche bien", "T° rectale",
+  "Mange / rumine", "Résultat", "Nécessaire de la revoir", "Pourquoi (si non)", "Dicté"];
+function mod_sante_revisite_(u, p) {
+  p = p || {};
+  var animal = String(p.animal || "").trim().slice(0, 20);
+  if (!animal) throw new Error("Numéro de la vache manquant.");
+  var on = function (v) { return v === "oui" || v === "non" ? v : ""; }, nec = on(p.necessaire);
+  if (!nec) throw new Error("Réponds : c'était nécessaire de la revoir ?");
+  var pq = santeTexte_(p.pourquoi, 500);
+  if (nec === "non" && !pq) throw new Error("Dis pourquoi ce n'était pas nécessaire (écrit ou dicté).");
+  if (p._id && dejaFaitApi_(p._id)) return { enregistre: true, deja: true };
+  var t = p.temperature === "" || p.temperature === null || p.temperature === undefined ? "" : Number(String(p.temperature).replace(",", "."));
+  if (t !== "" && (isNaN(t) || t < 35 || t > 43)) throw new Error("Température entre 35 et 43 °C.");
+  var res = ["ok", "creuser"].indexOf(String(p.resultat || "")) >= 0 ? String(p.resultat) : "";
+  var id = "RV" + new Date().getTime().toString(36), maintenant = new Date();
+  santeOnglet_(SANTE_ONGLET_REVISITES, SANTE_ENTETES_REVISITES).appendRow([id, maintenant, "'" + santeAujourdhui_(), santeTexte_(p.passage, 10), u.prenom, "'" + animal,
+    (Array.isArray(p.raisons) ? p.raisons : []).map(function (x) { return String(x).slice(0, 140); }).join(" ; ").slice(0, 600),
+    (Array.isArray(p.faits) ? p.faits : []).map(function (x) { return String(x).slice(0, 100); }).join(" ; ").slice(0, 400),
+    on(p.marche), t, on(p.mange), res, nec, pq, p.dicte ? "oui" : ""]);
+  if (p._id) marquerFaitApi_(p._id);
+  journalApi_(u, "santé", "contrôle court " + animal + (res ? " : " + (res === "ok" ? "ça va" : "à creuser") : "") + " ; nécessaire : " + nec);
+  return { enregistre: true, id: id };
+}
+/* relevé de 10 min (Rapports.gs) : nouvelle liste de 13 h ou 17 h avec des vaches à revoir → message aux salariés, une fois par liste */
+function santeRevoirPrevenir_(s) {
+  s = s || {};
+  if (typeof santeApi_ !== "function" || typeof santeListeFichier_ !== "function" || !santeListeFichier_()) return s;
+  var L = santeApi_();
+  if (!L || L.erreur || !L.genere || s.genere === L.genere) return s;
+  var R = (L.vaches || []).filter(function (v) { return v.revoir; }), n = { genere: L.genere, passage: L.passage || "", vaches: R.length, quand: quandApi_(new Date()) };
+  if (R.length && /^(13|17)/.test(String(L.passage || ""))) {
+    var h = String(L.passage).replace(/^(\d+).*/, "$1 h");
+    messageApi_("Appli", "salarie", "Passage santé de " + h + " : " + (R.length > 1 ? R.length + " vaches vues ce matin vont moins bien" : "une vache vue ce matin va moins bien") + ". " +
+      R.slice(0, 6).map(function (v) { return v.numero + ((v.revoir.raisons || [])[0] ? " (" + v.revoir.raisons[0] + ")" : ""); }).join(" ; ") +
+      ". Contrôle court dans « Bovins à consulter ».", "vaches_voir", "sante");
+    n.prevenu = true;
+  }
+  return n;
+}
+
 /* ---------- sante.controle : Mieux / Pareil / Pire + photo ---------- */
 function mod_sante_controle_(u, p) {
   var etat = String((p && p.etat) || "").toLowerCase();

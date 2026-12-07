@@ -1,4 +1,18 @@
-# Module Santé (v0.5.3)
+# Module Santé (v0.5.5)
+
+## Nouveau en v0.5.5 (décisions de Kevin du 07/12/2026) : passages de 13 h et 17 h, contrôle court
+- Le PC des robots fait **un seul passage à 5 h** (exports + santé), puis des **passages santé à 13 h et 17 h** (consignes sur le
+  PC : `Consignes_passages_5h_13h_17h_v1.md`). Normale de chaque vache = **médiane de J-14 à J-7**, recalculée chaque matin.
+- À 13 h / 17 h, une vache **vue ce matin** n'est revue (champ `revoir` de la liste) que si : lait de la dernière traite < 70 %
+  de sa normale ou −20 % depuis le matin ; rumination des 4 dernières heures < 50 % de sa normale ou encore en baisse ; T° du
+  lait ≥ 39,5 °C, conductivité en hausse ou nouvelle alerte du robot ; pas venue au robot depuis 12 h.
+- La base passe `passage`, `vueMatin` et `revoir` {heure, raisons, aFaire} au téléphone (`santeApi_`, Api.gs). Le relevé de
+  10 min (Rapports.gs → `santeRevoirPrevenir_`) envoie **un message aux salariés (Xavier compris)** à chaque nouvelle liste
+  de 13 h / 17 h qui a des vaches à revoir.
+- « Bovins à consulter » : ces vaches passent en premier, avec **Contrôle court** (on ne refait pas le matin : ce qui n'a pas
+  été fait, puis marche, température rectale, appétit ; ≥ 39,5 °C, ne marche pas bien ou ne mange pas → « creuse plus » et
+  diagnostic complet) et **« Penses-tu que c'était nécessaire de la revoir ? »** (si non : pourquoi, écrit ou dicté).
+  Action `sante.revisite` (écriture) → onglet « Sante_revisites ».
 
 ## Nouveau en v0.5.3 (demande de Kevin du 07/12/2026) : « Bovins à consulter » et diagnostic guidé de Claude
 

@@ -408,7 +408,7 @@ function santeApi_() {
   var out;
   try {
     var L = JSON.parse(DriveApp.getFileById(santeListeFichier_()).getBlob().getDataAsString("UTF-8")), now = new Date();
-    out = { genere: L.genere_le || "", probleme: String(L.probleme || "").slice(0, 400), rappels: L.rappels || [], vaches: [], laitSepare: [] };
+    out = { genere: L.genere_le || "", passage: String(L.passage || "").slice(0, 10), probleme: String(L.probleme || "").slice(0, 400), rappels: L.rappels || [], vaches: [], laitSepare: [] };
     (L.vaches || []).forEach(function (v) {
       var t = v.traitement || {};
       out.vaches.push({ numero: v.numero, nom: v.nom || "", lactation: v.lactation, jours: v.jours_lactation, robot: v.robot || "",
@@ -417,7 +417,9 @@ function santeApi_() {
         /* v0.5.3 : pour le premier diagnostic de Claude et le tri des contrôles (« Bovins à consulter ») */
         categorie: v.categorie || "", suspicions: santeSuspicionsApi_(v.suspicions), mesures: santeMesuresApi_(v.mesures), normale: santeNormaleApi_(v.normale),
         traitement: t.maladie || t.debut ? { maladie: String(t.maladie || "").slice(0, 80), debut: String(t.debut || "").slice(0, 16), fin: String(t.fin || "").slice(0, 16) } : null,
-        courbes: String(v.courbes_depuis_traitement || "").slice(0, 20) });
+        courbes: String(v.courbes_depuis_traitement || "").slice(0, 20),
+        /* v0.5.5 : passages santé de 13 h et 17 h : vache vue ce matin qui va moins bien → contrôle court */
+        vueMatin: !!v.vue_matin, revoir: santeRevoirApi_(v.revoir) });
       if (t.lait_separe_jusqu_au && new Date(t.lait_separe_jusqu_au) > now)
         out.laitSepare.push({ numero: v.numero, jusquau: t.lait_separe_jusqu_au, maladie: t.maladie || "" });
     });
@@ -430,6 +432,13 @@ function santeApi_() {
   return out;
 }
 
+/* v0.5.5 : « revoir » d'une vache (passage de 13 h ou 17 h) : heure, raisons (ex. « lait −25 % depuis ce matin »), ce qui n'a pas été fait ce matin */
+function santeRevoirApi_(r) {
+  if (!r || typeof r !== "object") return null;
+  var l = function (x, n, m) { return (Array.isArray(x) ? x : []).slice(0, n).map(function (y) { return String(y).slice(0, m); }).filter(String); };
+  var o = { heure: String(r.heure || r.passage || "").slice(0, 5), raisons: l(r.raisons, 6, 140), aFaire: l(r.a_faire, 6, 100), pire: !!r.pire };
+  return o.raisons.length || o.heure ? o : null;
+}
 /* v0.5.3 : morceaux de la liste santé passés tels quels, bornés (chiffres seulement, aucun texte libre long) */
 function santeSerieApi_(l) { return (Array.isArray(l) ? l : []).slice(-7).map(function (v) { var n = Number(v); return v === null || v === "" || isNaN(n) ? null : n; }); }
 function santeMesuresApi_(m) {

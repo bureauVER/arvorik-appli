@@ -9,8 +9,8 @@
    Maquettes : Refus_questions, Refus_consigne, Refus_regles.
    v0.5.3 (demande de Kevin du 07/12/2026) : le salarié dit pour combien d'HEURES de ration il reste (boutons) ; l'appli
    donne l'équivalent en kg brut et il confirme (« Oui » ou « À modifier ») ; nouvelle question « Les refus sont encore
-   mangeables ? » ; si ça chauffe, si c'est surtout de la paille ou si ce n'est plus mangeable : TOUT JETER (Bréhand : au
-   hangar à paille, pour les rations de Bréhand ; Plémy : jeter). */
+   mangeables ? » ; si ça chauffe ou si c'est surtout de la paille : TOUT JETER (Bréhand : au hangar à paille, pour les
+   rations de Bréhand ; Plémy et Maguelo taries : jeter) ; plus mangeables sans chauffer : jeter seulement la partie abîmée (v0.5.5). */
 (function () {
 'use strict';
 const A = window.ARVORIK = window.ARVORIK || {};
@@ -66,16 +66,24 @@ function reglages(ctx) {
     lotsMessage: listeReglage(r('refus.lots_message', 'VL_BREHAND,PREPA')),
     photos: String(r('refus.photos', 'presque')),        // R6 : 2 photos presque obligatoires
     lots: listeReglage(r('refus.lots', LOTS.map(l => l.code).join(','))),
-    lotsJeter: listeReglage(r('refus.lots_jeter', 'GEN_PLEMY'))     // v0.5.3 : refus à jeter ; les autres lots : au hangar à paille (Bréhand)
+    lotsJeter: listeReglage(r('refus.lots_jeter', 'GEN_PLEMY,TAR_MAGUELO'))     // refus à jeter (v0.5.5 : + Maguelo taries) ; les autres lots : au hangar à paille (Bréhand)
   };
 }
 
 /* Consigne exacte de Kevin (R5), selon les heures de ration qui restent. */
-/* v0.5.3 : ça chauffe, c'est surtout de la paille ou ce n'est plus mangeable → tout jeter (texte de Kevin du 07/12/2026) */
+/* v0.5.3 : ça chauffe ou c'est surtout de la paille → tout jeter (texte de Kevin du 07/12/2026).
+   v0.5.5 (Kevin, 07/12) : plus mangeables SANS chauffer → jeter seulement la partie abîmée ; Maguelo taries : refus à jeter. */
+function ouJeter(lotCode, s) {
+  if (!s.lotsJeter.includes(lotCode)) return 'Vide-les au hangar à paille (pour les rations de Bréhand).';
+  return lotCode === 'GEN_PLEMY' ? 'Ici (Plémy), on les jette.' : 'Ces refus-là, on les jette (pas au hangar à paille).';
+}
 function consigneJeter(lotCode, raison, s) {
-  const jeter = s.lotsJeter.includes(lotCode);
   return {titre: 'Jette tout', couleur: 'rouge',
-    texte: `${raison} : jette tous les refus, directement. ` + (jeter ? 'Ici (Plémy), on les jette.' : 'Vide-les au hangar à paille (pour les rations de Bréhand).') + " Nettoie toute la longueur de l'auge."};
+    texte: `${raison} : jette tous les refus, directement. ` + ouJeter(lotCode, s) + " Nettoie toute la longueur de l'auge."};
+}
+function consigneAbimee(lotCode, s) {
+  return {titre: 'Jette la partie abîmée', couleur: 'orange',
+    texte: 'Les refus ne sont plus mangeables par endroits, sans chauffer : jette seulement la partie abîmée, repousse le reste. ' + ouJeter(lotCode, s).replace('Vide-les', 'Vide la partie abîmée').replace('on les jette', 'on la jette')};
 }
 const CONSIGNES = {
   1: {titre: "Nettoie toute l'auge", couleur: 'rouge',
@@ -104,11 +112,16 @@ function decider(e, s) {
     tempsAvant: avant, grattage: false, chauffeur: {type: 'maintenant', heure: null}};
   if (pasAvantMin <= nowMin + 5) d.chauffeur.texte = `Prépare maintenant : ${lot}, ${phraseReste(reste, kg)}.`;
   else d.chauffeur = {type: 'pas_avant', heure: versHHMM(pasAvantMin), texte: `Ne charge pas avant ${hFr(versHHMM(pasAvantMin))}. ${lot} : ${phraseReste(reste, kg)} (fin vers ${hFr(fin)}).`};
-  /* v0.5.3 : ça chauffe / surtout de la paille / plus mangeable → tout jeter ; la mélangeuse doit venir dès que possible */
-  if (e.chauffe === 'oui' || e.mangeable === 'non') {
-    const j = consigneJeter(e.lotCode, e.chauffe === 'oui' ? "Ça chauffe ou c'est surtout de la paille" : "Les refus ne sont plus mangeables", s || {lotsJeter: ['GEN_PLEMY']});
+  /* v0.5.3 : ça chauffe / surtout de la paille → tout jeter ; la mélangeuse doit venir dès que possible */
+  const sj = s && s.lotsJeter ? s : {lotsJeter: ['GEN_PLEMY', 'TAR_MAGUELO']};
+  if (e.chauffe === 'oui') {
+    const j = consigneJeter(e.lotCode, "Ça chauffe ou c'est surtout de la paille", sj);
     Object.assign(d, {couleur: j.couleur, consigne: j.titre, detail: j.texte, jete: true});
-    d.chauffeur = {type: 'maintenant', heure: null, texte: `Prépare maintenant : ${lot}, refus jetés (${e.chauffe === 'oui' ? "ça chauffait ou surtout de la paille" : 'plus mangeables'}).`};
+    d.chauffeur = {type: 'maintenant', heure: null, texte: `Prépare maintenant : ${lot}, refus jetés (ça chauffait ou surtout de la paille).`};
+  } else if (e.mangeable === 'non') {
+    /* v0.5.5 : plus mangeables sans chauffer → seulement la partie abîmée ; l'heure de la mélangeuse reste celle des heures de ration */
+    const j = consigneAbimee(e.lotCode, sj);
+    Object.assign(d, {couleur: j.couleur, consigne: j.titre, detail: j.texte, jete: 'partie'});
   }
   return d;
 }
@@ -314,7 +327,7 @@ async function voirConsigne(s) {
   const ph = r.photos;
   const donnees = {_ecriture: true, id: etat.id, lot: lot.code, nomLot: lot.nom, heure: hm(now),
     kgRestant: Math.round(d.kg || 0), consoKgH: Math.round(d.consoH * 10) / 10, resteMin: d.reste, fin: d.fin, chauffe: r.chauffe, gratte: r.gratte,
-    cas: d.cas, consigne: d.consigne + (d.jete ? (r.chauffe === 'oui' ? ' (ça chauffe ou surtout de la paille)' : ' (plus mangeables)') : ''), impose: d.impose || !!d.jete,
+    cas: d.cas, consigne: d.consigne + (d.jete === 'partie' ? ' (plus mangeables par endroits)' : d.jete ? ' (ça chauffe ou surtout de la paille)' : ''), impose: d.impose || !!d.jete,
     mangeable: r.mangeable, message: d.chauffeur.texte, pasAvant: d.chauffeur.heure || '', typeChauffeur: d.chauffeur.type,
     photos: {entree: ph.entree && ph.entree.photo || null, fond: ph.fond && ph.fond.photo || null},
     raisons: {entree: ph.entree && ph.entree.raison || '', fond: ph.fond && ph.fond.raison || ''},

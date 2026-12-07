@@ -137,3 +137,9 @@ Voir `docs/demandes_socle_v04.md`.
 - `node tests/alim_regles.test.js` : heures de ration, 3 consignes exactes, bornes 1 h et 2 h, message au chauffeur, grattage 2 fois par semaine, aucun identifiant dans le code.
 - `node tests/alim_gs.test.js` : Refus.gs dans un faux Google (feuille fictive) : kg, heures, consommation, grattage sur 7 jours, renvoi ignoré, droits sur les photos.
 - `python3 tests/alim_demo.py <dossier>` : parcours dans Chrome sans écran (390 × 844), captures, échoue s'il y a une erreur dans la console.
+
+## v0.5.5 (décisions de Kevin du 07/12/2026)
+- **Maguelo taries** : refus à jeter (réglage `refus.lots_jeter`, défaut `GEN_PLEMY,TAR_MAGUELO`).
+- Refus **plus mangeables sans chauffer** : on jette **seulement la partie abîmée** et on repousse le reste (consigne orange
+  « Jette la partie abîmée ») ; l'heure de la mélangeuse reste celle des heures de ration. Ça chauffe ou surtout de la paille :
+  toujours « Jette tout ».

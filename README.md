@@ -20,6 +20,8 @@ Journal des versions
   total, rumination), **Santé du mois** (mammites, maladies du vêlage, cellules, boiteries, veaux, antibiotiques, lait jeté ; repères,
   barres par mois). Profils « vaches » et « mélangeuse » cochés par Kevin ; Kevin et Xavier voient tout. Script du PC
   `outils/kpi_donnees.py` (exports Horizon → « KPI – données »). Voir `docs/kpi.md`.
+  Refus : Maguelo taries à jeter ; plus mangeables sans chauffer → seulement la partie abîmée. Santé : passages de 13 h et 17 h,
+  contrôle court des vaches vues le matin qui vont moins bien, « c'était nécessaire ? » (écrit ou dicté), message aux salariés.
 - v0.5.4 (07/12/2026, demande de Kevin) : **Accueil Arvorik** : « Arvorik » en haut à gauche ouvre la page des KPI de la ferme en
   tuiles (comme le tableau de bord Lely Horizon) : lait, **égout** et **lait aux veaux** (L/j, L par vache traite, % du lait produit),
   traites et refus par vache, échecs, vitesse, concentré pour 100 kg, refus du matin, ration validée avant 8 h, alertes, santé, stocks ;

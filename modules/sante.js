@@ -550,6 +550,9 @@ const DEMO = {
   signaler: d => { const x = {id: 'SG' + Date.now().toString(36), animal: String(d.animal || '').trim(), categorie: d.categorie || 'vache', motifs: d.motifs || [], motifs_txt: d.motifs_txt || '', remarque: d.remarque || '', prenom: demoU().prenom || 'démo', heure: hhmm(), date: jour()};
     if (!x.animal) throw new Error('Écris le numéro.'); DEMO_SUIVI.signales = (DEMO_SUIVI.signales || []).filter(y => y.animal !== x.animal); DEMO_SUIVI.signales.unshift(x); return {enregistre: true, id: x.id}; },
   signales: () => ({signales: (DEMO_SUIVI.signales || []).filter(x => !x.vu)}),
+  /* v0.5.5 : contrôle court des passages de 13 h / 17 h */
+  revisite: d => { if (!d.necessaire) throw new Error('Réponds : c\'était nécessaire de la revoir ?'); if (d.necessaire === 'non' && !String(d.pourquoi || '').trim()) throw new Error('Dis pourquoi ce n\'était pas nécessaire (écrit ou dicté).');
+    (DEMO_SUIVI.revisites = DEMO_SUIVI.revisites || []).push({...d, prenom: demoU().prenom, quand: hhmm()}); return {enregistre: true, id: 'RV' + Date.now().toString(36)}; },
   signale_vu: d => { const x = (DEMO_SUIVI.signales || []).find(y => y.id === d.id); if (x) { x.vu = demoU().prenom + ' ' + hhmm(); x.resultat = d.resultat || ''; } return {enregistre: true}; },
   photos_animal: d => ({numero: d.numero, photos: DEMO_SUIVI.photos.filter(p => String(p.animal) === String(d.numero).trim()).slice().reverse()}),
   proposer: d => { DEMO_SUIVI.props.push({id: 'P' + Date.now().toString(36), prenom: demoU().prenom, animal: d.animal, etape: d.etape, categorie: d.categorie, quand: hhmm(), url: svgDemo(d.categorie, 200), pret: true}); return {enregistre: true}; },

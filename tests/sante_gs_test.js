@@ -244,6 +244,27 @@ ok(!appel('M', 'pharmacie.consommation', {}).ok, 'consommation : pas pour un sal
 x = ecr('M', 'pharmacie.signaler', {produit: 'Calcibol', texte: 'plus que 2'});
 ok(x.ok && x.a.join() === 'Xavier', 'un salarié signale un produit presque vide : message à Xavier');
 
+/* ---------- 7 bis. v0.5.5 : passages de 13 h / 17 h, contrôle court, « c'était nécessaire ? » ---------- */
+x = ecr('X', 'sante.revisite', {animal: '9921', passage: '13h', raisons: ['lait −25 % depuis ce matin'], faits: ['température'], marche: 'oui', temperature: '38,9', mange: 'oui', resultat: 'ok', necessaire: 'non', pourquoi: 'elle allait bien, le robot avait juste raté une traite', dicte: true});
+ok(x.enregistre, 'contrôle court enregistré');
+const rv = g.feuilles['Sante_revisites'].d;
+ok(rv[0].join('|').includes('Nécessaire de la revoir') && rv[1][5] === "'9921" && rv[1][9] === 38.9 && rv[1][12] === 'non' && /raté une traite/.test(rv[1][13]) && rv[1][14] === 'oui', 'onglet Sante_revisites : animal, T°, « non », pourquoi, dicté');
+ok(!ecr('X', 'sante.revisite', {animal: '9921', necessaire: 'non'}).ok, '« non » sans pourquoi : refusé');
+ok(!ecr('X', 'sante.revisite', {animal: '9921'}).ok, 'sans réponse à « nécessaire ? » : refusé');
+ok(!ecr('X', 'sante.revisite', {animal: '9921', necessaire: 'oui', temperature: '45'}).ok, 'température impossible : refusée');
+ok(G.santeRevoirApi_({heure: '13:05', raisons: ['lait < 70 % de sa normale', 'rumination −60 % sur 4 h'], a_faire: ['marche']}).raisons.length === 2 && G.santeRevoirApi_(null) === null, 'revoir : raisons passées, bornées');
+/* liste de 13 h avec une vache à revoir → message aux salariés, une seule fois */
+g.drive.fichiers.LISTE13 = {getDataAsString: () => JSON.stringify({genere_le: J(0) + 'T13:05:00', passage: '13h', vaches: [
+  {numero: '9921', niveau_attention: 40, vue_matin: true, revoir: {heure: '13:05', raisons: ['lait −25 % depuis ce matin']}}, {numero: '9922', niveau_attention: 10}]})};
+g.props.SANTE_LISTE_FICHIER = 'LISTE13'; delete g.cache.sante_v03;
+const avantMsg = (g.feuilles['Messages'] || {d: []}).d.length;
+let pv = G.santeRevoirPrevenir_({});
+const msgs13 = g.feuilles["Messages"].d.slice(avantMsg);
+ok(pv.prevenu && pv.vaches === 1 && msgs13.length === 1 && msgs13[0][3] === 'salarie' && /Passage santé de 13 h/.test(msgs13[0][4]) && /9921 \(lait −25 %/.test(msgs13[0][4]), '13 h : message aux salariés (Xavier compris) : 9921, raison');
+ok(G.santeRevoirPrevenir_(pv) === pv && g.feuilles['Messages'].d.length === avantMsg + 1, 'même liste : pas de second message');
+const lj = G.santeApi_();
+ok(lj.passage === '13h' && lj.vaches.find(v => v.numero === '9921').revoir.raisons[0] === 'lait −25 % depuis ce matin' && lj.vaches.find(v => v.numero === '9921').vueMatin === true && lj.vaches.find(v => v.numero === '9922').revoir === null, 'liste santé : passage, revoir et « vue ce matin » passés au téléphone');
+
 /* ---------- 8. aucun prix ni identifiant dans le code serveur ---------- */
 ['apps-script/Sante.gs', 'apps-script/Pharmacie.gs'].forEach(f => {
   const t = fs.readFileSync(path.join(__dirname, '..', f), 'utf8');

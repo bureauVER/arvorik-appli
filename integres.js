@@ -69,8 +69,12 @@ async function bovins(ctx, force) {
   /* 1. vaches de la liste Horizon */
   (S.vaches || []).forEach(v => {
     const p = ARB ? ARB.prediagnostic(v) : {candidats: [], titre: '', stat: '', raisons: []};
+    /* v0.5.5 : passage de 13 h / 17 h : vache vue ce matin qui va moins bien → contrôle court, en premier */
+    const rv = v.revoir && (v.revoir.raisons || []).length ? v.revoir : null;
     ajoute({type: 'horizon', numero: String(v.numero), cat: CAT_TXT(v.categorie), nom: v.nom || '', dim: v.jours, lactation: v.lactation, robot: v.robot,
-      niveau: v.niveau || 0, changement: v.changement || '', pourquoi: v.pourquoi || [], prediag: p, tags: [], rang: (v.niveau || 0) >= 40 ? 1 : 3});
+      niveau: v.niveau || 0, changement: v.changement || '', pourquoi: v.pourquoi || [], prediag: p, revoir: rv, vueMatin: !!v.vueMatin,
+      tags: rv ? ['vue ce matin · à revoir (passage de ' + (S.passage || rv.heure || 'l\'après-midi').replace(/^(\d+)h?$/, '$1 h') + ') : ' + rv.raisons.join(', ')] : v.vueMatin ? ['vue ce matin'] : [],
+      rang: rv ? 0 : (v.niveau || 0) >= 40 ? 1 : 3});
   });
   /* 2. bovins signalés par un salarié */
   ((sig && sig.signales) || []).forEach(x => {
@@ -117,15 +121,17 @@ A.integres.vaches_voir = {
     const S = B.S || {}, g = S.genere ? new Date(S.genere) : null, vieux = g && (Date.now() - g.getTime()) > 30 * 3600e3;
     const carte = (b, i, liste) => {
       const p = b.prediag, info = [b.cat, b.nom, b.lactation ? b.lactation + 'e lactation' : '', b.dim !== undefined && b.dim !== null && b.cat === 'vache' ? 'vêlée il y a ' + b.dim + ' j' : '', b.robot ? 'robot ' + b.robot : ''].filter(Boolean).join(' · ');
-      const act = b.type === 'veau' ? ['veau', 'Voir le veau'] : (b.type === 'controle' ? ['ctl', 'Faire le contrôle'] : ['diag', 'Faire le diagnostic']);
+      const act = b.type === 'veau' ? ['veau', 'Voir le veau'] : b.revoir ? ['court', 'Contrôle court'] : (b.type === 'controle' ? ['ctl', 'Faire le contrôle'] : ['diag', 'Faire le diagnostic']);
       return `<div class="vache bv ${b.rang <= 1 ? 'bv-urgent' : ''}"><div class="h"><span class="n">${esc(b.numero)}</span>${b.niveau ? `<span class="badge ${b.niveau >= 40 ? 'b' : b.niveau >= 15 ? 'w' : ''}">attention ${esc(b.niveau)}${b.changement ? ' · ' + esc(String(b.changement).toLowerCase()) : ''}</span>` : ''}</div>
         <div class="mut" style="font-size:13px">${esc(info)}</div>
         ${p && p.titre ? `<div class="bv-susp"><b>Premier diagnostic de Claude</b> · ${esc(p.titre)}${p.candidats && p.candidats[0] && p.candidats[0].raisons.length ? ' — ' + esc(p.candidats[0].raisons.join(', ')) : ''}</div>` : ''}
         ${(b.pourquoi || []).length || (p && p.raisons && p.raisons.length) ? `<ul>${(b.pourquoi || []).slice(0, 5).map(x => `<li>${esc(x)}</li>`).join('')}${(p && p.raisons || []).map(x => `<li>${esc(x)} sur 24 h (Horizon)</li>`).join('')}</ul>` : ''}
         ${b.tags.length ? `<div class="bv-tags">${b.tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
         ${p && p.stat ? `<div class="bv-stat">${esc(p.stat)}</div>` : ''}
-        <div class="btns${b.type === 'horizon' && b.controle ? ' deux' : ''}"><button type="button" class="btn ${b.rang <= 1 ? 'bad' : 'pri'}" data-act="${act[0]}" data-l="${liste}" data-i="${i}">${act[1]}</button>
-        ${b.controle && b.type !== 'controle' ? `<button type="button" class="btn" data-act="ctl" data-l="${liste}" data-i="${i}">Contrôle J${esc(b.controle.j)}</button>` : ''}</div></div>`;
+        <div class="btns${(b.type === 'horizon' && b.controle) || b.revoir ? ' deux' : ''}"><button type="button" class="btn ${b.rang <= 1 ? 'bad' : 'pri'}" data-act="${act[0]}" data-l="${liste}" data-i="${i}">${act[1]}</button>
+        ${b.revoir ? `<button type="button" class="btn" data-act="diag" data-l="${liste}" data-i="${i}">Diagnostic complet</button>` : ''}
+        ${b.controle && b.type !== 'controle' && !b.revoir ? `<button type="button" class="btn" data-act="ctl" data-l="${liste}" data-i="${i}">Contrôle J${esc(b.controle.j)}</button>` : ''}</div>
+        ${b.revoir ? `<div class="bv-court" id="bv-court-${liste}-${i}"></div>` : ''}</div>`;
     };
     el.innerHTML = `<h2>Bovins à consulter</h2>
       <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir' : 'Rien à voir pour l\'instant'}. Liste Horizon${g ? ' du ' + g.toLocaleDateString('fr-FR') + ' à ' + ctx.heure(g) : ' pas encore reçue'}.</p>
@@ -148,12 +154,68 @@ A.integres.vaches_voir = {
       if (a === 'signaler') return formSignaler(el.querySelector('#bv-sig'), ctx, () => A.integres.vaches_voir.rendre(el, ctx, true));
       const b = liste(btn.dataset.l)[+btn.dataset.i]; if (!b) return;
       if (a === 'veau') return ctx.aller('veaux', {veau: b.numero});
+      if (a === 'court') return controleCourt(el.querySelector('#bv-court-' + btn.dataset.l + '-' + btn.dataset.i), b, ctx, B.S.passage || '', () => ctx.aller('sante', {diag: dossierDiag(b)}), () => { BV = null; A.integres.vaches_voir.rendre(el, ctx, true); });
       if (a === 'ctl') return ctx.aller('sante', {onglet: 'revoir', soin: b.controle.soin});
       if (b.cat === 'veau') return ctx.aller('sante', {nouveau: 1, numero: b.numero});
       return ctx.aller('sante', {diag: dossierDiag(b)});
     }));
   }
 };
+/* v0.5.5 : contrôle court d'une vache vue ce matin (passage de 13 h ou 17 h). On ne refait pas le matin : seulement ce qui
+   n'a pas été fait, puis les points importants (marche, température, appétit). Si ça ne va pas : on creuse (diagnostic complet).
+   Ensuite : « Penses-tu que c'était nécessaire de la revoir ? » ; si non, pourquoi (écrit ou dicté). */
+function controleCourt(z, b, ctx, passage, creuser, fini) {
+  if (!z) return;
+  const {esc} = ctx, rv = b.revoir || {}, st = {marche: '', mange: '', necessaire: '', faits: [], dicte: false};
+  const oui = (q, t) => `<div class="bv-q"><div>${t}</div><div class="bv-choix" data-q="${q}"><button type="button" class="btn petit" data-v="oui" aria-pressed="false">Oui</button><button type="button" class="btn petit" data-v="non" aria-pressed="false">Non</button></div></div>`;
+  z.innerHTML = `<div class="card bv-sig"><h3>Contrôle court · ${esc(b.numero)}</h3>
+    <p class="mut">Elle a été vue ce matin : ne refais pas tout. Fais ce qui n'a pas été fait ce matin, puis regarde l'important.</p>
+    <ul>${(rv.raisons || []).map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+    ${(rv.aFaire || []).length ? `<div class="mut">Pas fait ce matin (coche ce que tu as fait)</div>${rv.aFaire.map((x, k) => `<label class="bv-cc"><input type="checkbox" data-fait="${k}"> ${esc(x)}</label>`).join('')}` : ''}
+    ${oui('marche', 'Elle marche bien ?')}
+    <label for="bv-t">Température rectale (°C)</label><input id="bv-t" inputmode="decimal" autocomplete="off" placeholder="ex. 38,9">
+    ${oui('mange', 'Elle mange ou rumine ?')}
+    <div id="bv-res"></div>
+    ${oui('necessaire', 'Penses-tu que c\'était nécessaire de la revoir ?')}
+    <div id="bv-pq" class="hide"><label for="bv-pqt">Pourquoi ce n'était pas nécessaire ?</label><textarea id="bv-pqt" rows="3" maxlength="500"></textarea>
+      ${ctx.dicteePossible && ctx.dicteePossible() ? '<button type="button" class="btn petit" data-dicter>🎤 Dire au lieu d\'écrire</button>' : ''}</div>
+    <div id="bv-cmsg"></div>
+    <div class="btns"><button type="button" class="btn pri" data-enr>Enregistrer</button></div></div>`;
+  const temp = () => { const v = parseFloat(String(z.querySelector('#bv-t').value).replace(',', '.')); return isNaN(v) ? null : v; };
+  const resultat = () => (st.marche === 'non' || st.mange === 'non' || (temp() !== null && temp() >= 39.5)) ? 'creuser' : (st.marche && st.mange ? 'ok' : '');
+  const majRes = () => { const r = resultat(), t = temp();
+    z.querySelector('#bv-res').innerHTML = r === 'creuser' ? `<div class="alert b">Ça ne va pas${t !== null && t >= 39.5 ? ' (' + esc(String(t).replace('.', ',')) + ' °C)' : ''} : creuse plus, fais le diagnostic complet après avoir enregistré.</div>` : r === 'ok' ? '<div class="alert o">Ça va : rien de plus pour l\'instant.</div>' : ''; };
+  z.querySelector('#bv-t').addEventListener('input', majRes);
+  z.querySelectorAll('.bv-choix button').forEach(x => x.addEventListener('click', () => {
+    const q = x.parentNode.dataset.q; st[q] = x.dataset.v; x.parentNode.querySelectorAll('button').forEach(y => y.setAttribute('aria-pressed', y === x));
+    if (q === 'necessaire') z.querySelector('#bv-pq').classList.toggle('hide', st.necessaire !== 'non');
+    majRes();
+  }));
+  const bd = z.querySelector('[data-dicter]');
+  if (bd) bd.addEventListener('click', async () => {
+    bd.disabled = true; bd.textContent = 'Je t\'écoute…';
+    try { const t = await ctx.dicter({}); if (t) { const ta = z.querySelector('#bv-pqt'); ta.value = (ta.value ? ta.value + ' ' : '') + t; st.dicte = true; } }
+    catch (e) { z.querySelector('#bv-cmsg').innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; }
+    bd.disabled = false; bd.textContent = '🎤 Dire au lieu d\'écrire';
+  });
+  z.querySelector('[data-enr]').addEventListener('click', async e => {
+    const msg = z.querySelector('#bv-cmsg'), pq = z.querySelector('#bv-pqt').value.trim(), t = temp();
+    if (!st.marche || !st.mange) { msg.innerHTML = '<div class="alert b">Réponds : elle marche bien ? elle mange ?</div>'; return; }
+    if (!st.necessaire) { msg.innerHTML = '<div class="alert b">Réponds : c\'était nécessaire de la revoir ?</div>'; return; }
+    if (st.necessaire === 'non' && !pq) { msg.innerHTML = '<div class="alert b">Dis pourquoi (écrit ou dicté).</div>'; return; }
+    if (t !== null && (t < 35 || t > 43)) { msg.innerHTML = '<div class="alert b">Température entre 35 et 43 °C.</div>'; return; }
+    const faits = [...z.querySelectorAll('[data-fait]:checked')].map(c => rv.aFaire[+c.dataset.fait]);
+    e.target.disabled = true;
+    try {
+      const r = await ctx.api('sante.revisite', {_ecriture: true, animal: b.numero, passage, raisons: rv.raisons || [], faits, marche: st.marche, temperature: t === null ? '' : t, mange: st.mange,
+        resultat: resultat(), necessaire: st.necessaire, pourquoi: pq, dicte: st.dicte});
+      const creuse = resultat() === 'creuser';
+      msg.innerHTML = `<div class="alert o">${r && r.enAttente ? 'Pas de réseau : envoyé dès que possible.' : 'Enregistré.'}${creuse ? ' Maintenant, le diagnostic complet.' : ''}</div>`;
+      setTimeout(creuse ? creuser : fini, 700);
+    } catch (x) { e.target.disabled = false; msg.innerHTML = `<div class="alert w">${esc(/inconnue/i.test(x.message || '') ? 'La base n\'est pas encore à jour pour garder ce contrôle.' : (x.message || x))}</div>`; }
+  });
+  z.scrollIntoView({block: 'start', behavior: 'smooth'});
+}
 /* « Signaler un bovin » : numéro, vache / génisse / veau, ce qui inquiète ; diagnostic tout de suite ou pour plus tard */
 function formSignaler(z, ctx, apres) {
   const {esc} = ctx, ARB = A.arbres, M = (ARB && ARB.MOTIFS) || [], st = {cat: 'vache', motifs: []};
@@ -214,11 +276,12 @@ const DEMO_JOUR = {
   alertes: [{niveau: 'b', texte: 'Minéral : aucune valeur archivée le 02/12 (0,34 kg/VL le 01/12). Pesée à vérifier.'}, {niveau: 'w', texte: 'Analyses de MS à refaire : maïs silo 4 (20/11), Maïs Plémy (28/10), herbe silo 2 (01/11).'}],
   taches: [{id: 'refus', libelle: 'Refus de tous les lots', detail: 'avant de charger la mélangeuse', vue: 'refus', fait: null}, {id: 'buvee_matin', libelle: 'Buvées des veaux, matin', detail: '', vue: '', fait: null}, {id: 'bottes', libelle: 'Bottes coupées', detail: 'foin, paille : nombre et ration en remarque', vue: '', fait: null}],
   refus: null,
-  sante: {genere: new Date(Date.now() - 2 * 3600e3).toISOString(), vaches: [
+  sante: {genere: new Date(Date.now() - 2 * 3600e3).toISOString(), passage: '13h', vaches: [
     {numero: '3602', nom: 'Démo', categorie: 'vache en lactation', lactation: 2, jours: 2, robot: '103', niveau: 82, changement: 'Nouvelle', criteres: ['Inactif', "Temps d'absence"],
       pourquoi: ['Inactive depuis 18 h', 'Pas venue au robot depuis 30 h', 'Ingestion presque nulle depuis hier (courbe Horizon)', 'Vêlage il y a 2 jours'],
       mesures: {jours: ['j-5', 'j-4', 'j-3', 'j-2', 'j-1'], rumination: [520, 540, 500, 390, 90], ingestion: [260, 110, 120, 150, 10], lait: [null, null, null, 5, null], temp_lait_max: [null, null, null, 36, null], dernieres_24h: {rumination: 150, ingestion: 5, lait: null, temp_lait_max: null}}},
-    {numero: '4521', nom: 'Praline', categorie: 'vache en lactation', lactation: 3, jours: 12, robot: '102', niveau: 45, changement: 'Nouvelle', criteres: ['Chute de lait'], pourquoi: ['Rumination en baisse de 30 %', 'Lait −14 % en 24 h (28 kg)']},
+    {numero: '4521', nom: 'Praline', categorie: 'vache en lactation', lactation: 3, jours: 12, robot: '102', niveau: 45, changement: 'Nouvelle', criteres: ['Chute de lait'], pourquoi: ['Rumination en baisse de 30 %', 'Lait −14 % en 24 h (28 kg)'],
+      vueMatin: true, revoir: {heure: '13:05', raisons: ['lait de la dernière traite à 62 % de sa normale', 'rumination encore en baisse sur 4 h'], aFaire: ['écouter la panse']}},
     {numero: '3987', categorie: 'vache en lactation', lactation: 2, jours: 140, robot: '104', niveau: 18, criteres: ['Conductivité AvG', 'Chute de lait'], pourquoi: ['Conductivité avant gauche en alerte', 'Lait −12 % en 24 h (31 kg)']}],
     suivi: [{numero: '3375', normale: {lait: 34, rumination: 560, temp_lait_max: 38.6}, mesures: {jours: ['j-5', 'j-4', 'j-3', 'j-2', 'j-1'], rumination: [480, 500, 540, 560, 570], ingestion: [200, 210, 230, 240, 250], lait: [27, 29, 31, 32, 33], temp_lait_max: [39.4, 38.9, 38.7, 38.6, 38.6], dernieres_24h: {rumination: 575, ingestion: 252, lait: 33.5, temp_lait_max: 38.6}}}],
     laitSepare: [], rappels: []}

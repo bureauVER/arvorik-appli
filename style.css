@@ -340,6 +340,8 @@ nav#barre.hide,.tiroir.hide{display:none}   /* écran de connexion, semaine de t
 .bv-plie summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 .bv-l{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.bv-l span{flex:1}.bv-l small{display:block;color:var(--mut);font-size:13px}
 .bv-sig label{margin-top:8px;display:block}.bv-sig input{width:100%;min-height:48px}
+.bv-sig label.bv-cc{display:flex;gap:10px;align-items:center;min-height:44px;margin:0}.bv-sig label.bv-cc input{width:22px;min-height:22px;height:22px}
+.bv-q{margin-top:10px;font-weight:600}.bv-sig textarea{width:100%}.bv-court:empty{display:none}.bv-court{margin-top:8px}
 .bv-choix{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.bv-choix .btn[aria-pressed=true]{background:var(--actbg);border-color:var(--act);color:var(--actink);font-weight:800}
 
 /* ---------- v0.5.4 ---------- */

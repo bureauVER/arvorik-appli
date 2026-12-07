@@ -39,7 +39,14 @@ assert.ok(/Ne charge pas avant 9 h 34\. Vaches laitières : il reste 3 h de rati
   assert.strictEqual(j.consigne, 'Jette tout'); assert.ok(/hangar à paille/.test(j.detail), 'Bréhand : au hangar à paille'); assert.ok(j.jete);
   assert.strictEqual(j.chauffeur.type, 'maintenant'); assert.strictEqual(j.fin, '10:00', 'la fin des refus (ration) reste celle des heures déclarées');
   const p = R.decider({kg: 100, consoH: 50, mangeable: 'non', chauffe: 'non', lotCode: 'GEN_PLEMY', maintenant: a7h, nomLot: 'Génisses Plémy', temps: T}, s);
-  assert.strictEqual(p.consigne, 'Jette tout'); assert.ok(/Plémy\), on les jette/.test(p.detail), 'Plémy : on jette'); assert.ok(/plus mangeables/.test(p.detail));
+  assert.strictEqual(p.consigne, 'Jette la partie abîmée', 'v0.5.5 : plus mangeables sans chauffer → seulement la partie abîmée');
+  assert.ok(/partie abîmée/.test(p.detail) && /Plémy\), on la jette/.test(p.detail), 'Plémy : on jette la partie abîmée'); assert.strictEqual(p.jete, 'partie');
+  const pc = R.decider({kg: 100, consoH: 50, mangeable: 'non', chauffe: 'oui', lotCode: 'GEN_PLEMY', maintenant: a7h, nomLot: 'Génisses Plémy', temps: T}, s);
+  assert.strictEqual(pc.consigne, 'Jette tout'); assert.ok(/Plémy\), on les jette/.test(pc.detail), 'ça chauffe : tout jeter, même plus mangeable');
+  const mg = R.decider({kg: 100, consoH: 50, chauffe: 'oui', lotCode: 'TAR_MAGUELO', maintenant: a7h, nomLot: 'Maguelo taries', temps: T}, s);
+  assert.ok(/on les jette \(pas au hangar à paille\)/.test(mg.detail), 'v0.5.5 : Maguelo taries, refus à jeter');
+  const vb = R.decider({kg: 750, consoH: 250, mangeable: 'non', chauffe: 'non', lotCode: 'VL_BREHAND', maintenant: a7h, nomLot: 'Vaches laitières', temps: T}, s);
+  assert.ok(/Vide la partie abîmée au hangar à paille/.test(vb.detail) && vb.chauffeur.type === 'pas_avant', 'Bréhand : partie abîmée au hangar, la mélangeuse garde son heure');
   const h = R.decider({resteMin: 120, consoH: 250, chauffe: 'non', maintenant: a7h, nomLot: 'Vaches laitières', temps: T}, s);
   assert.strictEqual(h.kg, 500, '2 h de ration → 500 kg brut'); assert.strictEqual(h.reste, 120); }
 d = cas(50, 250);         // 12 min
