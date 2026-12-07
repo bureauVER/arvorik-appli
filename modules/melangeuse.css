@@ -97,3 +97,26 @@ textarea.mg-champ{font:400 16px Inter,system-ui,sans-serif;padding:10px 14px}
 .mg-fl{min-height:48px;border-radius:12px;border:1px solid #1E6B45;background:#fff;color:#154D32;font:800 20px Inter,system-ui,sans-serif;cursor:pointer}
 .mg-fl:disabled{opacity:.35;cursor:not-allowed}
 .mg-ordok{padding:10px 16px 14px}.mg-ordok .mg-btn{width:100%}
+/* v0.5.6b – MODE CHARGEMENT plein écran (Kevin, 07/12) : sans les bandeaux de l'appli, aliment et kg en très grand, photo obligatoire */
+body.mg-plein .haut,body.mg-plein nav#barre,body.mg-plein .t-barre,body.mg-plein .t-demo{display:none !important}
+body.mg-plein main{padding-top:8px;padding-bottom:16px}
+.mg-mode{display:flex;flex-direction:column;gap:12px}
+.mg-mode-haut{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:15px}
+.mg-mode-chrono{font:800 30px Inter,system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#154D32}
+.mg-mode-reduire{min-height:44px;border-radius:10px;border:1px solid #B8C2BB;background:#fff;color:#17211B;padding:0 12px;font:600 14px Inter,system-ui,sans-serif;cursor:pointer}
+.mg-mode-plan summary{padding:12px 16px;font-size:15px;font-weight:700;cursor:pointer;min-height:44px}
+.mg-gros{gap:10px}
+.mg-gros .mg-etape{font-size:15px;font-weight:700;color:#CFE8D9}
+.mg-gros .mg-alim{font-size:30px;font-weight:800;line-height:1.15;color:#fff;overflow-wrap:anywhere}
+.mg-gros .mg-alim small{font-size:16px;font-weight:600;color:#CFE8D9}
+.mg-gros .mg-kg{font-size:64px;font-weight:800;line-height:1;color:#fff;font-variant-numeric:tabular-nums}
+.mg-gros .mg-kg span{font-size:28px}
+.mg-gros .mg-ct{font-size:15px;color:#E3F1E8}
+.mg-gros .mg-q2{font-size:17px;font-weight:800;color:#fff;margin-top:4px}
+.mg-gros .mg-ensuite{font-size:14px;color:#CFE8D9}
+.mg-champ:disabled{background:#DDE3DE;color:#4A5650;cursor:not-allowed}
+/* le bloc photo du socle sert seulement à prendre la photo : le chiffre se tape dans le champ de la pesée */
+.mg-ph .pe-lab,.mg-ph .pe-chiffre,.mg-ph .pe-lu,.mg-ph .pe-bt,.mg-ph .pe-ex,.mg-ph .pe-sans{display:none !important}
+.mg-chrono .mg-big{font-size:40px}
+@media (max-width:360px){.mg-gros .mg-kg{font-size:52px}.mg-gros .mg-alim{font-size:26px}}
+body.mg-plein .mg-onglets{display:none}

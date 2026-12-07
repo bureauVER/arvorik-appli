@@ -101,7 +101,7 @@ function ctx() {
         el.innerHTML = `<div class="t-ph"><label class="t-pr"><input type="file" accept="image/*" capture="environment" hidden>📷 ${esc(o.titre || 'Prendre la photo')}</label>
           <button class="t-demo-ph" type="button">Photo de démo (sans appareil)</button>
           ${gal.length ? `<div class="t-etat">À quoi ça ressemble le plus ?</div><div class="t-gal">${gal.map(g => `<button type="button" data-g="${g.id}" aria-pressed="false">${esc(g.titre)}</button>`).join('')}</div>` : ''}
-          ${o.obligatoire === 'non' ? '' : `<select aria-label="Pas de photo : pourquoi ?"><option value="">Pas de photo ? Choisis pourquoi</option><option>Appareil en panne</option><option>Animal dangereux</option><option>Urgence</option><option>Autre</option></select>`}
+          ${o.obligatoire === 'non' || o.obligatoire === 'oui' ? '' : `<select aria-label="Pas de photo : pourquoi ?"><option value="">Pas de photo ? Choisis pourquoi</option><option>Appareil en panne</option><option>Animal dangereux</option><option>Urgence</option><option>Autre</option></select>`}
           <div class="t-etat"></div></div>`;
         let choix = null, fini = false;
         const fin = async (photo, raison) => {

@@ -55,7 +55,6 @@ with sync_playwright() as p:
     page.click("#rf-conf [data-conf=oui]")
     page.click("[data-bloc=q3] [data-v=oui]")    # encore mangeables
     page.click("[data-bloc=q3b] [data-v=non]")   # ne chauffe pas
-    page.click("[data-bloc=q4] [data-v=non]")
     expect(page.locator("#rf-voir")).to_be_enabled()
     capture(page, "02_refus_questions", "#rf-conf")
     page.click("#rf-voir")
@@ -83,11 +82,11 @@ with sync_playwright() as p:
     page.click("#rf-conf [data-conf=bon]")
     expect(page.locator("#rf-conf")).to_contain_text("Confirmé : 15 kg brut")
     page.click("[data-bloc=q3] [data-v=oui]")
-    page.click("[data-bloc=q4] [data-v=oui]")
     page.click("#rf-voir")
     # v0.5.3 : ça chauffe → tout jeter (Bréhand : hangar à paille)
-    expect(page.locator(".rf-ct")).to_have_text("Jette tout")
+    expect(page.locator(".rf-ct")).to_have_text("Jette tout + lame orange")
     expect(page.locator(".rf-cd")).to_contain_text("hangar à paille")
+    expect(page.locator(".rf-cd")).to_contain_text("gratte l'auge à la lame orange")   # v0.5.6b : prépa, ça chauffe
     expect(page.locator(".rf-kv")).to_contain_text("sans photo : Urgence")
     capture(page, "04_refus_consigne_moins_1h", ".rf-tete")
 
@@ -117,7 +116,8 @@ with sync_playwright() as p:
         expect(page.locator("#mg-lu")).to_contain_text("Chiffre lu")
         expect(page.locator("#mg-ok")).to_be_enabled()
         if i == n - 1:
-            expect(page.locator(".mg-cl").nth(1)).to_contain_text("± 5 %")   # minéral : petit ingrédient
+            expect(page.locator(".mg-gros .mg-ct")).to_contain_text("± 5 %")   # minéral : petit ingrédient
+            expect(page.locator(".mg-gros .mg-etape")).to_contain_text("petit ingrédient")
             capture(page, "08_melangeuse_pesee_net", ".mg-cours")
         page.click("#mg-ok")
     expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
@@ -177,7 +177,6 @@ with sync_playwright() as p:
     k.click("#rf-conf [data-conf=oui]")
     k.click("[data-bloc=q3] [data-v=oui]")
     k.click("[data-bloc=q3b] [data-v=non]")
-    k.click("[data-bloc=q4] [data-v=non]")
     k.click("#rf-voir")
     expect(k.locator(".rf-cd")).to_contain_text("Laisse les refus.")
     expect(k.locator(".rf-msg")).to_contain_text("c'est toi qui charges la mélangeuse")

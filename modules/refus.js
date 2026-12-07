@@ -114,6 +114,8 @@ function decider(e, s) {
   else d.chauffeur = {type: 'pas_avant', heure: versHHMM(pasAvantMin), texte: `Ne charge pas avant ${hFr(versHHMM(pasAvantMin))}. ${lot} : ${phraseReste(reste, kg)} (fin vers ${hFr(fin)}).`};
   /* v0.5.3 : ça chauffe / surtout de la paille → tout jeter ; la mélangeuse doit venir dès que possible */
   const sj = s && s.lotsJeter ? s : {lotsJeter: ['GEN_PLEMY', 'TAR_MAGUELO']};
+  /* v0.5.6b (Kevin, 07/12) : VL et prépa vêlage : refus qui chauffent ou plus mangeables → les retirer ET gratter l'auge à la lame orange */
+  const lame = ['VL_BREHAND', 'PREPA'].includes(e.lotCode) && (e.chauffe === 'oui' || e.mangeable === 'non');
   if (e.chauffe === 'oui') {
     const j = consigneJeter(e.lotCode, "Ça chauffe ou c'est surtout de la paille", sj);
     Object.assign(d, {couleur: j.couleur, consigne: j.titre, detail: j.texte, jete: true});
@@ -123,6 +125,7 @@ function decider(e, s) {
     const j = consigneAbimee(e.lotCode, sj);
     Object.assign(d, {couleur: j.couleur, consigne: j.titre, detail: j.texte, jete: 'partie'});
   }
+  if (lame) { d.detail += " Une fois les refus retirés, gratte l'auge à la lame orange."; d.consigne += ' + lame orange'; d.grattage = true; d.lameOrange = true; }
   return d;
 }
 
@@ -235,9 +238,7 @@ function dessinerQuestions(c, s) {
     <div class="rf-carte" data-bloc="q3b"><div class="rf-q">4. Ça chauffe, ou c'est surtout de la paille ?</div>
       <div class="rf-aide">Mets la main dedans : tiède ou chaud, ça chauffe. Oui = on jette tout.</div>
       <div class="rf-2">${bouton2('chauffe', 'oui', 'Oui')}${bouton2('chauffe', 'non', 'Non')}</div></div>
-    <div class="rf-carte" data-bloc="q4"><div class="rf-q">5. Auge grattée ce matin ?</div>
-      <div class="rf-2">${bouton2('gratte', 'oui', 'Oui')}${bouton2('gratte', 'non', 'Non')}</div>
-      ${surveille || info.grattage ? `<div class="rf-note ${g.niveau === 'ok' ? 'ok' : g.niveau === 'inconnu' ? '' : 'w'}">${esc0(g.texte)}</div>` : ''}</div>
+    ${surveille || info.grattage ? `<div class="rf-note ${g.niveau === 'ok' ? 'ok' : g.niveau === 'inconnu' ? '' : 'w'}">Grattage : ${esc0(g.texte)} L'appli te dira quand gratter.</div>` : ''}
     ${consoH ? '' : `<div class="rf-note b">Consommation du lot inconnue : l'appli ne peut pas donner les kg. Écris-les à la question 2 ; Kevin règle « refus.conso_kg_h_${lot.code.toLowerCase()} ».</div>`}
     <button class="rf-grand" id="rf-voir" disabled>Voir la consigne <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
     <button class="rf-lien" id="rf-passer">Pas sur place : passer ce lot</button>`;
@@ -265,7 +266,9 @@ function dessinerQuestions(c, s) {
   const obligatoire = s.photos === 'non' ? 'non' : s.photos === 'oui' ? 'oui' : 'presque';
   [['entree', "Côté entrée de l'auge"], ['fond', "Côté fond de l'auge"]].forEach(([cle, titre]) => {
     const zone = c.querySelector(`[data-photo="${cle}"]`), lotPhoto = etat.lot;
-    photoEtape(CTX, zone, {cle: `refus_${lot.code}_${cle}`, titre, aide: "Toute la longueur de l'auge, refus bien visibles.", exemples: 'refus_auge', obligatoire, lireChiffre: false})
+    photoEtape(CTX, zone, {cle: `refus_${lot.code}_${cle}`, titre, aide: "Toute la longueur de l'auge, refus bien visibles.", exemples: 'refus_auge', obligatoire, lireChiffre: false,
+      /* v0.5.6b : la photo compte dès qu'elle est prise (plus rapide : pas besoin de toucher « Continuer ») */
+      surChange: snap => { if (snap && snap.photo && etat.lot === lotPhoto && etat.rep) { etat.rep.photos[cle] = snap; majQuestions(c, s); } }})
       .then(r => {
         if (etat.lot !== lotPhoto || !etat.rep) return;
         etat.rep.photos[cle] = r || {photo: null, raison: 'Autre'};
@@ -307,7 +310,7 @@ function majQuestions(c, s, saisieKg) {
   }
   const photosOk = s.photos === 'non' || (r.photos.entree && r.photos.fond);
   const qteOk = r.resteMin !== null && (consoH ? r.kgConfirme : (r.kg !== null && r.kg >= 0));
-  const ok = qteOk && r.mangeable && r.chauffe && r.gratte && photosOk;
+  const ok = qteOk && r.mangeable && r.chauffe && photosOk;
   const b = c.querySelector('#rf-voir'); b.disabled = !ok;
   b.title = ok ? '' : (r.resteMin !== null && consoH && !r.kgConfirme ? 'Confirme les kg brut (Oui ou À modifier). ' : '') + 'Réponds aux questions' + (photosOk ? '' : ' et fais les 2 photos (ou choisis pourquoi pas)');
 }
@@ -320,13 +323,13 @@ async function voirConsigne(s) {
   if (!d) return;
   d.impose = s.lotsRegles.includes(lot.code);
   /* grattage : au jour maximum, la consigne du jour devient « gratte l'auge » */
-  const jours = r.gratte === 'oui' ? 0 : (info.grattage ? info.grattage.jours : null);
-  d.gratt = s.lotsGrattage.includes(lot.code) ? etatGrattage(jours, (info.grattage ? info.grattage.sur7 : 0) + (r.gratte === 'oui' ? 1 : 0), s) : null;
-  if (d.gratt && d.gratt.niveau === 'consigne') { d.grattage = true; d.detail += " Puis gratte l'auge aujourd'hui."; }
+  const jours = d.lameOrange ? 0 : (info.grattage ? info.grattage.jours : null);
+  d.gratt = s.lotsGrattage.includes(lot.code) ? etatGrattage(jours, (info.grattage ? info.grattage.sur7 : 0) + (d.lameOrange ? 1 : 0), s) : null;
+  if (!d.lameOrange && d.gratt && d.gratt.niveau === 'consigne') { d.grattage = true; d.detail += " Puis gratte l'auge aujourd'hui, à la lame orange."; }
   etat.dec = d; etat.id = 'R' + now.getTime().toString(36) + '-' + lot.code; etat.fait = false;
   const ph = r.photos;
   const donnees = {_ecriture: true, id: etat.id, lot: lot.code, nomLot: lot.nom, heure: hm(now),
-    kgRestant: Math.round(d.kg || 0), consoKgH: Math.round(d.consoH * 10) / 10, resteMin: d.reste, fin: d.fin, chauffe: r.chauffe, gratte: r.gratte,
+    kgRestant: Math.round(d.kg || 0), consoKgH: Math.round(d.consoH * 10) / 10, resteMin: d.reste, fin: d.fin, chauffe: r.chauffe, gratte: '',
     cas: d.cas, consigne: d.consigne + (d.jete === 'partie' ? ' (plus mangeables par endroits)' : d.jete ? ' (ça chauffe ou surtout de la paille)' : ''), impose: d.impose || !!d.jete,
     mangeable: r.mangeable, message: d.chauffeur.texte, pasAvant: d.chauffeur.heure || '', typeChauffeur: d.chauffeur.type,
     photos: {entree: ph.entree && ph.entree.photo || null, fond: ph.fond && ph.fond.photo || null},
@@ -374,7 +377,7 @@ function dessinerConsigne(c, s) {
       <div class="rf-kv"><span>Reste</span><b>${heuresTxt(d.reste)} de ration</b><span>Soit</span><b>${d.kg === null || d.kg === undefined ? '—' : '≈ ' + kgFr(d.kg) + ' kg brut'}</b>
       <span>Encore mangeables</span><b>${r.mangeable === 'oui' ? 'Oui' : 'Non'}</b>
       <span>Chauffe / surtout paille</span><b>${r.chauffe === 'oui' ? 'Oui' : 'Non'}</b>
-      <span>Auge grattée</span><b>${r.gratte === 'oui' ? 'Oui' : 'Non'}</b>
+      <span>Grattage</span><b>${d.grattage ? (d.lameOrange ? 'Lame orange, après avoir retiré les refus' : "Aujourd'hui, à la lame orange") : "Pas aujourd'hui"}</b>
       <span>Photos</span><b>${nbPhotos === 2 ? '2 (entrée, fond)' : nbPhotos + (raisons.length ? ' · sans photo : ' + esc0(raisons.join(', ')) : '')}</b>
       <span>Saisi par</span><b>${esc0(qui)}, ${hFr(hm(new Date()))}</b>
       <span>Envoi</span><b class="${etat.envoi === 'ok' ? 'ok' : etat.envoi === 'en cours' ? '' : 'ko'}">${etat.envoi === 'ok' ? 'enregistré' : etat.envoi === 'en cours' ? 'en cours…' : esc0(etat.envoi)}</b></div></div>

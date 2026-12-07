@@ -25,8 +25,8 @@ def verif(c, m):
 
 def grille(page):
     """lignes du plan : [(aliment, cible, pese)]"""
-    cases = page.locator(".mg-grille > div").all_inner_texts()[4:]
-    return [(cases[i + 1].split("\n")[0].strip(), nb(cases[i + 2]), cases[i + 3].strip()) for i in range(0, len(cases), 4)]
+    cases = page.locator(".mg-grille > div").all_text_contents()[4:]
+    return [(cases[i + 1].strip().split("  ")[0].strip(), nb(cases[i + 2]), cases[i + 3].strip()) for i in range(0, len(cases), 4)]
 
 with sync_playwright() as p:
     chrome = "/usr/bin/google-chrome"
@@ -58,7 +58,6 @@ with sync_playwright() as p:
     page.click("#rf-conf [data-conf=oui]")
     page.click("[data-bloc=q3] [data-v=oui]")
     page.click("[data-bloc=q3b] [data-v=non]")
-    page.click("[data-bloc=q4] [data-v=non]")
     page.click("#rf-voir")
     expect(page.locator(".rf-tete h2")).to_contain_text("Il reste 3 h")
     page.select_option("#t-qui", "Léa|chauffeur")
@@ -88,6 +87,13 @@ with sync_playwright() as p:
     base = grille(page)
     page.click("#mg-go")
     expect(page.locator(".mg-ct")).to_contain_text("Fais la tare")
+    print("· mode chargement : plein écran, aliment en grand, photo obligatoire avant le chiffre")
+    expect(page.locator(".t-barre")).to_be_hidden()
+    expect(page.locator(".mg-gros .mg-alim")).to_contain_text("maïs")
+    expect(page.locator("#mg-val")).to_be_disabled()
+    expect(page.locator("[data-photo] select")).to_have_count(0)   # pas de « pas de photo, pourquoi ? »
+    expect(page.locator(".mg-ph")).not_to_contain_text("À quoi ça ressemble")
+    page.screenshot(path=str(SORTIE / "035_mode_chargement.png"))
     page.click("[data-photo] .t-demo-ph")
     expect(page.locator("#mg-lu")).to_contain_text("Chiffre lu")
     page.fill("#mg-val", str(round(base[0][1] * 1.2)))
@@ -109,6 +115,7 @@ with sync_playwright() as p:
     page.click("#mg-melok")
     page.click("#mg-fin")
     expect(page.locator(".mg-note.ok").last).to_contain_text("Chargement enregistré")
+    expect(page.locator(".t-barre")).to_be_visible()   # fini : on retrouve les bandeaux
 
     print("· VL 2 = besoin du jour − ce que VL 1 a vraiment chargé")
     page.click("#mg-suiv")
