@@ -1399,7 +1399,7 @@ function mel_planifier_(o) {
       var t2 = k + 1 < e.length ? e[k + 1].t : fin;
       R[k] = Math.max(0, C * (t2 - e[k].t) / 60 + R[k + 1] - e[k].cap);
     }
-    var S = stockA(o.stock0, o.t0, e[0].t);
+    var S = Math.max(0, stockA(o.stock0, o.t0, e[0].t));   // v0.5.9 : auge vide avant la 1re distribution possible = on ne peut plus rien y faire
     if (S < R[0] - 1) return null;
     var res = [], maxR = 0, somR = 0;
     for (var k2 = 0; k2 < e.length; k2++) {
@@ -1421,7 +1421,7 @@ function mel_planifier_(o) {
   };
   /* recherche : jour par jour, en coupant dès que l'auge serait vide même avec des mélangeuses pleines, ou que le nombre dépasse le meilleur */
   var choix = [];
-  var explorer = function (d, sPlein, tPrec, nSoFar) {
+  var explorer = function (d, sPlein, tPrec, nSoFar, dejaEvt) {
     if (meilleur && nSoFar > meilleur.n) return;
     if (d === D) { var r = evaluer(choix); if (r && mieux(r, meilleur)) meilleur = r; return; }
     for (var i = 0; i < options[d].length; i++) {
@@ -1429,15 +1429,16 @@ function mel_planifier_(o) {
       if (c.reste > 0) {
         var tt = d * 1440 + c.heure;
         s = stockA(s, t, tt);
+        if (!dejaEvt) s = Math.max(0, s);
         if (s < -1) continue;
         s += Math.max(0, c.reste * cap - (J[d].prepaKg || 0)); t = tt;
       }
       choix[d] = c;
-      explorer(d + 1, s, t, nSoFar + (d < compte ? c.nb : 0));
+      explorer(d + 1, s, t, nSoFar + (d < compte ? c.nb : 0), dejaEvt || c.reste > 0);
     }
     choix.length = d;
   };
-  explorer(0, o.stock0, o.t0, 0);
+  explorer(0, o.stock0, o.t0, 0, false);
   if (!meilleur) {
     avert.push("Même avec 2 mélangeuses pleines chaque jour, l'auge serait vide avant une distribution : charge dès que possible.");
     var choixMax = options.map(function (l) { return l.reduce(function (a, c) { return !a || c.nb > a.nb || (c.nb === a.nb && c.heure < a.heure) ? c : a; }, null); });
@@ -1447,6 +1448,11 @@ function mel_planifier_(o) {
     }
   }
   var parJour = {}; meilleur.res.forEach(function (r) { parJour[r.d] = r; });
+  var e0 = evts(meilleur.choix)[0];
+  if (e0 && stockA(o.stock0, o.t0, e0.t) < -C / 4) {   // plus d'un quart d'heure sans ration avant la prochaine distribution
+    var tv = o.t0 + Math.max(0, o.stock0) / C * 60, hh = function (m) { m = Math.round(m) % 1440; return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2); };
+    avert.push("Auge vide vers " + hh(tv) + (Math.floor(tv / 1440) > Math.floor(o.t0 / 1440) ? " (cette nuit)" : "") + ", prochaine distribution prévue à " + hh(e0.t) + (e0.d > 0 ? (e0.d === 1 ? " demain" : " dans " + e0.d + " jours") : "") + ".");
+  }
   var jours = J.map(function (j, d) {
     var c = meilleur.choix[d], r = parJour[d], p = r && c.reste > 0 ? (j.prepaKg || 0) : 0, vlKg = r ? r.kg : 0, tot = vlKg + p, mels = [];
     var nR = c.reste;
@@ -1524,8 +1530,9 @@ function mel_vlStockMaintenant_(obs, distribs, C, nowMs) {
     s = Math.max(0, s - C * (nowMs - t) / 36e5);
     return { kg: s, source: "refus du " + o.date.slice(8, 10) + "/" + o.date.slice(5, 7) + " à " + o.heure + (o.jetes ? " (refus jetés)" : ""), refus: o };
   }
-  /* pas de refus récent : on part de l'auge vide juste avant la dernière distribution */
+  /* pas de refus récent : on part de l'auge vide juste avant la 1re distribution des 30 dernières heures (sinon la dernière) */
   var last = null; distribs.forEach(function (x) { if (x.t <= nowMs) last = x; });
+  for (var i = 0; i < distribs.length; i++) if (distribs[i].t <= nowMs && (nowMs - distribs[i].t) / 36e5 <= 30) { last = distribs[i]; break; }
   if (last && (nowMs - last.t) / 36e5 <= 48) {
     var s2 = 0, t2 = last.t; distribs.forEach(function (x) { if (x.t >= last.t && x.t <= nowMs) { s2 = Math.max(0, s2 - C * (x.t - t2) / 36e5) + x.kg; t2 = x.t; } });
     return { kg: Math.max(0, s2 - C * (nowMs - t2) / 36e5), source: "estimé : pas de refus noté depuis 36 h", estime: true };
@@ -1622,6 +1629,8 @@ function mel_vlCalculSemaine_(f, tz, refus) {
       j.heures1 = h1.filter(function (h) { return h >= plusTot; }); if (!j.heures1.length) j.heures1 = [Math.min(plusTot, 1439)];
       j.heures2 = h2.filter(function (h) { return h >= plusTot; }); if (!j.heures2.length) j.heures2 = [Math.min(plusTot, 1439)];
       if (j.deja) j.heuresSuite = [Math.min(1439, Math.max(plusTot, dernierFait + ecart2))];
+      var finFen = Math.max.apply(null, h1.concat(h2).concat([690])) + 90;   // plus de 2e mélangeuse l'après-midi ou le soir (sauf si Kevin le demande)
+      if (j.deja && j.heuresSuite[0] > finFen && !(Number(P.nb_melangeuses) > j.deja)) j.maxMel = j.deja;
       if (Number(P.nb_melangeuses) > 0) j.forceNb = Math.max(Number(P.nb_melangeuses), j.deja);
       var hf = mel_min_(P.heure_mel1); if (hf !== null && hf >= nowMin && !j.deja) j.forceHeure = hf;
       j.ajoutKg = (mel_num_(P.ajust_h) || 0) * C;

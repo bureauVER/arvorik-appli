@@ -39,4 +39,10 @@ vrai(r3.jours[0].nb >= 1 && r3.jours[0].mels.length === r3.jours[0].nb - 1, 'mé
 const j4 = jours.map(j => Object.assign({}, j, {premix: true}));
 const r4 = JSON.parse(JSON.stringify(vm.runInContext(`mel_planifier_(${JSON.stringify({t0, stock0: 0, C: 900, cap: 10500, compte: 7, jours: j4})})`, ctx)));
 vrai(!r4.ok && r4.avert.length, 'pas assez de mélangeuses possibles : avertissement');
+/* auge déjà vide à 7 h (refus « plus rien ») : on ne peut plus rien y faire avant 9 h 30 ; le reste de la semaine reste au minimum, avec un avertissement */
+const r5 = JSON.parse(JSON.stringify(vm.runInContext(`mel_planifier_(${JSON.stringify({t0, stock0: 0, C, cap: 10500, compte: 7, jours})})`, ctx)));
+console.log('auge vide :', r5.nbSemaine, 'mél.', r5.avert.join(' | '));
+vrai(r5.nbSemaine <= 10, 'auge vide le matin : pas de mélangeuses pleines partout (' + r5.nbSemaine + ')');
+vrai(r5.avert.some(a => /Auge vide vers 07:00/.test(a)), 'avertissement « auge vide vers 07:00 »');
+vrai(!r5.avert.some(a => /Même avec 2/.test(a)), 'pas de planning « tout plein »');
 console.log(`melangeuse_planning_test : ${ok} vérifications OK`);
