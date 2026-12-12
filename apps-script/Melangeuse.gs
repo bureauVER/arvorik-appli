@@ -1783,7 +1783,11 @@ function mel_vlConsoHeure_() {
 
 /* v0.5.9 : diagnostic à lancer depuis l'éditeur (lecture seule) : planning des mélangeuses VL et tableau de décision dans le journal */
 function melDiagnosticPlanning() {
-  var tz = mel_tz_(), f = mel_lireFeuille_(true), c = mel_vlCalcul_(f, tz, (typeof refus_duJour_ === "function") ? refus_duJour_(tz, false) : {}), v = c.vl;
+  CacheService.getScriptCache().remove("reglages_v03");
+  var tz0 = mel_tz_(), f0 = mel_lireFeuille_(true);
+  Logger.log("distributions : " + JSON.stringify(mel_vlDistributions_(f0, tz0, 4).map(function (x) { return x.date + " " + x.heure + " " + Math.round(x.kg) + " kg (" + x.source + ")"; })));
+  Logger.log("refus VL : " + JSON.stringify(mel_vlObservations_(tz0, 4).map(function (x) { return x.date + " " + x.heure + " reste " + x.resteMin + " min" + (x.jetes ? " jetés" : ""); })));
+  var tz = tz0, f = mel_lireFeuille_(true), c = mel_vlCalcul_(f, tz, (typeof refus_duJour_ === "function") ? refus_duJour_(tz, false) : {}), v = c.vl;
   Logger.log(JSON.stringify({ mode: v.mode, vaches: v.vaches, vachesSource: v.vachesSource, appetit: v.appetit, C: v.C, stock: v.stock, prepa: v.prepa, total: v.total, totalVL: v.totalVL, nb: v.nb, avert: v.avertissements }));
   (v.semaine || []).forEach(function (j) { Logger.log(j.jour + " " + j.date + " : " + j.nb + " mél. " + j.heure + " " + JSON.stringify(j.mels) + " prépa " + j.prepaKg + " · reste " + j.resteH + " h"); });
   Logger.log(JSON.stringify((v.tableau || {}).lignes || v.tableau));
