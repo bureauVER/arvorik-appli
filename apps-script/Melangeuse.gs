@@ -1587,10 +1587,13 @@ function mel_vlCalculSemaine_(f, tz, refus) {
 
   /* appétit : mesuré entre les refus ; sinon distribué sur 3 jours ; sinon ration de base */
   var distribs = mel_vlDistributions_(f, tz, 7), obs = mel_vlObservations_(tz, 7), app = mel_vlAppetit_(obs, distribs, v, baseTotal), cv, cvSrc;
+  var bMs = base.reduce(function (s, a) { return s + a.kgBrut * (a.ms || 0) / 100; }, 0), msMel = bMs > 0 ? bMs / baseTotal : 0.4;
+  var appReg = mel_num_(mel_reglage_("melangeuse.vl_appetit_kg_ms", ""));   // kg MS mangés par VL et par jour (dernier bilan), tant que les refus ne le mesurent pas
   if (app) { cv = app.parVache24 / 24; cvSrc = "mesuré entre les refus (" + app.fenetres.length + " jour" + (app.fenetres.length > 1 ? "s" : "") + ")"; }
+  else if (appReg > 10 && appReg < 40) { cv = appReg / msMel / 24; cvSrc = "réglage : " + String(appReg).replace(".", ",") + " kg MS/VL/j (en attendant 2 refus notés)"; }
   else {
     var k3 = 0; distribs.forEach(function (x) { if (nowMs - x.t <= 72 * 36e5) k3 += x.kg; });
-    if (k3 > 0 && k3 / 72 / v * 24 > 0.6 * baseTotal && k3 / 72 / v * 24 < 1.5 * baseTotal) { cv = k3 / 72 / v; cvSrc = "distribué sur 3 jours (pas assez de refus notés)"; }
+    if (k3 > 0 && k3 / 72 / v * 24 > 0.85 * baseTotal && k3 / 72 / v * 24 < 1.3 * baseTotal) { cv = k3 / 72 / v; cvSrc = "distribué sur 3 jours (pas assez de refus notés)"; }
     else { cv = baseTotal / 24; cvSrc = "ration de base à 100 % (pas assez de données)"; avert.push("Appétit pas encore mesuré : ration de base à 100 %. Note les refus chaque matin pour que l'appli le mesure."); }
   }
   var pctForce = mel_num_(P.pct_force);
@@ -1763,7 +1766,7 @@ function mel_vlConseils_(lignes, rv, bouses, rum) {
   lignes.forEach(function (l) {
     if (l.extra || !(l.kevin > 0.3) || !(l.reel5 > 0)) return;
     var e = (l.reel5 - l.kevin) / l.kevin * 100;
-    if (Math.abs(e) >= 10) ajoute(l, "Réel des 5 jours " + (e > 0 ? "+" : "") + Math.round(e) + " % par rapport à ta ration : vérifie les pesées.");
+    if (Math.abs(e) >= 25) ajoute(l, "Réel des 5 jours " + (e > 0 ? "+" : "") + Math.round(e) + " % par rapport à ta ration (ration changée ? pesées à vérifier).");
   });
   if (!gen.length && rv) gen.push("Refus normaux : on garde le planning.");
   return { parCle: par, general: gen };
@@ -1776,4 +1779,13 @@ function mel_vlConsoHeure_() {
   var v = mel_vlVaches_(f, auj).v; if (!(v > 0) || !(bT > 0)) return null;
   var app = mel_vlAppetit_(mel_vlObservations_(tz, 7), mel_vlDistributions_(f, tz, 7), v, bT);
   return app ? app.kgH : bT * v / 24;
+}
+
+/* v0.5.9 : diagnostic à lancer depuis l'éditeur (lecture seule) : planning des mélangeuses VL et tableau de décision dans le journal */
+function melDiagnosticPlanning() {
+  var tz = mel_tz_(), f = mel_lireFeuille_(true), c = mel_vlCalcul_(f, tz, (typeof refus_duJour_ === "function") ? refus_duJour_(tz, false) : {}), v = c.vl;
+  Logger.log(JSON.stringify({ mode: v.mode, vaches: v.vaches, vachesSource: v.vachesSource, appetit: v.appetit, C: v.C, stock: v.stock, prepa: v.prepa, total: v.total, totalVL: v.totalVL, nb: v.nb, avert: v.avertissements }));
+  (v.semaine || []).forEach(function (j) { Logger.log(j.jour + " " + j.date + " : " + j.nb + " mél. " + j.heure + " " + JSON.stringify(j.mels) + " prépa " + j.prepaKg + " · reste " + j.resteH + " h"); });
+  Logger.log(JSON.stringify((v.tableau || {}).lignes || v.tableau));
+  Logger.log(JSON.stringify(c.tournees.map(function (t) { return { id: t.id, heure: t.heure, total: t.lignes.reduce(function (a, l) { return a + l.cible; }, 0), autre: t.autreLot }; })));
 }
