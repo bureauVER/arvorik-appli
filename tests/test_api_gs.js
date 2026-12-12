@@ -36,7 +36,7 @@ const G = {
   SpreadsheetApp: {getActive: () => ss, flush: () => {}},
   CacheService: {getScriptCache: () => ({get: k => cache[k] || null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; }})},
   PropertiesService: {getScriptProperties: () => ({getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }})},
-  LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock: () => {}})},
+  LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock: () => {}}), getUserLock: () => ({tryLock: () => true, releaseLock: () => {}})},
   ContentService: {createTextOutput: s => ({s, setMimeType() { return this; }}), MimeType: {JSON: 'json'}},
   ScriptApp: {AuthMode: {FULL: 1}},
   Utilities: {
@@ -79,7 +79,7 @@ vm.runInContext('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.sema
 let r = appel('X', 'socle.demarrer');
 ok(!r.ok && /Lien personnel/.test(r.erreur), 'clé inconnue refusée');
 r = appel('KEV', 'socle.demarrer');
-ok(r.ok && r.utilisateur.role === 'kevin' && r.personnes.length === 4 && r.version === '0.5.0', 'socle.demarrer (ancien rôle admin → kevin)');
+ok(r.ok && r.utilisateur.role === 'kevin' && r.personnes.length === 4 && r.version === '0.5.8', 'socle.demarrer (ancien rôle admin → kevin)');
 r = appel('KEV', 'inconnu.truc');
 ok(!r.ok && /Action inconnue/.test(r.erreur), 'action de module inconnue');
 r = appel('MAT', 'socle.personnes');

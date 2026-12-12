@@ -190,8 +190,12 @@ function rapportsVeilleMatin_(rapports, sante, m, maintenant) {
 
 /* déclencheur (toutes les 10 min) */
 function rapportsVeille() {
-  var l = LockService.getScriptLock();
-  if (!l.tryLock(5000)) return { occupe: true };
+  /* v0.5.8 (rapidité) : la veille ne bloque plus le verrou des écritures de l'appli pendant tout son travail (10 s à 5 min) :
+     un repère dans le cache empêche seulement deux veilles en même temps. */
+  var cv = CacheService.getScriptCache();
+  if (cv.get("veille_en_cours")) return { occupe: true };
+  cv.put("veille_en_cours", "1", 360);
+  try { if (typeof journalTamponViderApi_ === "function") journalTamponViderApi_(); } catch (x) { /* réessayé à la prochaine veille */ }
   try {
     var e = rapportsEtat_();
     try {
@@ -209,7 +213,7 @@ function rapportsVeille() {
     e.veille = quandApi_(new Date());
     rapportsEtatEcrire_(e);
     return e;
-  } finally { l.releaseLock(); }
+  } finally { cv.remove("veille_en_cours"); }
 }
 function rapportsVeilleInstallee_() {
   try { return ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === "rapportsVeille"; }); } catch (e) { return null; }

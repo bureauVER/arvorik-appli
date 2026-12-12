@@ -49,7 +49,7 @@ function creer() {
       openById: id => { if (!classeurs[id]) throw new Error('classeur inconnu'); return classeurs[id]; }},
     CacheService: {getScriptCache: () => ({get: k => cache[k] || null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; }})},
     PropertiesService: {getScriptProperties: () => ({getProperty: k => props[k] === undefined ? null : props[k], setProperty: (k, v) => { props[k] = String(v); }, deleteProperty: k => { delete props[k]; }})},
-    LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock: () => {}})},
+    LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock: () => {}}), getUserLock: () => ({tryLock: () => true, releaseLock: () => {}})},
     ContentService: {createTextOutput: s => ({s, setMimeType() { return this; }}), MimeType: {JSON: 'json'}},
     ScriptApp: {AuthMode: {FULL: 1}, getProjectTriggers: () => [], deleteTrigger: () => {},
       newTrigger: () => { const t = {timeBased: () => t, onMonthDay: () => t, atHour: () => t, everyDays: () => t, everyMinutes: () => t, create: () => t}; return t; }},
@@ -83,7 +83,8 @@ function creer() {
     /* appel comme le téléphone : POST texte JSON {_cle, cle, action, ...} */
     appel(cle, action, d = {}) { return JSON.parse(G.doPost({postData: {contents: JSON.stringify({...d, _cle: cle, action, ...('cle' in d ? {} : {cle})})}}).s); },
     brut(corps) { return JSON.parse(G.doPost({postData: {contents: corps}}).s); },
-    journal() { const sh = feuilles['Journal appli']; return sh ? sh.d.slice(1) : []; },
+    /* v0.5.8 : les simples lectures attendent dans le cache (tampon) : on les écrit d'abord, comme le fait la veille */
+    journal() { try { this.executer('if (typeof journalTamponViderApi_ === "function") journalTamponViderApi_();'); } catch (e) {} const sh = feuilles['Journal appli']; return sh ? sh.d.slice(1) : []; },
     /* personnes de test : prénoms seulement + adresses inventées (.invalid) */
     personnes(liste) {
       const sh = ss.insertSheet('Personnes');

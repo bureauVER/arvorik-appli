@@ -217,7 +217,14 @@ def parcours_connexion(nav, base, note):
         # chaque appel à l'API = une ligne de journal (sauf la relève automatique des messages)
         J = lire('/journal')['lignes']
         attendus = [a for a in appels if not (a.get('_auto') and a.get('action') == 'socle.messages')]
-        note(len(J) == len(attendus), f'historique : {len(attendus)} appels à l\'API (lectures comprises) = {len(J)} lignes de journal')
+        # v0.5.8 : les écrans ouverts arrivent par paquets (_vus) avec un autre appel, ou au départ de la page (sendBeacon,
+        # pas toujours vu par le navigateur de test) : une ligne « socle.vu » chacun, en plus des lignes des appels
+        n_vus = sum(len(a.get('_vus') or []) for a in appels)
+        J_appels = [l for l in J if l[2] != 'socle.vu']
+        J_vus = [l for l in J if l[2] == 'socle.vu']
+        note(len(J_appels) == len(attendus), f'historique : {len(attendus)} appels à l\'API (lectures comprises) = {len(J_appels)} lignes de journal')
+        note(len(J_vus) >= n_vus and len(J_vus) >= 2, f'écrans ouverts : {len(J_vus)} lignes « socle.vu » (dont {n_vus} envoyées avec un autre appel)')
+        note(not any(a.get('action') == 'socle.vu' for a in appels), 'v0.5.8 : plus aucun appel « socle.vu » (écrans ouverts envoyés avec les autres appels)')
         note(not any(re.search(r'ap_[a-f0-9]{20,}', json.dumps(l)) for l in J), 'historique : aucun jeton dans le journal')
     finally:
         proc.terminate()

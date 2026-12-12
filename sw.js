@@ -1,10 +1,14 @@
-/* Arvorik v0.5 : service worker. Garde l'APPLI (code, styles, icônes) disponible sans réseau.
+/* Arvorik v0.5.8 : service worker. Garde l'APPLI (code, styles, icônes) dans le téléphone.
    Règles :
    - seuls les fichiers de l'appli (même origine, sans paramètre) sont mis en cache ;
    - JAMAIS de réponse de l'API (script.google.com), de la Partie Kevin, de Google Drive ou d'un autre site :
-     les données ne sont jamais gardées par le service worker (ni prix, ni chiffres de la Partie Kevin) ;
+     les chiffres ne sont jamais gardés par le service worker (l'appli garde elle-même ses dernières lectures, voir app.js) ;
+   - v0.5.8 (rapidité) : « téléphone d'abord » : l'appli s'ouvre tout de suite avec les fichiers de SA version, sans attendre
+     le réseau. La nouvelle version est téléchargée en entier, en fond, dès que le numéro change (sw.js relu à chaque retour
+     dans l'appli et toutes les 30 min) ; ensuite le bandeau « Nouvelle version installée · Ouvrir » apparaît.
+     Une version n'est jamais mélangée avec une autre : chaque version a son propre cache, rempli d'un coup ;
    - le nom du cache contient le numéro de version : changer VERSION (ici ET dans config.js) à chaque mise en ligne. */
-const VERSION = '0.5.7';
+const VERSION = '0.5.8';
 try { importScripts('config.js'); } catch (e) { /* config illisible : on garde la liste de base */ }
 const CONF = self.ARVORIK_CONFIG || {};
 const CACHE = 'arvorik-v' + (CONF.version || VERSION);
@@ -34,12 +38,15 @@ function reponseCachable(r) {
   const t = (r.headers.get('content-type') || '').toLowerCase();
   return !/json/.test(t);                                              // une réponse JSON n'est jamais gardée
 }
+/* fichiers de la version téléchargés sans le cache du navigateur (sinon un vieux fichier pourrait passer) */
+const frais = f => fetch(new Request(f, {cache: 'reload'}));
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(async c => {
-    await c.addAll(BASE);
+    // fichiers de base : tous obligatoires (le manifeste est servi en « application/manifest+json » : accepté ici seulement)
+    await Promise.all(BASE.map(f => frais(f).then(r => { if (!r || !r.ok || r.type === 'opaque') throw new Error('fichier manquant : ' + f); return c.put(f, r); })));
     // modules : un par un (un module absent ne bloque pas l'installation)
-    await Promise.all(MODULES.map(f => fetch(f, {cache: 'no-cache'}).then(r => reponseCachable(r) ? c.put(f, r) : null).catch(() => null)));
+    await Promise.all(MODULES.map(f => frais(f).then(r => reponseCachable(r) ? c.put(f, r) : null).catch(() => null)));
   }));
   self.skipWaiting();
 });
@@ -57,9 +64,9 @@ self.addEventListener('fetch', e => {
       e.respondWith(fetch(req).catch(() => caches.match('./index.html').then(r => r || Response.error())));
     return;                                                           // tout le reste : le navigateur fait la requête, rien n'est gardé
   }
-  // réseau d'abord (appli toujours fraîche), cache si pas de réseau
-  e.respondWith(fetch(req).then(r => {
-    if (reponseCachable(r)) { const copie = r.clone(); caches.open(CACHE).then(c => c.put(req, copie)); }
-    return r;
-  }).catch(() => caches.match(req, {ignoreSearch: false}).then(r => r || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error()))));
+  // v0.5.8 : téléphone d'abord (fichiers de cette version) ; réseau seulement si le fichier manque, et il est alors gardé
+  e.respondWith(caches.open(CACHE).then(c => c.match(req).then(r => r || (req.mode === 'navigate' ? c.match('./index.html') : null)).then(r => r || fetch(req).then(n => {
+    if (reponseCachable(n)) c.put(req, n.clone());
+    return n;
+  }))).catch(() => fetch(req)));
 });

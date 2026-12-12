@@ -20,7 +20,7 @@
      Modules Journee.gs (Ma journée, résumé du matin 7 h 30, report du soir), Consignes.gs, Equipe.gs.
    - AUCUN PRIX dans cette base : les chiffres financiers vivent dans la Partie Kevin (compte arvorik.bzh).
    ===================================================================== */
-var API_VERSION = "0.5.0";
+var API_VERSION = "0.5.8";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";
@@ -92,6 +92,10 @@ function api_(e, body) {
     // clé personnelle : « _cle » (v0.3) ou « cle » (v0.2). Un champ « cle » différent appartient aux données du module.
     cleU = p._cle || p.cle;
     delete p._cle; if (p.cle === cleU) delete p.cle;   // la clé ne reste jamais dans les données (ni dans le journal)
+    /* v0.5.8 (rapidité) : les écrans ouverts (« qui a regardé quoi ») arrivent par paquets avec un autre appel (_vus),
+       au lieu d'un appel « socle.vu » par écran */
+    if (Object.prototype.toString.call(p._vus) === "[object Array]") REQ_API.vus = p._vus.slice(0, 60);
+    delete p._vus;
     if (AUTH_ACTIONS[a]) {                       // connexion par code mail : pas encore de clé
       out = AUTH_ACTIONS[a](p);
     } else {
@@ -649,10 +653,25 @@ function ongletMessagesApi_() {
   if (sh.getRange(1, 9).getValue() === "") sh.getRange(1, 9).setValue("Visible dès").setFontWeight("bold");
   return sh;
 }
-function messagesPourApi_(u) {
+var MESSAGES_CACHE = "messages_lignes_v1";
+function messagesLignesApi_() {
+  var c = CacheService.getScriptCache(), s = c.get(MESSAGES_CACHE);
+  if (s) { try { return JSON.parse(s).map(function (r) { r[1] = r[1] ? new Date(r[1]) : ""; r[8] = r[8] ? new Date(r[8]) : ""; return r; }); } catch (x) {} }
   var sh = SpreadsheetApp.getActive().getSheetByName(API_MESSAGES);
-  if (!sh || sh.getLastRow() < 2) return { liste: [], nonLus: 0 };
-  var n = Math.min(sh.getLastRow() - 1, 500), v = sh.getRange(sh.getLastRow() - n + 1, 1, n, 9).getValues(), liste = [], maintenant = new Date();
+  if (!sh || sh.getLastRow() < 2) return [];
+  var n = Math.min(sh.getLastRow() - 1, 500), v = sh.getRange(sh.getLastRow() - n + 1, 1, n, 9).getValues();
+  try {
+    var txt = JSON.stringify(v.map(function (r) { var r2 = r.slice(); r2[1] = r[1] instanceof Date ? r[1].getTime() : (r[1] ? new Date(r[1]).getTime() || "" : "");
+      r2[8] = r[8] instanceof Date ? r[8].getTime() : (r[8] ? new Date(r[8]).getTime() || "" : ""); return r2; }));
+    if (txt.length < 95000) c.put(MESSAGES_CACHE, txt, 60);
+  } catch (x) {}
+  return v;
+}
+function messagesCacheEffacerApi_() { try { CacheService.getScriptCache().remove(MESSAGES_CACHE); } catch (x) {} }
+function messagesPourApi_(u) {
+  var v = messagesLignesApi_();
+  if (!v.length) return { liste: [], nonLus: 0 };
+  var liste = [], maintenant = new Date();
   for (var i = v.length - 1; i >= 0 && liste.length < 40; i--) {
     var r = v[i], a = String(r[3]), de = String(r[2]);
     if (!(de === u.prenom || a === u.prenom || a === "tous" || a === u.role || (a === "salarie" && (u.role === "chauffeur" || u.role === "responsable")))) continue;
@@ -683,6 +702,7 @@ function envoyerMessageApi_(u, p, visibleDes) {
   var ligne = [id, new Date(), u.prenom, a, texte, lien, "", texteCourtApi_(p.module, 40)];
   if (visibleDes instanceof Date) { ligne.push(visibleDes); ongletMessagesApi_().appendRow(ligne); }
   else ongletApi_(API_MESSAGES, MESSAGES_ENTETES).appendRow(ligne);
+  messagesCacheEffacerApi_();
   return { message: { id: id, de: u.prenom, a: a, texte: texte, lien: lien, quand: quandApi_(new Date()), lu: true }, visibleDes: visibleDes instanceof Date ? visibleDes : null };
 }
 /* Pour les fichiers des modules : message automatique (ex. au chauffeur).
@@ -704,7 +724,7 @@ function marquerLuApi_(u, p) {
   var n = Math.min(sh.getLastRow() - 1, 500), d0 = sh.getLastRow() - n + 1, ids = sh.getRange(d0, 1, n, 1).getDisplayValues();
   for (var i = ids.length - 1; i >= 0; i--) if (ids[i][0] === String(p.id)) {
     var c = sh.getRange(d0 + i, 7), lus = String(c.getValue() || "").split(",").map(function (x) { return x.trim(); }).filter(String);
-    if (lus.indexOf(u.prenom) < 0) { lus.push(u.prenom); c.setValue(lus.join(", ")); }
+    if (lus.indexOf(u.prenom) < 0) { lus.push(u.prenom); c.setValue(lus.join(", ")); messagesCacheEffacerApi_(); }
     break;
   }
   return {};
@@ -935,9 +955,11 @@ function appareilsListeApi_() {
      dans un classeur « Arvorik – Historique AAAA-MM » (liste dans l'onglet « Historique archives »).
    ===================================================================== */
 function ongletJournalApi_() {
-  var sh = ongletApi_(API_JOURNAL, JOURNAL_ENTETES);
+  var sh = ongletApi_(API_JOURNAL, JOURNAL_ENTETES), c = CacheService.getScriptCache();
+  if (c.get("journal_entete_ok")) return sh;               // v0.5.8 : vérifié au plus une fois par heure
   if (sh.getLastColumn() < JOURNAL_ENTETES.length || sh.getRange(1, JOURNAL_ENTETES.length).getValue() === "")
     sh.getRange(1, 1, 1, JOURNAL_ENTETES.length).setValues([JOURNAL_ENTETES]).setFontWeight("bold");
+  c.put("journal_entete_ok", "1", 3600);
   return sh;
 }
 var OBJET_CHAMPS_API = ["numero", "animal", "vache", "veau", "mere", "ref", "machine", "lot", "code_lot", "tournee", "silo", "code", "fourrage", "signe", "categorie", "onglet", "ecran", "prenom", "id"];
@@ -965,13 +987,71 @@ function moduleDeApi_(a) { if (LEGACY_API[a]) return "v0.2"; var m = /^([a-z0-9_
 /* une ligne par appel (sauf relève automatique des messages) */
 function journalAppelApi_(u, a, p, detailFin, type) {
   p = p || {};
-  if (p._auto && a === "socle.messages") return;
-  var det = (REQ_API && REQ_API.details.length ? REQ_API.details.join(" | ") : "");
-  if (detailFin) det = det ? det + " | " + detailFin : detailFin;
-  var t = type || ((p._ecriture || LEGACY_ECRITURES.indexOf(a) >= 0) ? "écriture" : "lecture");
-  ongletJournalApi_().appendRow([new Date(), u.prenom || "?", a, texteCourtApi_(det, 1000), u.role || "", texteCourtApi_(u.appareil || "", 60),
-    ((a === "socle.vu" || a === "photos.enregistrer") && /^[a-z0-9_]+$/.test(String(p.module || ""))) ? String(p.module) : moduleDeApi_(a), t, objetApi_(a, p), photoInfoApi_(p)]);
+  var lignes = journalVusLignesApi_(u);
+  if (!(p._auto && a === "socle.messages")) {
+    var det = (REQ_API && REQ_API.details.length ? REQ_API.details.join(" | ") : "");
+    if (detailFin) det = det ? det + " | " + detailFin : detailFin;
+    var t = type || ((p._ecriture || LEGACY_ECRITURES.indexOf(a) >= 0) ? "écriture" : "lecture");
+    lignes.unshift([new Date(), u.prenom || "?", a, texteCourtApi_(det, 1000), u.role || "", texteCourtApi_(u.appareil || "", 60),
+      ((a === "socle.vu" || a === "photos.enregistrer") && /^[a-z0-9_]+$/.test(String(p.module || ""))) ? String(p.module) : moduleDeApi_(a), t, objetApi_(a, p), photoInfoApi_(p)]);
+    /* v0.5.8 : une simple lecture (sans détail ajouté par le module, sans refus) attend dans le cache et part avec le prochain paquet */
+    if (t === "lecture" && !det) { if (journalTamponAjouterApi_(lignes)) lignes = []; }
+  } else if (lignes.length) { if (journalTamponAjouterApi_(lignes)) lignes = []; }
+  if (lignes.length) journalEcrireLignesApi_(lignes);
   if (REQ_API) REQ_API.details = [];
+}
+/* v0.5.8 : écrans ouverts reçus avec l'appel (_vus : [{ecran, module, onglet, quand}]) → lignes « socle.vu » du journal */
+function journalVusLignesApi_(u) {
+  var l = (REQ_API && REQ_API.vus) || [], out = [], maintenant = Date.now();
+  if (REQ_API) REQ_API.vus = null;
+  l.forEach(function (v) {
+    if (!v || typeof v !== "object") return;
+    var q = new Date(Number(v.quand) || maintenant); if (isNaN(q.getTime()) || q.getTime() > maintenant + 60000 || q.getTime() < maintenant - 7 * 86400000) q = new Date(maintenant);
+    var mod = /^[a-z0-9_]+$/.test(String(v.module || "")) ? String(v.module) : "socle";
+    var obj = v.onglet ? "onglet " + texteCourtApi_(v.onglet, 60) : (v.ecran ? "ecran " + texteCourtApi_(v.ecran, 60) : "");
+    out.push([q, u.prenom || "?", "socle.vu", "", u.role || "", texteCourtApi_(u.appareil || "", 60), mod, "lecture", obj, ""]);
+  });
+  return out;
+}
+/* tampon du journal (cache du script, verrou « utilisateur » très court, distinct du verrou des écritures) */
+var JOURNAL_TAMPON_CLE = "journal_tampon_v1", JOURNAL_TAMPON_MAX = 120;
+function journalTamponAjouterApi_(lignes) {
+  var l = null;
+  try { l = LockService.getUserLock(); if (!l.tryLock(1500)) return false; } catch (x) { return false; }   // occupé : écrit tout de suite (rien n'est perdu)
+  var plein = null;
+  try {
+    var c = CacheService.getScriptCache(), s = c.get(JOURNAL_TAMPON_CLE), t = [];
+    if (s) { try { t = JSON.parse(s) || []; } catch (x) { t = []; } }
+    lignes.forEach(function (r) { var r2 = r.slice(); r2[0] = r[0] instanceof Date ? r[0].getTime() : Number(r[0]) || Date.now(); t.push(r2); });
+    var txt = JSON.stringify(t);
+    if (t.length >= JOURNAL_TAMPON_MAX || txt.length > 90000) { plein = t; c.remove(JOURNAL_TAMPON_CLE); }
+    else c.put(JOURNAL_TAMPON_CLE, txt, 21600);
+  } catch (x) { return false; } finally { l.releaseLock(); }
+  if (plein) journalEcrireLignesApi_(plein.map(function (r) { var r2 = r.slice(); r2[0] = new Date(r[0]); return r2; }));
+  return true;
+}
+/* vide le tampon dans l'onglet (appelé par la veille toutes les 10 min, et quand le tampon est plein) */
+function journalTamponViderApi_() {
+  var l = null, t = [];
+  try { l = LockService.getUserLock(); if (!l.tryLock(5000)) return 0; } catch (x) { return 0; }
+  try {
+    var c = CacheService.getScriptCache(), s = c.get(JOURNAL_TAMPON_CLE);
+    if (s) { try { t = JSON.parse(s) || []; } catch (x) { t = []; } }
+    c.remove(JOURNAL_TAMPON_CLE);
+  } finally { l.releaseLock(); }
+  if (!t.length) return 0;
+  t.sort(function (x, y) { return x[0] - y[0]; });
+  try { journalEcrireLignesApi_(t.map(function (r) { var r2 = r.slice(); r2[0] = new Date(r[0]); return r2; })); }
+  catch (e) { try { CacheService.getScriptCache().put(JOURNAL_TAMPON_CLE, JSON.stringify(t), 21600); } catch (x) {} throw e; }
+  return t.length;
+}
+/* À lancer depuis l'éditeur si besoin : écrit tout de suite les lignes en attente */
+function journalVider() { return journalTamponViderApi_() + " ligne(s) écrite(s) dans « " + API_JOURNAL + " »"; }
+function journalEcrireLignesApi_(lignes) {
+  if (!lignes || !lignes.length) return;
+  var sh = ongletJournalApi_();
+  sh.getRange(sh.getLastRow() + 1, 1, lignes.length, JOURNAL_ENTETES.length).setValues(lignes.map(function (r) {
+    var r2 = r.slice(0, JOURNAL_ENTETES.length); while (r2.length < JOURNAL_ENTETES.length) r2.push(""); return r2; }));
 }
 /* Pour les fichiers des modules : un détail de plus sur la ligne de l'appel en cours (ou une ligne à part hors appel : déclencheurs) */
 function journalApi_(u, action, detail) {

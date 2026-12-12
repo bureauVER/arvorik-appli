@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.5.5)
+# Arvorik – appli de la ferme (v0.5.8)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).
@@ -14,6 +14,21 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.5.8 (12/12/2026, demande de Kevin : « quand on clique, que ça aille beaucoup plus vite ») : **rapidité**.
+  Mesure avant (exécutions Apps Script du 12/12) : 2 à 4 s par appel au serveur, jusqu'à 20 s quand l'accueil lance plusieurs
+  appels à la fois ; un « socle.vu » en plus à chaque écran ; la veille de 10 min gardait le verrou des écritures (10 s à 5 min).
+  Téléphone : les derniers chiffres reçus s'affichent tout de suite (« Chiffres d'il y a X min · mise à jour… ») puis sont
+  remplacés tout seuls par les frais (ou bouton « Actualiser » si l'écran a déjà été touché) ; après une saisie, les lectures
+  attendent le serveur 20 s ; écrans de la personne préparés en fond à l'ouverture ; profil déjà connu → l'appli s'ouvre sans
+  attendre le serveur ; écrans ouverts envoyés par paquets avec le prochain appel (`_vus`, plus d'appel « socle.vu ») ;
+  lectures en fond 2 à la fois au plus ; service worker « téléphone d'abord » (fichiers de sa version, nouvelle version
+  téléchargée en fond) ; chrono dans « Cette appli ». Chiffres gardés sur le téléphone : seulement les lectures de
+  `LECTURES_GARDEES` ; Partie Kevin, ration et stocks sur le téléphone de Kevin seulement (choix de Kevin du 12/12) ; tout est
+  effacé à la déconnexion. Base (Apps Script version 15) : simples lectures notées au journal par paquets (cache, écrites par la
+  veille ou dès 120 lignes ; écritures, refus et détails toujours écrits tout de suite), en-tête du journal vérifié une fois par
+  heure, messages en cache 60 s (effacé à chaque message envoyé ou lu), veille sans le verrou des écritures (repère dans le
+  cache). Tests : `node tests/rapidite_gs_test.js`, `python3 tests/rapidite_playwright.py` (serveur lent imité : retour sur
+  l'accueil en 0,01 s au lieu de 1,5 s ; réouverture en 0,08 s au lieu de 3 s).
 - v0.5.5 (07/12/2026, demande de Kevin) : **tout le monde arrive sur l'Accueil Arvorik** en ouvrant l'appli. Ordre : alertes en
   haut (indicateurs Horizon seulement en orange ou rouge, rien si tout va bien), raccourcis vers les écrans selon le métier, **Lait**
   (hier + moyenne 7 jours), **Ration** (moyenne des 3 derniers jours : MS ingérée par vache avec le robot, efficacité, concentré

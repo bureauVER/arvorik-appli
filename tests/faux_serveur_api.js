@@ -20,6 +20,9 @@ if (V04) {
   if (code) g.executer(code); else { g.charger(['apps-script/Api.gs']); g.executer('API_VERSION = "0.4.0"; accesSemaineTestApi_ = function () { return true; };'); }
   g.executer(`function mel_chauffeurInfo_() { return { prenom: "Léa", source: "planning", roles: { refus: ["Kevin"], melangeuse: ["Léa"], vaches: ["Tom"] }, rolesSource: "planning (test v0.4)" }; }`);
 } else g.charger(['apps-script/Api.gs']);
+/* v0.5.8 : ARVORIK_GS_EN_PLUS="Journee.gs,Consignes.gs" charge d'autres fichiers ; ARVORIK_DELAI_MS imite la lenteur d'Apps Script */
+(process.env.ARVORIK_GS_EN_PLUS || '').split(',').filter(Boolean).forEach(f => g.charger(['apps-script/' + f.trim()]));
+const DELAI = Number(process.env.ARVORIK_DELAI_MS) || 0;
 g.props.API_CLES = JSON.stringify({KEVINTESTANCIENLIEN1: {prenom: 'Kevin', role: 'kevin', actif: true}, LEATESTANCIENLIEN01: {prenom: 'Léa', role: 'chauffeur', actif: true}, TOMTESTANCIENLIEN01: {prenom: 'Tom', role: 'salarie', actif: true}});
 g.personnes([
   {prenom: 'Kevin', role: 'kevin', mail: 'kevin@ferme-test.invalid'},
@@ -35,13 +38,14 @@ const srv = http.createServer((req, res) => {
   if (req.method === 'POST' && u.pathname === '/exec') {
     let corps = '';
     req.on('data', c => { corps += c; });
-    req.on('end', () => { let out; try { out = g.G.doPost({postData: {contents: corps}}).s; } catch (e) { out = JSON.stringify({ok: false, erreur: String(e)}); } res.writeHead(200, entetes); res.end(out); });
+    req.on('end', () => setTimeout(() => { let out; try { out = g.G.doPost({postData: {contents: corps}}).s; } catch (e) { out = JSON.stringify({ok: false, erreur: String(e)}); } res.writeHead(200, entetes); res.end(out); }, DELAI));
     return;
   }
   let out = null;
   if (u.pathname === '/code') out = {code: g.dernierCode(String(u.searchParams.get('mail') || '')), mails: g.boite.length};
   if (u.pathname === '/journal') out = {lignes: g.journal().map(l => l.map(v => Object.prototype.toString.call(v) === '[object Date]' ? v.toISOString() : v))};
   if (u.pathname === '/appareils') out = {appareils: g.executer('appareilsListeApi_()')};
+  if (u.pathname === '/executer' && process.env.ARVORIK_DELAI_MS !== undefined) out = {r: g.executer(String(u.searchParams.get('code') || ''))};   // tests de rapidité seulement
   res.writeHead(out ? 200 : 404, entetes); res.end(JSON.stringify(out || {erreur: 'inconnu'}));
 });
 srv.listen(0, '127.0.0.1', () => { console.log(JSON.stringify({port: srv.address().port})); });

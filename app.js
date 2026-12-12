@@ -8,7 +8,12 @@
    v0.5 : « Style A » (barre rouge en bas : Menu · Ma journée · gros « + » rond (nouvelle saisie) · Messages · Assistant (micro) ;
    tiroir à gauche, fixe sur ordinateur) ; accueil = « Ma journée » (module journee) ; ctx.alertesModules() (alertes(ctx) des modules),
    ctx.dicter() (dictée, Web Speech API), ctx.utilisateur.responsable (réglage equipe.responsables) ; semaine de test (acces.semaine_test).
-   Règle : aucun prix ici. Les chiffres de la Partie Kevin ne sont jamais gardés (ni localStorage, ni IndexedDB, ni cache). */
+   v0.5.8 (rapidité, demande de Kevin du 12/12/2026) : les derniers chiffres reçus s'affichent tout de suite (« chiffres d'il y a
+   X min ») puis sont remplacés tout seuls par les chiffres frais ; écrans préparés d'avance ; écrans ouverts envoyés par paquets ;
+   démarrage avec le profil déjà connu ; chrono dans « Cette appli ».
+   Règle : aucun prix dans le code. Chiffres gardés sur le téléphone (localStorage) : seulement les lectures de la liste LECTURES_GARDEES.
+   Partie Kevin, ration et stocks (marges, coûts, prix) : gardés sur le téléphone de Kevin seulement (choix de Kevin du 12/12/2026),
+   jamais sur ceux des salariés ni du nutritionniste (pour eux : en mémoire tant que l'appli est ouverte). */
 (() => {
 'use strict';
 const CFG = self.ARVORIK_CONFIG || {};
@@ -137,10 +142,12 @@ async function transport(action, donnees = {}) {
   if (ACTIONS_ABSENTES.has(action)) throw new ErreurApi('Action inconnue : ' + action + ' (serveur pas encore à jour)', {ok: false, actionAbsente: true});
   if (DEMO) { await attendre(80); return demoRepondre(action, donnees); }
   const ctrl = self.AbortController ? new AbortController() : null, t = setTimeout(() => ctrl && ctrl.abort(), 60000);
-  let r;
-  try { r = await fetch(CFG.apiUrl, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(corps(action, donnees)), signal: ctrl ? ctrl.signal : undefined}); }
-  catch (e) { throw new ErreurReseau('Pas de réseau'); }
+  let r; const t0 = performance.now(), b = corps(action, donnees), vus = VUS.length && !AUTH_SANS_VUS.test(action) ? VUS.splice(0, 60) : null;
+  if (vus) { b._vus = vus; vusGarder(); }
+  try { r = await fetch(CFG.apiUrl, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(b), signal: ctrl ? ctrl.signal : undefined}); }
+  catch (e) { if (vus) { VUS.unshift(...vus); vusGarder(); } noterChrono(action, performance.now() - t0, 'pas de réseau'); throw new ErreurReseau('Pas de réseau'); }
   finally { clearTimeout(t); }
+  noterChrono(action, performance.now() - t0, 'serveur');
   let j; try { j = await r.json(); } catch (e) { throw new ErreurReseau('Réponse illisible du serveur'); }
   if (j && j.version) API_VERSION = j.version;
   if (!j || !j.ok) {
@@ -152,6 +159,7 @@ async function transport(action, donnees = {}) {
 }
 function deconnecter(msg) {
   store.del('arvorik_jeton'); store.del('arvorik_cle'); store.del('arvorik_profil');
+  cacheNettoyer(true); MEMO.clear(); store.del('arvorik_prechargement');   // v0.5.8 : plus aucun chiffre gardé sur ce téléphone
   U = {prenom: '', role: ''};
   ecranCle(msg);
 }
@@ -165,7 +173,8 @@ function nomAction(action, nomModule) {
 async function api(action, donnees = {}, nomModule) {
   action = nomAction(action, nomModule);
   donnees = donnees || {};
-  if (!donnees._ecriture) return transport(action, donnees);
+  if (!donnees._ecriture) return lire(action, donnees, nomModule);
+  apresEcriture();
   const id = donnees._id || uid();
   const d = {...donnees, _id: id, _ecriture: true}; delete d._file;
   const it = {_id: id, action, donnees: d, cree: Date.now(), qui: U.prenom, module: nomModule || ''};
@@ -179,6 +188,171 @@ async function api(action, donnees = {}, nomModule) {
     throw e;
   }
 }
+/* =====================================================================
+   v0.5.8 – RAPIDITÉ
+   ===================================================================== */
+/* chrono : temps de chaque échange avec le serveur (affiché dans « Cette appli ») */
+const CHRONO = {appels: [], ouverture: null};
+function noterChrono(action, ms, source) {
+  CHRONO.appels.unshift({action, ms: Math.round(ms), source, quand: Date.now()});
+  if (CHRONO.appels.length > 40) CHRONO.appels.length = 40;
+}
+/* écrans ouverts (« qui a regardé quoi ») : gardés ici, envoyés avec le prochain appel (champ _vus), plus un seul appel par écran */
+const AUTH_SANS_VUS = /^auth\./;
+const VUS = (() => { try { const l = JSON.parse(store.get('arvorik_vus') || '[]'); return Array.isArray(l) ? l.slice(-200) : []; } catch (e) { return []; } })();
+const vusGarder = () => store.set('arvorik_vus', JSON.stringify(VUS.slice(-200)));
+/* au moment de quitter l'appli : les écrans ouverts partent tout de suite (sans attendre de réponse) */
+addEventListener('pagehide', () => {
+  if (DEMO || !CLE || !VUS.length || !navigator.sendBeacon || !CFG.apiUrl) return;
+  try { if (navigator.sendBeacon(CFG.apiUrl, new Blob([JSON.stringify(corps('socle.messages', {_auto: true, _vus: VUS.slice(0, 60)}))], {type: 'text/plain;charset=utf-8'}))) { VUS.splice(0, 60); vusGarder(); } } catch (e) {}
+});
+
+/* lectures gardées : la dernière réponse s'affiche tout de suite, la nouvelle arrive derrière.
+   Seulement ces lectures (aucune écriture, aucune photo, rien qui déclenche un travail côté serveur). */
+const LECTURES_GARDEES = new Set(['jour', 'socle.messages', 'kpi.tuiles', 'kpi.serie', 'kpi.detail', 'journee.jour', 'refus.jour',
+  'melangeuse.plan', 'melangeuse.vljour', 'ration.etat', 'sante.jour', 'sante.base', 'sante.choix', 'sante.signales', 'sante.alertes',
+  'sante.a_revoir', 'sante.horizon', 'sante.efficacite', 'sante.rapport', 'sante.propositions', 'veaux.liste', 'veaux.niches', 'veaux.lait',
+  'veaux.veau', 'stocks.etat', 'pharmacie.etat', 'pharmacie.alertes', 'pharmacie.consommation', 'repro.donnees', 'gnr.donnees', 'gnr.listes',
+  'gnr.controle', 'rapports.liste', 'equipe.jour', 'equipe.a_valider', 'equipe.alertes', 'consignes.liste', 'consignes.alertes']);
+/* chiffres sensibles (marges, coûts, prix) : sur le téléphone de Kevin seulement (choix de Kevin du 12/12/2026) */
+const LECTURES_KEVIN = /^(kevin|ration|stocks)\./;
+const FRAIS_MS = 20000;              // une réponse de moins de 20 s n'est pas redemandée
+const MEMO = new Map();              // clé → {t, r} (mémoire de l'appli ouverte)
+const EN_COURS = new Map();          // clé → promesse (même lecture demandée deux fois : un seul appel)
+const PAR_MODULE = {};               // module → Set(clés lues), pour savoir quel écran redessiner
+let frais = 0;                       // après une saisie, les lectures attendent le serveur pendant 20 s
+const CACHE_PREFIXE = 'arvorik_c1_';
+const cleLecture = (action, d) => action + '|' + JSON.stringify(Object.keys(d).filter(k => k[0] !== '_').sort().map(k => [k, d[k]]));
+const peutGarderSurTelephone = action => !DEMO && U.role !== 'nutritionniste' && (!LECTURES_KEVIN.test(action) || U.role === 'kevin');
+function cacheLire(cle, action) {
+  const m = MEMO.get(cle); if (m) return m;
+  if (!peutGarderSurTelephone(action)) return null;
+  try { const x = JSON.parse(store.get(CACHE_PREFIXE + cle) || 'null'); if (x && x.qui === U.prenom && x.r) { MEMO.set(cle, {t: x.t, r: x.r}); return MEMO.get(cle); } } catch (e) {}
+  return null;
+}
+function cacheEcrire(cle, action, r) {
+  const e = {t: Date.now(), r}; MEMO.set(cle, e);
+  if (!peutGarderSurTelephone(action)) return;
+  const txt = JSON.stringify({t: e.t, qui: U.prenom, r});
+  if (txt.length > 400000) return;                                     // trop gros : mémoire seulement
+  try { localStorage.setItem(CACHE_PREFIXE + cle, txt); }
+  catch (x) { cacheNettoyer(); try { localStorage.setItem(CACHE_PREFIXE + cle, txt); } catch (y) {} }
+}
+/* place pleine : on retire les plus vieux chiffres gardés */
+function cacheNettoyer(tout) {
+  try {
+    const l = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CACHE_PREFIXE)) { let t = 0; try { t = JSON.parse(localStorage.getItem(k)).t || 0; } catch (e) {} l.push([k, t]); } }
+    l.sort((a, b) => a[1] - b[1]).slice(0, tout ? l.length : Math.ceil(l.length / 2)).forEach(x => localStorage.removeItem(x[0]));
+  } catch (e) {}
+}
+/* une saisie vient d'être faite : les chiffres gardés sont « à revoir » et les lectures des 20 s suivantes attendent le serveur */
+function apresEcriture() {
+  frais = Date.now() + FRAIS_MS;
+  MEMO.forEach(e => { e.t = Math.min(e.t, Date.now() - 3600000); });
+}
+/* « 0.5.10 » vient après « 0.5.8 » (comparaison chiffre par chiffre) */
+const versionAvant = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
+const ageTexte = ms => { const m = Math.round(ms / 60000); return m < 1 ? 'moins d\'une minute' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' j'; };
+async function lire(action, donnees, nomModule) {
+  if (DEMO || !LECTURES_GARDEES.has(action) || ACTIONS_ABSENTES.has(action)) return transport(action, donnees);
+  const cle = cleLecture(action, donnees);
+  if (nomModule) (PAR_MODULE[nomModule] = PAR_MODULE[nomModule] || new Set()).add(cle);
+  apprendre(nomModule, action, donnees);
+  const c = cacheLire(cle, action), age = c ? Date.now() - c.t : Infinity;
+  const reseau = () => {
+    if (EN_COURS.has(cle)) return EN_COURS.get(cle);
+    const pr = transport(action, donnees).then(r => {
+      const avant = c && JSON.stringify(c.r);
+      cacheEcrire(cle, action, r);
+      if (c && avant !== JSON.stringify(r)) chiffresFrais(cle);
+      return r;
+    }).finally(() => { EN_COURS.delete(cle); setTimeout(majAge, 0); });
+    EN_COURS.set(cle, pr);
+    return pr;
+  };
+  if (c && age < FRAIS_MS && Date.now() > frais) { noterChrono(action, 0, 'téléphone (frais)'); return c.r; }
+  if (c && Date.now() > frais) {
+    /* tout de suite : la réponse gardée ; derrière : la nouvelle (l'écran se met à jour tout seul) */
+    noterChrono(action, 0, 'téléphone (il y a ' + ageTexte(age) + ')');
+    vieuxChiffres(age);
+    enFond(() => reseau().catch(e => { if (e && e.reponse && e.reponse.reconnecter) return; majAge(); }));
+    return c.r;
+  }
+  try { return await reseau(); }
+  catch (e) {
+    if (c && e instanceof ErreurReseau) { vieuxChiffres(age, true); return c.r; }   // pas de réseau : les derniers chiffres connus
+    throw e;
+  }
+}
+/* lectures en fond : 2 à la fois au plus, pour ne pas encombrer le serveur (et ralentir le geste en cours) */
+const FILE_FOND = []; let nFond = 0;
+function enFond(f) { FILE_FOND.push(f); fondSuivant(); }
+function fondSuivant() {
+  while (nFond < 2 && FILE_FOND.length) { const f = FILE_FOND.shift(); nFond++; Promise.resolve().then(f).catch(() => {}).finally(() => { nFond--; fondSuivant(); }); }
+}
+/* « Chiffres d'il y a X min » : petite ligne sous l'en-tête tant que les chiffres frais ne sont pas arrivés */
+let AGE_AFFICHE = 0, sansReseau = false;
+function vieuxChiffres(age, horsLigne) {
+  if (age < 60000 && !horsLigne) return;
+  AGE_AFFICHE = Math.max(AGE_AFFICHE, age); sansReseau = sansReseau || !!horsLigne; majAge();
+}
+function majAge() {
+  let z = $('#bCache');
+  if (!z) { const b = $('#bandeau'); if (!b) return; z = document.createElement('div'); z.id = 'bCache'; b.appendChild(z); }
+  const enCours = EN_COURS.size > 0 || FILE_FOND.length > 0 || nFond > 0;
+  if (!AGE_AFFICHE || (!enCours && !sansReseau)) { z.innerHTML = ''; return; }
+  z.innerHTML = `<div class="cache-age" role="status">${sansReseau || !navigator.onLine ? 'Pas de réseau · ' : ''}Chiffres d'il y a ${esc(ageTexte(AGE_AFFICHE))}${enCours && navigator.onLine ? ' · mise à jour…' : ''}</div>`;
+}
+function ageRemettre() { AGE_AFFICHE = 0; sansReseau = false; majAge(); }
+/* des chiffres frais sont arrivés : l'écran affiché se redessine tout seul, sauf si la personne a déjà touché à l'écran
+   (formulaire commencé, détail ouvert…) : alors un bouton « Actualiser » le propose */
+let INTERAGI = false, minuterieFrais = null, clesFraiches = new Set();
+['click', 'input', 'change', 'keydown'].forEach(t => document.addEventListener(t, e => { if (e.target && e.target.closest && e.target.closest('#vues')) INTERAGI = true; }, true));
+function chiffresFrais(cle) {
+  clesFraiches.add(cle);
+  clearTimeout(minuterieFrais);
+  minuterieFrais = setTimeout(() => {
+    const cles = clesFraiches; clesFraiches = new Set();
+    const concerne = n => n && PAR_MODULE[n] && [...cles].some(k => PAR_MODULE[n].has(k));
+    let cible = null;
+    if (vueCourante === 'module' && concerne(moduleCourant)) cible = 'module';
+    else if (vueCourante === 'accueil' && Object.keys(PAR_MODULE).some(n => concerne(n) && (MODS[n] && (MODS[n].accueil || typeof MODS[n].tuile === 'function')))) cible = 'accueil';
+    if (cible && !INTERAGI) { redessiner(cible); return; }
+    if (cible) {
+      const z = $('#bCache'); if (!z) return;
+      z.innerHTML = `<div class="cache-age frais" role="status"><span>Nouveaux chiffres arrivés.</span><button type="button" id="bActualiser">Actualiser</button></div>`;
+      $('#bActualiser').addEventListener('click', () => { z.innerHTML = ''; redessiner(vueCourante === 'module' ? 'module' : 'accueil'); });
+    } else majAge();
+  }, 300);
+}
+function redessiner(cible) {
+  const y = scrollY;
+  ageRemettre(); INTERAGI = false;
+  const fin = () => requestAnimationFrame(() => scrollTo(0, y));
+  if (cible === 'module' && moduleCourant) rendreModule(moduleCourant).then(fin);
+  else if (cible === 'accueil') rendreAccueil().then(fin);
+}
+/* écrans préparés d'avance : l'appli retient les lectures de chaque écran (jamais leurs chiffres ici) et,
+   à l'ouverture, les relance en fond pour les écrans de la personne → le premier clic s'affiche tout de suite */
+const APPRIS = (() => { try { return JSON.parse(store.get('arvorik_prechargement') || '{}') || {}; } catch (e) { return {}; } })();
+function apprendre(n, action, donnees) {
+  if (!n) return;
+  const d = {}; Object.keys(donnees).forEach(k => { if (k[0] !== '_' && (typeof donnees[k] !== 'object' || donnees[k] === null)) d[k] = donnees[k]; });
+  const l = APPRIS[n] = APPRIS[n] || [], cle = cleLecture(action, d);
+  if (l.some(x => cleLecture(x.a, x.d) === cle)) return;
+  l.push({a: action, d}); if (l.length > 6) l.shift();
+  store.set('arvorik_prechargement', JSON.stringify(APPRIS));
+}
+function preparerEcrans() {
+  if (DEMO || !navigator.onLine || (navigator.connection && navigator.connection.saveData)) return;
+  visibles().forEach(n => (APPRIS[n] || []).forEach(x => {
+    if (!LECTURES_GARDEES.has(x.a) || ACTIONS_ABSENTES.has(x.a)) return;
+    const cle = cleLecture(x.a, x.d), c = cacheLire(cle, x.a);
+    if (c && Date.now() - c.t < 5 * 60000) return;                   // déjà récent
+    enFond(() => transport(x.a, x.d).then(r => { cacheEcrire(cle, x.a, r); }).catch(() => {}));
+  }));
+}
+
 let vidage = false;
 async function viderFile() {
   if (vidage || !CLE || (!navigator.onLine && !DEMO)) return;
@@ -885,12 +1059,15 @@ function majCourant(h) {
    Hors réseau : rien (on ne remplit pas la file d'attente avec des consultations). */
 let dernierVu = '';
 function signalerVu(h) {
-  if (!U.prenom || !navigator.onLine || h === 'accueil') return;
+  if (!U.prenom || h === 'accueil') return;
   const cle = h + '|' + Math.floor(Date.now() / 5000);
   if (cle === dernierVu) return; dernierVu = cle;
   const d = h.startsWith('m/') ? {module: h.slice(2), ecran: h.slice(2)} : {ecran: h};
   const o = PARAMS[h.replace(/^m\//, '')]; if (o && o.onglet) d.onglet = String(o.onglet);
-  transport('socle.vu', d).catch(() => {});
+  /* v0.5.8 : gardé ici et envoyé avec le prochain appel (ancien serveur : un appel « socle.vu » comme avant) */
+  if (DEMO) return;
+  if (API_VERSION && versionAvant(API_VERSION, '0.5.8')) { transport('socle.vu', d).catch(() => {}); return; }
+  d.quand = Date.now(); VUS.push(d); vusGarder();
 }
 function vueVide(g) {
   vueCourante = g; moduleCourant = null;
@@ -900,6 +1077,7 @@ function vueVide(g) {
   majCourant(g);
 }
 async function rendreModule(n) {
+  INTERAGI = false; AGE_AFFICHE = 0; sansReseau = false; majAge();
   const hote = $('#v-module'), sec = document.createElement('section');
   sec.className = 'mod mod-' + n; sec.dataset.module = n;
   hote.replaceChildren(sec);
@@ -1000,6 +1178,7 @@ function tuileHtml(n, t) {
 let rendreAccueilJeton = 0;
 async function rendreAccueil() {
   const jeton = ++rendreAccueilJeton;
+  INTERAGI = false; AGE_AFFICHE = 0; sansReseau = false; majAge();
   const d = new Date();
   $('#dateJour').textContent = d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'}).replace(/^./, c => c.toUpperCase()) + ' · ' + heure(d).replace(':', ' h ');
   $('#bonjour').textContent = 'Bonjour ' + U.prenom;
@@ -1075,6 +1254,12 @@ async function rendreAppli() {
   $('#infoConnexion').innerHTML = `<h3>Connexion de ce téléphone</h3><div class="kv"><span>Par</span><b>${esc(MODE_CONNEXION || '—')}</b><span>Appareil</span><b>${esc(nomAppareil())}</b></div>`
     + (DEMO ? '' : `<div class="btns"><button class="btn petit" type="button" id="bDeconnecter">Déconnecter ce téléphone</button></div><p class="mut">Pour te reconnecter, il faudra un nouveau code reçu par mail.</p>`);
   const bd = $('#bDeconnecter'); if (bd) bd.addEventListener('click', () => { if (confirm('Déconnecter ce téléphone ?')) { deconnecter('Déconnecté. Tape ton adresse mail pour te reconnecter.'); } });
+  let ch = $('#infoChrono');
+  if (!ch) { ch = document.createElement('div'); ch.className = 'card'; ch.id = 'infoChrono'; $('#infoFile').before(ch); }
+  const ap = CHRONO.appels.filter(x => x.source === 'serveur'), moy = ap.length ? Math.round(ap.reduce((a, x) => a + x.ms, 0) / ap.length) : null;
+  ch.innerHTML = `<h3>Rapidité</h3><div class="kv"><span>Ouverture de l'appli</span><b>${CHRONO.ouverture ? fr(CHRONO.ouverture / 1000, 1) + ' s' : '—'}</b>`
+    + `<span>Réponse du serveur (moyenne)</span><b>${moy !== null ? fr(moy / 1000, 1) + ' s' : '—'}</b><span>Écrans servis par le téléphone</span><b>${CHRONO.appels.filter(x => x.source.startsWith('téléphone')).length} sur ${CHRONO.appels.length}</b></div>`
+    + (CHRONO.appels.length ? '<details><summary>Derniers échanges</summary>' + CHRONO.appels.slice(0, 20).map(x => `<div class="kv"><span>${esc(heure(new Date(x.quand)))} · ${esc(x.action)}</span><b>${x.ms ? fr(x.ms / 1000, 1) + ' s · ' : ''}${esc(x.source)}</b></div>`).join('') + '</details>' : '');
   $('#infoModules').innerHTML = '<h3>Écrans</h3>' + Object.keys(STATUT).map(n => `<div class="kv"><span>${esc((MODS[n] && MODS[n].titre) || n)}</span><b>${esc(STATUT[n])}${MODS[n] && voit(n) ? '' : MODS[n] ? ' · caché' : ''}</b></div>`).join('');
   const dp = $('#demoPersonnes');
   dp.classList.toggle('hide', !DEMO);
@@ -1453,6 +1638,14 @@ async function demarrer() {
   initMessages();
   await reprendreFileV02();
   await chargerModules();
+  /* v0.5.8 : profil déjà connu sur ce téléphone → l'appli s'affiche tout de suite, le serveur confirme derrière */
+  let p0 = null; if (!DEMO) { try { p0 = JSON.parse(store.get('arvorik_profil') || 'null'); } catch (x) {} }
+  if (p0 && p0.utilisateur && p0.utilisateur.prenom && p0.utilisateur.role) {
+    appliquerProfil(p0);
+    lancerInterface();
+    profilFrais();
+    return;
+  }
   try { appliquerProfil(await transport('socle.demarrer', {appli: BASE_APPLI})); }
   catch (e) {
     if ((e.reponse && e.reponse.reconnecter) || /Lien personnel|plus reconnu|ancien lien/i.test(e.message)) { deconnecter(e.message); return; }
@@ -1463,18 +1656,42 @@ async function demarrer() {
     } else bandeau(e instanceof ErreurReseau ? 'Pas de réseau : l\'appli marche avec ce qu\'elle connaît, tes saisies partiront plus tard.' : e.message, e instanceof ErreurReseau ? 'w' : 'b');
     if (!p) { if (!U.prenom) { $('#sousTitre').textContent = 'Pas de réseau'; return; } } else appliquerProfil(p);
   }
+  lancerInterface();
+}
+/* v0.5.8 : le profil frais arrive derrière ; si les droits, le rôle ou les réglages ont changé, l'écran se refait */
+async function profilFrais() {
+  const avant = JSON.stringify([U.role, U.responsable, DROITS, REGLAGES, ROLES_JOUR]);
+  try { appliquerProfil(await transport('socle.demarrer', {appli: BASE_APPLI})); }
+  catch (e) {
+    if ((e.reponse && e.reponse.reconnecter) || /Lien personnel|plus reconnu|ancien lien/i.test(e.message)) { deconnecter(e.message); return; }
+    if (e.reponse && e.reponse.semaineTest) { ecranSemaineTest(e.message); return; }
+    if (e instanceof ErreurReseau) bandeau('Pas de réseau : l\'appli marche avec ce qu\'elle connaît, tes saisies partiront plus tard.', 'w');
+    return;
+  }
+  majBandeau();
+  if (JSON.stringify([U.role, U.responsable, DROITS, REGLAGES, ROLES_JOUR]) !== avant) {
+    $('#bKevin').classList.toggle('hide', U.role !== 'kevin');
+    rendreMenu(); micro();
+    $('#sousTitre').textContent = ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role) + ' · v' + (CFG.version || '');
+    if (!INTERAGI) afficher(location.hash.slice(1) || 'accueil');
+  }
+}
+function lancerInterface() {
   $('#qui').textContent = U.prenom;
   $('#bKevin').classList.toggle('hide', U.role !== 'kevin');
   $('#barre').classList.remove('hide'); $('#menu').classList.remove('hide');
   menuOuvrir(false); rendreMenu(); micro();
   $('#sousTitre').textContent = ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role) + ' · v' + (CFG.version || '');
-  await majCompteur();
   /* v0.5.5 : en ouvrant l'appli, tout le monde arrive sur l'Accueil Arvorik (chiffres du jour), s'il le voit */
   const h0 = location.hash.slice(1) || (MODS.kpi && voit('kpi') ? 'm/kpi' : 'accueil');
   if (!location.hash.slice(1)) history.replaceState(null, '', '#' + h0);
   afficher(h0);
+  if (!CHRONO.ouverture) CHRONO.ouverture = Math.round(performance.now());
+  majCompteur();
   viderFile();
   setInterval(() => { if (!document.hidden && navigator.onLine) chargerMessages(true); }, 60000);
+  /* v0.5.8 : écrans de la personne préparés en fond, une fois l'écran d'ouverture servi */
+  setTimeout(preparerEcrans, 2500);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && U.prenom) { chargerMessages(true); viderFile(); if (vueCourante === 'accueil') rendreAccueil(); } });
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
