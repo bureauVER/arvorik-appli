@@ -9,9 +9,15 @@ Réglage `melangeuse.vl_planning` : `semaine` (défaut) ; `jour` = calcul de la 
 - **Le moins de mélangeuses possible sur 7 jours**, puis le moins de vieille ration à l'auge (fonction pure `mel_planifier_`, testée dans
   `tests/melangeuse_planning_test.js`). La ration à l'auge est comptée en heures ; un jour à 1 mélangeuse utilise la réserve laissée par un jour à 2.
 - **Appétit** (`mel_vlAppetit_`) mesuré entre deux refus VL : kg distribués ÷ (heures entre les refus − ration qui restait au 1er + ration qui reste
-  au 2e) ; refus jetés = auge à 0. Secours : distribué sur 3 jours, puis ration de base à 100 %. Kevin peut forcer un % (`pct_force`).
+  au 2e) ; refus jetés = auge à 0. Secours : réglage `melangeuse.vl_appetit_kg_ms` (kg MS mangés par VL et par jour ; 23,7 le 12/12, bilan nutrition),
+  puis distribué sur 3 jours (seulement entre 85 et 130 % de la ration de base), puis ration de base à 100 %. Kevin peut forcer un % (`pct_force`).
 - **Ration à l'auge maintenant** (`mel_vlStockMaintenant_`) : dernier refus VL + ce qui a été distribué depuis − ce qui a été mangé.
   Distributions lues dans l'appli (`Chargements`, lignes « fin », `debut_distribution`) et dans l'ancienne feuille (`Historique rations`).
+  Sans refus noté depuis 36 h : auge vide juste avant la 1re distribution des 30 dernières heures, puis distribué − mangé (estimation).
+- **Auge déjà vide** avant la 1re distribution possible (ex. refus « plus rien » à 7 h) : on ne peut plus rien y faire, le planning de la semaine reste au minimum
+  et affiche « Auge vide vers HH:MM, prochaine distribution prévue à HH:MM ». Une fois une mélangeuse faite, pas de 2e après 13 h (fin des heures + 1 h 30),
+  sauf si Kevin demande 2 mélangeuses (`nb_melangeuses`).
+- **Diagnostic** : fonction `melDiagnosticPlanning` dans l'éditeur Apps Script (lecture seule, résultat dans le journal d'exécution).
 - **Prépa vêlage** (`mel_vlPrepa_`) : vaches en prépa (Horizon : colonnes du réglage `melangeuse.prepa_colonnes` ; sinon `melangeuse.prepa_vaches` ;
   sinon l'onglet « Prepa » de la feuille) × `melangeuse.prepa_kg_ms_vache` (10 kg MS de ration VL, Vitalac) ÷ % MS de la ration × `melangeuse.prepa_jours` (2),
   sur la 1re mélangeuse, tous les 2 jours. La tournée porte `autreLot` ; à la distribution, le chauffeur dit combien il en garde.
