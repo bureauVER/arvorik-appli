@@ -8,6 +8,7 @@
      refus.fait         → « C'est fait » sur la consigne (et grattage si la consigne le demandait)
      refus.grattage     → auge grattée (onglet Grattage)
      refus.photo        → une photo des refus (Kevin seulement)
+     refus.ajuster      → v0.5.9 : ± heures sur les mélangeuses VL du jour (tableau de décision)
    Onglets écrits dans la base : « Refus », « Grattage ». L'ancien onglet « Refus » de la v0.2 (kg par lot)
    est renommé « Refus v0.2 (kg) » au premier passage : rien n'est effacé.
    Photos : Drive « Arvorik – photos appli / Refus », jamais sur GitHub.
@@ -16,7 +17,7 @@ var REFUS_ONGLET = "Refus";
 var REFUS_GRATT = "Grattage";
 var REFUS_ENTETES = ["horodatage", "date", "heure", "prenom", "id", "code_lot", "lot", "kg_restant", "conso_kg_h", "reste_min", "heure_fin",
   "chauffe", "cas", "consigne", "consigne_imposee", "message_chauffeur", "type_message", "ne_pas_charger_avant", "gratte",
-  "photo_entree", "photo_fond", "raison_sans_photo", "exemple_choisi", "consigne_faite_a"];
+  "photo_entree", "photo_fond", "raison_sans_photo", "exemple_choisi", "consigne_faite_a", "paille", "mangeable"];   // v0.5.9 : « surtout de la paille ? » à part
 var GRATT_ENTETES = ["horodatage", "date", "heure", "prenom", "code_lot", "lot", "source", "id_refus"];
 var REFUS_LOTS = {
   VL_BREHAND: { nom: "Vaches laitières", tournee: "VL" },
@@ -36,6 +37,7 @@ function mod_refus_jour_(u, p) {
   }
   var duJour = refus_duJour_(tz, refus_estKevin_(u)), gr = refus_derniersGrattages_(tz);
   for (var code in REFUS_LOTS) res.lots[code] = { dernier: duJour[code] || null, grattage: gr[code] || null };
+  if (p && p.avecVL) res.vl = refus_vl_();
   return res;
 }
 
@@ -44,8 +46,9 @@ function mod_refus_enregistrer_(u, p) {
   if (!REFUS_LOTS[code]) throw new Error("Lot inconnu : " + code);
   var kg = Number(String(p.kgRestant === undefined ? "" : p.kgRestant).replace(",", "."));
   if (p.kgRestant === "" || p.kgRestant === null || p.kgRestant === undefined || isNaN(kg) || kg < 0 || kg > 50000) throw new Error("Donne les kg brut qui restent dans l'auge.");
-  var ch = String(p.chauffe || ""), gratte = String(p.gratte || "");
-  if (["oui", "non"].indexOf(ch) < 0) throw new Error("Réponds : une partie chauffe ou est très pailleuse ?");
+  var ch = String(p.chauffe || ""), gratte = String(p.gratte || ""), pa = String(p.paille || "");
+  if (["oui", "non"].indexOf(ch) < 0) throw new Error("Réponds : ça chauffe ?");
+  if (pa && ["oui", "non"].indexOf(pa) < 0) throw new Error("Réponds : c'est surtout de la paille ?");
   var cas = Number(p.cas);
   if (!(cas >= 1 && cas <= 3)) throw new Error("Cas de décision inconnu.");
   var fin = String(p.fin || "");
@@ -69,11 +72,24 @@ function mod_refus_enregistrer_(u, p) {
     reste_min: Number(p.resteMin) || 0, heure_fin: /^\d{1,2}:\d{2}$/.test(fin) ? "'" + fin : "", chauffe: ch, cas: cas,
     consigne: String(p.consigne || "").slice(0, 200), consigne_imposee: p.impose ? "oui" : "non (on note seulement)", message_chauffeur: String(p.message || "").slice(0, 300),
     type_message: String(p.typeChauffeur || ""), ne_pas_charger_avant: /^\d{1,2}:\d{2}$/.test(String(p.pasAvant || "")) ? "'" + p.pasAvant : "",
-    gratte: gratte, photo_entree: idE, photo_fond: idF, raison_sans_photo: raisons.join(" | "), exemple_choisi: exemples.join(" | "), consigne_faite_a: ""
+    gratte: gratte, photo_entree: idE, photo_fond: idF, raison_sans_photo: raisons.join(" | "), exemple_choisi: exemples.join(" | "), consigne_faite_a: "",
+    paille: pa, mangeable: ["oui", "non"].indexOf(String(p.mangeable || "")) >= 0 ? String(p.mangeable) : ""
   });
   if (gratte === "oui") refus_noterGrattage_(u, code, "question du matin", id);
   refus_journal_(u, "refus", REFUS_LOTS[code].nom + " : " + Math.round(kg) + " kg, cas " + cas + " – " + p.consigne);
-  return mod_refus_jour_(u, {});
+  return mod_refus_jour_(u, { avecVL: code === "VL_BREHAND" });   // v0.5.9 : les refus VL recalculent le planning des mélangeuses
+}
+
+/* v0.5.9 : ± heures sur les mélangeuses VL du jour, depuis l'écran des refus (tableau de décision) */
+function mod_refus_ajuster_(u, p) {
+  if (typeof mod_melangeuse_vljour_ !== "function") throw new Error("Mélangeuse pas installée.");
+  mod_melangeuse_vljour_(u, { ajustH: p.ajustH === undefined ? "auto" : p.ajustH });
+  return mod_refus_jour_(u, { avecVL: true });
+}
+/* Planning des mélangeuses VL (semaine) et tableau de décision, pour l'écran des refus */
+function refus_vl_() {
+  if (typeof mel_vlCalcul_ !== "function" || typeof mel_lireFeuille_ !== "function") return null;
+  try { var tz = refus_tz_(), c = mel_vlCalcul_(mel_lireFeuille_(), tz, refus_duJour_(tz, false)); return c.vl; } catch (e) { return { erreur: String(e.message || e).slice(0, 200) }; }
 }
 
 function mod_refus_fait_(u, p) {
@@ -114,7 +130,7 @@ function refus_duJour_(tz, avecPhotos) {
     var ids = [o.photo_entree, o.photo_fond].filter(function (x) { return x; });
     out[o.code_lot] = {
       id: String(o.id), prenom: String(o.prenom), heure: refus_heureStr_(o.heure, tz), kgRestant: Number(o.kg_restant) || 0,
-      resteMin: o.reste_min === "" || o.reste_min === undefined ? "" : Number(o.reste_min), chauffe: String(o.chauffe || ""),
+      resteMin: o.reste_min === "" || o.reste_min === undefined ? "" : Number(o.reste_min), chauffe: String(o.chauffe || ""), paille: String(o.paille || ""), mangeable: String(o.mangeable || ""),
       fin: refus_heureStr_(o.heure_fin, tz), cas: Number(o.cas) || 0, consigne: String(o.consigne), message: String(o.message_chauffeur),
       typeChauffeur: String(o.type_message), pasAvant: refus_heureStr_(o.ne_pas_charger_avant, tz), impose: /^oui/.test(String(o.consigne_imposee)),
       photos: ids.length, raisons: String(o.raison_sans_photo || ""), fait: String(o.consigne_faite_a || ""), photoIds: avecPhotos ? ids : []
@@ -152,6 +168,8 @@ function refus_consoHoraire_() {
       if (d === der[c]) jour[c] += Number(o.kg_brut_jour) || 0;
     });
   }
+  /* v0.5.9 : VL = appétit mesuré entre les refus (la mélangeuse peut charger pour plus d'un jour) */
+  if (typeof mel_vlConsoHeure_ === "function") { try { var cv = mel_vlConsoHeure_(); if (cv > 0) jour.VL_BREHAND = cv * 24; } catch (e) {} }
   for (var code in REFUS_LOTS) {
     var r = Number(String(refus_reglage_("refus.conso_kg_h_" + code.toLowerCase(), 0)).replace(",", "."));
     if (r > 0) out[code] = r;

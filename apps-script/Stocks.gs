@@ -609,11 +609,27 @@ function stocksConsommations_(tz) {
   var j = function (n) { for (var i = 0; i < n.length; i++) if (h.indexOf(n[i]) >= 0) return h.indexOf(n[i]); return -1; };
   var cD = j(["date"]), cC = j(["code_ferme", "code"]), cK = j(["kg_brut", "kg_brut_distribue", "kg_distribue", "kg", "quantite_kg", "kg_brut_charge"]);
   if (cD < 0 || cC < 0 || cK < 0) return [];
-  var out = [];
+  var out = [], ids = {}, cI = j(["id_chargement"]), cL = j(["code_lot"]);
   T.v.forEach(function (r) {
     var d = stocksIso_(r[cD], tz), k = stocksNum_(r[cK]), c = String(r[cC] || "").trim().toUpperCase();
+    if (cI >= 0 && r[cI]) ids[String(r[cI])] = true;
     if (d && c && k !== null && k >= 0) out.push({date: d, code: c, kg: k});
   });
+  /* v0.5.9 : les mélangeuses faites dans l'ANCIENNE feuille (Historique rations, lecture seule) sortent aussi du stock,
+     sauf celles déjà recopiées dans Consommations_jour (même clé) ; « FOIN » = foin broyé (réglage aliments.alias) */
+  if (typeof mel_lireFeuille_ === "function") {
+    try {
+      var f = mel_lireFeuille_(), noms = {}, A = typeof mel_alias_ === "function" ? mel_alias_() : {}, nn = typeof mel_norm_ === "function" ? mel_norm_ : function (x) { return String(x || "").toLowerCase().trim(); };
+      var vl = typeof mel_appliquerRemplacements_ === "function" ? mel_appliquerRemplacements_(f.ration100 || []) : (f.ration100 || []);
+      vl.forEach(function (a) { if (a.code) { noms[nn(a.aliment)] = a.code; if (a.alimentFeuille) noms[nn(a.alimentFeuille)] = a.code; } });
+      ((f.premix || {}).compo || []).concat((f.premix || {}).additifs || [], (f.plemy || {}).lignes || []).forEach(function (a) { if (a.code && !noms[nn(a.aliment)]) noms[nn(a.aliment)] = a.code; });
+      Object.keys(A).forEach(function (k) { if (A[k] && A[k].code) noms[nn(k)] = String(A[k].code).toUpperCase(); });
+      (f.histoRations || []).forEach(function (r) {
+        if (!/^aliment/i.test(r.type) || !(r.charge > 0) || (r.cle && ids[r.cle])) return;
+        var c = noms[nn(r.aliment)]; if (c) out.push({date: r.date, code: String(c).toUpperCase(), kg: r.charge, source: "ancienne feuille"});
+      });
+    } catch (e) {}
+  }
   return out;
 }
 function stocksLireReleves_(tz) {

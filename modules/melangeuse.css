@@ -134,3 +134,27 @@ body.mg-plein .mg-onglets{display:none}
   .ra .ra-tab th,.ra .ra-tab td{padding:5px 3px}
   .mg-tab{font-size:13px}
 }
+/* v0.5.9 : tableau de décision (kg MS/VL), planning des mélangeuses, « J'ai lu », pause */
+.vt-bloc,.vs-bloc{display:flex;flex-direction:column;gap:8px;border-top:1px solid #E1E6E2;padding-top:10px}
+.vt-bloc .mg-pt,.vs-bloc .mg-pt{padding:0;font-size:15px}
+.vt{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,50px);gap:4px 6px;font-size:13px;align-items:baseline}
+.vt.large{grid-template-columns:minmax(0,1.3fr) repeat(4,96px) minmax(0,1.8fr);font-size:14px;gap:6px 12px}
+.vt-h{font-size:11px;color:#4A5650;font-weight:700;line-height:1.2}
+.vt .d,.vs .d{text-align:right;font-variant-numeric:tabular-nums}
+.vt-a{overflow-wrap:anywhere}
+.vt-auj{font-weight:800;color:#154D32}
+.vt-t{font-weight:800;border-top:1px solid #D5DBD6;padding-top:4px}
+.vt-cs{grid-column:1/-1;font-size:12px;color:#6B2E05;background:#FFF6EA;border-radius:8px;padding:4px 8px;margin-bottom:2px}
+.vt-c{font-size:13px;color:#6B2E05}
+.vt-heures{display:flex;flex-direction:column;gap:8px;font-size:15px;background:#F3F6F4;border-radius:12px;padding:10px 12px}
+.vt-pm{display:flex;flex-wrap:wrap;gap:8px}.vt-pm .mg-btn{min-width:72px;flex:1 1 auto}
+.vt-cg{font-size:13px;color:#3D4A43;display:flex;flex-direction:column;gap:2px}
+.vs{display:grid;grid-template-columns:62px 34px 64px minmax(0,1fr) 52px;gap:4px 8px;font-size:13px;align-items:baseline}
+.vs.large{grid-template-columns:120px 100px 150px minmax(0,1fr) 90px 110px;font-size:14px;gap:6px 12px}
+.vs small{font-size:10px;font-weight:800;color:#fff;background:#4A5650;border-radius:4px;padding:0 4px;vertical-align:1px}
+.vs-auj{font-weight:800;color:#154D32}.vs-hors{color:#7A857F}
+.mg-jailu{font-size:22px;text-align:center}.mg-jailu b{font-size:30px}
+.mg-bon{background:#1E6B45;color:#fff}
+.mg-stop{border-color:#B45309;color:#B45309;font-weight:800}
+.mg-pause .mg-big{color:#B45309}
+@media (min-width:1024px){.mg-vl .vt-heures{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap}}

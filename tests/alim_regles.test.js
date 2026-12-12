@@ -2,7 +2,7 @@
    Refus v0.4 : heures de ration seulement (R2), seuils 1 h / 2 h (R1, R5) et consignes exactes de Kevin,
    message au chauffeur avec les temps de chargement + mélange, grattage 2 fois par semaine (R4).
    Mélangeuse v0.4 : bandeau des refus, ajustement aux refus (R13), tolérance ±5 % des petits ingrédients (R9),
-   pesée en NET (R12), validation 8 h 30 (R8), mélange 5 min (R11), répartition par lot. Valeurs fictives. */
+   pesée en NET (R12), validation 8 h 30 (R8), mélange 3 min (R11, v0.5.9), répartition par lot. Valeurs fictives. */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 const ctx = {window: {}, localStorage: {getItem: () => null, setItem() {}, removeItem() {}}, console};
@@ -33,7 +33,7 @@ assert.strictEqual(d.cas, 2);
 d = cas(750, 250);        // 3 h
 assert.strictEqual(d.cas, 3); assert.strictEqual(d.detail, 'Laisse les refus. Repousse pour que les vaches continuent à manger. Jette seulement les zones très pailleuses ou qui chauffent.');
 assert.strictEqual(d.fin, '10:00'); assert.strictEqual(d.chauffeur.heure, '09:34', 'fin 10 h − 26 min');
-assert.ok(/Ne charge pas avant 9 h 34\. Vaches laitières : il reste 3 h de ration \(≈ 750 kg brut\)/.test(d.chauffeur.texte));
+assert.ok(/^Vaches laitières : il reste de la ration jusqu'à 10 h 00\.$/.test(d.chauffeur.texte), 'v0.5.9 : « Il reste de la ration jusqu\'à … » : ' + d.chauffeur.texte);
 /* v0.5.3 (Kevin, 07/12/2026) : ça chauffe ou surtout de la paille → tout jeter ; Bréhand : hangar à paille, Plémy : jeter ; la mélangeuse vient maintenant */
 { const j = R.decider({kg: 750, consoH: 250, chauffe: 'oui', lotCode: 'VL_BREHAND', maintenant: a7h, nomLot: 'Vaches laitières', temps: T}, s);
   assert.strictEqual(j.consigne, 'Jette tout + lame orange'); assert.ok(/hangar à paille/.test(j.detail), 'Bréhand : au hangar à paille'); assert.ok(j.jete);
@@ -53,7 +53,7 @@ assert.ok(/Ne charge pas avant 9 h 34\. Vaches laitières : il reste 3 h de rati
   const h = R.decider({resteMin: 120, consoH: 250, chauffe: 'non', maintenant: a7h, nomLot: 'Vaches laitières', temps: T}, s);
   assert.strictEqual(h.kg, 500, '2 h de ration → 500 kg brut'); assert.strictEqual(h.reste, 120); }
 d = cas(50, 250);         // 12 min
-assert.strictEqual(d.chauffeur.type, 'maintenant'); assert.ok(/^Prépare maintenant/.test(d.chauffeur.texte));
+assert.strictEqual(d.chauffeur.type, 'maintenant'); assert.ok(/Prépare maintenant/.test(d.chauffeur.texte));
 /* aucun ancien mot (R2) */
 [cas(10, 250), cas(400, 250), cas(2000, 250)].forEach(x => assert.ok(!/presque rien|beaucoup/i.test(JSON.stringify(x)), 'plus de « presque rien / beaucoup »'));
 /* seuils réglés par Kevin */
@@ -68,7 +68,7 @@ assert.strictEqual(R.etatGrattage(null, 0, s).niveau, 'inconnu');
 
 /* mélangeuse : réglages par défaut (réponses de Kevin) */
 const m = M.reglagesDe(null);
-assert.deepStrictEqual([m.limite, m.melange, m.lecture, m.tolerance, m.tolerancePetits, m.ajusterRefus], ['08:30', 5, 'net', 2, 5, 'oui']);
+assert.deepStrictEqual([m.limite, m.melange, m.lecture, m.tolerance, m.tolerancePetits, m.ajusterRefus], ['08:30', 3, 'net', 2, 5, 'oui']);
 assert.strictEqual(M.toleranceDe({code: 'X1', aliment: 'Minéral'}, 30, m), 5, 'petit ingrédient (< 100 kg) : ±5 %');
 assert.strictEqual(M.toleranceDe({code: 'X2', aliment: 'Additif', lot: 'PREPA'}, 150, m), 5, 'additif d\'un lot : ±5 %');
 assert.strictEqual(M.toleranceDe({code: 'X3', aliment: 'Ensilage'}, 3000, m), 2);
@@ -78,7 +78,10 @@ const t = {id: 'VL', lots: ['VL_BREHAND'], augeVide: '11:00', demain: '10:00', h
 assert.strictEqual(M.bandeauRefus(t, {}).niveau, 'gris');
 const loin = new Date(Date.now() + 3 * 3600e3), hh = String(loin.getHours()).padStart(2, '0') + ':' + String(loin.getMinutes()).padStart(2, '0');
 const b = M.bandeauRefus(t, {VL_BREHAND: {prenom: 'Paul', heure: '07:42', typeChauffeur: 'pas_avant', pasAvant: hh, fin: hh, message: 'x', consigne: 'y'}});
-if (loin.getDate() === new Date().getDate()) assert.ok(b.attendre && /ne charge pas avant/.test(b.titre));   // le soir, +3 h passe minuit : pas testable
+if (loin.getDate() === new Date().getDate()) assert.ok(/^Il reste de la ration jusqu'à/.test(b.titre) && b.niveau === 'orange', 'v0.5.9 : plus de « ne charge pas avant »');   // le soir, +3 h passe minuit : pas testable
+/* v0.5.9 : deux questions séparées : « surtout de la paille » seul → tout jeter */
+{ const pa = R.decider({kg: 750, consoH: 250, chauffe: 'non', paille: 'oui', lotCode: 'VL_BREHAND', maintenant: a7h, nomLot: 'Vaches laitières', temps: T}, s);
+  assert.strictEqual(pa.consigne, 'Jette tout + lame orange'); assert.ok(/C'est surtout de la paille/.test(pa.detail) && pa.jete === true); }
 assert.strictEqual(M.bandeauRefus(t, {VL_BREHAND: {prenom: 'P', heure: '07:00', typeChauffeur: 'maintenant', message: 'Prépare maintenant'}}).titre, 'Prépare maintenant');
 const f = M.facteurRefus(t, {VL_BREHAND: {fin: '10:00'}});
 assert.ok(f && Math.abs(f.facteur - 24 / 23) < 0.001, 'auge vide 1 h plus tôt → 1 h de plus à couvrir');

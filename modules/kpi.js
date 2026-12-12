@@ -170,15 +170,17 @@ function tuileHtml(ctx, t) {
       ${t.n1 !== null && t.n1 !== undefined ? `<span class="kt-l">${esc(t.l3)} : <b>${esc(valTexte(d, t.n1))}${uCourt ? ' ' + uCourt : ''}</b></span>` : ''}
       ${repere(d) ? `<span class="kt-l">repère : <b>${esc(repere(d))}</b></span>` : `<span class="kt-l">${moyLbl} : <b>${moy || '–'}</b>${esc(ec)}</span>`}`;
   } else {
+    /* v0.5.9 (Kevin, 10/12) : sous le chiffre, « hier · 7 j » */
+    const quand = String(t.l1 || '').split(' · ')[0].toLowerCase(), court = d.mode === 'trois' ? '7 j d\'avant' : '7 j';
     lignes = `${t.l2 ? `<span class="kt-l">${esc(t.l2)} : <b>${esc(valTexte(d, t.v2))}</b></span>` : ''}
-      <span class="kt-l">${moyLbl} : <b>${moy || '–'}</b>${esc(ec)}</span>`;
+      <span class="kt-l">${esc(quand || 'hier')} · ${court} : <b>${moy || '–'}</b>${esc(ec)}</span>`;
   }
   return `<button type="button" class="kt kt-${t.niveau}${t.mois ? ' kt-mois' : ''}" data-kpi="${esc(d.id)}" aria-label="${esc(d.titre)} : ${esc(t.l1)} ${esc(valTexte(d, t.valeur))} ${u}${NIVEAU[t.niveau] ? ', ' + NIVEAU[t.niveau] : ''}">
-    <span class="kt-t">${esc(d.titre)}</span>
+    <span class="kt-t">${esc(d.titre)}${!t.mois && u ? ` <span class="kt-u">(${u})</span>` : ''}</span>
     ${t.valeur === null
       ? `<span class="kt-vide">${d.id === 'ration_8h' ? 'pas encore (avant 8 h)' : t.mois ? 'pas de donnée pour ' + esc(t.l1) : 'pas encore de données'}</span>`
-      : `<span class="kt-l1">${esc(t.l1)}${t.estime ? ' <span class="etiq">estimé</span>' : ''}</span>
-         <span class="kt-v"><b>${esc(valTexte(d, t.valeur))}</b>${u ? `<small>${u}</small>` : ''}${fl}</span>${t.mois && t.nb !== null && t.nb !== undefined ? `<span class="kt-l">${esc(String(nb(t.nb, 0)))} ${esc(d.nbTitre || 'cas')}</span>` : ''}`}
+      : `${t.mois || t.estime ? `<span class="kt-l1">${t.mois ? esc(t.l1) : ''}${t.estime ? ' <span class="etiq">estimé</span>' : ''}</span>` : ''}
+         <span class="kt-v"><b>${esc(valTexte(d, t.valeur))}</b>${u && t.mois ? `<small>${u}</small>` : ''}${fl}</span>${t.mois && t.nb !== null && t.nb !== undefined ? `<span class="kt-l">${esc(String(nb(t.nb, 0)))} ${esc(d.nbTitre || 'cas')}</span>` : ''}`}
     ${lignes}
     ${d.objectif !== undefined && d.objectif !== null ? `<span class="kt-l kt-obj" title="${esc(d.objectifSource || '')}">objectif : <b>${esc(valTexte(d, d.objectif))}${uCourt ? ' ' + uCourt : ''}</b></span>` : ''}
     ${etat}
@@ -502,7 +504,7 @@ function demoTable(auj) {
       v.egout_lv = v.egout_l / vaches; v.veaux_lv = v.veaux_l / vaches; v.egout_pct = v.egout_l / v.lait_l * 100; v.veaux_pct = v.veaux_l / v.lait_l * 100;
       v.traites_vache = 2.9 + .25 * r(); v.refus_vache = 1.3 + .4 * r(); v.echecs = Math.round(38 + 18 * r()); v.vitesse = 2.55 + .2 * r();
       v.conc_100 = 12 + 1.2 * r() + (d === hier ? 1.4 : 0);
-      v.mg = x(3.97, .12); v.mp = x(3.48, .08); v.ratio_mgmp = v.mg / v.mp; v.l7_prod = v.lait_l * 1.03 * (v.mg + v.mp) / 7;
+      v.mg = x(3.97, .12); v.mp = x(3.48, .08); v.ratio_mgmp = v.mg / v.mp; v.l7_prod = v.lait_l * 1.03 * (v.mg + v.mp) / 7; if (v.vaches) v.l7_vache = v.l7_prod / v.vaches;   // v0.5.9
       v.box_min = x(7.2, .5); v.libre_pct = x(12, 4); v.cellules_robot = Math.round(x(175, 30)); v.reste_conc = x(2.5, 1);
       v.rumination = Math.round(x(560, 25) - (d === hier ? 40 : 0)); v.ingestion = Math.round(x(277, 18));
       v.robot_echecs_max = Math.round(2 + r() * 3); v.conc_robot_ecart = x(8, 5); v.temps_mort_s = x(12.6, .6); v.temps_mort_max_s = x(14.2, 1.2) + (d === hier ? 5 : 0);
@@ -542,18 +544,19 @@ function demoMois(auj) {
 const DEMO_DEFS = [
   ["lait_l","alertes","Lait produit (robots)","Lait","L/j",0,"bas","hier","pct",5,10,"synthese",0,"Lait total des robots (Horizon, kg ÷ densité)."],
   ["vaches","lait","Vaches traites","Lait","vaches",0,"bas","hier","pct",3,6,"synthese",1,"Vaches avec au moins une traite réussie dans la journée."],
+  ["l7_vache","lait","Lait 7 % / vache","Lait","L/j",1,"bas","hier","pct",5,10,"donnees",0,"Lait produit par les robots ramené à 7 % (MG % + MP %), par vache traite et par jour."],
+  ["livre_l","lait","Lait livré","Lait","L",0,"bas","hier","pct",5,10,"donnees",0,"Lait livré à la laiterie, par collecte (Infolabo), sans le ramener à 7 %."],
   ["lait_vache","alertes","Lait par vache traite","Lait","L/vache",1,"bas","hier","pct",5,10,"synthese",1,""],
   ["egout_l","alertes","Lait à l'égout","Lait","L/j",0,"haut","hier","pct",25,50,"synthese",1,"Destination « Égout » des robots."],
-  ["egout_lv","lait","Égout par vache traite","Lait","L/vache",2,"haut","hier","pct",25,50,"synthese",1,""],
-  ["egout_pct","lait","Égout en % du lait produit","Lait","%",2,"haut","hier","pct",25,50,"synthese",1,""],
-  ["veaux_l","lait","Lait aux veaux","Lait","L/j",0,"haut","hier","pct",25,50,"synthese",1,"M4Use + tank à lait 2 + canne à lait veau."],
-  ["veaux_lv","lait","Lait aux veaux par vache traite","Lait","L/vache",2,"haut","hier","pct",25,50,"synthese",1,""],
-  ["veaux_pct","lait","Lait aux veaux en % du lait produit","Lait","%",2,"haut","hier","pct",25,50,"synthese",1,""],
-  ["l7_prod","lait","Lait 7 % produit","Lait","L/j",0,"bas","hier","pct",5,10,"donnees",0,"Lait des robots × (MG % + MP %) ÷ 7, taux des robots du jour."],
-  ["livre_l","alertes","Lait livré (laiterie)","Lait","L",0,"bas","hier","pct",5,10,"donnees",0,"Par collecte (Infolabo)."],
-  ["l7_livre","lait","Lait 7 % livré","Lait","L",0,"bas","hier","pct",5,10,"donnees",0,"Lait livré × (TB + TP en g/kg) ÷ 70, par collecte (Infolabo)."],
+  ["egout_lv","lait","Égout / vache","Lait","L",2,"haut","hier","pct",25,50,"synthese",1,""],
+  ["egout_pct","lait","Égout","Lait","%",2,"haut","hier","pct",25,50,"synthese",1,""],
+  ["veaux_l","alertes","Lait aux veaux","Lait","L/j",0,"haut","hier","pct",25,50,"synthese",1,"M4Use + tank à lait 2 + canne à lait veau."],
+  ["veaux_lv","lait","Veaux / vache","Lait","L",2,"haut","hier","pct",25,50,"synthese",1,""],
+  ["veaux_pct","lait","Veaux","Lait","%",2,"haut","hier","pct",25,50,"synthese",1,""],
+  ["l7_prod","alertes","Lait 7 % produit","Lait","L/j",0,"bas","hier","pct",5,10,"donnees",0,"Lait des robots × (MG % + MP %) ÷ 7, taux des robots du jour."],
+  ["l7_livre","masque","Lait 7 % livré","Lait","L",0,"bas","hier","pct",5,10,"donnees",0,"Lait livré × (TB + TP en g/kg) ÷ 70, par collecte (Infolabo)."],
   ["ecart_l7","alertes","Écart 7 % produit − livré","Lait","L",0,"info","hier","abs",null,null,"donnees",0,"Par collecte : lait 7 % produit depuis la collecte précédente − lait 7 % livré."],
-  ["ecart_pct","lait","Écart produit − livré","Lait","%",1,"haut","hier","abs",2,4,"donnees",0,"Écart en % du lait 7 % produit."],
+  ["ecart_pct","alertes","Écart produit − livré","Lait","%",1,"haut","hier","abs",2,4,"donnees",0,"Écart en % du lait 7 % produit."],
   ["tb","alertes","TB (laiterie)","Lait","g/kg",1,"bas","hier","pct",3,6,"donnees",0,""],
   ["tp","alertes","TP (laiterie)","Lait","g/kg",1,"bas","hier","pct",3,6,"donnees",0,""],
   ["cellules","alertes","Cellules (laiterie)","Lait","000/mL",0,"haut","hier","abs",250,400,"donnees",0,""],
@@ -573,16 +576,16 @@ const DEMO_DEFS = [
   ["temps_mort_s","alertes","Temps mort de traite (moyen)","Robots","s",0,"haut","hier","pct",15,30,"traites",0,"Temps moyen pour poser un gobelet, par quartier et par traite réussie."],
   ["temps_mort_max_s","alertes","Temps mort au pire quartier","Robots","s",0,"haut","hier","pct",20,40,"traites",0,"Robot et quartier où la pose du gobelet prend le plus de temps : le même quartier qui traîne = gobelet, bras ou caméra à vérifier."],
   ["alertes_robots","alertes","Alertes des robots","Robots","",0,"haut","jour","abs",1,3,"releve",0,"Rappels d'Horizon sur les robots (manchons, brosses, silos…), relevés par le passage santé."],
-  ["ms_vache","ration","MS ingérée par vache","Alimentation","kg MS/j",1,"deux","trois","pct",5,10,"ration",0,"Mélange distribué (mélangeuse) − refus du matin, + concentré du robot, par vache du lot."],
-  ["efficacite","ration","Efficacité alimentaire","Alimentation","kg lait/kg MS",2,"bas","trois","pct",5,10,"ration",0,"Lait produit par vache ÷ MS ingérée par vache."],
-  ["conc_total_vache","ration","Concentré total par vache","Alimentation","kg/j",1,"haut","trois","pct",10,20,"ration",0,"Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)."],
-  ["conc_total_100","ration","Concentré total pour 100 kg de lait","Alimentation","kg",1,"haut","trois","pct",10,20,"ration",0,"Concentré total (mélange + robot) ÷ lait produit × 100."],
+  ["ms_vache","ration","MS / vache","Alimentation","kg",1,"deux","trois","pct",5,10,"ration",0,"Tout le mélange distribué sur 7 jours (mélangeuse : appli et ancienne feuille) ÷ (vaches × 7 jours), + concentré du robot. Touche la tuile : le détail jour par jour."],
+  ["efficacite","ration","Efficacité","Alimentation","kg lait / kg MS",2,"bas","trois","pct",5,10,"ration",0,"Lait produit par vache ÷ MS ingérée par vache."],
+  ["conc_total_vache","ration","Concentré / vache","Alimentation","kg",1,"haut","trois","pct",10,20,"ration",0,"Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)."],
+  ["conc_total_100","ration","Concentré / 100 L","Alimentation","kg",1,"haut","trois","pct",10,20,"ration",0,"Concentré total (mélange + robot) ÷ lait produit × 100."],
   ["conc_100","alertes","Concentré pour 100 kg de lait","Alimentation","kg",1,"haut","hier","pct",5,10,"traites",0,"Concentré mangé au robot ÷ lait trait × 100."],
   ["reste_conc","alertes","Reste de concentrés","Alimentation","%",1,"haut","hier","pct",20,40,"donnees",0,""],
-  ["ingestion","ration","Ingestion (colliers)","Alimentation","min/vache/j",0,"bas","trois","pct",5,10,"donnees",0,""],
-  ["rumination","ration","Rumination","Alimentation","min/vache/j",0,"bas","trois","pct",5,10,"donnees",0,""],
-  ["refus_vl","ration","Refus du matin (vaches laitières)","Alimentation","kg",0,"deux","jour","pct",30,60,"appli",0,"Premier refus du jour saisi dans l'écran Refus."],
-  ["ration_8h","ration","Ration validée avant 8 h","Alimentation","oui/non",0,"bas","jour","abs",null,0,"appli",0,""],
+  ["rumination","ration","Rumination","Alimentation","min",0,"bas","trois","pct",5,10,"donnees",0,""],
+  ["ingestion","ration","Ingestion","Alimentation","min",0,"bas","trois","pct",5,10,"donnees",0,""],
+  ["refus_vl","alertes","Refus du matin (vaches laitières)","Alimentation","kg",0,"deux","jour","pct",30,60,"appli",0,"Premier refus du jour saisi dans l'écran Refus."],
+  ["ration_8h","masque","Ration validée avant 8 h","Alimentation","oui/non",0,"bas","jour","abs",null,0,"appli",0,""],
   ["alertes_rouges","alertes","Alertes rouges","Santé et alertes","",0,"haut","jour","abs",1,3,"releve",0,"Toutes les alertes rouges en cours (« Ma journée » de Kevin)."],
   ["alertes_oranges","alertes","Alertes orange","Santé et alertes","",0,"haut","jour","abs",5,10,"releve",0,""],
   ["sante_revoir","alertes","Vaches à revoir (santé)","Santé et alertes","vaches",0,"haut","jour","pct",25,50,"releve",0,"Contrôles, suivis et traitements à saisir dans Horizon."],

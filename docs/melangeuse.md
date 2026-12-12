@@ -1,4 +1,36 @@
-# Module Mélangeuse (v0.5.6)
+# Module Mélangeuse (v0.5.9)
+
+## Nouveau en v0.5.9 – planning des mélangeuses VL sur la semaine (décisions de Kevin des 10 et 12/12/2026)
+Réglage `melangeuse.vl_planning` : `semaine` (défaut) ; `jour` = calcul de la v0.5.6 (ci-dessous).
+- **Règles** : mélangeuses chargées entre 9 h et 11 h, distribution entre 8 h 30 et 11 h 30 (heures proposées : `melangeuse.vl_heures_1`
+  = `09:30,10:30,11:30` les jours à 1 mélangeuse, `melangeuse.vl_heures_2` = `09:30,10:30` les jours à 2 : la 2e juste après la 1re,
+  `melangeuse.vl_ecart_2e_min` = 45) ; lundi, mercredi, vendredi (Plémy + prémix génisses, `melangeuse.jours_premix` = `1,3,5`) :
+  une seule mélangeuse VL ; `melangeuse.vl_max_kg` (10 500) par mélangeuse ; ≈ 3 % de refus (`melangeuse.vl_marge_refus_pct`).
+- **Le moins de mélangeuses possible sur 7 jours**, puis le moins de vieille ration à l'auge (fonction pure `mel_planifier_`, testée dans
+  `tests/melangeuse_planning_test.js`). La ration à l'auge est comptée en heures ; un jour à 1 mélangeuse utilise la réserve laissée par un jour à 2.
+- **Appétit** (`mel_vlAppetit_`) mesuré entre deux refus VL : kg distribués ÷ (heures entre les refus − ration qui restait au 1er + ration qui reste
+  au 2e) ; refus jetés = auge à 0. Secours : distribué sur 3 jours, puis ration de base à 100 %. Kevin peut forcer un % (`pct_force`).
+- **Ration à l'auge maintenant** (`mel_vlStockMaintenant_`) : dernier refus VL + ce qui a été distribué depuis − ce qui a été mangé.
+  Distributions lues dans l'appli (`Chargements`, lignes « fin », `debut_distribution`) et dans l'ancienne feuille (`Historique rations`).
+- **Prépa vêlage** (`mel_vlPrepa_`) : vaches en prépa (Horizon : colonnes du réglage `melangeuse.prepa_colonnes` ; sinon `melangeuse.prepa_vaches` ;
+  sinon l'onglet « Prepa » de la feuille) × `melangeuse.prepa_kg_ms_vache` (10 kg MS de ration VL, Vitalac) ÷ % MS de la ration × `melangeuse.prepa_jours` (2),
+  sur la 1re mélangeuse, tous les 2 jours. La tournée porte `autreLot` ; à la distribution, le chauffeur dit combien il en garde.
+- **Chaque matin** : les refus VL (heures, photos) recalculent tout le planning, sans validation. `refus.enregistrer` (lot VL) renvoie `vl`.
+- **± heures** (−1 h, +1 h, +2 h) : `melangeuse.vljour {ajustH}` (colonne `ajust_h` de `VL_jour`) ou `refus.ajuster` ; aperçu en direct sur le téléphone,
+  enregistré avec « Préparer la mélangeuse ».
+- **Tableau de décision** (`mel_vlTableau_`, kg MS / VL) : nutritionniste (onglet `Rations_nutritionniste` de la base : date, nutritionniste, lot, code, aliment,
+  kg_ms_vl ; secours : colonne « VITALAC CONSEILLE » de Ration_100), choix de Kevin (Ration_100), réel des 5 derniers jours (Consommations_jour + ancienne feuille,
+  sans doublon), prévu aujourd'hui (mélangeuses du jour), **conseil d'après les refus** (`mel_vlConseils_` : tri de la fibre, chauffe, bouses + rumination, écart au réel).
+- **Remplacements** (`melangeuse.vl_remplacements`, JSON `{"A011": {"code": "A133", "aliment": "Foin broyé en big"}}`) : une ligne de Ration_100 comptée comme un autre aliment
+  (le 12/12, le foin broyé est encore sur la ligne « Paille de blé »). **Alias** de l'ancienne feuille (`aliments.alias`, défaut `{"foin": {"code": "A133", "aliment": "Foin broyé en big", "ms": 88}}`).
+- **Écran** (téléphone et ordinateur ≥ 1024 px, plus détaillé) : carte « Ration VL d'aujourd'hui », tableau de décision, ± heures, planning de 8 jours
+  (« Reste » = ration encore à l'auge avant la distribution ; P = jour de Plémy), « Comment c'est calculé ». Bouton **« Préparer la mélangeuse »**.
+- **Chargement** : temps de mélange **3 min** au minimum (`melangeuse.temps_melange_min`) ; photo de la pesée : **« J'ai lu 2 915 kg »** → ✅ C'est bon / ✏️ Non, je tape ;
+  **⏸️ Stop** (mélangeuse éteinte) puis **▶️🚜 Je rallume et je continue ma ration** : chrono arrêté, pause notée à part (`pause_min`) ;
+  distribution en 2 temps : **🚜 Je commence la distribution** puis **✅ J'ai fini de distribuer** (`debut_distribution`, `duree_distribution_min`) ;
+  part gardée pour un autre lot (`autre_lot`, `autre_lot_kg`) → Consommations_jour (VL et PREPA, `joursLots`).
+- Bandeau des refus : **« Il reste de la ration jusqu'à 10 h 51 »** (plus de « attends, ne charge pas avant »), avec l'heure de distribution du planning.
+- Tests : `node tests/melangeuse_planning_test.js`, `node tests/melangeuse_semaine_gs_test.js`, `python3 tests/melangeuse_semaine_playwright.py`.
 
 ## Nouveau en v0.5.6 – ration VL calculée par l'appli, recalculée en direct (décisions de Kevin du 07/12)
 Réglage `melangeuse.vl_calcul` : `appli` (défaut côté base) ou `feuille` (ancien fonctionnement : cibles de `Pesee_VL`).

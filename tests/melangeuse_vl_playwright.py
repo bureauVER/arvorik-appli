@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright, expect
 
 PARIS = ZoneInfo("Europe/Paris")
 PAGE = pathlib.Path(__file__).resolve().parent / "alim.html"
-URL = PAGE.as_uri() + "?melangeuse.temps_melange_min=0&melangeuse.vl_calcul=appli"
+URL = PAGE.as_uri() + "?melangeuse.temps_melange_min=0&melangeuse.vl_calcul=appli&melangeuse.vl_planning=jour"
 SORTIE = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/mel_vl")
 SORTIE.mkdir(parents=True, exist_ok=True)
 erreurs, ok = [], [0]
@@ -58,6 +58,7 @@ with sync_playwright() as p:
     page.click("#rf-conf [data-conf=oui]")
     page.click("[data-bloc=q3] [data-v=oui]")
     page.click("[data-bloc=q3b] [data-v=non]")
+    page.click("[data-bloc=q3c] [data-v=non]")   # v0.5.9 : « surtout de la paille ? »
     page.click("#rf-voir")
     expect(page.locator(".rf-tete h2")).to_contain_text("Il reste 3 h")
     page.select_option("#t-qui", "Léa|chauffeur")
@@ -95,7 +96,8 @@ with sync_playwright() as p:
     expect(page.locator(".mg-ph")).not_to_contain_text("À quoi ça ressemble")
     page.screenshot(path=str(SORTIE / "035_mode_chargement.png"))
     page.click("[data-photo] .t-demo-ph")
-    expect(page.locator("#mg-lu")).to_contain_text("Chiffre lu")
+    expect(page.locator("#mg-lu")).to_contain_text("J'ai lu")
+    page.click("#mg-tape")   # v0.5.9 : « Non, je tape »
     page.fill("#mg-val", str(round(base[0][1] * 1.2)))
     expect(page.locator("#mg-ecart")).to_contain_text("les aliments suivants seront augmentés")
     expect(page.locator("#mg-ok")).to_have_text("Garder quand même · aliment suivant")
@@ -108,11 +110,12 @@ with sync_playwright() as p:
     charges = [round(base[0][1] * 1.2)]
     for i in range(1, len(base)):
         page.click("[data-photo] .t-demo-ph")
-        expect(page.locator("#mg-lu")).to_contain_text("Chiffre lu")
+        expect(page.locator("#mg-lu")).to_contain_text("J'ai lu")
         charges.append(nb(page.locator("#mg-val").input_value()))
         page.click("#mg-ok")
     expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     page.click("#mg-melok")
+    page.click("#mg-distdeb")   # v0.5.9 : je commence la distribution
     page.click("#mg-fin")
     expect(page.locator(".mg-note.ok").last).to_contain_text("Chargement enregistré")
     expect(page.locator(".t-barre")).to_be_visible()   # fini : on retrouve les bandeaux

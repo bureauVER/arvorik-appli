@@ -55,15 +55,16 @@ with sync_playwright() as p:
     page.click("#rf-conf [data-conf=oui]")
     page.click("[data-bloc=q3] [data-v=oui]")    # encore mangeables
     page.click("[data-bloc=q3b] [data-v=non]")   # ne chauffe pas
+    page.click("[data-bloc=q3c] [data-v=non]")   # v0.5.9 : « surtout de la paille ? »
     expect(page.locator("#rf-voir")).to_be_enabled()
     capture(page, "02_refus_questions", "#rf-conf")
     page.click("#rf-voir")
     expect(page.locator(".rf-tete h2")).to_have_text("Il reste 3 h de ration (≈ 750 kg brut)")
     expect(page.locator(".rf-cd")).to_contain_text("Laisse les refus. Repousse pour que les vaches continuent à manger.")
     expect(page.locator(".rf-kv")).to_contain_text("enregistré")
-    expect(page.locator("#t-msgs")).to_contain_text("Ne charge pas avant")
+    expect(page.locator("#t-msgs")).to_contain_text("il reste de la ration jusqu'à")   # v0.5.9
     expect(page.locator(".rf-alerte")).to_contain_text("à gratter demain au plus tard")   # démo : dernier grattage il y a 3 jours
-    expect(page.locator(".rf-note.ok")).to_contain_text("s'ajuste toute seule")
+    expect(page.locator(".rf-note.ok")).to_contain_text("se recalcule tout seul")   # v0.5.9
     capture(page, "03_refus_consigne_3h", ".rf-tete")
     page.click("#rf-fait")
     expect(page.locator("#rf-fait")).to_have_text("C'est noté ✓")
@@ -82,6 +83,7 @@ with sync_playwright() as p:
     page.click("#rf-conf [data-conf=bon]")
     expect(page.locator("#rf-conf")).to_contain_text("Confirmé : 15 kg brut")
     page.click("[data-bloc=q3] [data-v=oui]")
+    page.click("[data-bloc=q3c] [data-v=non]")   # v0.5.9 : « surtout de la paille ? »
     page.click("#rf-voir")
     # v0.5.3 : ça chauffe → tout jeter (Bréhand : hangar à paille)
     expect(page.locator(".rf-ct")).to_have_text("Jette tout + lame orange")
@@ -104,7 +106,7 @@ with sync_playwright() as p:
     page.click(".t-barre [data-v=melangeuse]")
     expect(page.locator(".mg-chauffeur")).to_contain_text("Léa")
     expect(page.locator(".mg-chauffeur")).to_contain_text("planning")
-    expect(page.locator(".mg-rt")).to_contain_text("ne charge pas avant")
+    expect(page.locator(".mg-rt")).to_contain_text("Il reste de la ration jusqu'à")   # v0.5.9
     expect(page.locator(".mg-note.i").first).to_contain_text("ajustée toute seule aux refus")
     expect(page.locator(".mg-note.w").filter(has_text="Bouses")).to_contain_text("pas encore notées par Paul")
     capture(page, "07_melangeuse_debut")
@@ -113,7 +115,7 @@ with sync_playwright() as p:
     for i in range(n):
         expect(page.locator(".mg-ct")).to_contain_text("Fais la tare")
         page.click("[data-photo] .t-demo-ph")
-        expect(page.locator("#mg-lu")).to_contain_text("Chiffre lu")
+        expect(page.locator("#mg-lu")).to_contain_text("J'ai lu")
         expect(page.locator("#mg-ok")).to_be_enabled()
         if i == n - 1:
             expect(page.locator(".mg-gros .mg-ct")).to_contain_text("± 5 %")   # minéral : petit ingrédient
@@ -122,6 +124,7 @@ with sync_playwright() as p:
         page.click("#mg-ok")
     expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     page.click("#mg-melok")
+    page.click("#mg-distdeb")   # v0.5.9 : je commence la distribution
     page.click("#mg-fin")
     expect(page.locator(".mg-note.ok").last).to_contain_text("Chargement enregistré")
     capture(page, "09_melangeuse_fin")
@@ -177,11 +180,12 @@ with sync_playwright() as p:
     k.click("#rf-conf [data-conf=oui]")
     k.click("[data-bloc=q3] [data-v=oui]")
     k.click("[data-bloc=q3b] [data-v=non]")
+    k.click("[data-bloc=q3c] [data-v=non]")   # v0.5.9 : « surtout de la paille ? »
     k.click("#rf-voir")
     expect(k.locator(".rf-cd")).to_contain_text("Laisse les refus.")
     expect(k.locator(".rf-msg")).to_contain_text("c'est toi qui charges la mélangeuse")
-    expect(k.locator(".rf-msg")).to_contain_text("Ne charge pas avant 9 h")
-    expect(k.locator("#t-msgs")).not_to_contain_text("Ne charge pas avant")   # pas de message à soi-même
+    expect(k.locator(".rf-msg")).to_contain_text("il reste de la ration jusqu'à")   # v0.5.9
+    expect(k.locator("#t-msgs")).not_to_contain_text("il reste de la ration")   # pas de message à soi-même
     capture(k, "13_mardi_refus_kevin", ".rf-tete")
     k.click("#rf-fait")
     k.click(".t-barre [data-v=melangeuse]")
@@ -192,7 +196,7 @@ with sync_playwright() as p:
     expect(k.locator(".mg-note.ok").first).to_contain_text("Ration validée par Kevin")
     k.click(".mg-onglets [data-o=chargement]")
     expect(k.locator(".mg-note.ok").first).to_contain_text("Ration validée par Kevin")
-    expect(k.locator(".mg-rt")).to_contain_text("ne charge pas avant 9 h")
+    expect(k.locator(".mg-rt")).to_contain_text("Il reste de la ration jusqu'à 9 h")   # v0.5.9
     expect(k.locator(".mg-note.i").first).to_contain_text("ajustée toute seule aux refus")
     capture(k, "14_mardi_melangeuse_kevin")
     k.click("#mg-go")
@@ -203,6 +207,7 @@ with sync_playwright() as p:
         k.click("#mg-ok")
     expect(k.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     k.click("#mg-melok")
+    k.click("#mg-distdeb")   # v0.5.9 : je commence la distribution
     k.click("#mg-fin")
     expect(k.locator(".mg-note.ok").last).to_contain_text("Chargement enregistré")
     capture(k, "15_mardi_chargement_fini")

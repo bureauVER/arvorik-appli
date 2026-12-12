@@ -110,16 +110,21 @@ function decider(e, s) {
   const finMin = nowMin + reste, fin = versHHMM(finMin), pasAvantMin = finMin - avant;
   const d = {cas, reste, kg, consoH, fin, couleur: c.couleur, consigne: c.titre, detail: c.texte, phrase: phraseReste(reste, kg),
     tempsAvant: avant, grattage: false, chauffeur: {type: 'maintenant', heure: null}};
-  if (pasAvantMin <= nowMin + 5) d.chauffeur.texte = `Prépare maintenant : ${lot}, ${phraseReste(reste, kg)}.`;
-  else d.chauffeur = {type: 'pas_avant', heure: versHHMM(pasAvantMin), texte: `Ne charge pas avant ${hFr(versHHMM(pasAvantMin))}. ${lot} : ${phraseReste(reste, kg)} (fin vers ${hFr(fin)}).`};
-  /* v0.5.3 : ça chauffe / surtout de la paille → tout jeter ; la mélangeuse doit venir dès que possible */
+  /* v0.5.9 (Kevin, 10/12) : « Il reste de la ration jusqu'à 10 h 51 » (plus de « attends, ne charge pas avant… ») ;
+     l'heure de la mélangeuse vient du planning des mélangeuses */
+  if (reste <= 5) d.chauffeur.texte = `${lot} : il ne reste plus de ration. Prépare maintenant.`;
+  else if (pasAvantMin <= nowMin + 5) d.chauffeur.texte = `${lot} : il reste de la ration jusqu'à ${hFr(fin)}. Prépare maintenant.`;
+  else d.chauffeur = {type: 'pas_avant', heure: versHHMM(pasAvantMin), texte: `${lot} : il reste de la ration jusqu'à ${hFr(fin)}.`};
+  /* v0.5.3 : ça chauffe / surtout de la paille → tout jeter ; v0.5.9 : deux questions séparées */
   const sj = s && s.lotsJeter ? s : {lotsJeter: ['GEN_PLEMY', 'TAR_MAGUELO']};
+  const chauffe = e.chauffe === 'oui', paille = e.paille === 'oui';
   /* v0.5.6b (Kevin, 07/12) : VL et prépa vêlage : refus qui chauffent ou plus mangeables → les retirer ET gratter l'auge à la lame orange */
-  const lame = ['VL_BREHAND', 'PREPA'].includes(e.lotCode) && (e.chauffe === 'oui' || e.mangeable === 'non');
-  if (e.chauffe === 'oui') {
-    const j = consigneJeter(e.lotCode, "Ça chauffe ou c'est surtout de la paille", sj);
+  const lame = ['VL_BREHAND', 'PREPA'].includes(e.lotCode) && (chauffe || paille || e.mangeable === 'non');
+  if (chauffe || paille) {
+    const raison = chauffe && paille ? "Ça chauffe et c'est surtout de la paille" : chauffe ? 'Ça chauffe' : "C'est surtout de la paille";
+    const j = consigneJeter(e.lotCode, raison, sj);
     Object.assign(d, {couleur: j.couleur, consigne: j.titre, detail: j.texte, jete: true});
-    d.chauffeur = {type: 'maintenant', heure: null, texte: `Prépare maintenant : ${lot}, refus jetés (ça chauffait ou surtout de la paille).`};
+    d.chauffeur = {type: 'maintenant', heure: null, texte: `${lot} : refus jetés (${raison.toLowerCase()}). Prépare maintenant.`};
   } else if (e.mangeable === 'non') {
     /* v0.5.5 : plus mangeables sans chauffer → seulement la partie abîmée ; l'heure de la mélangeuse reste celle des heures de ration */
     const j = consigneAbimee(e.lotCode, sj);
@@ -160,7 +165,7 @@ function photoEtape(ctx, el, o) {
 const etat = {jour: null, onglet: 'refus', lot: null, vue: 'questions', rep: null, dec: null, envoi: null, id: null, fait: false};
 let CTX = null, EL = null;
 
-function nouvellesReponses() { return {resteMin: null, kg: null, kgConfirme: false, modifier: false, mangeable: '', chauffe: '', gratte: '', photos: {entree: null, fond: null}}; }
+function nouvellesReponses() { return {resteMin: null, kg: null, kgConfirme: false, modifier: false, mangeable: '', chauffe: '', paille: '', gratte: '', photos: {entree: null, fond: null}}; }
 const api = (action, d) => CTX.api('refus.' + action, d || {});
 const kevin = ctx => /^(kevin|admin)$/.test(((ctx && ctx.utilisateur) || {}).role || '');
 
@@ -235,9 +240,12 @@ function dessinerQuestions(c, s) {
       <div class="rf-conf" id="rf-conf" aria-live="polite"></div></div>
     <div class="rf-carte" data-bloc="q3"><div class="rf-q">3. Les refus sont encore mangeables ?</div>
       <div class="rf-2">${bouton2('mangeable', 'oui', 'Oui')}${bouton2('mangeable', 'non', 'Non')}</div></div>
-    <div class="rf-carte" data-bloc="q3b"><div class="rf-q">4. Ça chauffe, ou c'est surtout de la paille ?</div>
+    <div class="rf-carte" data-bloc="q3b"><div class="rf-q">4. Ça chauffe ?</div>
       <div class="rf-aide">Mets la main dedans : tiède ou chaud, ça chauffe. Oui = on jette tout.</div>
       <div class="rf-2">${bouton2('chauffe', 'oui', 'Oui')}${bouton2('chauffe', 'non', 'Non')}</div></div>
+    <div class="rf-carte" data-bloc="q3c"><div class="rf-q">5. C'est surtout de la paille ?</div>
+      <div class="rf-aide">Les vaches ont trié : il reste surtout de la paille ou du foin. Oui = on jette tout.</div>
+      <div class="rf-2">${bouton2('paille', 'oui', 'Oui')}${bouton2('paille', 'non', 'Non')}</div></div>
     ${surveille || info.grattage ? `<div class="rf-note ${g.niveau === 'ok' ? 'ok' : g.niveau === 'inconnu' ? '' : 'w'}">Grattage : ${esc0(g.texte)} L'appli te dira quand gratter.</div>` : ''}
     ${consoH ? '' : `<div class="rf-note b">Consommation du lot inconnue : l'appli ne peut pas donner les kg. Écris-les à la question 2 ; Kevin règle « refus.conso_kg_h_${lot.code.toLowerCase()} ».</div>`}
     <button class="rf-grand" id="rf-voir" disabled>Voir la consigne <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -310,7 +318,7 @@ function majQuestions(c, s, saisieKg) {
   }
   const photosOk = s.photos === 'non' || (r.photos.entree && r.photos.fond);
   const qteOk = r.resteMin !== null && (consoH ? r.kgConfirme : (r.kg !== null && r.kg >= 0));
-  const ok = qteOk && r.mangeable && r.chauffe && photosOk;
+  const ok = qteOk && r.mangeable && r.chauffe && r.paille && photosOk;
   const b = c.querySelector('#rf-voir'); b.disabled = !ok;
   b.title = ok ? '' : (r.resteMin !== null && consoH && !r.kgConfirme ? 'Confirme les kg brut (Oui ou À modifier). ' : '') + 'Réponds aux questions' + (photosOk ? '' : ' et fais les 2 photos (ou choisis pourquoi pas)');
 }
@@ -319,7 +327,7 @@ function majQuestions(c, s, saisieKg) {
 async function voirConsigne(s) {
   const lot = lotDe(etat.lot), r = etat.rep, now = new Date();
   const info = ((etat.jour && etat.jour.lots) || {})[lot.code] || {};
-  const d = decider({resteMin: r.resteMin, kg: r.kg, consoH: consoDe(lot.code, s), chauffe: r.chauffe, mangeable: r.mangeable, lotCode: lot.code, maintenant: now, nomLot: lot.nom, temps: tempsDe(lot)}, s);
+  const d = decider({resteMin: r.resteMin, kg: r.kg, consoH: consoDe(lot.code, s), chauffe: r.chauffe, paille: r.paille, mangeable: r.mangeable, lotCode: lot.code, maintenant: now, nomLot: lot.nom, temps: tempsDe(lot)}, s);
   if (!d) return;
   d.impose = s.lotsRegles.includes(lot.code);
   /* grattage : au jour maximum, la consigne du jour devient « gratte l'auge » */
@@ -329,8 +337,8 @@ async function voirConsigne(s) {
   etat.dec = d; etat.id = 'R' + now.getTime().toString(36) + '-' + lot.code; etat.fait = false;
   const ph = r.photos;
   const donnees = {_ecriture: true, id: etat.id, lot: lot.code, nomLot: lot.nom, heure: hm(now),
-    kgRestant: Math.round(d.kg || 0), consoKgH: Math.round(d.consoH * 10) / 10, resteMin: d.reste, fin: d.fin, chauffe: r.chauffe, gratte: '',
-    cas: d.cas, consigne: d.consigne + (d.jete === 'partie' ? ' (plus mangeables par endroits)' : d.jete ? ' (ça chauffe ou surtout de la paille)' : ''), impose: d.impose || !!d.jete,
+    kgRestant: Math.round(d.kg || 0), consoKgH: Math.round(d.consoH * 10) / 10, resteMin: d.reste, fin: d.fin, chauffe: r.chauffe, paille: r.paille, gratte: '',
+    cas: d.cas, consigne: d.consigne + (d.jete === 'partie' ? ' (plus mangeables par endroits)' : d.jete ? (r.chauffe === 'oui' && r.paille === 'oui' ? ' (ça chauffe et surtout de la paille)' : r.chauffe === 'oui' ? ' (ça chauffe)' : ' (surtout de la paille)') : ''), impose: d.impose || !!d.jete,
     mangeable: r.mangeable, message: d.chauffeur.texte, pasAvant: d.chauffeur.heure || '', typeChauffeur: d.chauffeur.type,
     photos: {entree: ph.entree && ph.entree.photo || null, fond: ph.fond && ph.fond.photo || null},
     raisons: {entree: ph.entree && ph.entree.raison || '', fond: ph.fond && ph.fond.raison || ''},
@@ -366,7 +374,7 @@ function dessinerConsigne(c, s) {
       <div class="rf-cd">${esc0(d.detail)}</div>
       <button class="rf-fait" id="rf-fait" ${etat.fait ? 'disabled' : ''}>${etat.fait ? "C'est noté ✓" : "C'est fait"}</button>
     </div>
-    ${lot.code === 'VL_BREHAND' ? `<div class="rf-note ok">${d.jete ? `Refus jetés. Ils représentaient ${heuresTxt(d.reste)} de ration : ` : `Fin des refus vers ${hFr(d.fin)} : `}la ration de la mélangeuse s'ajuste toute seule.</div>` : ''}
+    ${lot.code === 'VL_BREHAND' ? `<div class="rf-note ok">${d.jete ? `Refus jetés. Ils représentaient ${heuresTxt(d.reste)} de ration. ` : `<b>Il reste de la ration jusqu'à ${hFr(d.fin)}.</b> `}Le planning des mélangeuses de la semaine se recalcule tout seul.</div>` + blocVL() : ''}
     ${s.lotsMessage.includes(lot.code) ? `<div class="rf-msg"><div class="rf-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1D4E89" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg></div>
       <div><div class="rf-mut">${d.chauffeurSoi ? 'Pour toi : c\'est toi qui charges la mélangeuse aujourd\'hui' : d.messageEnvoye ? 'Envoyé tout seul à ' + esc0(chauffeur) + ' (mélangeuse)' : d.messageErreur ? 'Message pas parti : ' + esc0(d.messageErreur) : 'Message pour ' + esc0(chauffeur) + ' (mélangeuse)'}</div>
       <div class="rf-mt">${esc0(d.chauffeur.texte)}</div></div></div>` : ''}
@@ -376,7 +384,8 @@ function dessinerConsigne(c, s) {
     <div class="rf-carte"><div class="rf-q" style="font-size:15px">Ce qui est enregistré</div>
       <div class="rf-kv"><span>Reste</span><b>${heuresTxt(d.reste)} de ration</b><span>Soit</span><b>${d.kg === null || d.kg === undefined ? '—' : '≈ ' + kgFr(d.kg) + ' kg brut'}</b>
       <span>Encore mangeables</span><b>${r.mangeable === 'oui' ? 'Oui' : 'Non'}</b>
-      <span>Chauffe / surtout paille</span><b>${r.chauffe === 'oui' ? 'Oui' : 'Non'}</b>
+      <span>Ça chauffe</span><b>${r.chauffe === 'oui' ? 'Oui' : 'Non'}</b>
+      <span>Surtout de la paille</span><b>${r.paille === 'oui' ? 'Oui' : 'Non'}</b>
       <span>Grattage</span><b>${d.grattage ? (d.lameOrange ? 'Lame orange, après avoir retiré les refus' : "Aujourd'hui, à la lame orange") : "Pas aujourd'hui"}</b>
       <span>Photos</span><b>${nbPhotos === 2 ? '2 (entrée, fond)' : nbPhotos + (raisons.length ? ' · sans photo : ' + esc0(raisons.join(', ')) : '')}</b>
       <span>Saisi par</span><b>${esc0(qui)}, ${hFr(hm(new Date()))}</b>
@@ -388,8 +397,33 @@ function dessinerConsigne(c, s) {
     etat.fait = true; dessiner();
     try { etat.jour = await api('fait', {_ecriture: true, id: etat.id, lot: lot.code, grattage: !!d.grattage, heure: hm(new Date())}) || etat.jour; } catch (e) { if (CTX.bandeau) CTX.bandeau(e.message); }
   });
+  brancherVL(c);
   c.querySelector('#rf-suivant').addEventListener('click', () => { etat.vue = 'questions'; etat.lot = suivant ? suivant.code : prochainLot(s); if (!suivant && CTX.aller) { CTX.aller('accueil'); return; } dessiner(); });
   c.querySelector('#rf-retour').addEventListener('click', () => { etat.vue = 'questions'; dessiner(); });
+}
+
+/* ---------- v0.5.9 : après les refus VL, le tableau de décision et le planning des mélangeuses (Kevin, 10/12) ---------- */
+function blocVL() {
+  const V = etat.jour && etat.jour.vl;
+  if (etat.envoi === 'en cours') return '<div class="rf-note">Calcul du planning des mélangeuses…</div>';
+  if (!V) return '';
+  if (V.erreur) return `<div class="rf-note w">Planning des mélangeuses pas calculé : ${esc0(V.erreur)}</div>`;
+  const U = A.vlUI;
+  if (!U) return `<div class="rf-note">Mélangeuses du jour : ${(V.melangeuses || []).map(m => (m.heure ? m.heure + ' : ' : '') + Math.round(m.total) + ' kg').join(' · ')}.</div>`;
+  if (etat.ajustDate !== V.date || etat.ajust === undefined) { etat.ajust = Number(V.ajustH) || 0; etat.ajustDate = V.date; }
+  const d = (Number(etat.ajust) || 0) - (Number(V.ajustH) || 0);
+  return `<div class="rf-carte mg-vl rf-vl">${U.tableau(V, etat.ajust, {aide: 'Touche « Garder ce réglage » : la mélangeuse et le reste de la semaine se recalculent.'})}
+    ${d ? `<button class="rf-grand" id="rf-ajok" type="button">Garder ce réglage (${(etat.ajust > 0 ? '+' : '') + etat.ajust} h)</button>` : ''}
+    ${U.semaine(V)}</div>`;
+}
+function brancherVL(c) {
+  c.querySelectorAll('[data-ajh]').forEach(b => b.addEventListener('click', () => { const x = Number(b.dataset.ajh); etat.ajust = x === 0 ? 0 : Math.max(-6, Math.min(12, (Number(etat.ajust) || 0) + x)); dessiner(); }));
+  c.querySelector('#rf-ajok')?.addEventListener('click', async ev => {
+    ev.target.disabled = true; ev.target.textContent = 'Recalcul…';
+    try { const j = await api('ajuster', {_ecriture: true, ajustH: etat.ajust === 0 ? 'auto' : etat.ajust}); if (j) etat.jour = j; etat.ajustDate = null; }
+    catch (e) { if (CTX.bandeau) CTX.bandeau('Réglage pas enregistré : ' + e.message); }
+    dessiner();
+  });
 }
 
 /* ---------- onglet Grattage ---------- */
@@ -422,9 +456,9 @@ function dessinerRegles(c, s) {
       ${x && x.photoIds && x.photoIds.length ? `<button class="rf-btn" data-voir="${esc0(x.photoIds.join(','))}">Voir</button>` : ''}</div>`; }).join('')}
     <div id="rf-vue"></div></div>
     <div class="rf-tab"><table><thead><tr><th>Ration qui reste</th><th>Consigne au salarié</th><th>Message au chauffeur</th></tr></thead><tbody>
-      ${ligne('moins de ' + h1, 1, 'Prépare maintenant (ou « pas avant » si le temps le permet)')}
-      ${ligne(`de ${h1} à ${h2}`, 2, 'Ne charge pas avant : fin des refus − chargement − mélange')}
-      ${ligne(h2 + ' ou plus', 3, 'Ne charge pas avant : fin des refus − chargement − mélange')}
+      ${ligne('moins de ' + h1, 1, 'Il reste de la ration jusqu\'à … (ou « prépare maintenant » si l\'auge est vide)')}
+      ${ligne(`de ${h1} à ${h2}`, 2, 'Il reste de la ration jusqu\'à … (heure de la mélangeuse : planning)')}
+      ${ligne(h2 + ' ou plus', 3, 'Il reste de la ration jusqu\'à … (heure de la mélangeuse : planning)')}
     </tbody></table></div>
     <div class="rf-carte rf-aide">Heures de ration = kg brut restants ÷ consommation horaire du lot (ration du jour ÷ 24, ou réglage « refus.conso_kg_h_&lt;lot&gt; »).
       Consommation retenue : ${lotsActifs(s).map(l => `${esc0(l.court)} ${consoDe(l.code, s) ? kgFr(consoDe(l.code, s)) + ' kg/h' : 'inconnue'}`).join(' · ')}.
@@ -480,8 +514,11 @@ const demo = {
       fin: d.fin, cas: d.cas, consigne: d.consigne, message: d.message, pasAvant: d.pasAvant, typeChauffeur: d.typeChauffeur, impose: d.impose,
       photos: np, raisons: Object.values(d.raisons || {}).filter(Boolean).join(', '), photoIds: [], fait: ''};
     if (d.gratte === 'oui') J.lots[d.lot].grattage = {date: 'auj.', jours: 0, sur7: ((J.lots[d.lot].grattage || {}).sur7 || 0) + 1, prenom: J.lots[d.lot].dernier.prenom};
-    return copie(J);
+    J.lots[d.lot].dernier.paille = d.paille; J.lots[d.lot].dernier.mangeable = d.mangeable;
+    const r = copie(J); if (d.lot === 'VL_BREHAND' && D.vlSemaine) r.vl = D.vlSemaine();   // v0.5.9 : planning de démo (fictif)
+    return r;
   },
+  ajuster: d => { const r = copie(demoJour()); if (D.mel) { D.mel.vlParams = D.mel.vlParams || {}; if (d.ajustH === 'auto') delete D.mel.vlParams.ajustH; else D.mel.vlParams.ajustH = Number(d.ajustH); } if (D.vlSemaine) r.vl = D.vlSemaine(); return r; },
   fait: d => { const J = demoJour(), x = J.lots[d.lot] && J.lots[d.lot].dernier; if (x) x.fait = d.heure; if (d.grattage) J.lots[d.lot].grattage = {date: 'auj.', jours: 0, sur7: ((J.lots[d.lot].grattage || {}).sur7 || 0) + 1, prenom: x ? x.prenom : ''}; return copie(J); },
   grattage: d => { const J = demoJour(); J.lots[d.lot].grattage = {date: 'auj.', jours: 0, sur7: ((J.lots[d.lot].grattage || {}).sur7 || 0) + 1, prenom: (CTX && CTX.utilisateur && CTX.utilisateur.prenom) || 'démo'}; return copie(J); },
   photo: () => ({base64: '', type: ''})

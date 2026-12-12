@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.5.8)
+# Arvorik – appli de la ferme (v0.5.9)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).
@@ -14,6 +14,15 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.5.9 (12-13/12/2026, demandes de Kevin des 10 et 12/12) : **planning des mélangeuses VL sur la semaine**, recalculé à chaque refus
+  (le moins de mélangeuses possible, 1 seule le lundi, mercredi, vendredi, 10 500 kg au plus, ≈ 3 % de refus, distribution 9 h 30 – 11 h 30,
+  part de la prépa vêlage sur la 1re mélangeuse) ; **tableau de décision** (nutritionniste, Kevin, réel 5 jours, aujourd'hui, conseil d'après les refus)
+  avec **± heures** ; refus : « Ça chauffe ? » et « C'est surtout de la paille ? » séparées, « Il reste de la ration jusqu'à … » ; mélangeuse :
+  « J'ai lu … kg » → C'est bon / Non, je tape, mélange 3 min, ⏸️ Stop / ▶️ Je rallume, distribution en 2 temps, part d'un autre lot ;
+  Accueil : noms courts (3 mots, unité entre parenthèses, « hier · 7 j »), lait 7 % / vache, lait livré, plus de « lait 7 % livré » ;
+  chiffres : plus de double comptage ancienne feuille + appli, stocks avec les mélangeuses de l'ancienne feuille, « FOIN » = foin broyé,
+  colonnes de travail de « KPI – jours » en nombres. Téléphone et ordinateur (tableaux plus détaillés). Voir docs/melangeuse.md, docs/refus.md.
+  Tests : `node tests/melangeuse_planning_test.js`, `node tests/melangeuse_semaine_gs_test.js`, `python3 tests/melangeuse_semaine_playwright.py`.
 - v0.5.8 (12/12/2026, demande de Kevin : « quand on clique, que ça aille beaucoup plus vite ») : **rapidité**.
   Mesure avant (exécutions Apps Script du 12/12) : 2 à 4 s par appel au serveur, jusqu'à 20 s quand l'accueil lance plusieurs
   appels à la fois ; un « socle.vu » en plus à chaque écran ; la veille de 10 min gardait le verrou des écritures (10 s à 5 min).

@@ -111,6 +111,7 @@ def main():
         note('Confirmé' in page.inner_text('#rf-conf'), 'kg confirmés')
         page.locator('.rf-oui-non[data-q=mangeable][data-v=oui]').click()
         page.locator('.rf-oui-non[data-q=chauffe][data-v=oui]').click()
+        page.locator('.rf-oui-non[data-q=paille][data-v=non]').click()   # v0.5.9
         for k in ['entree', 'fond']:
             z = page.locator(f'[data-photo={k}]')
             z.locator('.pe-passer').click(); z.locator('.pe-sans [data-r="Urgence"]').click(); z.locator('.pe-suite').click(); page.wait_for_timeout(200)

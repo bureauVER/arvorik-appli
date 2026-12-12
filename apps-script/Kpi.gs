@@ -37,18 +37,20 @@ var KPI_CACHE = "kpi_tuiles_v1";
 var KPI_DEFS = [
   { id: "lait_l", bloc: "alertes", titre: "Lait produit (robots)", groupe: "Lait", unite: "L/j", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "synthese", aide: "Lait total des robots (Horizon, kg ÷ densité)." },
   { id: "vaches", bloc: "lait", titre: "Vaches traites", groupe: "Lait", unite: "vaches", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "synthese", estimable: true, aide: "Vaches avec au moins une traite réussie dans la journée." },
+  /* v0.5.9 (Kevin, 10/12) : lait 7 % PRODUIT par vache et par jour ; lait livré tel quel (sans le ramener à 7 %) */
+  { id: "l7_vache", bloc: "lait", titre: "Lait 7 % / vache", groupe: "Lait", unite: "L/j", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait produit par les robots ramené à 7 % (MG % + MP %), par vache traite et par jour." },
+  { id: "livre_l", bloc: "lait", titre: "Lait livré", groupe: "Lait", unite: "L", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait livré à la laiterie, par collecte (Infolabo), sans le ramener à 7 %." },
   { id: "lait_vache", bloc: "alertes", titre: "Lait par vache traite", groupe: "Lait", unite: "L/vache", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "synthese", estimable: true },
   { id: "egout_l", bloc: "alertes", titre: "Lait à l'égout", groupe: "Lait", unite: "L/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true, aide: "Destination « Égout » des robots." },
-  { id: "egout_lv", bloc: "lait", titre: "Égout par vache traite", groupe: "Lait", unite: "L/vache", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
-  { id: "egout_pct", bloc: "lait", titre: "Égout en % du lait produit", groupe: "Lait", unite: "%", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
-  { id: "veaux_l", bloc: "lait", titre: "Lait aux veaux", groupe: "Lait", unite: "L/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true, aide: "M4Use + tank à lait 2 + canne à lait veau." },
-  { id: "veaux_lv", bloc: "lait", titre: "Lait aux veaux par vache traite", groupe: "Lait", unite: "L/vache", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
-  { id: "veaux_pct", bloc: "lait", titre: "Lait aux veaux en % du lait produit", groupe: "Lait", unite: "%", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
-  { id: "l7_prod", bloc: "lait", titre: "Lait 7 % produit", groupe: "Lait", unite: "L/j", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait des robots × (MG % + MP %) ÷ 7, taux des robots du jour." },
-  { id: "livre_l", bloc: "alertes", titre: "Lait livré (laiterie)", groupe: "Lait", unite: "L", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Par collecte (Infolabo)." },
-  { id: "l7_livre", bloc: "lait", titre: "Lait 7 % livré", groupe: "Lait", unite: "L", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait livré × (TB + TP en g/kg) ÷ 70, par collecte (Infolabo)." },
+  { id: "egout_lv", bloc: "lait", titre: "Égout / vache", groupe: "Lait", unite: "L", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "egout_pct", bloc: "lait", titre: "Égout", groupe: "Lait", unite: "%", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "veaux_l", bloc: "alertes", titre: "Lait aux veaux", groupe: "Lait", unite: "L/j", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true, aide: "M4Use + tank à lait 2 + canne à lait veau." },
+  { id: "veaux_lv", bloc: "lait", titre: "Veaux / vache", groupe: "Lait", unite: "L", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "veaux_pct", bloc: "lait", titre: "Veaux", groupe: "Lait", unite: "%", dec: 2, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 25, rouge: 50 }, source: "synthese", estimable: true },
+  { id: "l7_prod", bloc: "alertes", titre: "Lait 7 % produit", groupe: "Lait", unite: "L/j", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait des robots × (MG % + MP %) ÷ 7, taux des robots du jour." },
+  { id: "l7_livre", bloc: "masque", titre: "Lait 7 % livré", groupe: "Lait", unite: "L", dec: 0, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees", aide: "Lait livré × (TB + TP en g/kg) ÷ 70, par collecte (Infolabo)." },
   { id: "ecart_l7", bloc: "alertes", titre: "Écart 7 % produit − livré", groupe: "Lait", unite: "L", dec: 0, sens: "info", mode: "hier", seuil: { type: "abs", orange: null, rouge: null }, source: "donnees", aide: "Par collecte : lait 7 % produit depuis la collecte précédente − lait 7 % livré." },
-  { id: "ecart_pct", bloc: "lait", titre: "Écart produit − livré", groupe: "Lait", unite: "%", dec: 1, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 2, rouge: 4 }, source: "donnees", aide: "Écart en % du lait 7 % produit." },
+  { id: "ecart_pct", bloc: "alertes", titre: "Écart produit − livré", groupe: "Lait", unite: "%", dec: 1, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 2, rouge: 4 }, source: "donnees", aide: "Écart en % du lait 7 % produit." },
   { id: "tb", bloc: "alertes", titre: "TB (laiterie)", groupe: "Lait", unite: "g/kg", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
   { id: "tp", bloc: "alertes", titre: "TP (laiterie)", groupe: "Lait", unite: "g/kg", dec: 1, sens: "bas", mode: "hier", seuil: { type: "pct", orange: 3, rouge: 6 }, source: "donnees" },
   { id: "cellules", bloc: "alertes", titre: "Cellules (laiterie)", groupe: "Lait", unite: "000/mL", dec: 0, sens: "haut", mode: "hier", seuil: { type: "abs", orange: 250, rouge: 400 }, source: "donnees" },
@@ -72,16 +74,16 @@ var KPI_DEFS = [
   { id: "temps_mort_max_s", bloc: "alertes", titre: "Temps mort au pire quartier", groupe: "Robots", unite: "s", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "traites", aide: "Robot et quartier où la pose du gobelet prend le plus de temps : le même quartier qui traîne = gobelet, bras ou caméra à vérifier." },
   { id: "alertes_robots", bloc: "alertes", titre: "Alertes des robots", groupe: "Robots", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve", aide: "Rappels d'Horizon sur les robots (manchons, brosses, silos…), relevés par le passage santé." },
 
-  { id: "ms_vache", bloc: "ration", titre: "MS ingérée par vache", groupe: "Alimentation", unite: "kg MS/j", dec: 1, sens: "deux", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Tout le mélange distribué sur 7 jours (mélangeuse : appli et ancienne feuille) ÷ (vaches × 7 jours), + concentré du robot. Touche la tuile : le détail jour par jour." },
-  { id: "efficacite", bloc: "ration", titre: "Efficacité alimentaire", groupe: "Alimentation", unite: "kg lait/kg MS", dec: 2, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Lait produit par vache ÷ MS ingérée par vache." },
-  { id: "conc_total_vache", bloc: "ration", titre: "Concentré total par vache", groupe: "Alimentation", unite: "kg/j", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)." },
-  { id: "conc_total_100", bloc: "ration", titre: "Concentré total pour 100 kg de lait", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Concentré total (mélange + robot) ÷ lait produit × 100." },
+  { id: "ms_vache", bloc: "ration", titre: "MS / vache", groupe: "Alimentation", unite: "kg", dec: 1, sens: "deux", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Tout le mélange distribué sur 7 jours (mélangeuse : appli et ancienne feuille) ÷ (vaches × 7 jours), + concentré du robot. Touche la tuile : le détail jour par jour." },
+  { id: "efficacite", bloc: "ration", titre: "Efficacité", groupe: "Alimentation", unite: "kg lait / kg MS", dec: 2, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Lait produit par vache ÷ MS ingérée par vache." },
+  { id: "conc_total_vache", bloc: "ration", titre: "Concentré / vache", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)." },
+  { id: "conc_total_100", bloc: "ration", titre: "Concentré / 100 L", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Concentré total (mélange + robot) ÷ lait produit × 100." },
   { id: "conc_100", bloc: "alertes", titre: "Concentré pour 100 kg de lait", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites", aide: "Concentré mangé au robot ÷ lait trait × 100." },
   { id: "reste_conc", bloc: "alertes", titre: "Reste de concentrés", groupe: "Alimentation", unite: "%", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "donnees" },
-  { id: "ingestion", bloc: "ration", titre: "Ingestion (colliers)", groupe: "Alimentation", unite: "min/vache/j", dec: 0, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
-  { id: "rumination", bloc: "ration", titre: "Rumination", groupe: "Alimentation", unite: "min/vache/j", dec: 0, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
-  { id: "refus_vl", bloc: "ration", titre: "Refus du matin (vaches laitières)", groupe: "Alimentation", unite: "kg", dec: 0, sens: "deux", mode: "jour", seuil: { type: "pct", orange: 30, rouge: 60 }, source: "appli", aide: "Premier refus du jour saisi dans l'écran Refus." },
-  { id: "ration_8h", bloc: "ration", titre: "Ration validée avant 8 h", groupe: "Alimentation", unite: "oui/non", dec: 0, sens: "bas", mode: "jour", seuil: { type: "abs", orange: null, rouge: 0 }, source: "appli" },
+  { id: "rumination", bloc: "ration", titre: "Rumination", groupe: "Alimentation", unite: "min", dec: 0, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
+  { id: "ingestion", bloc: "ration", titre: "Ingestion", groupe: "Alimentation", unite: "min", dec: 0, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
+  { id: "refus_vl", bloc: "alertes", titre: "Refus du matin (vaches laitières)", groupe: "Alimentation", unite: "kg", dec: 0, sens: "deux", mode: "jour", seuil: { type: "pct", orange: 30, rouge: 60 }, source: "appli", aide: "Premier refus du jour saisi dans l'écran Refus." },
+  { id: "ration_8h", bloc: "masque", titre: "Ration validée avant 8 h", groupe: "Alimentation", unite: "oui/non", dec: 0, sens: "bas", mode: "jour", seuil: { type: "abs", orange: null, rouge: 0 }, source: "appli" },
 
   { id: "alertes_rouges", bloc: "alertes", titre: "Alertes rouges", groupe: "Santé et alertes", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve", aide: "Toutes les alertes rouges en cours (« Ma journée » de Kevin)." },
   { id: "alertes_oranges", bloc: "alertes", titre: "Alertes orange", groupe: "Santé et alertes", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 5, rouge: 10 }, source: "releve" },
@@ -189,6 +191,8 @@ function kpiEcrireTable_(lu, jours) {
     if (sh.getLastRow() > lignes.length) sh.getRange(lignes.length + 1, 1, sh.getLastRow() - lignes.length, Math.max(sh.getLastColumn(), ent.length)).clearContent();
     sh.getRange(1, 1, lignes.length, ent.length).setValues(lignes);
     sh.getRange(1, 1, 1, ent.length).setFontWeight("bold");
+    /* v0.5.9 : colonnes de travail de la ration affichées comme des nombres (elles s'affichaient comme des dates) */
+    try { ent.forEach(function (e, i) { if (/^_mix_|^_robot_/.test(String(e)) && sh.getRange(2, i + 1, Math.max(1, lignes.length - 1), 1).setNumberFormat) sh.getRange(2, i + 1, Math.max(1, lignes.length - 1), 1).setNumberFormat("0.00"); }); } catch (e) {}
   } else {
     changes.forEach(function (d) { sh.getRange(lu.rang[d], 1, 1, ent.length).setValues([kpiLigne_(d, jours[d], maj)]); });
   }
@@ -359,7 +363,7 @@ function kpiDonneesJours_(o) {
   var out = {}, permis = {};
   KPI_DEFS.forEach(function (d) { if (d.source === "donnees") permis[d.id] = true; });
   KPI_BRUTS.forEach(function (k) { permis[k] = true; });
-  ["l7_prod", "l7_livre", "ecart_l7", "ecart_pct", "ratio_mgmp"].forEach(function (k) { delete permis[k]; });   // toujours recalculés ici
+  ["l7_prod", "l7_vache", "l7_livre", "ecart_l7", "ecart_pct", "ratio_mgmp"].forEach(function (k) { delete permis[k]; });   // toujours recalculés ici
   if (!o || String(o.format || "") !== "arvorik-kpi-1") return out;
   (o.jours || []).forEach(function (j) {
     var d = kpiJourCellule_(j && j.date); if (!d) return;
@@ -516,9 +520,13 @@ function kpiRationJours_() {
     if (!kpiFourrage_(aliment)) j.conc += kgJour;
     if (animaux > j.animaux) j.animaux = animaux;
   };
+  /* v0.5.9 : une mélangeuse de l'ancienne feuille recopiée dans Consommations_jour (même clé) n'est comptée qu'une fois ;
+     le code provisoire VL_FEUILLE compte comme les VL ; « FOIN » de l'ancienne feuille = foin broyé (réglage aliments.alias) */
+  var ids = {}, alias = typeof mel_alias_ === "function" ? mel_alias_() : { foin: { ms: 88 } };
   kpiObjets_(typeof MEL_CONSO !== "undefined" ? MEL_CONSO : "Consommations_jour", 4000).forEach(function (o) {
-    if (String(o.code_lot) !== "VL_BREHAND") return;
+    var lot = String(o.code_lot); if (lot !== "VL_BREHAND" && lot !== "VL_FEUILLE") return;
     var d = kpiJourCellule_(o.date); if (!d) return; nouveaux[d] = true;
+    if (o.id_chargement) ids[String(o.id_chargement)] = true;
     ajouter(d, o.aliment, kpiNombre_(o.kg_brut_jour), kpiNombre_(o.ms_pct), kpiNombre_(o.animaux) || 0);
   });
   /* v0.5.6b : « Historique rations » de la feuille EN SERVICE (la base n'en a qu'une copie du 06/12) ; un même jour peut avoir
@@ -526,9 +534,10 @@ function kpiRationJours_() {
   var melSs = kpiMelSs_();
   kpiObjetsDe_(melSs || SpreadsheetApp.getActive(), "Historique rations", 3000).forEach(function (o) {
     if (!/vaches lait/i.test(kpiCle_(o["Lot"])) || String(o["Ligne"]) !== "Aliment") return;
+    if (o["Cle"] && ids[String(o["Cle"])]) return;   // déjà compté par Consommations_jour (double comptage corrigé, v0.5.9)
     var d = kpiJourCellule_(o["Date"]); if (!d) return;
-    var jc = kpiNombre_(o["Jours couverts"]) || 1, kg = kpiNombre_(o["Charge ou sorti (kg)"]);
-    ajouter(d, o["Aliment ou etape"], kg ? kg / jc : 0, null, kpiNombre_(o["Animaux"]) || 0);
+    var jc = kpiNombre_(o["Jours couverts"]) || 1, kg = kpiNombre_(o["Charge ou sorti (kg)"]), al = alias[String(o["Aliment ou etape"] || "").toLowerCase().trim()];
+    ajouter(d, al && al.aliment ? al.aliment : o["Aliment ou etape"], kg ? kg / jc : 0, al && al.ms ? al.ms : null, kpiNombre_(o["Animaux"]) || 0);
   });
   var out = {};
   Object.keys(J).forEach(function (d) {
@@ -592,8 +601,9 @@ function kpiDerives_(jours) {
       if (!jours[d].statut) jours[d].statut = "réel";
     }
     if (v.livre_l === undefined && v.livre_kg) v.livre_l = v.livre_kg / kpiDensite_();
-    delete v.l7_prod; delete v.l7_livre; delete v.ratio_mgmp; delete v.ecart_l7; delete v.ecart_pct;
+    delete v.l7_prod; delete v.l7_vache; delete v.l7_livre; delete v.ratio_mgmp; delete v.ecart_l7; delete v.ecart_pct;
     if (v.mg && v.mp) { v.ratio_mgmp = v.mg / v.mp; if (v.lait_l) v.l7_prod = v.lait_l * (v.mg + v.mp) / 7; }
+    if (v.l7_prod && v.vaches > 0) v.l7_vache = v.l7_prod / v.vaches;   // v0.5.9
     if (v.livre_l && v.tb && v.tp) v.l7_livre = v.livre_l * (v.tb + v.tp) / 70;
   });
   /* ration : MS ingérée, concentré total, efficacité (refus du matin du lendemain = reste de la ration du jour) */

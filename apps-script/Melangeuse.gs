@@ -22,7 +22,8 @@ var MEL_BOUSES = "Bouses";
 var MEL_MS = "MS_fourrages";
 var MEL_ENT_CHARG = ["horodatage", "date", "heure", "type", "id_chargement", "tournee", "chauffeur", "ordre", "code_ferme", "aliment", "code_lot",
   "cible_kg", "lu_photo_kg", "saisi_kg", "lecture", "pese_net_kg", "ecart_pct", "tolerance_pct", "hors_tolerance", "corrige", "photo", "raison_sans_photo",
-  "exemple_choisi", "ration", "debut", "fin_chargement", "fin_distribution", "duree_chargement_min", "duree_melange_min", "duree_totale_min", "facteur_refus", "note_refus", "etapes", "animaux"];
+  "exemple_choisi", "ration", "debut", "fin_chargement", "fin_distribution", "duree_chargement_min", "duree_melange_min", "duree_totale_min", "facteur_refus", "note_refus", "etapes", "animaux",
+  "debut_distribution", "duree_distribution_min", "pause_min", "autre_lot", "autre_lot_kg"];   // v0.5.9
 var MEL_ENT_CONSO = ["date", "code_lot", "lot", "code_ferme", "aliment", "kg_brut_charge", "jours_couverts", "kg_brut_jour", "ms_pct", "kg_ms_jour",
   "animaux", "kg_brut_animal_j", "id_chargement", "tournee", "source", "date_maj"];
 var MEL_ENT_PLANS = ["horodatage", "date", "heure", "prenom", "decision", "commentaire", "proposition", "plan_json"];
@@ -168,6 +169,16 @@ function mod_melangeuse_fin_(u, p) {
   if (mel_existe_(MEL_CHARG, id + "#fin")) return mod_melangeuse_plan_(u, {});
   var tz = mel_tz_(), m = new Date(), date = /^\d{4}-\d{2}-\d{2}$/.test(String(p.date)) ? String(p.date) : Utilities.formatDate(m, tz, "yyyy-MM-dd");
   var lignes = (p.lignes || []).slice(0, 60), rep = p.repartition || {}, anim = p.animauxLots || {}, jours = Number(p.jours) > 0 ? Number(p.jours) : 1;
+  var joursLots = p.joursLots || {}, totNet = lignes.reduce(function (a, l) { return a + (Number(l.net) || 0); }, 0);
+  /* v0.5.9 : « X kg donnés à un autre lot » à la distribution (ex. la part de la prépa vêlage prise sur la mélangeuse VL) */
+  var autre = p.autreLot && MEL_LOTS[p.autreLot.code] ? { code: p.autreLot.code, kg: Math.max(0, Number(p.autreLot.kg) || 0) } : null;
+  if (autre && autre.kg > 0 && totNet > 0) {
+    autre.kg = Math.min(autre.kg, totNet);
+    var principal = Object.keys(rep).filter(function (c) { return c !== autre.code; })[0] || "VL_BREHAND";
+    rep = {}; rep[principal] = (totNet - autre.kg) / totNet; rep[autre.code] = autre.kg / totNet;
+  } else if (autre && autre.kg === 0 && Object.keys(rep).length > 1) {
+    var pr = Object.keys(rep).filter(function (c) { return c !== autre.code; })[0] || "VL_BREHAND"; rep = {}; rep[pr] = 1;
+  }
   mel_ajouter_(MEL_CHARG, MEL_ENT_CHARG, {
     horodatage: m, date: "'" + date, heure: "'" + Utilities.formatDate(m, tz, "HH:mm"), type: "fin", id_chargement: id + "#fin", tournee: String(p.tournee || ""),
     chauffeur: u.prenom, pese_net_kg: lignes.reduce(function (a, l) { return a + (Number(l.net) || 0); }, 0),
@@ -177,7 +188,9 @@ function mod_melangeuse_fin_(u, p) {
     duree_melange_min: p.dureeMelangeMin === null || p.dureeMelangeMin === undefined || p.dureeMelangeMin === "" ? "" : Number(p.dureeMelangeMin), duree_totale_min: Number(p.dureeTotaleMin) || "",
     facteur_refus: Number(p.facteurRefus) || 1, note_refus: String(p.noteRefus || "").slice(0, 80),
     etapes: (p.etapes || []).map(function (e) { return String(e.heure || "") + " " + String(e.etape || ""); }).join(" | ").slice(0, 500),
-    animaux: /^VL/.test(String(p.tournee || "")) ? (Number((p.animauxLots || {}).VL_BREHAND) || "") : ""
+    animaux: /^VL/.test(String(p.tournee || "")) ? (Number((p.animauxLots || {}).VL_BREHAND) || "") : "",
+    debut_distribution: p.debutDistribution ? "'" + String(p.debutDistribution).slice(0, 5) : "", duree_distribution_min: Number(p.dureeDistributionMin) >= 0 && p.dureeDistributionMin !== "" && p.dureeDistributionMin !== null && p.dureeDistributionMin !== undefined ? Number(p.dureeDistributionMin) : "",
+    pause_min: Number(p.pauseMin) > 0 ? Number(p.pauseMin) : "", autre_lot: autre && autre.kg > 0 ? autre.code : "", autre_lot_kg: autre && autre.kg > 0 ? Math.round(autre.kg) : ""
   });
   /* répartition par lot : ligne avec un lot (additif) → ce lot ; sinon parts du prémix */
   var sh = ongletApi_(MEL_CONSO, MEL_ENT_CONSO), rows = [], maj = Utilities.formatDate(m, tz, "yyyy-MM-dd HH:mm:ss");
@@ -186,8 +199,9 @@ function mod_melangeuse_fin_(u, p) {
     var parts = {}; if (MEL_LOTS[l.lot]) parts[l.lot] = 1; else parts = rep;
     for (var c in parts) {
       if (!MEL_LOTS[c] || !(Number(parts[c]) > 0)) continue;
-      var kgc = net * Number(parts[c]), ms = Number(l.ms) || "", kj = kgc / jours, n = Number(anim[c]) || "";
-      rows.push(["'" + date, c, MEL_LOTS[c], mel_code_(l.code, l.aliment), String(l.aliment || "").slice(0, 80), Math.round(kgc * 10) / 10, jours,
+      var jc = Number(joursLots[c]) > 0 ? Number(joursLots[c]) : jours;
+      var kgc = net * Number(parts[c]), ms = Number(l.ms) || "", kj = kgc / jc, n = Number(anim[c]) || "";
+      rows.push(["'" + date, c, MEL_LOTS[c], mel_code_(l.code, l.aliment), String(l.aliment || "").slice(0, 80), Math.round(kgc * 10) / 10, jc,
         Math.round(kj * 10) / 10, ms, ms ? Math.round(kj * ms / 100 * 100) / 100 : "", n, n ? Math.round(kj / n * 1000) / 1000 : "",
         id, String(p.tournee || ""), "appli mélangeuse (pesées)", maj]);
     }
@@ -466,7 +480,7 @@ function mel_planningSynchro() {
 
 /* ---------- lecture du Sheet « Logiciel mélangeuse ARVORIK » (LECTURE SEULE) ---------- */
 function mel_lireFeuille_(sansCache) {
-  var cache = CacheService.getScriptCache(), k = "mel_feuille_v056";
+  var cache = CacheService.getScriptCache(), k = "mel_feuille_v059";
   if (!sansCache) { var c = cache.get(k); if (c) return JSON.parse(c); }
   var id = String(PropertiesService.getScriptProperties().getProperty("MEL_SHEET_ID") || "").trim();
   if (!id) throw new Error("Mélangeuse pas encore reliée : Kevin doit créer la propriété de script MEL_SHEET_ID.");
@@ -476,6 +490,7 @@ function mel_lireFeuille_(sansCache) {
   /* v0.5.6 : journées VL archivées et pesées des derniers jours (ration VL calculée par l'appli) */
   try { f.histoVL = mel_lireHistoVL_(ss, tz); } catch (e) { f.histoVL = []; }
   try { f.histoRations = mel_lireHistoRations_(ss, tz); } catch (e) { f.histoRations = []; }
+  try { f.prepa = mel_lirePrepa_(ss); } catch (e) { f.prepa = null; }   // v0.5.9
   try { cache.put(k, JSON.stringify(f), 120); } catch (e) {}
   return f;
 }
@@ -504,7 +519,8 @@ function mel_lireRation100_(ss) {
     if (a === "Aliment") { dans = true; continue; }
     if (!dans || !a) continue;
     if (/^TOTAL/i.test(a)) break;
-    out.push({ aliment: a, code: mel_code_(v[i][10], a), ms: Math.round((Number(v[i][1]) || 0) * 1000) / 10, kgMS: Number(v[i][6]) || 0, kgBrut: Number(v[i][7]) || 0 });
+    out.push({ aliment: a, code: mel_code_(v[i][10], a), ms: Math.round((Number(v[i][1]) || 0) * 1000) / 10, kgMS: Number(v[i][6]) || 0, kgBrut: Number(v[i][7]) || 0,
+               vitalacMS: Number(v[i][2]) || 0 });   // v0.5.9 : colonne « VITALAC CONSEILLE » (kg MS), secours de la colonne Nutritionniste
   }
   return out;
 }
@@ -949,7 +965,7 @@ function mod_melangeuse_roles_() { return ["chauffeur", "salarie", "kevin"]; }
    La feuille mélangeuse reste en LECTURE SEULE (Historique, Historique rations lus seulement).
    ===================================================================== */
 var MEL_VLJOUR = "VL_jour";
-var MEL_ENT_VLJOUR = ["horodatage", "date", "prenom", "nb_melangeuses", "heure_mel1", "heure_mel2", "demain", "pct_force", "pct_veille", "debut_veille", "commentaire"];
+var MEL_ENT_VLJOUR = ["horodatage", "date", "prenom", "nb_melangeuses", "heure_mel1", "heure_mel2", "demain", "pct_force", "pct_veille", "debut_veille", "commentaire", "ajust_h"];
 var MEL_ORDRE = "Ordre_chargement";
 var MEL_ENT_ORDRE = ["horodatage", "date", "prenom", "tournee", "ordre"];
 /* ordre de base (celui du soir du 07/12) : mots-clés des noms d'aliments (le premier qui correspond compte) */
@@ -980,8 +996,8 @@ function mel_lireHistoVL_(ss, tz) {
 /* Historique rations : une ligne par aliment pesé (écrite au fil des pesées) ; on garde les 4 derniers jours. */
 function mel_lireHistoRations_(ss, tz) {
   var sh = ss.getSheetByName("Historique rations"); if (!sh || sh.getLastRow() < 2) return [];
-  var n = sh.getLastRow(), k = Math.min(n - 1, 400), v = sh.getRange(n - k + 1, 1, k, 14).getDisplayValues();
-  var lim = Utilities.formatDate(new Date(new Date().getTime() - 4 * 864e5), tz, "yyyy-MM-dd");
+  var n = sh.getLastRow(), k = Math.min(n - 1, 700), v = sh.getRange(n - k + 1, 1, k, 14).getDisplayValues();
+  var lim = Utilities.formatDate(new Date(new Date().getTime() - 7 * 864e5), tz, "yyyy-MM-dd");
   var out = [];
   v.forEach(function (r) {
     var d = mel_isoFr_(r[0]); if (!d || d < lim) return;
@@ -1034,6 +1050,11 @@ function mod_melangeuse_vljour_(u, p) {
     var dv = String(p.debutVeille).trim();
     if (dv === "auto") o.debut_veille = "auto";
     else { if (mel_min_(dv) === null) throw new Error("Heure de la distribution d'hier invalide."); o.debut_veille = "'" + mel_hhmm_(mel_min_(dv)); }
+    n++;
+  }
+  if (p.ajustH !== undefined && p.ajustH !== null && p.ajustH !== "") {   // v0.5.9 : ± heures sur les mélangeuses du jour
+    if (String(p.ajustH) === "auto" || Number(p.ajustH) === 0) o.ajust_h = "auto";
+    else { var ah = mel_num_(p.ajustH); if (!(ah >= -6 && ah <= 12)) throw new Error("Ajustement entre −6 h et +12 h."); o.ajust_h = ah; }
     n++;
   }
   if (p.commentaire) o.commentaire = String(p.commentaire).slice(0, 200);
@@ -1138,7 +1159,7 @@ function mel_vlFaitsJour_(f, tz, auj, base) {
     if (mel_dateStr_(o.date, tz) !== auj || !/^VL/.test(String(o.tournee))) return;
     var id = String(o.id_chargement || "").split("#")[0];
     var x = charges[id] || (charges[id] = { id: id, tournee: String(o.tournee), source: "appli", kg: {}, total: 0, heure: "", chauffeur: String(o.chauffeur || ""), fini: false });
-    if (String(o.type) === "fin") { x.fini = true; x.heure = mel_heureStr_(o.fin_distribution, tz) || mel_heureStr_(o.heure, tz); finis[id] = true; return; }
+    if (String(o.type) === "fin") { x.fini = true; x.heure = mel_heureStr_(o.debut_distribution, tz) || mel_heureStr_(o.fin_distribution, tz) || mel_heureStr_(o.heure, tz); x.autreKg = Number(o.autre_lot_kg) || 0; x.totalFin = Number(o.pese_net_kg) || 0; finis[id] = true; return; }
     var k = cle(o.code_ferme, o.aliment), net = Number(o.pese_net_kg) || 0;
     if (!k) return;
     x.kg[k] = (x.kg[k] || 0) + net; x.total += net;
@@ -1163,13 +1184,14 @@ function mel_vlFaitsJour_(f, tz, auj, base) {
   });
   var l = Object.keys(charges).map(function (k) { return charges[k]; }).concat(Object.keys(feuille).map(function (k) { return feuille[k]; }))
     .filter(function (x) { return x.total > 0 || x.fini; });
-  l.forEach(function (x) { x.total = Math.round(x.total); for (var k in x.kg) x.kg[k] = Math.round(x.kg[k]); });
+  l.forEach(function (x) { if (!(x.total > 0) && x.totalFin > 0) x.total = x.totalFin; x.total = Math.round(x.total); for (var k in x.kg) x.kg[k] = Math.round(x.kg[k]); });
   l.sort(function (a, b) { return String(a.debut || a.heure) < String(b.debut || b.heure) ? -1 : 1; });
   return l;
 }
 
 /* --- le calcul du jour --- */
 function mel_vlCalcul_(f, tz, refus) {
+  if (mel_vlMode_() === "semaine") return mel_vlCalculSemaine_(f, tz, refus);   // v0.5.9
   var now = new Date(), auj = Utilities.formatDate(now, tz, "yyyy-MM-dd"), nowMin = mel_min_(Utilities.formatDate(now, tz, "HH:mm"));
   var P = mel_vlParamsJour_(tz, auj), avert = [], r1 = function (x) { return Math.round(x); };
   var marge = (mel_num_(mel_reglage_("melangeuse.vl_marge_refus_pct", 3)) || 0) / 100;
@@ -1294,4 +1316,464 @@ function mel_vlCalcul_(f, tz, refus) {
       ordre: ordreActuel, ordreEnregistre: enr ? { par: enr.par, date: enr.date } : null, params: P, avertissements: avert
     }
   };
+}
+
+/* =====================================================================
+   v0.5.9 (Kevin, 12/12/2026) – PLANNING DES MÉLANGEUSES VL SUR LA SEMAINE, RECALCULÉ CHAQUE MATIN
+   Règles de Kevin (dictée et formulaires du 12/12 au soir) :
+   - mélangeuses chargées entre 9 h et 11 h, distribution entre 8 h 30 et 11 h 30 (heures proposées : réglages
+     melangeuse.vl_heures_1 = « 09:30,10:30,11:30 » les jours à 1 mélangeuse, melangeuse.vl_heures_2 = « 09:30,10:30 »
+     les jours à 2 : la 2e juste après la 1re, melangeuse.vl_ecart_2e_min = 45) ;
+   - lundi, mercredi, vendredi (Plémy + prémix génisses) : une seule mélangeuse VL (melangeuse.jours_premix = « 1,3,5 ») ;
+   - le MOINS de mélangeuses possible sur la semaine (il peut rester jusqu'à ~14 h de ration à l'auge le lendemain
+     d'un jour à 2 mélangeuses) ; 10 500 kg au plus par mélangeuse ; environ 3 % de refus ;
+   - part des prépas vêlage prise sur la 1re mélangeuse, pour 2 jours : vaches en prépa × 10 kg MS de ration VL
+     (Vitalac, rapport du 02/12) ; Kevin ajoute la paille broyée et le ZeoBooster ;
+   - chaque matin, les refus (heures de ration qui restent, photos) recalculent tout le reste de la semaine, sans validation.
+   Méthode : ration à l'auge comptée en heures ; appétit mesuré entre deux refus (kg distribués ÷ heures mangées) ;
+   pour chaque jour 1 ou 2 mélangeuses et une heure de distribution ; on garde d'abord le moins de mélangeuses sur
+   7 jours, puis le moins de vieille ration à l'auge. Réglage melangeuse.vl_planning = « jour » : retour au calcul v0.5.6.
+   ===================================================================== */
+function mel_vlMode_() { return /^jour$/i.test(String(mel_reglage_("melangeuse.vl_planning", "semaine")).trim()) ? "jour" : "semaine"; }
+function mel_liste_(v, def) { return String(v === undefined || v === null || v === "" ? def : v).split(/[,;]\s*/).map(function (x) { return String(x).trim(); }).filter(String); }
+function mel_json_(v, def) { if (v && typeof v === "object") return v; try { var o = JSON.parse(String(v || "")); return o && typeof o === "object" ? o : def; } catch (e) { return def; } }
+function mel_isoPlus_(iso, n) { return Utilities.formatDate(new Date(Date.parse(iso + "T12:00:00Z") + n * 864e5), "UTC", "yyyy-MM-dd"); }
+function mel_jourSemaine_(iso) { return new Date(iso + "T12:00:00Z").getUTCDay(); }   // 0 = dimanche
+var MEL_JOURS_FR = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
+
+/* Remplacements dans la ration de base (réglage melangeuse.vl_remplacements, JSON {"A011": {"code": "A133", "aliment": "Foin broyé en big", "ms": 88}}) :
+   le 12/12, le foin broyé est encore sur la ligne « Paille de blé » de Ration_100 (envoyée par le Rationneur). */
+function mel_remplacements_() { return mel_json_(mel_reglage_("melangeuse.vl_remplacements", ""), {}); }
+function mel_appliquerRemplacements_(base) {
+  var R = mel_remplacements_();
+  return base.map(function (a) {
+    var r = R[String(a.code || "").toUpperCase()] || R[mel_norm_(a.aliment)];
+    if (!r) return a;
+    var b = {}; for (var k in a) b[k] = a[k];
+    if (r.code) b.code = String(r.code).toUpperCase();
+    if (r.aliment) { b.alimentFeuille = a.aliment; b.aliment = String(r.aliment); }
+    return b;
+  });
+}
+/* Alias des noms de l'ancienne feuille (Historique rations) → aliment de la base (réglage aliments.alias, JSON {"foin": {"code": "A133", "aliment": "Foin broyé en big", "ms": 88}}) */
+var MEL_ALIAS_DEFAUT = { "foin": { code: "A133", aliment: "Foin broyé en big", ms: 88 } };
+function mel_alias_() { var a = mel_json_(mel_reglage_("aliments.alias", ""), null); return a || MEL_ALIAS_DEFAUT; }
+
+/* ---------- planificateur (fonction pure, testée dans tests/melangeuse_planning_test.js) ----------
+   o = { t0: minute de référence (minutes depuis aujourd'hui 00:00), stock0: kg à l'auge à t0 (en kg « plan », marge comprise),
+         C: kg/h (consommation + marge), cap: kg au plus par mélangeuse, compte: jours comptés (7),
+         jours: [{ date, premix, maxMel, heures1: [min], heures2: [min], prepaKg, forceNb, forceHeure, deja: nb déjà faites (jour 0), ajoutKg }] }
+   → { ok, jours: [{date, nb, heure (min), kg (VL), prepaKg, total, mels: [kg], resteKg, resteH}], nbSemaine, avert } */
+function mel_planifier_(o) {
+  var J = o.jours, D = J.length, C = o.C, cap = o.cap, compte = Math.min(o.compte || 7, D), avert = [];
+  var options = J.map(function (j, d) {
+    var deja = j.deja || 0, l = [];
+    var nbs = j.forceNb ? [j.forceNb] : (j.premix ? [1] : [1, 2]).filter(function (n) { return n <= (j.maxMel || 2); });
+    nbs.forEach(function (n) {
+      if (n < deja) return;
+      if (n === deja) { if (deja > 0) l.push({ nb: n, reste: 0, heure: null }); return; }
+      var hs = j.forceHeure !== undefined && j.forceHeure !== null ? [j.forceHeure] : (n - deja >= 2 ? j.heures2 : j.heures1);
+      if (n - deja === 1 && deja > 0) hs = j.heuresSuite || hs;
+      hs.forEach(function (h) { l.push({ nb: n, reste: n - deja, heure: h }); });
+    });
+    if (!l.length) l.push({ nb: Math.max(deja, 1), reste: deja ? 0 : 1, heure: deja ? null : (j.heures1[0] || 600) });
+    return l;
+  });
+  /* chaque événement = une distribution (le jour d) avec sa capacité ; t en minutes depuis aujourd'hui 00:00 */
+  var evts = function (choix) {
+    var e = [];
+    choix.forEach(function (c, d) { if (c.reste > 0) e.push({ d: d, t: d * 1440 + c.heure, cap: Math.max(0, c.reste * cap - (J[d].prepaKg || 0)), ajout: J[d].ajoutKg || 0 }); });
+    return e;
+  };
+  var fin = D * 1440 + (J[D - 1].heures1[J[D - 1].heures1.length - 1] || 690);
+  /* faisable si, en remplissant chaque mélangeuse au plus, l'auge n'est jamais vide avant la distribution suivante */
+  var stockA = function (s, t1, t2) { return s - C * (t2 - t1) / 60; };
+  var meilleur = null, nbMin = null;
+  var evaluer = function (choix) {
+    var e = evts(choix), n = 0;
+    choix.forEach(function (c, d) { if (d < compte) n += c.nb; });
+    if (!e.length) return null;
+    /* minimum à avoir à l'auge juste avant chaque distribution (en partant de la fin) */
+    var R = new Array(e.length + 1); R[e.length] = 0;
+    for (var k = e.length - 1; k >= 0; k--) {
+      var t2 = k + 1 < e.length ? e[k + 1].t : fin;
+      R[k] = Math.max(0, C * (t2 - e[k].t) / 60 + R[k + 1] - e[k].cap);
+    }
+    var S = stockA(o.stock0, o.t0, e[0].t);
+    if (S < R[0] - 1) return null;
+    var res = [], maxR = 0, somR = 0;
+    for (var k2 = 0; k2 < e.length; k2++) {
+      var t3 = k2 + 1 < e.length ? e[k2 + 1].t : fin, besoin = C * (t3 - e[k2].t) / 60 + R[k2 + 1];
+      var A = Math.min(e[k2].cap, Math.max(0, Math.max(0, besoin - S) + (e[k2].ajout || 0)));   // ± heures données par Kevin ou le chauffeur
+      res.push({ d: e[k2].d, avant: S, kg: A });
+      if (e[k2].d >= 1 && e[k2].d <= compte) { maxR = Math.max(maxR, S / C); somR += S / C; }
+      S = stockA(S + A, e[k2].t, t3);
+      if (S < -1) return null;
+    }
+    return { n: n, nTout: choix.reduce(function (a, c) { return a + c.nb; }, 0), maxR: maxR, somR: somR, res: res, choix: choix.slice() };
+  };
+  var mieux = function (a, b) {
+    if (!b) return true;
+    if (a.n !== b.n) return a.n < b.n;
+    if (Math.abs(a.maxR - b.maxR) > 0.25) return a.maxR < b.maxR;
+    if (Math.abs(a.somR - b.somR) > 0.25) return a.somR < b.somR;
+    return a.nTout < b.nTout;
+  };
+  /* recherche : jour par jour, en coupant dès que l'auge serait vide même avec des mélangeuses pleines, ou que le nombre dépasse le meilleur */
+  var choix = [];
+  var explorer = function (d, sPlein, tPrec, nSoFar) {
+    if (meilleur && nSoFar > meilleur.n) return;
+    if (d === D) { var r = evaluer(choix); if (r && mieux(r, meilleur)) meilleur = r; return; }
+    for (var i = 0; i < options[d].length; i++) {
+      var c = options[d][i], s = sPlein, t = tPrec;
+      if (c.reste > 0) {
+        var tt = d * 1440 + c.heure;
+        s = stockA(s, t, tt);
+        if (s < -1) continue;
+        s += Math.max(0, c.reste * cap - (J[d].prepaKg || 0)); t = tt;
+      }
+      choix[d] = c;
+      explorer(d + 1, s, t, nSoFar + (d < compte ? c.nb : 0));
+    }
+    choix.length = d;
+  };
+  explorer(0, o.stock0, o.t0, 0);
+  if (!meilleur) {
+    avert.push("Même avec 2 mélangeuses pleines chaque jour, l'auge serait vide avant une distribution : charge dès que possible.");
+    var choixMax = options.map(function (l) { return l.reduce(function (a, c) { return !a || c.nb > a.nb || (c.nb === a.nb && c.heure < a.heure) ? c : a; }, null); });
+    meilleur = evaluer(choixMax) || { n: 0, res: [], choix: choixMax, maxR: 0, somR: 0 };
+    if (!meilleur.res.length) { /* faire au mieux : tout plein */
+      var e2 = evts(choixMax); meilleur.res = e2.map(function (x) { return { d: x.d, avant: 0, kg: x.cap }; });
+    }
+  }
+  var parJour = {}; meilleur.res.forEach(function (r) { parJour[r.d] = r; });
+  var jours = J.map(function (j, d) {
+    var c = meilleur.choix[d], r = parJour[d], p = r && c.reste > 0 ? (j.prepaKg || 0) : 0, vlKg = r ? r.kg : 0, tot = vlKg + p, mels = [];
+    var nR = c.reste;
+    for (var m = 0; m < nR; m++) { var q = m < nR - 1 ? Math.min(cap, tot) : tot; mels.push(Math.round(q)); tot -= q; }
+    return { date: j.date, nb: c.nb, deja: j.deja || 0, heure: c.heure, kg: Math.round(vlKg), prepaKg: Math.round(p), mels: mels,
+             resteKg: r ? Math.max(0, Math.round(r.avant)) : null, resteH: r ? Math.max(0, Math.round(r.avant / C * 10) / 10) : null, premix: !!j.premix };
+  });
+  return { ok: !avert.length, jours: jours, nbSemaine: jours.slice(0, compte).reduce(function (a, j) { return a + j.nb; }, 0), avert: avert };
+}
+
+/* ---------- lectures pour le planning ---------- */
+/* Distributions VL (kg pour les VL, heure) des derniers jours : appli (Chargements, lignes « fin ») + ancienne feuille (Historique rations) */
+function mel_vlDistributions_(f, tz, jours) {
+  var lim = Utilities.formatDate(new Date(new Date().getTime() - (jours || 6) * 864e5), tz, "yyyy-MM-dd"), out = [];
+  mel_lignes_(MEL_CHARG, 800).forEach(function (o) {
+    var d = mel_dateStr_(o.date, tz);
+    if (String(o.type) !== "fin" || !/^VL/.test(String(o.tournee)) || !d || d < lim) return;
+    var h = mel_heureStr_(o.debut_distribution, tz) || mel_heureStr_(o.fin_distribution, tz) || mel_heureStr_(o.heure, tz);
+    var kg = (Number(o.pese_net_kg) || 0) - (Number(o.autre_lot_kg) || 0);
+    if (kg > 0 && mel_min_(h) !== null) out.push({ date: d, heure: h, kg: kg, source: "appli", id: String(o.id_chargement || "").split("#")[0] });
+  });
+  var feuille = {};
+  (f.histoRations || []).forEach(function (r) {
+    if (!/vache/i.test(r.lot) || !r.date || r.date < lim) return;
+    var k = r.cle || (r.date + "|" + r.mel), x = feuille[k] || (feuille[k] = { date: r.date, heure: r.heure, kg: 0, source: "feuille", id: k, fini: false });
+    if (/^total/i.test(r.type)) { if (r.charge > 0) x.fini = true; return; }
+    if (/^aliment/i.test(r.type) && r.charge > 0) x.kg += r.charge;
+    if (r.heure && (!x.heure || mel_min_(r.heure) !== null)) x.heure = r.heure;
+  });
+  /* part gardée pour la prépa dans l'ancienne feuille : notée dans la base (Consommations_jour, lot PREPA, même clé) */
+  var prepa = {};
+  mel_lignes_(MEL_CONSO, 1500).forEach(function (o) { if (String(o.code_lot) === "PREPA" && o.id_chargement) prepa[String(o.id_chargement)] = (prepa[String(o.id_chargement)] || 0) + (Number(o.kg_brut_charge) || 0); });
+  Object.keys(feuille).forEach(function (k) { var x = feuille[k]; x.kg -= prepa[k] || 0; if (x.kg > 0 && mel_min_(x.heure) !== null) out.push(x); });
+  out.forEach(function (x) { x.t = Date.parse(x.date + "T" + mel_hhmm_(mel_min_(x.heure)) + ":00") ; });
+  out.sort(function (a, b) { return a.t - b.t; });
+  return out;
+}
+/* Refus VL notés (heures de ration qui restent) : {t, date, heure, resteMin, jetes} */
+function mel_vlObservations_(tz, jours) {
+  var lim = Utilities.formatDate(new Date(new Date().getTime() - (jours || 6) * 864e5), tz, "yyyy-MM-dd"), out = [];
+  if (typeof refus_lignes_ !== "function" || typeof REFUS_ONGLET === "undefined") return out;
+  refus_lignes_(REFUS_ONGLET, 500).forEach(function (o) {
+    var d = mel_dateStr_(o.date, tz), h = mel_heureStr_(o.heure, tz);
+    if (String(o.code_lot) !== "VL_BREHAND" || !d || d < lim || mel_min_(h) === null) return;
+    var rm = o.reste_min === "" || o.reste_min === undefined ? null : Number(o.reste_min);
+    if (rm === null || isNaN(rm)) return;
+    out.push({ date: d, heure: h, t: Date.parse(d + "T" + mel_hhmm_(mel_min_(h)) + ":00"), resteMin: rm, jetes: String(o.chauffe || "") === "oui" || String(o.paille || "") === "oui" });
+  });
+  out.sort(function (a, b) { return a.t - b.t; });
+  return out;
+}
+/* Appétit mesuré entre deux refus : kg distribués ÷ (heures entre les refus − ration qui restait au 1er + ration qui reste au 2e). */
+function mel_vlAppetit_(obs, distribs, v, baseTotal) {
+  var fen = [], D = 0, H = 0;
+  for (var i = obs.length - 1; i > 0 && fen.length < 4; i--) {
+    var a = obs[i - 1], b = obs[i], dt = (b.t - a.t) / 36e5;
+    if (dt < 12 || dt > 60) continue;
+    var kg = 0; distribs.forEach(function (x) { if (x.t > a.t && x.t <= b.t) kg += x.kg; });
+    var h = dt - (a.jetes ? 0 : a.resteMin / 60) + b.resteMin / 60;
+    if (!(kg > 0) || h < 6) continue;
+    var parVache24 = kg / h * 24 / v;
+    if (baseTotal > 0 && (parVache24 < 0.5 * baseTotal || parVache24 > 1.6 * baseTotal)) continue;   // fenêtre incohérente (oubli d'une mélangeuse ?)
+    fen.push({ de: a.date + " " + a.heure, a: b.date + " " + b.heure, kg: Math.round(kg), heures: Math.round(h * 10) / 10 });
+    D += kg; H += h;
+  }
+  if (!(H > 0)) return null;
+  return { kgH: D / H, parVache24: D / H * 24 / v, fenetres: fen };
+}
+/* Ration qui reste à l'auge maintenant (kg « plan »), depuis le dernier refus noté, plus ce qui a été distribué depuis. */
+function mel_vlStockMaintenant_(obs, distribs, C, nowMs) {
+  var o = null; obs.forEach(function (x) { if (x.t <= nowMs) o = x; });
+  if (o && (nowMs - o.t) / 36e5 <= 36) {
+    var s = (o.jetes ? 0 : o.resteMin / 60) * C, t = o.t;
+    distribs.forEach(function (x) { if (x.t > o.t && x.t <= nowMs) { s = Math.max(0, s - C * (x.t - t) / 36e5) + x.kg; t = x.t; } });
+    s = Math.max(0, s - C * (nowMs - t) / 36e5);
+    return { kg: s, source: "refus du " + o.date.slice(8, 10) + "/" + o.date.slice(5, 7) + " à " + o.heure + (o.jetes ? " (refus jetés)" : ""), refus: o };
+  }
+  /* pas de refus récent : on part de l'auge vide juste avant la dernière distribution */
+  var last = null; distribs.forEach(function (x) { if (x.t <= nowMs) last = x; });
+  if (last && (nowMs - last.t) / 36e5 <= 48) {
+    var s2 = 0, t2 = last.t; distribs.forEach(function (x) { if (x.t >= last.t && x.t <= nowMs) { s2 = Math.max(0, s2 - C * (x.t - t2) / 36e5) + x.kg; t2 = x.t; } });
+    return { kg: Math.max(0, s2 - C * (nowMs - t2) / 36e5), source: "estimé : pas de refus noté depuis 36 h", estime: true };
+  }
+  return { kg: 0, source: "inconnu : pas de refus ni de distribution récente", estime: true };
+}
+/* Feuille « Prepa » (lecture seule) : total des vaches en prépa */
+function mel_lirePrepa_(ss) {
+  var v = mel_valeurs_(ss, "Prepa", 20, 2), o = {};
+  v.forEach(function (r) { var a = mel_norm_(r[0]); if (a) o[a] = r[1]; });
+  return { vaches: Number(o["total vaches"]) || 0, jours: Number(o["jours couverts"]) || 0 };
+}
+/* Prépa vêlage : nombre de vaches (Horizon, sinon la feuille, sinon le réglage), kg de ration VL, jours où la donner. */
+function mel_vlPrepa_(f, tz, auj, base) {
+  var kgMs = mel_num_(mel_reglage_("melangeuse.prepa_kg_ms_vache", 10)) || 10, J = Math.max(1, Math.round(mel_num_(mel_reglage_("melangeuse.prepa_jours", 2)) || 2));
+  var n = 0, src = "";
+  try {
+    var eff = typeof stocksEffectifsHorizon_ === "function" ? stocksEffectifsHorizon_() : null;
+    var cols = mel_liste_(mel_reglage_("melangeuse.prepa_colonnes", ""), "");
+    if (eff && eff.date && cols.length && (Date.parse(auj) - Date.parse(eff.date)) / 864e5 <= 3) {
+      for (var k in eff.valeurs) cols.forEach(function (c) { if (mel_norm_(k) === mel_norm_(c)) n += Number(eff.valeurs[k]) || 0; });
+      if (n > 0) src = "Horizon (" + eff.date.slice(8, 10) + "/" + eff.date.slice(5, 7) + ")";
+    }
+  } catch (e) {}
+  if (!(n > 0)) { var r = mel_num_(mel_reglage_("melangeuse.prepa_vaches", "")); if (r > 0) { n = r; src = "réglage"; } }
+  if (!(n > 0) && f.prepa && f.prepa.vaches > 0) { n = f.prepa.vaches; src = "feuille mélangeuse (onglet Prepa)"; }
+  var bM = 0, bB = 0; (base || []).forEach(function (a) { bB += a.kgBrut; bM += a.kgBrut * (a.ms || 0) / 100; });
+  var msMel = bB > 0 && bM > 0 ? bM / bB : 0.4, kgBrutVache = kgMs / msMel;
+  /* dernière part donnée : Consommations_jour (lot PREPA) ou Chargements (part gardée pour un autre lot) */
+  var der = "", derJ = J;
+  mel_lignes_(MEL_CONSO, 1500).forEach(function (o) { var d = mel_dateStr_(o.date, tz); if (String(o.code_lot) === "PREPA" && d && d <= auj && d > der) { der = d; derJ = Number(o.jours_couverts) > 0 ? Number(o.jours_couverts) : J; } });
+  var prochaine = der ? mel_isoPlus_(der, derJ) : auj;
+  if (prochaine < auj) prochaine = auj;
+  return { vaches: n, source: src || "inconnu", kgMsVache: kgMs, kgBrutVache: Math.round(kgBrutVache * 10) / 10, jours: J, kg: n > 0 ? Math.round(n * kgBrutVache * J) : 0,
+           derniere: der, prochaine: prochaine, donneeAujourdhui: der === auj };
+}
+
+/* Vaches à la traite : Horizon (export de moins de 3 jours), sinon la feuille. */
+function mel_vlVaches_(f, auj) {
+  var v = f.reglageVache.vaches || 0, src = "feuille mélangeuse";
+  try {
+    var eff = typeof stocksEffectifsHorizon_ === "function" ? stocksEffectifsHorizon_() : null, colonne = String(mel_reglage_("melangeuse.effectif_colonne", "Bréhand – Vache en lait"));
+    if (eff && eff.date && (Date.parse(auj) - Date.parse(eff.date)) / 864e5 <= 3) for (var k in eff.valeurs) if (mel_norm_(k) === mel_norm_(colonne) && Number(eff.valeurs[k]) > 0) { v = Number(eff.valeurs[k]); src = "Horizon (" + eff.date.slice(8, 10) + "/" + eff.date.slice(5, 7) + ")"; }
+  } catch (e) {}
+  return { v: v, source: src };
+}
+
+/* --- le calcul du jour, en mode « semaine » (v0.5.9) --- */
+function mel_vlCalculSemaine_(f, tz, refus) {
+  var now = new Date(), nowMs = now.getTime(), auj = Utilities.formatDate(now, tz, "yyyy-MM-dd"), nowMin = mel_min_(Utilities.formatDate(now, tz, "HH:mm"));
+  var P = mel_vlParamsJour_(tz, auj), avert = [], r1 = function (x) { return Math.round(x); };
+  var marge = (mel_num_(mel_reglage_("melangeuse.vl_marge_refus_pct", 3)) || 0) / 100;
+  var cap = mel_num_(mel_reglage_("melangeuse.vl_max_kg", 10500)) || 10500, capMax = mel_num_(mel_reglage_("melangeuse.vl_max_ajuste_kg", 11000)) || 11000;
+  var base = mel_appliquerRemplacements_((f.ration100 || []).filter(function (a) { return a.kgBrut > 0.001; }));
+  var baseTotal = base.reduce(function (s, a) { return s + a.kgBrut; }, 0);
+  if (!(baseTotal > 0)) throw new Error("Ration de base VL illisible (onglet Ration_100).");
+  var VV = mel_vlVaches_(f, auj), v = VV.v;
+  if (!(v > 0)) throw new Error("Nombre de vaches inconnu.");
+
+  /* appétit : mesuré entre les refus ; sinon distribué sur 3 jours ; sinon ration de base */
+  var distribs = mel_vlDistributions_(f, tz, 7), obs = mel_vlObservations_(tz, 7), app = mel_vlAppetit_(obs, distribs, v, baseTotal), cv, cvSrc;
+  if (app) { cv = app.parVache24 / 24; cvSrc = "mesuré entre les refus (" + app.fenetres.length + " jour" + (app.fenetres.length > 1 ? "s" : "") + ")"; }
+  else {
+    var k3 = 0; distribs.forEach(function (x) { if (nowMs - x.t <= 72 * 36e5) k3 += x.kg; });
+    if (k3 > 0 && k3 / 72 / v * 24 > 0.6 * baseTotal && k3 / 72 / v * 24 < 1.5 * baseTotal) { cv = k3 / 72 / v; cvSrc = "distribué sur 3 jours (pas assez de refus notés)"; }
+    else { cv = baseTotal / 24; cvSrc = "ration de base à 100 % (pas assez de données)"; avert.push("Appétit pas encore mesuré : ration de base à 100 %. Note les refus chaque matin pour que l'appli le mesure."); }
+  }
+  var pctForce = mel_num_(P.pct_force);
+  if (pctForce > 0) { cv = pctForce / 100 * baseTotal / 24; cvSrc = "forcé par Kevin (" + pctForce + " % de la ration de base)"; }
+  var C = cv * v * (1 + marge);
+
+  /* ce qui reste à l'auge maintenant ; ce qui est déjà chargé aujourd'hui */
+  var stock = mel_vlStockMaintenant_(obs, distribs, C, nowMs);
+  var faits = mel_vlFaitsJour_(f, tz, auj, base);
+  faits.forEach(function (x) { if (x.pasFini && x.source === "appli") stock.kg += x.total; });   // chargement sans « fini » : compté à l'auge
+  var prepa = mel_vlPrepa_(f, tz, auj, base);
+
+  /* jours du planning */
+  var joursPremix = mel_liste_(mel_reglage_("melangeuse.jours_premix", ""), "1,3,5").map(Number);
+  var h1 = mel_liste_(mel_reglage_("melangeuse.vl_heures_1", ""), "09:30,10:30,11:30").map(mel_min_).filter(function (x) { return x !== null; });
+  var h2 = mel_liste_(mel_reglage_("melangeuse.vl_heures_2", ""), "09:30,10:30").map(mel_min_).filter(function (x) { return x !== null; });
+  var ecart2 = mel_num_(mel_reglage_("melangeuse.vl_ecart_2e_min", 45)) || 45, D = 9, jours = [];
+  var tot = function (l) { return l.reduce(function (a, x) { return a + x; }, 0); };
+  var dernierFait = faits.reduce(function (m, x) { var h = mel_min_(x.dernier || x.heure || x.debut); return h !== null && h > m ? h : m; }, -1);
+  for (var d = 0; d < D; d++) {
+    var date = mel_isoPlus_(auj, d), js = mel_jourSemaine_(date), j = { date: date, premix: joursPremix.indexOf(js) >= 0, maxMel: 2, heures1: h1.slice(), heures2: h2.slice(), prepaKg: 0 };
+    if (prepa.kg > 0 && date >= prepa.prochaine && mel_jours_(prepa.prochaine, date) % prepa.jours === 0 && !(d === 0 && prepa.donneeAujourdhui)) j.prepaKg = prepa.kg;
+    if (d === 0) {
+      var plusTot = nowMin + 20;
+      j.deja = faits.length;
+      j.heures1 = h1.filter(function (h) { return h >= plusTot; }); if (!j.heures1.length) j.heures1 = [Math.min(plusTot, 1439)];
+      j.heures2 = h2.filter(function (h) { return h >= plusTot; }); if (!j.heures2.length) j.heures2 = [Math.min(plusTot, 1439)];
+      if (j.deja) j.heuresSuite = [Math.min(1439, Math.max(plusTot, dernierFait + ecart2))];
+      if (Number(P.nb_melangeuses) > 0) j.forceNb = Math.max(Number(P.nb_melangeuses), j.deja);
+      var hf = mel_min_(P.heure_mel1); if (hf !== null && hf >= nowMin && !j.deja) j.forceHeure = hf;
+      j.ajoutKg = (mel_num_(P.ajust_h) || 0) * C;
+      if (j.deja && j.premix) j.maxMel = Math.max(1, j.deja);
+    }
+    jours.push(j);
+  }
+  var plan = mel_planifier_({ t0: nowMin, stock0: stock.kg, C: C, cap: cap, compte: 7, jours: jours });
+  plan.avert.forEach(function (a) { avert.push(a); });
+  var j0 = plan.jours[0];
+
+  /* mélangeuses du jour : faites, puis à faire */
+  var dejaA = {}, dejaTotal = 0; faits.forEach(function (x) { var f2 = x.total > 0 ? (x.total - (x.autreKg || 0)) / x.total : 1; for (var k in x.kg) dejaA[k] = (dejaA[k] || 0) + x.kg[k] * f2; dejaTotal += x.total - (x.autreKg || 0); });
+  var resteVL = j0.kg, restePrepa = j0.prepaKg, totalJour = dejaTotal + resteVL + restePrepa;
+  var parAliment = function (q) { var o = {}; base.forEach(function (b) { o[mel_cleAliment_(b)] = q * b.kgBrut / baseTotal; }); return o; };
+  var besoinA = parAliment(totalJour), enr = mel_vlOrdreEnregistre_(), ordreCles = enr ? enr.ordre : null, mels = [];
+  faits.forEach(function (x, i) { mels.push({ num: i + 1, fait: true, source: x.source, id: x.id, tournee: x.tournee, total: x.total, heure: x.heure || x.debut || "", chauffeur: x.chauffeur, fini: x.fini, kg: x.kg }); });
+  var nR = j0.mels.length;
+  for (var m = 0; m < nR; m++) {
+    var num = faits.length + m + 1, cib;
+    if (m === nR - 1 && faits.length) { cib = {}; base.forEach(function (b) { var c = mel_cleAliment_(b), autres = 0; mels.forEach(function (x) { if (!x.fait && x.cibles) autres += x.cibles[c] || 0; }); cib[c] = Math.max(0, besoinA[c] - (dejaA[c] || 0) - autres); }); }
+    else cib = parAliment(j0.mels[m]);
+    var t = 0; for (var c2 in cib) { cib[c2] = cib[c2] >= 100 ? Math.round(cib[c2]) : Math.round(cib[c2] * 10) / 10; t += cib[c2]; }
+    var hDist = j0.heure === null || j0.heure === undefined ? null : j0.heure + (faits.length ? 0 : m * ecart2);
+    mels.push({ num: num, fait: false, cibles: cib, total: Math.round(t), heure: hDist === null ? "" : mel_hhmm_(hDist), prepaKg: m === 0 ? restePrepa : 0 });
+  }
+  var nT = mels.length, tournees = mels.map(function (x) {
+    var id = nT > 1 ? "VL" + x.num : "VL", lignes = [];
+    if (!x.fait) {
+      lignes = base.map(function (b) { return { code: b.code || "", aliment: b.aliment, cible: x.cibles[mel_cleAliment_(b)], ms: b.ms || "", cle: mel_cleAliment_(b) }; }).filter(function (l) { return l.cible > 0.5; });
+      lignes = mel_rangOrdre_(lignes, ordreCles);
+    }
+    var p = x.prepaKg > 0 && x.total > 0 ? Math.min(x.prepaKg, x.total) : 0, rep = { VL_BREHAND: 1 }, anim = { VL_BREHAND: v }, etapes = ["Distribuer aux VL"];
+    if (p) { rep = { VL_BREHAND: Math.round((x.total - p) / x.total * 10000) / 10000, PREPA: Math.round(p / x.total * 10000) / 10000 }; anim.PREPA = prepa.vaches; etapes = ["Garder " + Math.round(p) + " kg pour la prépa vêlage", "Distribuer le reste aux VL"]; }
+    return { id: id, titre: "Vaches laitières" + (nT > 1 ? " · mélangeuse " + x.num + " sur " + nT : ""), court: nT > 1 ? "VL " + x.num : "VL",
+      lots: p ? ["VL_BREHAND", "PREPA"] : ["VL_BREHAND"], animaux: v, pct: Math.round((x.total - p) / (baseTotal * v) * 1000) / 1000, jours: 1, joursLots: p ? { PREPA: prepa.jours } : {},
+      repartition: rep, animauxLots: anim, autreLot: p ? { code: "PREPA", nom: "Prépa vêlage", kg: Math.round(p), vaches: prepa.vaches, jours: prepa.jours } : null,
+      etapesFin: etapes, lignes: lignes, calcul: "appli", heure: x.heure, plafond: cap, plafondMax: capMax,
+      faitAilleurs: x.fait ? { source: x.source, total: x.total, heure: x.heure, chauffeur: x.chauffeur } : null };
+  });
+  if (!nR && !faits.length) avert.push("Pas de mélangeuse VL prévue aujourd'hui.");
+
+  /* semaine pour l'écran */
+  var semaine = plan.jours.slice(0, 8).map(function (j, i) {
+    var hh = j.heure === null || j.heure === undefined ? "" : mel_hhmm_(j.heure);
+    return { date: j.date, jour: MEL_JOURS_FR[mel_jourSemaine_(j.date)], aujourdhui: i === 0, premix: j.premix, nb: j.nb, deja: j.deja, heure: hh,
+             heure2: j.mels.length > 1 && j.heure !== null ? mel_hhmm_(j.heure + ecart2) : "", mels: j.mels, kgVL: j.kg, prepaKg: j.prepaKg,
+             resteH: j.resteH, resteKg: j.resteKg, compte: i < 7 };
+  });
+  var ordreActuel = mel_rangOrdre_(base.map(function (b) { return { aliment: b.aliment, code: b.code, cle: mel_cleAliment_(b) }; }), ordreCles).map(function (l) { return { cle: l.cle, aliment: l.aliment }; });
+  var rv = refus && refus.VL_BREHAND, vlJour = dejaTotal + resteVL - (faits.length ? 0 : 0);
+  var res = {
+    tournees: tournees,
+    vl: {
+      mode: "semaine", date: auj, heure: mel_hhmm_(nowMin), vaches: v, vachesSource: VV.source,
+      base: base.map(function (b) { return { cle: mel_cleAliment_(b), aliment: b.aliment, code: b.code, kgBrut: b.kgBrut, ms: b.ms, kgMS: b.kgMS }; }),
+      baseTotal: Math.round(baseTotal * 100) / 100, marge: marge, cap: cap, capMax: capMax,
+      refus: rv ? { prenom: rv.prenom, heure: rv.heure, resteMin: rv.resteMin, finRation: rv.fin, chauffe: rv.chauffe, paille: rv.paille || "", kgRestant: rv.kgRestant } : null,
+      appetit: { kgVacheJour: Math.round(cv * 24 * 10) / 10, pct: Math.round(cv * 24 / baseTotal * 1000) / 10, source: cvSrc, fenetres: app ? app.fenetres : [] },
+      C: Math.round(C * 10) / 10, consoVL24: Math.round(cv * 24 * 100) / 100,
+      stock: { kg: Math.round(stock.kg), heures: Math.round(stock.kg / C * 10) / 10, jusqua: mel_hhmm_(nowMin + stock.kg / C * 60), joursPlus: Math.floor((nowMin + stock.kg / C * 60) / 1440), source: stock.source, estime: !!stock.estime },
+      prepa: prepa, semaine: semaine, nbSemaine: plan.nbSemaine,
+      total: r1(totalJour), totalVL: r1(dejaTotal + resteVL), prepaJour: r1(restePrepa), dejaCharge: r1(dejaTotal), resteACharger: r1(resteVL + restePrepa),
+      pct: Math.round((dejaTotal + resteVL) / (baseTotal * v) * 1000) / 10, pctForce: pctForce > 0 ? pctForce : null,
+      heuresAujourdhui: Math.round((dejaTotal + resteVL) / C * 10) / 10,
+      nb: nT, nbAuto: j0.nb, nbChoisi: !!Number(P.nb_melangeuses),
+      melangeuses: mels.map(function (x) { return { num: x.num, fait: x.fait, source: x.source || "", total: x.total, heure: x.heure, chauffeur: x.chauffeur || "", prepaKg: x.prepaKg || 0 }; }),
+      heures: { mel1: mels[faits.length] ? mels[faits.length].heure : (mels[0] ? mels[0].heure : ""), mel2: mels[faits.length + 1] ? mels[faits.length + 1].heure : "" },
+      ajustH: mel_num_(P.ajust_h) || 0,
+      ordre: ordreActuel, ordreEnregistre: enr ? { par: enr.par, date: enr.date } : null, params: P, avertissements: avert,
+      rythme: { connu: true, jourPremix: !!jours[0].premix, joursPremix: joursPremix }
+    }
+  };
+  try { res.vl.tableau = mel_vlTableau_(f, tz, base, v, dejaTotal + resteVL, C, rv); } catch (e) { res.vl.tableau = { erreur: String(e.message || e).slice(0, 200) }; }
+  return res;
+}
+
+/* --- tableau de décision (kg MS / VL) : nutritionniste, choix de Kevin, réel des 5 derniers jours, aujourd'hui, conseil --- */
+var MEL_NUTRI = "Rations_nutritionniste";
+var MEL_ENT_NUTRI = ["date", "nutritionniste", "lot", "code", "aliment", "kg_ms_vl", "kg_brut_vl", "source"];
+function mel_vlNutritionniste_() {
+  var l = mel_lignes_(MEL_NUTRI, 300), tz = mel_tz_(), der = "", out = [];
+  l.forEach(function (o) { var d = mel_dateStr_(o.date, tz); if (String(o.lot || "VL_BREHAND") === "VL_BREHAND" && d > der) der = d; });
+  l.forEach(function (o) { if (mel_dateStr_(o.date, tz) === der && String(o.lot || "VL_BREHAND") === "VL_BREHAND") out.push({ code: String(o.code || "").toUpperCase(), aliment: String(o.aliment || ""), kgMS: Number(o.kg_ms_vl) || 0, nutritionniste: String(o.nutritionniste || "") }); });
+  return { date: der, lignes: out };
+}
+function mel_vlReel5_(f, tz, base) {
+  var auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"), de = mel_isoPlus_(auj, -5), parCode = {}, ids = {}, codes = {}, noms = {}, A = mel_alias_(), vaches = {};
+  base.forEach(function (b) { codes[String(b.code).toUpperCase()] = b; noms[mel_norm_(b.aliment)] = b; if (b.alimentFeuille) noms[mel_norm_(b.alimentFeuille)] = b; });
+  var cle = function (code, nom) {
+    var c = String(code || "").toUpperCase(); if (c && codes[c]) return c;
+    var b = noms[mel_norm_(nom)]; if (b) return String(b.code).toUpperCase();
+    var a = A[mel_norm_(nom)]; if (a && a.code) return String(a.code).toUpperCase();
+    return c || "";
+  };
+  mel_lignes_(MEL_CONSO, 2000).forEach(function (o) {
+    var d = mel_dateStr_(o.date, tz), lot = String(o.code_lot);
+    if (!(lot === "VL_BREHAND" || lot === "VL_FEUILLE") || !d || d < de || d >= auj) return;
+    if (o.id_chargement) ids[String(o.id_chargement)] = true;
+    var k = cle(o.code_ferme, o.aliment), ms = Number(o.ms_pct) || (codes[k] ? codes[k].ms : 0) || 0;
+    if (!k) return;
+    parCode[k] = (parCode[k] || 0) + (Number(o.kg_brut_charge) || 0) * ms / 100;
+    if (Number(o.animaux) > 0) vaches[d] = Math.max(vaches[d] || 0, Number(o.animaux));
+  });
+  (f.histoRations || []).forEach(function (r) {
+    if (!/vache/i.test(r.lot) || !/^aliment/i.test(r.type) || !(r.charge > 0) || r.date < de || r.date >= auj || ids[r.cle]) return;
+    var k = cle("", r.aliment), a = A[mel_norm_(r.aliment)], ms = codes[k] ? codes[k].ms : (a && a.ms) || 0;
+    if (!k) return;
+    parCode[k] = (parCode[k] || 0) + r.charge * ms / 100;
+  });
+  var nv = Object.keys(vaches).length ? Object.keys(vaches).reduce(function (s, d) { return s + vaches[d]; }, 0) / Object.keys(vaches).length : 0;
+  return { parCode: parCode, jours: 5, vaches: nv };
+}
+function mel_vlTableau_(f, tz, base, v, kgVLJour, C, rv) {
+  var N = mel_vlNutritionniste_(), nutri = {}, extra = [];
+  if (N.lignes.length) N.lignes.forEach(function (x) { if (x.code && base.some(function (b) { return String(b.code).toUpperCase() === x.code; })) nutri[x.code] = (nutri[x.code] || 0) + x.kgMS; else extra.push(x); });
+  else base.forEach(function (b) { if (b.vitalacMS) nutri[String(b.code).toUpperCase()] = b.vitalacMS; });
+  var R5 = mel_vlReel5_(f, tz, base), vR = R5.vaches || v, bT = base.reduce(function (s, b) { return s + b.kgBrut; }, 0);
+  var lignes = base.map(function (b) {
+    var c = String(b.code).toUpperCase(), ms = (b.ms || 0) / 100, kev = b.kgMS > 0 ? b.kgMS : b.kgBrut * ms;
+    return { cle: mel_cleAliment_(b), code: c, aliment: b.aliment, ms: b.ms, nutri: nutri[c] !== undefined ? Math.round(nutri[c] * 100) / 100 : null, kevin: Math.round(kev * 100) / 100,
+             reel5: R5.parCode[c] !== undefined ? Math.round(R5.parCode[c] / (vR * R5.jours) * 100) / 100 : 0,
+             auj: Math.round(kgVLJour * b.kgBrut / bT / v * ms * 100) / 100, kgBrutVache: b.kgBrut };
+  });
+  extra.forEach(function (x) { lignes.push({ cle: x.code || mel_norm_(x.aliment), code: x.code, aliment: x.aliment + " (nutritionniste)", ms: null, nutri: x.kgMS, kevin: 0, reel5: 0, auj: 0, extra: true }); });
+  var bouses = mel_bousesDuJour_(tz).VL_BREHAND, rum = f.reglageVache.rumination;
+  var cons = mel_vlConseils_(lignes, rv, bouses ? bouses.niveau : "", rum);
+  lignes.forEach(function (l) { l.conseil = cons.parCle[l.cle] || ""; });
+  var somme = function (k) { return Math.round(lignes.reduce(function (s, l) { return s + (Number(l[k]) || 0); }, 0) * 100) / 100; };
+  return { lignes: lignes, totaux: { nutri: somme("nutri"), kevin: somme("kevin"), reel5: somme("reel5"), auj: somme("auj") },
+           nutritionniste: N.lignes.length ? (N.lignes[0].nutritionniste || "nutritionniste") + " (" + N.date.slice(8, 10) + "/" + N.date.slice(5, 7) + ")" : "Vitalac (colonne de la feuille)",
+           heuresAuj: Math.round(kgVLJour / C * 10) / 10, conseils: cons.general, kgParHeure: Math.round(C), vaches: v };
+}
+/* Conseil d'après les refus (règles écrites par Claude, à affiner avec Kevin) */
+function mel_vlConseils_(lignes, rv, bouses, rum) {
+  var par = {}, gen = [], fibre = function (l) { return /paille|foin/i.test(l.aliment); }, ensilage = function (l) { return /ma[iï]s|herbe|ensil/i.test(l.aliment) && !/farine|orge|m[ée]lange/i.test(l.aliment); };
+  var ajoute = function (l, t) { par[l.cle] = par[l.cle] ? par[l.cle] + " " + t : t; };
+  if (rv && String(rv.paille || "") === "oui") { lignes.filter(fibre).forEach(function (l) { ajoute(l, "Trié (refus surtout de fibre) : broie plus fin ou baisse un peu."); }); gen.push("Refus surtout de la paille ou du foin : les vaches trient."); }
+  if (rv && String(rv.chauffe || "") === "oui") { lignes.filter(ensilage).forEach(function (l) { ajoute(l, "Ça chauffe : avance plus vite au silo, front propre."); }); gen.push("Refus qui chauffent : moins d'avance à l'auge (−1 h)."); }
+  if (bouses === "liquides" && Number(rum) > 0 && Number(rum) < 560) { lignes.filter(fibre).forEach(function (l) { ajoute(l, "Bouses liquides, rumination " + rum + " min : + fibre (100 g à 2 kg/VL)."); }); }
+  if (Number(rum) > 580) lignes.filter(fibre).forEach(function (l) { ajoute(l, "Rumination " + rum + " min : −200 g de fibre si l'ingéré est sous 26,5 kg MS."); });
+  lignes.forEach(function (l) {
+    if (l.extra || !(l.kevin > 0.3) || !(l.reel5 > 0)) return;
+    var e = (l.reel5 - l.kevin) / l.kevin * 100;
+    if (Math.abs(e) >= 10) ajoute(l, "Réel des 5 jours " + (e > 0 ? "+" : "") + Math.round(e) + " % par rapport à ta ration : vérifie les pesées.");
+  });
+  if (!gen.length && rv) gen.push("Refus normaux : on garde le planning.");
+  return { parCle: par, general: gen };
+}
+
+/* Consommation des VL (kg brut mangés par heure, tout le lot) : appétit mesuré entre les refus ; sert aux refus (heures ↔ kg). */
+function mel_vlConsoHeure_() {
+  var tz = mel_tz_(), f = mel_lireFeuille_(), auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+  var base = (f.ration100 || []).filter(function (a) { return a.kgBrut > 0.001; }), bT = base.reduce(function (s, a) { return s + a.kgBrut; }, 0);
+  var v = mel_vlVaches_(f, auj).v; if (!(v > 0) || !(bT > 0)) return null;
+  var app = mel_vlAppetit_(mel_vlObservations_(tz, 7), mel_vlDistributions_(f, tz, 7), v, bT);
+  return app ? app.kgH : bT * v / 24;
 }

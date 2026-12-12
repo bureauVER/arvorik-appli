@@ -1,4 +1,13 @@
-# Module Refus (v0.5.3)
+# Module Refus (v0.5.9)
+
+## Nouveau en v0.5.9 (Kevin, 10 et 12/12/2026)
+- Deux questions séparées : **4. « Ça chauffe ? »** et **5. « C'est surtout de la paille ? »** (colonne `paille` ; `mangeable` est aussi gardé).
+  L'une ou l'autre = « Jette tout » (lame orange pour les VL et la prépa).
+- Message au chauffeur : **« Vaches laitières : il reste de la ration jusqu'à 10 h 51. »** (plus de « ne charge pas avant ») ; l'heure de la mélangeuse vient
+  du planning des mélangeuses.
+- Après les refus des VL : **tableau de décision** (kg MS/VL : nutritionniste, Kevin, réel 5 jours, aujourd'hui, conseil d'après les refus), **± heures**
+  (« Garder ce réglage » → `refus.ajuster`) et **planning des mélangeuses de la semaine**, recalculé tout seul (voir docs/melangeuse.md).
+- Consommation des VL (heures ↔ kg) : appétit mesuré entre les refus (`mel_vlConsoHeure_`).
 
 ## Nouveau en v0.5.3 (demande de Kevin du 07/12/2026)
 - Question 2 : **« Il reste pour combien de temps de ration ? »** en boutons (0 h à 6 h ou +, ± 15 min). L'appli répond

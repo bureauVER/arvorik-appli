@@ -114,6 +114,8 @@ fixtureVL['Historique'] = histo; fixtureVL['Historique rations'] = hr;
 MEL = fauxClasseur(fixtureVL, true);
 const BASE_KG = 1.1 + 34 + 13 + 3.4 + 0.3;   // Ration_100 fictive : kg brut / VL à 100 %
 
+/* v0.5.9 : ce test garde le calcul « jour » de la v0.5.6 (réglage melangeuse.vl_planning = jour) ; le mode « semaine » : tests/melangeuse_semaine_gs_test.js */
+run('ecrireReglageApi_(U.kevin, "melangeuse.vl_planning", "jour", "", "melangeuse")');
 /* 1. sans refus : ration provisoire (vitesse d'hier sur 24 h) */
 let P = run('mod_melangeuse_plan_(U.lea, {})');
 vrai(P.vl && !P.vl.erreur, 'calcul VL fait : ' + JSON.stringify(P.vl && P.vl.erreur));
