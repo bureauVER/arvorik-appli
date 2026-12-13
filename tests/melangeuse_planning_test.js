@@ -60,5 +60,6 @@ vrai(n7(c14) === 9 && n7(c4) === 10 && n7(c1) === 11, 'plus on limite la vieille
 vrai(maxReste(c4) <= 4.05 && maxReste(c1) <= 1.05, 'vieille ration à l\'auge au plus 4 h / 1 h : ' + maxReste(c4) + ' / ' + maxReste(c1));
 vrai(c14.jours[2].nb === 2 && c14.jours[2].heure === H('08:30') && c14.avert.some(a => /Exception : distribution à 08:30 le mar/.test(a)), 'mardi : 2 mélangeuses dès 8 h 30 (exception signalée)');
 vrai(c14.jours[1].heure === H('10:30') && !c14.avert.some(a => /Auge vide/.test(a)), 'lundi distribué avant que l\'auge soit vide (10 h 30), pas de trou évitable');
+vrai(c14.avert.filter(a => /Exception/.test(a)).length === 2 && !c14.avert.some(a => /undefined/.test(a)), 'exceptions : seulement mardi et samedi à 8 h 30 : ' + c14.avert.filter(a => /Exception/.test(a)).length);
 vrai(c14.avert.some(a => /Ration juste/.test(a)) && !c14.avert.some(a => /Même avec 2/.test(a)), 'lundi → mardi : marge des refus mangée plutôt que tout charger plein');
 console.log(`melangeuse_planning_test : ${ok} vérifications OK`);

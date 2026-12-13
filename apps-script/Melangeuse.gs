@@ -1472,7 +1472,7 @@ function mel_planifier_(o) {
     avert.push("Ration juste : moins de " + Math.round(o.marge * 100) + " % de refus avant certaines distributions (les mélangeuses possibles ne suffisent pas pour plus).");
   }
   if (meilleur && avecExc && meilleur.choix.some(function (c, d) { return c.reste > 0 && J[d].heuresExc && J[d].heuresExc.indexOf(c.heure) >= 0; })) {
-    meilleur.choix.forEach(function (c, d) { if (c.reste > 0 && J[d].heuresExc && J[d].heuresExc.indexOf(c.heure) >= 0) var x = String(J[d].date || ""), nj = /^\d{4}-\d\d-\d\d$/.test(x) ? MEL_JOURS_FR[mel_jourSemaine_(x)] + " " + x.slice(8, 10) + "/" + x.slice(5, 7) : (x || "jour " + d); avert.push("Exception : distribution à " + ("0" + Math.floor(c.heure / 60)).slice(-2) + ":" + ("0" + c.heure % 60).slice(-2) + " le " + nj + " (sinon l'auge serait vide avant)."); });
+    meilleur.choix.forEach(function (c, d) { if (c.reste > 0 && J[d].heuresExc && J[d].heuresExc.indexOf(c.heure) >= 0) { var x = String(J[d].date || ""), nj = /^\d{4}-\d\d-\d\d$/.test(x) ? MEL_JOURS_FR[mel_jourSemaine_(x)] + " " + x.slice(8, 10) + "/" + x.slice(5, 7) : (x || "jour " + d); avert.push("Exception : distribution à " + ("0" + Math.floor(c.heure / 60)).slice(-2) + ":" + ("0" + c.heure % 60).slice(-2) + " le " + nj + " (sinon l'auge serait vide avant)."); } });
   }
   if (!meilleur) {
     avert.push("Même avec 2 mélangeuses pleines chaque jour, l'auge serait vide avant une distribution : charge dès que possible.");
