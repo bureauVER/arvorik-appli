@@ -1668,7 +1668,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
       j.heures2 = h2.filter(function (h) { return h >= plusTot; }); if (!j.heures2.length) j.heures2 = [Math.min(plusTot, 1439)];
       j.heuresExc = hExc.filter(function (h) { return h >= plusTot; });
       if (j.deja) j.heuresSuite = [Math.min(1439, Math.max(plusTot, dernierFait + ecart2))];
-      var finFen = Math.max.apply(null, h1.concat(h2).concat([690])) + 90;   // plus de 2e mélangeuse l'après-midi ou le soir (sauf si Kevin le demande)
+      var finFen = Math.max.apply(null, h1.concat(h2).concat([690])) + 30;   // 2e mélangeuse seulement juste après la 1re, le matin (Kevin 12/12 et 13/12) ; sinon seulement si Kevin la demande
       if (j.deja && j.heuresSuite[0] > finFen && !(Number(P.nb_melangeuses) > j.deja)) j.maxMel = j.deja;
       if (Number(P.nb_melangeuses) > 0) j.forceNb = Math.max(Number(P.nb_melangeuses), j.deja);
       var hf = mel_min_(P.heure_mel1); if (hf !== null && hf >= nowMin && !j.deja) j.forceHeure = hf;

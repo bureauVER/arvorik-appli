@@ -23,7 +23,7 @@ Réglage `melangeuse.vl_planning` : `semaine` (défaut) ; `jour` = calcul de la 
   Distributions lues dans l'appli (`Chargements`, lignes « fin », `debut_distribution`) et dans l'ancienne feuille (`Historique rations`).
   Sans refus noté depuis 36 h : auge vide juste avant la 1re distribution des 30 dernières heures, puis distribué − mangé (estimation).
 - **Auge déjà vide** avant la 1re distribution possible (ex. refus « plus rien » à 7 h) : on ne peut plus rien y faire, le planning de la semaine reste au minimum
-  et affiche « Auge vide vers HH:MM, prochaine distribution prévue à HH:MM ». Une fois une mélangeuse faite, pas de 2e après 13 h (fin des heures + 1 h 30),
+  et affiche « Auge vide vers HH:MM, prochaine distribution prévue à HH:MM ». Une fois une mélangeuse faite, pas de 2e après 12 h (fin des heures + 30 min ; v0.5.10),
   sauf si Kevin demande 2 mélangeuses (`nb_melangeuses`).
 - **Diagnostic** : fonction `melDiagnosticPlanning` dans l'éditeur Apps Script (lecture seule, résultat dans le journal d'exécution).
 - **Prépa vêlage** (`mel_vlPrepa_`) : vaches en prépa (Horizon : colonnes du réglage `melangeuse.prepa_colonnes` ; sinon `melangeuse.prepa_vaches` ;
