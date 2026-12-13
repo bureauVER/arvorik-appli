@@ -8,7 +8,7 @@
      dans l'appli et toutes les 30 min) ; ensuite le bandeau « Nouvelle version installée · Ouvrir » apparaît.
      Une version n'est jamais mélangée avec une autre : chaque version a son propre cache, rempli d'un coup ;
    - le nom du cache contient le numéro de version : changer VERSION (ici ET dans config.js) à chaque mise en ligne. */
-const VERSION = '0.5.9';
+const VERSION = '0.5.10';
 try { importScripts('config.js'); } catch (e) { /* config illisible : on garde la liste de base */ }
 const CONF = self.ARVORIK_CONFIG || {};
 const CACHE = 'arvorik-v' + (CONF.version || VERSION);

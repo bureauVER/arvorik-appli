@@ -1,4 +1,12 @@
-# Module Mélangeuse (v0.5.9)
+# Module Mélangeuse (v0.5.10)
+
+## v0.5.10 (13/12/2026) – planning plus juste
+- Appétit de secours `melangeuse.vl_appetit_kg_ms` = 22,1 kg MS/VL (mesuré du 12/12 9 h 50 au refus du 13/12 10 h 49 ; Kevin).
+- `melangeuse.vl_heures_exception` (08:30) : heure de distribution permise seulement si le planning est impossible sans elle (avertissement « Exception »).
+- `melangeuse.vl_reste_max_h` (14) : vieille ration à l'auge au plus N h au moment de distribuer, sur les 7 jours comptés.
+  Exemples du 13/12 (496 kg/h) : 8 ou 14 h → 9 mélangeuses du lundi au dimanche, 4 h → 10, 1 h → 11.
+- Essais dans l'ordre : heures normales → + exception → en mangeant la marge des refus là où il le faut (« Ration juste ») → sans limite de vieille ration.
+- Auge vide tolérée seulement avant la 1re distribution possible (heures d'exception comprises).
 
 ## Nouveau en v0.5.9 – planning des mélangeuses VL sur la semaine (décisions de Kevin des 10 et 12/12/2026)
 Réglage `melangeuse.vl_planning` : `semaine` (défaut) ; `jour` = calcul de la v0.5.6 (ci-dessous).

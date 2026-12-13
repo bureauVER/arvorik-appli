@@ -45,4 +45,20 @@ console.log('auge vide :', r5.nbSemaine, 'mél.', r5.avert.join(' | '));
 vrai(r5.nbSemaine <= 10, 'auge vide le matin : pas de mélangeuses pleines partout (' + r5.nbSemaine + ')');
 vrai(r5.avert.some(a => /Auge vide vers 07:00/.test(a)), 'avertissement « auge vide vers 07:00 »');
 vrai(!r5.avert.some(a => /Même avec 2/.test(a)), 'pas de planning « tout plein »');
+/* 13/12 (Kevin) : 8 h 30 seulement si besoin, vieille ration au plus N h, marge des refus mangée en dernier recours.
+   Cas réel : dimanche 13 à 11 h 30, 1 mélangeuse faite (11 327 kg à l'auge), 496 kg/h, lundi/mercredi/vendredi = Plémy. */
+const noms = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim2', 'lun2'];
+const cas = maxH => {
+  const jj = premix.map((p, d) => ({date: noms[d], premix: p, maxMel: 2, heures1: [H('09:30'), H('10:30'), H('11:30')], heures2: [H('09:30'), H('10:30')], heuresExc: [H('08:30')], prepaKg: (d % 2 === 0 && d > 0) ? 398 : 0}));
+  jj[0].deja = 1; jj[0].maxMel = 1;
+  return JSON.parse(JSON.stringify(vm.runInContext(`mel_planifier_(${JSON.stringify({t0: H('11:30'), stock0: 11327, C: 495.7, cap: 10500, compte: 8, jours: jj, resteMaxH: maxH, marge: 0.03})})`, ctx)));
+};
+const n7 = x => x.jours.slice(1, 8).reduce((a, j) => a + j.nb, 0), maxReste = x => Math.max(...x.jours.slice(1, 8).map(j => j.resteH || 0));
+const c14 = cas(14), c4 = cas(4), c1 = cas(1);
+console.log('13/12 :', n7(c14), n7(c4), n7(c1), 'mélangeuses ;', c14.avert.join(' | '));
+vrai(n7(c14) === 9 && n7(c4) === 10 && n7(c1) === 11, 'plus on limite la vieille ration, plus il faut de mélangeuses (9 / 10 / 11)');
+vrai(maxReste(c4) <= 4.05 && maxReste(c1) <= 1.05, 'vieille ration à l\'auge au plus 4 h / 1 h : ' + maxReste(c4) + ' / ' + maxReste(c1));
+vrai(c14.jours[2].nb === 2 && c14.jours[2].heure === H('08:30') && c14.avert.some(a => /Exception : distribution à 08:30 le mar/.test(a)), 'mardi : 2 mélangeuses dès 8 h 30 (exception signalée)');
+vrai(c14.jours[1].heure === H('10:30') && !c14.avert.some(a => /Auge vide/.test(a)), 'lundi distribué avant que l\'auge soit vide (10 h 30), pas de trou évitable');
+vrai(c14.avert.some(a => /Ration juste/.test(a)) && !c14.avert.some(a => /Même avec 2/.test(a)), 'lundi → mardi : marge des refus mangée plutôt que tout charger plein');
 console.log(`melangeuse_planning_test : ${ok} vérifications OK`);
