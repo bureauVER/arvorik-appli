@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.5.10)
+# Arvorik – appli de la ferme (v0.5.11)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).
@@ -14,6 +14,9 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.5.11 (19/12/2026) : planning VL — la **MS récente saisie** (onglet `MS_fourrages`, plus récente que l'analyse de la feuille,
+  moins de 14 jours) est prise en compte : mêmes kg MS, kg bruts recalculés (ex. maïs Plémy 33,8 % au lieu de 35,8 % le 18/12),
+  avec un avertissement « MS prise en compte ». Serveur seulement.
 - v0.5.10 (13/12/2026, Kevin : « 2 mélangeuses pour 17 936 kg, c'est beaucoup trop ») : appétit VL de secours **22,1 kg MS** mesuré
   (12/12 9 h 50 → refus du 13/12 10 h 49 ; avant 23,7) ; planning : distribution **dès 8 h 30 seulement si besoin** (`melangeuse.vl_heures_exception`),
   **vieille ration à l'auge au plus N h** pour économiser une mélangeuse (`melangeuse.vl_reste_max_h`, 14 ; exemples : 8-14 h → 9 mélangeuses,

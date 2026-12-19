@@ -170,4 +170,16 @@ vrai(P.vl.dejaCharge === 3600, 'déjà chargé pour les VL = total − part de l
 /* consommation des VL pour les refus (heures ↔ kg) = appétit mesuré */
 const cH = run('mel_vlConsoHeure_()');
 vrai(cH > 150 && cH < 320, 'consommation horaire des VL pour les refus : ' + cH);
+/* v0.5.11 : MS récente saisie (MS_fourrages) → mêmes kg MS, plus de kg bruts pour ce fourrage */
+const avantMS = run('mod_melangeuse_plan_(U.lea, {})').vl.tableau.lignes;
+const frMS = run('mel_lireFeuille_(true)'), an = (frMS.analyses || []).find(a => a.code && a.ms > 10);
+if (an) {
+  run(`mel_ajouter_(MEL_MS, MEL_ENT_MS.concat(["source"]), {horodatage: new Date(), date: "'${auj}", heure: "'08:00", prenom: "Kevin", code_ferme: "${an.code}", fourrage: "${an.nom}", ms_pct: ${an.ms - 2}, source: "test"})`);
+  run('CacheService.getScriptCache().remove("mel_feuille_v059")');
+  const P2 = run('mod_melangeuse_plan_(U.lea, {})').vl, l1 = avantMS.find(l => l.code === an.code), l2 = P2.tableau.lignes.find(l => l.code === an.code);
+  if (l1 && l2) {
+    proche(l2.kgBrutVache, l1.kevin / ((an.ms - 2) / 100), 0.01, 'MS ' + an.nom + ' : ' + l1.ms + ' → ' + (an.ms - 2) + ' %, mêmes kg MS');
+    vrai(P2.avertissements.some(a => /MS prise en compte/.test(a)), 'avertissement « MS prise en compte »');
+  } else vrai(true, 'fourrage de l\'analyse absent de la ration VL (feuille fictive)');
+} else vrai(true, 'pas d\'analyse MS dans la feuille fictive');
 console.log(`melangeuse_semaine_gs_test : ${ok} vérifications OK`);

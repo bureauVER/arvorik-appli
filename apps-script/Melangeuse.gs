@@ -1623,8 +1623,20 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   var marge = (mel_num_(mel_reglage_("melangeuse.vl_marge_refus_pct", 3)) || 0) / 100;
   var cap = mel_num_(mel_reglage_("melangeuse.vl_max_kg", 10500)) || 10500, capMax = mel_num_(mel_reglage_("melangeuse.vl_max_ajuste_kg", 11000)) || 11000;
   var base = mel_appliquerRemplacements_((f.ration100 || []).filter(function (a) { return a.kgBrut > 0.001; }));
+  /* v0.5.11 : MS récente saisie (MS_fourrages, plus récente que l'analyse de la feuille, moins de 14 j) → mêmes kg MS, kg bruts recalculés */
+  var MSr = {}; try { MSr = mel_msRecentes_(f, tz) || {}; } catch (e) { MSr = {}; }
+  var msChangees = [];
+  base = base.map(function (a) {
+    var x = MSr[String(a.code || "").toUpperCase()];
+    if (!(x && x.applicable && a.kgMS > 0)) return a;
+    var b = {}; for (var k in a) b[k] = a[k];
+    b.msFeuille = a.ms; b.ms = x.nouvelle; b.kgBrut = a.kgMS / (x.nouvelle / 100);
+    msChangees.push(a.aliment + " : MS " + String(x.nouvelle).replace(".", ",") + " % (du " + String(x.date).slice(8, 10) + "/" + String(x.date).slice(5, 7) + ", au lieu de " + String(a.ms).replace(".", ",") + " %)");
+    return b;
+  });
   var baseTotal = base.reduce(function (s, a) { return s + a.kgBrut; }, 0);
   if (!(baseTotal > 0)) throw new Error("Ration de base VL illisible (onglet Ration_100).");
+  msChangees.forEach(function (t) { avert.push("MS prise en compte : " + t + " ; mêmes kg MS, kg bruts recalculés."); });
   var VV = mel_vlVaches_(f, auj), v = VV.v;
   if (!(v > 0)) throw new Error("Nombre de vaches inconnu.");
 
