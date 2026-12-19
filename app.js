@@ -498,7 +498,7 @@ function ctxPour(nom, params) {
     photo: (src, max) => photo(src, max || 1600),
     photoEtape: (el, opts) => photoEtape(el, opts || {}, nom),
     images: categorie => images(categorie),
-    lireChiffre: ph => lireChiffre(ph),
+    lireChiffre: (ph, o) => lireChiffre(ph, o),
     lireTexte: ph => lireTexte(ph),
     reglage: (cle, defaut) => reglage(cle, defaut, nom),
     reglageEcrire: (cle, valeur) => reglageEcrire(cle, valeur, nom),
@@ -751,17 +751,40 @@ async function pretraiter(src) {
   const g = c.getContext('2d'); g.filter = 'grayscale(1) contrast(1.6)'; g.drawImage(img, 0, 0, c.width, c.height);
   return c.toDataURL('image/png');
 }
-/* ctx.lireChiffre(photo) → {texte, nombre, confiance} ; nombre = null si rien de lu (le salarié tape le chiffre) */
-async function lireChiffre(ph) {
+/* v0.5.12 : écran à 7 segments (balance de la mélangeuse) lu par lecture7.js, dans le téléphone, sans réseau.
+   L'image est réduite « en boîte » à ≈ 210 000 pixels (comme sur le banc d'essai des photos de Kevin). */
+async function lire7(src, o) {
+  const img = await chargerImage(src);
+  const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(img, 0, 0, c.width, c.height);
+  await new Promise(r => setTimeout(r, 20));   // laisse s'afficher « Lecture du chiffre… »
+  const L = window.lireAfficheur7;
+  return L(L.reduire(g.getImageData(0, 0, c.width, c.height), 210000), {pas: o.pas, attendu: o.attendu});
+}
+/* ctx.lireChiffre(photo, opts) → {texte, nombre, confiance, methode} ; nombre = null si rien de lu (le salarié tape le chiffre).
+   opts.afficheur = '7seg' : écran LCD à 7 segments (lecture7.js) ; opts.pas : pas de la balance (5 → unités 0 ou 5) ;
+   opts.attendu : chiffre attendu ; opts.secours : si l'écran 7 segments n'est pas lu, essayer quand même Tesseract
+   (non pour la pesée de la mélangeuse : Tesseract y lisait presque toujours faux, mieux vaut taper le chiffre). */
+async function lireChiffre(ph, opts) {
+  const o = opts || {};
   try {
     const src = ph && ph.dataUrl ? ph.dataUrl : (ph && ph.base64 ? 'data:' + (ph.type || 'image/jpeg') + ';base64,' + ph.base64 : ph);
     if (!src) return {texte: '', nombre: null, confiance: 0, erreur: 'Pas de photo.'};
+    if (o.afficheur === '7seg' && typeof window.lireAfficheur7 === 'function') {
+      let r = null;
+      try { r = await lire7(src, {pas: Number(o.pas) > 0 ? Number(o.pas) : 1, attendu: Number(o.attendu) || 0}); } catch (e) { console.warn(e); }
+      if (r && r.nombre !== null && r.confiance >= 20) return {texte: r.texte, nombre: r.nombre, confiance: r.confiance, methode: '7seg'};
+      if (!o.secours) return {texte: '', nombre: null, confiance: 0, methode: '7seg', erreur: 'Chiffre pas lu sur l\'écran : tape-le (et reprends la photo bien en face si tu veux).'};
+    }
     const T = await chargerTesseract();
     if (!workerP) workerP = T.createWorker('eng', 1).then(async w => { await w.setParameters({tessedit_char_whitelist: '0123456789.,-'}); return w; }).catch(e => { workerP = null; throw e; });
     const w = await workerP;
     const {data} = await w.recognize(await pretraiter(src));
     const texte = String(data.text || '').trim();
-    return {texte, nombre: extraireNombre(texte), confiance: Math.round(data.confidence || 0)};
+    let nombre = extraireNombre(texte);
+    if (nombre !== null && Number(o.pas) > 1 && Math.round(nombre) % Number(o.pas) !== 0) nombre = null;   // ne colle pas au pas de la balance
+    return {texte, nombre, confiance: Math.round(data.confidence || 0), methode: 'tesseract'};
   } catch (e) { return {texte: '', nombre: null, confiance: 0, erreur: e.message || 'Lecture impossible.'}; }
 }
 
@@ -864,6 +887,7 @@ async function images(categorie) {
    opts : cle, titre, aide, exemples (catégorie), categories (liste d'ids ou de {id, titre} : une galerie par sous-catégorie ;
    toucher une image donne choixExemple.categorie), raisons (liste ou texte « a ; b »), surChange(etat) (à chaque changement),
    lireChiffre, libelleChiffre, unite, chiffreObligatoire, attendu (chiffre attendu : une lecture absurde est écartée),
+   afficheur ('7seg' : écran LCD à 7 segments, lu sans réseau), pas (pas de la balance), secours (Tesseract si le 7 segments échoue),
    obligatoire ('presque' | 'oui' | 'non'), ref, envoyer (false = le module garde la photo : seule la trace de l'étape part). */
 const listeRaisons = r => (Array.isArray(r) ? r : String(r || '').split(/\s*[;,]\s*/)).map(x => String(x).trim()).filter(Boolean)
   .map(x => /^autre\b/i.test(x) ? 'Autre' : x.charAt(0).toUpperCase() + x.slice(1));
@@ -911,10 +935,10 @@ function photoEtape(el, o, nomModule) {
         pret(); change();
         if (lireAuto) {
           q('.pe-lu').textContent = 'Lecture du chiffre…';
-          const r = await lireChiffre(p);
+          const r = await lireChiffre(p, {afficheur: o.afficheur, pas: o.pas, attendu: o.attendu, secours: o.secours});
           if (r.nombre !== null && typeof o.attendu === 'number' && o.attendu > 0 && (r.nombre > o.attendu * 10 || r.nombre < o.attendu / 10)) { r.ecarte = r.nombre; r.nombre = null; }
           etat.lu = r;
-          if (r.nombre !== null) { q('.pe-chiffre').value = String(r.nombre).replace('.', ','); q('.pe-lu').textContent = `Lu : ${r.texte} (sûr à ${r.confiance} %). Vérifie et corrige si besoin.`; }
+          if (r.nombre !== null) { q('.pe-chiffre').value = String(r.nombre).replace('.', ','); q('.pe-lu').textContent = r.confiance < 60 ? `Lu : ${r.texte}, mais pas sûr : vérifie bien sur l'écran.` : `Lu : ${r.texte} (sûr à ${r.confiance} %). Vérifie et corrige si besoin.`; }
           else q('.pe-lu').textContent = r.ecarte !== undefined ? `Lu « ${r.texte} » : ça ne colle pas, tape le chiffre.` : (r.erreur || 'Chiffre pas lu : tape-le.');
           change();
         }

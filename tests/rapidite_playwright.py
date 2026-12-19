@@ -28,7 +28,7 @@ def main():
     proc = subprocess.Popen(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faux_serveur_api.js')], stdout=subprocess.PIPE, text=True, env=env)
     api = 'http://127.0.0.1:%d' % json.loads(proc.stdout.readline())['port']
     lire = lambda chemin: json.loads(urllib.request.urlopen(api + urllib.parse.quote(chemin, safe='/?=&')).read().decode())
-    config = ('self.ARVORIK_CONFIG = {apiUrl: "%s/exec", version: "0.5.11", modules: ["journee+css", "consignes+css"], tesseract: "", kevinApiUrl: ""};' % api)
+    config = ('self.ARVORIK_CONFIG = {apiUrl: "%s/exec", version: "0.5.12", modules: ["journee+css", "consignes+css"], tesseract: "", kevinApiUrl: ""};' % api)
     appels = []
     with sync_playwright() as p:
         try: nav = p.chromium.launch()
@@ -106,7 +106,7 @@ def main():
         p2.goto(base + 'index.html?demo=Matteo#accueil'); p2.wait_for_selector('#v-accueil:not(.hide)', timeout=20000)
         p2.wait_for_function("navigator.serviceWorker.controller !== null", timeout=15000)
         n = p2.evaluate("caches.keys().then(ks => Promise.all(ks.map(k => caches.open(k).then(c => c.keys().then(l => [k, l.length])))))")
-        note(any(k == 'arvorik-v0.5.11' and l >= 10 for k, l in n), f'7. service worker : cache de la version 0.5.11 rempli ({n})')
+        note(any(k == 'arvorik-v0.5.12' and l >= 10 for k, l in n), f'7. service worker : cache de la version 0.5.12 rempli ({n})')
         ctx2.set_offline(True)
         p2.goto(base + '#accueil'); p2.wait_for_selector('#barre:not(.hide), #v-cle:not(.hide), #v-accueil:not(.hide)', timeout=15000)
         note(p2.evaluate("!!document.querySelector('#bMarque')"), '7. sans réseau : l\'appli s\'ouvre quand même (fichiers gardés dans le téléphone)')

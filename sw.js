@@ -8,11 +8,11 @@
      dans l'appli et toutes les 30 min) ; ensuite le bandeau « Nouvelle version installée · Ouvrir » apparaît.
      Une version n'est jamais mélangée avec une autre : chaque version a son propre cache, rempli d'un coup ;
    - le nom du cache contient le numéro de version : changer VERSION (ici ET dans config.js) à chaque mise en ligne. */
-const VERSION = '0.5.11';
+const VERSION = '0.5.12';
 try { importScripts('config.js'); } catch (e) { /* config illisible : on garde la liste de base */ }
 const CONF = self.ARVORIK_CONFIG || {};
 const CACHE = 'arvorik-v' + (CONF.version || VERSION);
-const BASE = ['./', './index.html', './style.css', './app.js', './integres.js', './arbres.js', './config.js', './manifest.webmanifest',
+const BASE = ['./', './index.html', './style.css', './app.js', './lecture7.js', './integres.js', './arbres.js', './config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const MODULES = [];
 (CONF.modules || []).forEach(m => {

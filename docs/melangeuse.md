@@ -1,4 +1,14 @@
-# Module Mélangeuse (v0.5.10)
+# Module Mélangeuse (v0.5.12)
+
+## v0.5.12 (19/12/2026) – lecture de la photo de l'écran de pesée
+- `lecture7.js` (racine de l'appli, gardé dans le téléphone) lit l'afficheur LCD à 7 segments de la balance « Farm Scale » :
+  écran trouvé (zone claire, ou grand trou plus sombre du boîtier en plein jour), seuil d'Otsu sur le canal rouge (chiffres gris ou bleus),
+  ligne remise à plat, italique redressé, grille à pas fixe calée à droite, 7 segments, vote entre les essais.
+- La pesée appelle `ctx.photoEtape(…, {lireChiffre: true, afficheur: '7seg', pas, attendu})` ; `pas` = `melangeuse.pas_balance_kg` (5 :
+  les unités sont 0 ou 5). La photo de la balance MS utilise aussi `afficheur: '7seg'` (pas de 1) avec Tesseract en secours.
+- « J'ai lu X kg » affiche « (pas sûr : regarde bien l'écran) » quand la confiance est sous 60 %.
+- Banc d'essai (hors dépôt, photos de Kevin du 09 au 15/12) : 24/24 justes, 0 faux ; 192/192 sur les variantes (rotation ±9°,
+  plus loin, plus sombre, plus clair, flou, perspective, JPEG très compressé) ; ≈ 0,3 s par photo sur ordinateur.
 
 ## v0.5.10 (13/12/2026) – planning plus juste
 - Appétit de secours `melangeuse.vl_appetit_kg_ms` = 22,1 kg MS/VL (mesuré du 12/12 9 h 50 au refus du 13/12 10 h 49 ; Kevin).

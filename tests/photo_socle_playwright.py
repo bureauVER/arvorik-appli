@@ -48,6 +48,22 @@ with sync_playwright() as p:
     pg.screenshot(path=CAPT + '/Verif_04_melangeuse_bouses_rempli.png', full_page=False)
     ph = pg.evaluate('ARVORIK.socle.demoEtat.photos.slice(-1)[0]')
     note(ph and ph.get('fichier') == '(photo gardée par le module)' and ph.get('module') == 'melangeuse', f"Photos : trace de l'étape sans renvoyer la photo (gardée par le module) : {ph}")
+    # v0.5.12 : écran 7 segments de la balance (image dessinée ici, pas de photo de la ferme) lu par lecture7.js, sans Tesseract
+    lu7 = pg.evaluate('''async () => {
+      const c = document.createElement('canvas'); c.width = 900; c.height = 1200; const g = c.getContext('2d');
+      g.fillStyle = '#b8995f'; g.fillRect(0, 0, 900, 1200); g.fillStyle = '#d8dade'; g.fillRect(120, 300, 660, 520);
+      g.fillStyle = '#3c96d7'; for (let i = 0; i < 9; i++) g.fillRect(240 + i * 48, 350, 30, 45);
+      g.fillStyle = '#a5bede'; g.fillRect(180, 415, 540, 280);
+      const S = {0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg'};
+      g.fillStyle = '#37509f'; const base = 645, hc = 180, lc = 72, ep = 13, it = 0.18;
+      const seg = (xa, ya, xb, yb) => { g.beginPath(); [[xa, ya], [xb, ya], [xb, yb], [xa, yb]].forEach(([x, y], k) => { const X = x + it * (base - y); k ? g.lineTo(X, y) : g.moveTo(X, y); }); g.fill(); };
+      [...'2715'].reverse().forEach((ch, k) => { const x0 = 685 - lc - k * 88, t = base - hc, m = base - hc / 2;
+        for (const s of S[ch]) { if (s === 'a') seg(x0 + ep, t, x0 + lc - ep, t + ep); if (s === 'g') seg(x0 + ep, m - ep / 2, x0 + lc - ep, m + ep / 2); if (s === 'd') seg(x0 + ep, base - ep, x0 + lc - ep, base);
+          if (s === 'f') seg(x0, t + 3, x0 + ep, m - 3); if (s === 'e') seg(x0, m + 3, x0 + ep, base - 3); if (s === 'b') seg(x0 + lc - ep, t + 3, x0 + lc, m - 3); if (s === 'c') seg(x0 + lc - ep, m + 3, x0 + lc, base - 3); } });
+      const r = await ARVORIK.socle.lireChiffre(c.toDataURL('image/jpeg', 0.85), {afficheur: '7seg', pas: 5});
+      return {nombre: r.nombre, methode: r.methode, tess: !!window.Tesseract};
+    }''')
+    note(lu7 and lu7.get('nombre') == 2715 and lu7.get('methode') == '7seg' and not lu7.get('tess'), f"Mélangeuse : écran 7 segments lu sans réseau (lecture7.js) : {lu7}")
     nav.close()
 srv.shutdown()
 note(not err, 'aucune erreur console ' + ' | '.join(err[:4]))

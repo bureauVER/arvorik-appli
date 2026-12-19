@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.5.11)
+# Arvorik – appli de la ferme (v0.5.12)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).
@@ -14,6 +14,13 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.5.12 (19/12/2026, Kevin : « les lectures des photos de la mélangeuse n'étaient pas bonnes du tout ») : nouvelle lecture de
+  l'**écran 7 segments de la balance** (`lecture7.js`, dans le téléphone, sans réseau) : on trouve l'écran, on remet les chiffres
+  droits, on lit les 7 segments ; balance au pas de 5 kg (`melangeuse.pas_balance_kg`), la cible de l'ingrédient aide un peu.
+  Sur les 24 photos de pesée de Kevin (09 au 15/12) : **24 justes sur 24** (l'ancienne lecture Tesseract : 0 juste, 7 fausses,
+  17 rien) ; 192 sur 192 sur les mêmes photos tournées, assombries, floues ou prises de plus loin ; les 3 photos sans écran ne donnent
+  rien. Plus de Tesseract à la pesée (s'il ne lit pas, le chauffeur tape le chiffre) ; « pas sûr » affiché si la lecture est douteuse.
+  Test : `node tests/lecture7_test.js` (images dessinées, aucune photo de la ferme dans le dépôt). Appli seulement.
 - v0.5.11 (19/12/2026) : planning VL — la **MS récente saisie** (onglet `MS_fourrages`, plus récente que l'analyse de la feuille,
   moins de 14 jours) est prise en compte : mêmes kg MS, kg bruts recalculés (ex. maïs Plémy 33,8 % au lieu de 35,8 % le 18/12),
   avec un avertissement « MS prise en compte ». Serveur seulement.

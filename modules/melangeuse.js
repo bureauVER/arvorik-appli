@@ -47,7 +47,8 @@ function reglages(ctx) {
     lecture: String(r('melangeuse.lecture', 'net')),             // R12 : l'écran affiche le NET, tare à chaque ingrédient
     ajusterRefus: String(r('melangeuse.ajuster_refus', 'oui')),  // R13 : oui = tout seul | proposer | non
     photos: String(r('melangeuse.photos', 'presque')),
-    photosPesee: String(r('melangeuse.photos_pesee', 'oui'))   // v0.5.6b : photo de l'écran OBLIGATOIRE avant de taper le chiffre (Kevin, 07/12)
+    photosPesee: String(r('melangeuse.photos_pesee', 'oui')),  // v0.5.6b : photo de l'écran OBLIGATOIRE avant de taper le chiffre (Kevin, 07/12)
+    pasBalance: n('melangeuse.pas_balance_kg', 5)              // v0.5.12 : la balance affiche de 5 en 5 kg (unités 0 ou 5) : aide la lecture de la photo
   };
 }
 
@@ -127,7 +128,7 @@ function photoEtape(ctx, el, o) {
       if (!ev.target.files[0]) return;
       const p = ctx && ctx.photo ? await ctx.photo(ev.target) : null;
       let lu = null;
-      if (o.lireChiffre && ctx && ctx.lireChiffre && p) { try { lu = await ctx.lireChiffre(p); } catch (e) {} }
+      if (o.lireChiffre && ctx && ctx.lireChiffre && p) { try { lu = await ctx.lireChiffre(p, {afficheur: o.afficheur, pas: o.pas, attendu: o.attendu, secours: o.secours}); } catch (e) {} }
       el.querySelector('span').textContent = 'Photo prise ' + hFr(hm(new Date()));
       res({photo: p, raison: null, choixExemple: null, chiffreLu: lu});
     });
@@ -600,7 +601,9 @@ function dessinerPesee(zone, t, ch, cibles, s) {
       /* v0.5.9 (Kevin, 10/12) : « J'ai lu 2 915 kg » → ✅ C'est bon (enregistré) / ✏️ Non, je tape */
       inp.value = Math.round(lu.nombre); inp.disabled = true;
       const z = zone.querySelector('#mg-lu');
-      z.innerHTML = `<div class="mg-jailu">J'ai lu <b>${kg(lu.nombre)} kg</b></div>
+      /* v0.5.12 : lecture de l'écran 7 segments ; si elle n'est pas sûre, on le dit */
+      const doute = typeof lu.confiance === 'number' && lu.confiance > 0 && lu.confiance < 60;
+      z.innerHTML = `<div class="mg-jailu">J'ai lu <b>${kg(lu.nombre)} kg</b>${doute ? ' <small>(pas sûr : regarde bien l\'écran)</small>' : ''}</div>
         <div class="mg-2"><button class="mg-btn mg-bon" id="mg-bon" type="button">✅ C'est bon</button><button class="mg-btn" id="mg-tape" type="button">✏️ Non, je tape</button></div>`;
       z.querySelector('#mg-bon').addEventListener('click', () => { const x = calc(); if (x && !x.hors) valider(false); else { z.querySelector('.mg-jailu').insertAdjacentHTML('afterend', '<div class="mg-note w">Hors tolérance : charge ce qui manque et reprends la photo, ou garde quand même.</div>'); bOk.scrollIntoView({block: 'center'}); } });
       z.querySelector('#mg-tape').addEventListener('click', () => { inp.disabled = false; inp.dataset.touche = '1'; inp.value = ''; inp.focus(); z.innerHTML = 'Tape le chiffre net affiché sur la pesée.'; calc(); });
@@ -608,7 +611,7 @@ function dessinerPesee(zone, t, ch, cibles, s) {
     calc();
   };
   photoEtape(CTX, zone.querySelector('[data-photo]'), {cle: `pesee_${t.id}_${i + 1}`, titre: "Photo de l'écran de pesée", aide: 'Le chiffre bien droit, sans reflet.',
-    obligatoire: photoOblig ? 'oui' : 'non', lireChiffre: true, attendu: parTotal ? totalCible : cible, surChange: appliquer})
+    obligatoire: photoOblig ? 'oui' : 'non', lireChiffre: true, afficheur: '7seg', pas: s.pasBalance, attendu: parTotal ? totalCible : cible, surChange: appliquer})
     .then(appliquer).catch(() => {});
   const valider = async (forceZero) => {
     const x = forceZero ? {v: parTotal ? avant : 0, net: 0, ec: -100, hors: cible > 0} : calc();
@@ -821,7 +824,7 @@ function formMS(z, f, s) {
     return {v, fr, se, ms, ec, deux, v2, fr2, se2, ms2};
   };
   z.querySelectorAll('[data-g]').forEach(i => i.addEventListener('input', calc));
-  photoEtape(CTX, z.querySelector('[data-photo]'), {cle: 'ms_' + f.code, titre: 'Photo de la balance', aide: 'Le chiffre de la balance, bien lisible.', obligatoire: s.photos === 'non' ? 'non' : 'presque', lireChiffre: true})
+  photoEtape(CTX, z.querySelector('[data-photo]'), {cle: 'ms_' + f.code, titre: 'Photo de la balance', aide: 'Le chiffre de la balance, bien lisible.', obligatoire: s.photos === 'non' ? 'non' : 'presque', lireChiffre: true, afficheur: '7seg', pas: 1, secours: true})
     .then(r => { photo = r || {photo: null, raison: 'Autre'}; if (r && r.chiffreLu && r.chiffreLu.nombre !== null) z.querySelector('[data-g="sec"]').value = r.chiffreLu.nombre; calc(); }).catch(() => {});
   z.querySelector('#mg-msok').addEventListener('click', async () => {
     const x = calc(); if (!x) return;
@@ -1087,7 +1090,8 @@ A.modules.melangeuse = {
     'melangeuse.tolerance_petits_pct': {defaut: 5, titre: 'Mélangeuse : tolérance des petits ingrédients, % (R9)'},
     'melangeuse.lecture': {defaut: 'net', titre: 'Mélangeuse : la pesée affiche net (tare à chaque ingrédient) ou total (R12)'},
     'melangeuse.ajuster_refus': {defaut: 'oui', titre: 'Mélangeuse : ajuster la ration aux refus VL : oui / proposer / non (R13)'},
-    'melangeuse.vl_calcul': {defaut: 'appli', titre: 'Mélangeuse : ration VL calculée par l\'appli (appli) ou lue dans la feuille (feuille)'}
+    'melangeuse.vl_calcul': {defaut: 'appli', titre: 'Mélangeuse : ration VL calculée par l\'appli (appli) ou lue dans la feuille (feuille)'},
+    'melangeuse.pas_balance_kg': {defaut: 5, titre: 'Mélangeuse : pas d\'affichage de la balance, kg (5 : le chiffre des unités est 0 ou 5 ; aide la lecture des photos)'}
   },
   /* pour les tests */
   regleRation, bandeauRefus, facteurRefus, consommations, toleranceDe, estPetit, reglagesDe: reglages, compenser
