@@ -1,4 +1,4 @@
-# Module Assistant – le bouton micro (v0.5)
+# Module Assistant – le bouton micro (v0.5) et les notes comprises par Claude (v0.6.1)
 
 Le micro à droite de la barre rouge du bas. On parle (ou on écrit), l'assistant **répond** ou **prépare une saisie**.
 **Rien n'est enregistré sans confirmation** (« Enregistrer » / « Envoyer », ou « oui » à la voix).
@@ -117,6 +117,122 @@ Refus et des messages : rien n'est enregistré.
   source en panne, phrases sans formule, Kevin seul ; **plein et refus dictés enregistrés par les vraies actions** (contrôle du réservoir, pas de doublon).
 - `python3 tests/assistant_playwright.py <captures>` : démo 390 × 844, reconnaissance vocale imitée (alternatives) : plein GNR complété à la voix
   puis « oui », refus avec lot demandé, consigne Mathéo = Matteo, questions, prix refusé, chauffeur sans santé, nutritionniste, page ordinateur, 0 erreur console, aucun €.
+
+## Notes et vocaux compris par Claude (v0.6.1, serveur : `apps-script/Assistant.gs`, 2e partie)
+
+Sur chaque carte « attention santé », les boutons **[Note ou vocal]** et **[Autre]** de l'écran (lot b) envoient la note au
+serveur ; **Claude (`claude-haiku-5-5`) la lit par l'API d'Anthropic**, le serveur vérifie sa réponse puis l'applique.
+L'écran n'appelle jamais l'API d'Anthropic ; ce fichier ne dessine aucun écran.
+
+### Contrat `assistant.note` (écriture, passe par la file hors réseau)
+- **Envoi** : `{animal: "6643", motif: "note" | "autre", texte: "…", source: "texte" | "vocal", _cree, _envoi}` (+ `_ecriture`,
+  `_id` du socle). L'auteur vient de la session. Droit : **l'écran Santé** (onglet Droits, rôles du module santé) et pas exclu
+  de la santé (`sante.acces.exclus`) ; nutritionnistes refusés. Sans numéro ou note vide : `ok: false` + erreur claire.
+- **Réponse** : `{ok: true, statut: "compris" | "en_attente", note_id, texte_propre, categorie: "reforme_depart" | "deja_vue" |
+  "cause_expliquee" | "a_surveiller" | "grave" | null, date_depart: "AAAA-MM-JJ" | null, actions: [...], prevenir: ["Kevin","Xavier"],
+  message, delai_viande: null | {fin: "AAAA-MM-JJ HH:mm", bloque_depart: true}}` (et `version` du socle).
+  - `delai_viande` n'est rempli que s'il **bloque** le départ. `fin` vaut aussi `"jamais"` (produit interdit en viande) ou
+    `"à compléter"` (délai pas connu) : bloqué par prudence. Pas de date de départ dite : bloqué si le délai court encore.
+  - `en_attente` : `message` = « Note gardée. Claude la relira. » ; `categorie: null`, sauf **signe grave dans la note** (voir
+    plus bas) : `categorie: "grave"`, `actions: ["prevenir"]`, et le message ajoute « C'est peut-être grave : fais le diagnostic
+    maintenant (T° rectale et vaginale). Kevin et Xavier sont prévenus. »
+  - Renvoi de la file avec le même `_id` : le socle répond `{ok: true, doublon: true}` (6 h) ; après, la même réponse est relue
+    dans l'onglet. Le salarié n'est **jamais bloqué**.
+- **Messages** au salarié : réforme « C'est noté : 6643 réformée, départ lundi 21/12. Alertes coupées. » (+ « Délai viande
+  jusqu'au 24/12 à 18 h 00 : le départ est bloqué. », + « Traitement du 12/12 : délai viande à vérifier avant le départ. » pour un
+  soin v0.5 ou un traitement Horizon de moins de 60 jours sans délai calculé) ; grave « C'est grave : fais le diagnostic
+  maintenant (T° rectale et vaginale). Kevin et Xavier sont prévenus. » ; « C'est noté : déjà vue. », « … cause expliquée. »,
+  « … à surveiller. Si elle va moins bien, fais le diagnostic. ».
+
+### Ce que fait le serveur
+1. La note est écrite **tout de suite telle quelle** dans « Assistant notes » (statut « en attente »), avant l'appel.
+2. **Un seul appel** `POST https://api.anthropic.com/v1/messages` (`UrlFetchApp`, `muteHttpExceptions`, en-têtes `x-api-key`,
+   `anthropic-version: 2023-06-01`, `content-type: application/json`), `max_tokens` 1000 (le modèle réfléchit d'abord : à 100,
+   réponse vide). Claude reçoit **seulement** : aujourd'hui (date du geste), le texte, le bouton, et la vache de la liste du matin
+   (numéro, lot, jours de lait, gestante, jours de gestation, alertes du robot et raisons de la liste). Ni prénom, ni nom de vache,
+   ni prix. Prompt système en français : réécrire sans rien ajouter, classer, date de départ (« lundi » = le prochain lundi après
+   aujourd'hui), actions, jamais de produit, de dose, de délai ni de diagnostic, réponse en JSON strict.
+3. Lecture : seuls les blocs `text` comptent (la réflexion est ignorée) ; JSON strict (des ``` autour sont tolérés).
+4. **Vérification** (tout ce qui n'est pas valide → `en_attente`, raison notée) : catégorie connue, actions connues, texte réécrit
+   non vide, date valide, pas passée, à moins d'un an, et du bon jour quand la note dit un seul jour de la semaine (« lundi »)
+   ; la réécriture n'**ajoute** ni chiffre (les nombres dits en lettres comptent), ni produit, dose, unité, délai, soin ou nom de
+   maladie absents de la note (`ASSISTANT_AJOUTS`).
+5. **Actions par catégorie** (une action connue mais pas permise est retirée) : `reforme_depart` → toujours `arreter_diagnostic`,
+   `couper_alertes`, `prevenir` ; `grave` → `prevenir` seulement (jamais d'alertes coupées) ; `deja_vue`, `cause_expliquee`,
+   `a_surveiller` → `arreter_diagnostic` au plus (pas de message).
+6. **Sécurité** : couchée, chaude, fièvre, ne mange plus, abattue, ne se relève pas, ne boit plus, respire mal… dans la note
+   (`ASSISTANT_GRAVE_RE`) → **grave**, même si Claude a dit autre chose, et même si Claude n'a pas répondu.
+7. **Appliquer** : réforme → ligne dans l'onglet **« Réformes »** (Animal, Date de départ, Noté le, Par, Id note, Note, Fin du délai
+   viande, Départ bloqué, Statut) ; `arreter_diagnostic` → le diagnostic v6 en cours de la vache reçoit une ligne « abandonne »
+   dans `Sante6_traces` (il ne se reprend plus) ; `prevenir` → message **écrit au nom du salarié** à Kevin et à la direction
+   (réglage `sante.v6.direction`, défaut Xavier ; jamais à l'auteur) ; grave : « URGENT : 9017 – note de Léa : « … ».
+   Diagnostic obligatoire (T° rectale et vaginale). » ; délai viande : `Sante6_soins` (colonne Fin viande) et `Sante6_registre`.
+8. **Pannes** : pas de clé, pas de réseau, 4xx (clé refusée, crédit du mois épuisé), 429 (quota), 5xx, 529 (surchargé) →
+   `en_attente`. Ensuite une **pause sans appel** (clé refusée ou crédit : 30 min ; quota : 10 min ; panne, réseau : 2 min) : les
+   notes sont gardées sans faire attendre le salarié. Jamais de nouvelle tentative automatique. Réglage `assistant.api` = non :
+   aucun appel (tout est gardé pour le passage du matin).
+9. **La clé** : propriété du script `ANTHROPIC_API_KEY`, lue au moment de l'appel. Jamais dans le code, un onglet, le journal,
+   une réponse, un message d'erreur (une clé renvoyée par l'API est masquée `***`), ni sur GitHub.
+
+### État des vaches dans la liste santé (pour les cartes du lot b)
+`santeApi_` (Api.gs) ajoute à chaque vache concernée un champ **`assistant`** (jamais gardé dans le cache de la liste) :
+`{reformee, depart: "AAAA-MM-JJ" | null, alertes_coupees, diagnostic_obligatoire, depuis: "JJ/MM HH:mm" | null,
+note: {id, quand, par, categorie, statut: "compris" | "en_attente", texte} | null}`.
+- `alertes_coupees` : vache réformée, jusqu'au départ + 3 jours (`ASSISTANT_REFORME_JOURS_APRES`) ; encore dans la liste après :
+  elle revient dans les cartes. Kevin annule une réforme avec `assistant.decider` (autre catégorie).
+- `diagnostic_obligatoire` : note « grave » (même en attente) de moins de 7 jours, tant qu'aucun diagnostic n'est fini
+  (`Sante6_traces` « fini », soin v6, passage ou soin v0.5) après la note. L'écran impose alors T° rectale ET vaginale.
+- `note` : la dernière note de moins de 36 h. État gardé 2 min, effacé à chaque note.
+
+### Kevin et Xavier
+| Action | Fait |
+|---|---|
+| `assistant.notes {en_attente?, animal?}` | la trace : 200 dernières notes (heure, salarié, animal, texte dicté, réécriture, catégorie, statut, raison, jetons, relue par) + nombre en attente |
+| `assistant.relire {note_id?, max?}` (écriture) | relit les notes en attente **une fois chacune** (10 au plus, 20 depuis l'éditeur), s'arrête à la **première panne** |
+| `assistant.decider {note_id, categorie, date_depart?, texte_propre?, actions?}` (écriture) | décision écrite par une personne (ou le passage du matin), mêmes vérifications sauf « rien d'ajouté » ; une réforme changée en autre chose est annulée |
+| `assistant.cout` | mois, appels, échecs, jetons d'entrée et de sortie, **dollars**, tarif, clé présente (oui/non, jamais la clé), pause, notes en attente, 12 mois d'avant. Pour « Cette appli ». |
+
+Éditeur Apps Script : `assistantNotesEnAttente()` (liste lisible), `assistantRelire()` (relecture, comme ci-dessus).
+
+### Coût
+Jetons d'entrée et de sortie de chaque appel (`usage` de la réponse, réflexion comprise) → propriété du script `ASSISTANT_USAGE`
+(13 mois). Dollars au tarif du moment de l'appel : **tarif public d'Anthropic** pour Haiku 5.5 (0,10 $ par million de jetons en
+entrée, 0,50 $ en sortie jusqu'à 100 000 jetons par demande ; au-delà 0,50 $ et 2,50 $ ; lu le 20/12/2026 sur
+platform.claude.com/docs/en/about-claude/pricing) ou réglage **`assistant.tarif`** (« entrée ; sortie » en $ par million de
+jetons). Une note ≈ 1 000 jetons : moins d'un millième de dollar. Le crédit vient de l'abonnement de Kevin : l'appli ne propose
+jamais d'ajouter des fonds.
+
+### Onglets (créés au premier usage)
+- **Assistant notes** : Id note | Horodatage (heure du geste) | Reçue le | Prénom | Animal | Motif | Source | Texte dicté |
+  Réécriture | Catégorie | Date de départ | Actions | Statut (`en attente` / `compris` / `relue`) | Raison | Jetons entrée |
+  Jetons sortie | Relue par | Relue le | Réponse (JSON). Une ligne par note, mise à jour sur place.
+- **Réformes** : voir plus haut (la dernière ligne d'un animal fait foi ; Statut `réformée` / `annulée`).
+
+### Passage du matin (PC des robots)
+1. Lire les notes **en attente** : onglet « Assistant notes », statut « en attente » (ou `assistant.notes {en_attente: true}`, ou
+   `assistantNotesEnAttente()` dans l'éditeur). La colonne Raison dit pourquoi (panne, crédit, réponse refusée…).
+2. Pour chacune : soit **relancer Claude une fois** (`assistantRelire()` / `assistant.relire`) si la panne est finie (voir
+   `assistant.cout` → `pause`), soit **décider soi-même** avec `assistant.decider` (catégorie, date de départ, texte propre).
+   Jamais de produit, de dose ni de délai dans la décision.
+3. Une note « grave » en attente a déjà mis la vache en diagnostic obligatoire et prévenu Kevin et Xavier : vérifier qu'un
+   diagnostic a été fait ; la relire ne renvoie pas de 2e message.
+4. Dire à Kevin combien de notes restent en attente et pourquoi.
+
+### Déployer
+Copier **`Api.gs` et `Assistant.gs` ensemble** (Api.gs : entrée `ACTIONS_PARTICULIERES_API` — droit Santé, pas de verrou
+pendant l'appel à Claude — et le champ `assistant` de la liste santé). La propriété `ANTHROPIC_API_KEY` est déjà posée (essai du
+20/12, 16 h 52). Ne pas toucher à `appsscript.json` (l'appel sortant marche déjà). Aucune autorisation de plus.
+
+### Tests
+`node tests/assistant_api_gs_test.js` : faux `UrlFetchApp` (aucun appel réseau, fausse clé) ; requête (adresse, en-têtes,
+modèle, `max_tokens`, entrée limitée à la note et à la vache), réponse correcte avec réflexion avant le texte, JSON invalide,
+401, 429, 529, 400 crédit, 500, pas de réseau, pas de clé, `assistant.api = non` → en attente ; « 6643 réforme elle part lundi » →
+réforme, lundi suivant, alertes coupées, diagnostic arrêté, Kevin et Xavier prévenus ; « couchée, ne mange plus » → grave (même si
+Claude dit autre chose, même sans Claude) ; délai viande bloquant, non bloquant, « jamais », traitement v0.5 à vérifier ;
+réécritures refusées (dose, diagnostic, chiffre ajoutés, mauvais jour, date passée ou impossible, catégorie ou action
+inconnue) ; droits ; renvoi de la file ; état dans la liste santé ; relecture (une fois, arrêt à la 1re panne, pas de 2e
+message) ; décision de Kevin ; coût du mois ; **la clé dans aucune réponse, aucun onglet, aucun journal, aucun cache, aucune
+sortie console**.
 
 ## Reste à faire, points à valider (à reporter dans le Doc bilan)
 - **Pas testé sur un vrai téléphone** ni avec la vraie reconnaissance vocale (imitée dans les tests). Chrome Android : la reconnaissance

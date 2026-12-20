@@ -142,17 +142,20 @@ function api_(e, body) {
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
+/* v0.6.1 : actions à part. droit = l'écran dont il faut le droit (sinon celui du module) ; sansVerrou = le module prend le verrou
+   lui-même, seulement pour écrire (assistant.note appelle Claude par l'API : les autres écritures n'attendent pas la réponse). */
+var ACTIONS_PARTICULIERES_API = { "assistant.note": { droit: "sante", sansVerrou: true }, "assistant.relire": { sansVerrou: true } };
 /* « module.action » → socle ou mod_<module>_<action>_ ; une action sans point = action v0.2 */
 function routerApi_(u, a, p) {
   if (LEGACY_API[a]) return LEGACY_API[a](u, p);
   var m = /^([a-z0-9_]+)\.([a-z0-9_]+)$/.exec(a);
   if (!m) throw new Error("Action inconnue : " + a);
   if (SOCLE_ACTIONS[a]) return SOCLE_ACTIONS[a](u, p);
-  var mod = m[1], f = GLOBAL_API["mod_" + mod + "_" + m[2] + "_"];
+  var mod = m[1], f = GLOBAL_API["mod_" + mod + "_" + m[2] + "_"], ap = ACTIONS_PARTICULIERES_API[a] || {};
   if (typeof f !== "function") throw new Error("Action inconnue : " + a);
-  if (!droitModuleApi_(u, mod)) throw new Error("Tu n'as pas accès à cet écran. Demande à Kevin.");
+  if (!droitModuleApi_(u, ap.droit || mod)) throw new Error("Tu n'as pas accès à cet écran. Demande à Kevin.");
   u.droits = droitsApi_()[u.prenom] || {};
-  if (p._ecriture) return verrouApi_(function () { return f(u, p); });
+  if (p._ecriture && !ap.sansVerrou) return verrouApi_(function () { return f(u, p); });
   return f(u, p);
 }
 
@@ -418,7 +421,7 @@ function tacheApi_(u, p) {
 var SANTE_LISTE_FORMAT = "v06";
 function santeApi_() {
   var c = CacheService.getScriptCache(), k = "sante_v03", s = c.get(k);
-  if (s) { try { var g = JSON.parse(s); if (g && g.format === SANTE_LISTE_FORMAT) return g; } catch (x) { /* relue ci-dessous */ } }
+  if (s) { try { var g = JSON.parse(s); if (g && g.format === SANTE_LISTE_FORMAT) return santeNotesApi_(g); } catch (x) { /* relue ci-dessous */ } }
   var out;
   try {
     var L = JSON.parse(DriveApp.getFileById(santeListeFichier_()).getBlob().getDataAsString("UTF-8")), now = new Date();
@@ -452,8 +455,11 @@ function santeApi_() {
     /* v0.6.0 : une liste trop grosse pour le cache (100 ko) reste lisible : elle est seulement relue au prochain appel */
     try { c.put(k, JSON.stringify(out), 600); } catch (xc) { /* pas gardée */ }
   } catch (e) { out = { erreur: "Liste santé illisible : " + e.message }; }
-  return out;
+  return santeNotesApi_(out);
 }
+/* v0.6.1 : ce que les notes de l'assistant ont posé sur une vache (réformée + départ, alertes coupées, diagnostic obligatoire,
+   dernière note) → champ « assistant » de la vache (Assistant.gs, assistantEtatListe_). Jamais gardé dans le cache de la liste. */
+function santeNotesApi_(o) { if (o && o.vaches && typeof assistantEtatListe_ === "function") { try { assistantEtatListe_(o); } catch (x) { /* liste servie sans */ } } return o; }
 
 /* v0.5.5 : « revoir » d'une vache (passage de 13 h ou 17 h) : heure, raisons (ex. « lait −25 % depuis ce matin »), ce qui n'a pas été fait ce matin */
 function santeRevoirApi_(r) {
