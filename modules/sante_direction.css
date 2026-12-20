@@ -1,0 +1,28 @@
+/* Arvorik v0.6.0 – « Santé · à régler » (lot 9). Téléphone 390 × 844 : une colonne, gros boutons, pas de défilement de côté. */
+.sd-onglets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.sd-onglets .chip{min-height:56px;display:flex;align-items:center;justify-content:center;gap:6px;text-align:center;line-height:1.2}
+.sd-ouv{margin-top:6px}
+.sd-corps h3.bloc{margin:18px 2px 6px}
+.sd-corps .card{margin:10px 0}
+.sd-corps h4{margin:0 0 6px;font-size:17px}
+.sd-corps p{margin:6px 0}
+.sd-corps .btn{width:100%}
+.sd-corps .btn svg{width:22px;height:22px;margin-right:6px}
+.sd-appel{font-weight:600}
+.sd-recue{color:var(--ok);font-weight:700}
+.sd-manque{color:var(--warnink);font-weight:700}
+.sd-panneau{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.sd-panneau img{display:block;max-width:100%;max-height:300px;border-radius:10px;margin-bottom:8px}
+.sd-fait{opacity:.8}
+.sd-corr{background:var(--soft);border-radius:10px;padding:8px 10px}
+.sd-choix{display:grid;gap:8px;margin:10px 0}
+.sd-choix .chip{width:100%;text-align:left;justify-content:flex-start}
+.sd-chiffres{display:grid;gap:8px;margin-top:10px}
+.sd-chiffres label{display:grid;gap:4px;font-weight:600}
+.sd-vigueur{background:var(--infobg);color:var(--info);border-radius:10px;padding:8px 10px}
+.sd-barre{height:14px;border-radius:999px;background:var(--soft);overflow:hidden;margin:10px 0 4px}
+.sd-barre span{display:block;height:100%;background:var(--ok)}
+.sd-d{align-items:center}
+.sd-d-b{display:flex;flex-direction:column;gap:6px;flex:none}
+.sd-d-b .btn{width:auto;min-width:96px}
+@media (min-width:1024px){.sd-onglets{grid-template-columns:repeat(4,minmax(0,1fr))}.sd-corps .btn{width:auto}}
