@@ -741,7 +741,7 @@ function santeRevoirPrevenir_(s) {
     var h = String(L.passage).replace(/^(\d+).*/, "$1 h");
     var vues = R.filter(function (v) { return v.vueMatin; }), pas = R.filter(function (v) { return !v.vueMatin; });
     var liste = function (l) { return l.slice(0, 6).map(function (v) { return v.numero + ((v.revoir.raisons || [])[0] ? " (" + v.revoir.raisons[0] + ")" : ""); }).join(" ; "); };
-    messageApi_("Appli", "salarie", "Passage santé de " + h + " : " +
+    messageApi_("Appli", "salarie", "URGENT : vache qui se dégrade. Passage santé de " + h + " : " +
       (vues.length ? (vues.length > 1 ? vues.length + " vaches examinées ce matin vont moins bien : " : "une vache examinée ce matin va moins bien : ") + liste(vues) + ", contrôle court. " : "") +
       (pas.length ? (pas.length > 1 ? pas.length + " vaches pas encore examinées vont moins bien : " : "une vache pas encore examinée va moins bien : ") + liste(pas) + ", diagnostic complet. " : "") +
       "Dans « Bovins à consulter ».", "vaches_voir", "sante");

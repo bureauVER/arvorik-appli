@@ -318,10 +318,10 @@ function journeeSoir(e) {
     var texte = "";
     if (nb) {
       texte = "Pas fait le " + jr_frCourt_(iso) + " (reporté à demain, en orange) : " + Object.keys(parQui).map(function (q) { return q + " : " + parQui[q].join(" ; "); }).join(" | ");
-      responsablesApi_().forEach(function (r) { messageApi_("Appli", r, texteCourtApi_(texte, 1000), "equipe", "journee", { heures: true }); });
+      /* v0.6.1 : plus de message récapitulatif (« Messages » ne garde que les messages de personnes et les alertes urgentes) */
     }
     props.setProperty("JR_SOIR_FAIT", iso);
-    journalApi_({ prenom: "Appli", role: "kevin" }, "journée : soir", lignes.length + " tâche(s) reportée(s) au " + jr_frCourt_(demain) + (nb ? ", responsables prévenus" : ", tout est fait"));
+    journalApi_({ prenom: "Appli", role: "kevin" }, "journée : soir", lignes.length + " tâche(s) reportée(s) au " + jr_frCourt_(demain) + (nb ? ", pas fait : " + nb : ", tout est fait"));
     return texte || "tout est fait";
   });
 }
@@ -364,7 +364,7 @@ function journeeResumeMatin(e) {
   listePrenomsApi_(reglageApi_("journee.resume_pour", "Xavier ; Kevin")).forEach(function (q) {
     var pers = personneApi_(q); if (!pers || !pers.actif) return;
     var u = { prenom: pers.prenom, role: pers.role, appareil: "automatique" }, R = jr_resume_(c, u);
-    messageApi_("Appli", pers.prenom, R.court, estResponsableApi_(u) ? "equipe" : "accueil", "journee", { heures: true }); res.messages++;
+    /* v0.6.1 : plus de message « Résumé du … » dans l'appli ; le brouillon de mail reste (jamais d'envoi) */
     if (pers.mail) {
       try { GmailApp.createDraft(pers.mail, R.sujet, R.texte); res.brouillons++; }   // BROUILLON seulement : jamais d'envoi
       catch (x) { journalApi_(u, "résumé du matin", "brouillon impossible : " + texteCourtApi_(x.message, 200)); }

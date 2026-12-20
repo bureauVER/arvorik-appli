@@ -429,6 +429,10 @@ function pharmaSortieSoin_(u, o) {
     try {
       alerteApi_({ id: "pharma_seuil_v6_" + pr.id, niveau: "orange", pour: pharmaAlerteStockCible_(), module: "pharmacie", lien: "pharmacie?onglet=commande",
         texte: "Pharmacie : " + pr.nom + " sous le stock minimum (stock " + apres.stock + " " + pr.unite + ", minimum " + apres.seuil + ")" });
+      /* v0.6.1 : l'alerte de stock sous le minimum arrive aussi dans « Messages » (urgente, pour Xavier) */
+      destinatairesApi_(pharmaAlerteStockCible_()).forEach(function (q) {
+        try { messageApi_("Appli", q, "URGENT : " + pr.nom + " sous le stock minimum (stock " + apres.stock + " " + pr.unite + ", minimum " + apres.seuil + ")", "pharmacie?onglet=commande", "pharmacie", { heures: true }); } catch (e3) { /* prénom inconnu */ }
+      });
       alerte = true;
     } catch (e) { /* le stock est déjà à jour : l'alerte du matin (Ma journée) la montrera quand même */ }
   }

@@ -730,12 +730,37 @@ function messagesLignesApi_() {
   return v;
 }
 function messagesCacheEffacerApi_() { try { CacheService.getScriptCache().remove(MESSAGES_CACHE); } catch (x) {} }
+/* v0.6.1 (lot a) : la liste ne garde que les messages écrits par une personne et les alertes urgentes
+   (texte « URGENT : … » : vache qui se dégrade, stock de médicament sous le minimum, alertes rouges). Les résumés
+   automatiques (« Résumé du … », « Pas fait le … ») ne sont plus créés ; les autres messages de l'appli sont cachés. */
+function messageAffichableApi_(de, texte) {
+  if (!/^Appli/i.test(String(de || "").trim())) return true;
+  return /^URGENT\b/.test(String(texte || "").trim());
+}
+/* À LANCER UNE FOIS depuis l'éditeur Apps Script (v0.6.1) : efface les anciens résumés automatiques déjà enregistrés
+   (auteur « Appli », module « journee », texte « Résumé du … » ou « Pas fait le … ») et RIEN d'autre. Renvoie le nombre effacé. */
+function messagesEffacerResumes() {
+  return verrouApi_(function () {
+    var sh = SpreadsheetApp.getActive().getSheetByName(API_MESSAGES), n = 0;
+    if (sh && sh.getLastRow() >= 2) {
+      var v = sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues();
+      for (var i = v.length - 1; i >= 0; i--) {
+        var r = v[i];
+        if (String(r[2]).trim() === "Appli" && String(r[7]).trim() === "journee" && /^(Résumé du |Pas fait le )/.test(String(r[4]))) { sh.deleteRows(i + 2, 1); n++; }
+      }
+    }
+    messagesCacheEffacerApi_();
+    try { journalApi_({ prenom: "Appli", role: "kevin" }, "messages : résumés effacés", n + " ancien(s) résumé(s) automatique(s) effacé(s)"); } catch (x) {}
+    return { effaces: n, texte: n + " ancien(s) résumé(s) automatique(s) effacé(s)." };
+  });
+}
 function messagesPourApi_(u) {
   var v = messagesLignesApi_();
   if (!v.length) return { liste: [], nonLus: 0 };
   var liste = [], maintenant = new Date();
   for (var i = v.length - 1; i >= 0 && liste.length < 40; i--) {
     var r = v[i], a = String(r[3]), de = String(r[2]);
+    if (!messageAffichableApi_(de, r[4])) continue;
     if (!(de === u.prenom || a === u.prenom || a === "tous" || a === u.role || (a === "salarie" && (u.role === "chauffeur" || u.role === "responsable")))) continue;
     var vis = r[8] instanceof Date ? r[8] : (r[8] ? new Date(r[8]) : null);
     if (vis && !isNaN(vis.getTime()) && vis > maintenant && de !== u.prenom) continue;   // v0.5 : hors des heures de travail de la personne
