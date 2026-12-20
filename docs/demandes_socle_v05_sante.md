@@ -28,7 +28,7 @@ sur cette branche, 0 erreur console). Ce qui suit les branche à « Ma journée 
    (donné par le coordinateur ; **pas dans le dépôt**). Facultatif : `SANTE_RAPPORTS_DOSSIER` (sinon « Arvorik – rapports santé » est créé),
    `PK_API_URL` + `PK_JETON_FERME` (Choix_traitements par l'API Partie Kevin).
 9. Lancer une fois `santeInstallerDeclencheurs()` (relecture Horizon + vérification + décompte pharmacie chaque jour vers 7 h, après
-   l'export de 5 h et son nouvel essai de 6 h ; rapport pour Yannick le 1er du mois vers 6 h). Scope `script.scriptapp` déjà dans le manifeste.
+   l'export de 5 h et son nouvel essai de 6 h ; rapport pour le vétérinaire le 1er du mois vers 6 h). Scope `script.scriptapp` déjà dans le manifeste.
 10. Réglage `sante.valideurs` = « Xavier » (défaut) ; Xavier doit avoir la case Santé (et Pharmacie) dans Droits.
 
 ## Agent ALIM (Partie Kevin, `apps-script-kevin/Code.gs`)

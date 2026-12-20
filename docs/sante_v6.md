@@ -1,0 +1,309 @@
+# Santé v6 – contrat technique (v0.6.0)
+
+Demande de Kevin du 20/12/2026 : la partie santé devient un assistant complet à partir de l'encyclopédie santé v6 :
+diagnostic individuel par les arbres, diagnostic collectif par les fiches « troupeau », traitement clair (dose au poids, points
+d'injection, délais en date et heure), contrôles de sécurité bloquants, pharmacie, partie réservée à la direction.
+
+Ce document est le **contrat** entre les fichiers : formes des données, noms des fonctions, actions de l'API, réglages, onglets.
+Il ne contient **aucune donnée de la ferme** (ni produit, ni dose, ni seuil, ni prix) : elles sont dans le « paquet santé v6 »,
+hors dépôt, servi par l'API. Les exemples ci-dessous sont inventés. Constantes : `sante6/contrat.js` (`S6.C`). Paquet inventé au
+format exact, pour les tests et la démo : `tests/donnees/sante6_paquet_FAUX.json`.
+
+## 1. Règles tenues
+1. Rien d'inventé : une dose, un délai, un seuil qui n'est pas dans une ligne vérifiée ne s'affiche pas (« [À COMPLÉTER] » + consigne d'appel).
+2. Aucun prix. Le vétérinaire n'est jamais nommé : la formule d'appel vient du paquet (`formule_appel`, `appel_direct`).
+3. Délais d'attente : jamais moins que la notice ; hors notice, au moins 1,5 fois la notice ; ordonnance plus longue → l'ordonnance ;
+   ordonnance plus courte → le minimum légal, en citant les deux. Le calcul est fait par l'outil de construction du paquet.
+4. Les salariés reçoivent un paquet filtré par le serveur ; la direction (Kevin + réglage `sante.v6.direction`) reçoit tout.
+5. Les règles en attente (QK-01 à QK-10) sont des réglages : aucune n'est écrite en dur.
+6. L'ancien écran (v0.5) reste, derrière le réglage `sante.v6.ouvert_pour` : mise en ligne en deux temps et retour arrière.
+
+## 2. Fichiers
+| Fichier | Rôle |
+|---|---|
+| `sante6/contrat.js` | constantes `S6.C`, outils purs `S6.outils` |
+| `sante6/moteur.js` | `S6.moteur` : joue un arbre case par case (aucun appel serveur) |
+| `sante6/horizon.js` | `S6.horizon` : animal à partir de la liste Horizon, réponses proposées (« Le robot dit… »), piste |
+| `sante6/doses.js` | `S6.doses` : prescription (dose au poids, points, plan), dates de fin des délais |
+| `sante6/controles.js` | `S6.controles` : règles de sécurité déclaratives, questions de sécurité |
+| `sante6/paquet.js` | `S6.paquet` : chargement (IndexedDB), réglages QK appliqués, filtre par rôle, produit retiré → remplaçant |
+| `sante6/demo.js` | `S6.DEMO_PAQUET` (généré depuis le paquet FAUX) |
+| `modules/sante6.js` (+ css) | écrans : arbre, mesures, sécurité, carte, blocage, fiche de soin, à continuer ; `ARVORIK.sante6` |
+| `modules/troupeau.js` (+ css) | écran « Santé du troupeau » (orange et rouge seulement) |
+| `modules/sante_direction.js` (+ css) | « Santé · à régler » : cartes à compléter, saisies à corriger, règles en attente, relecture, registre |
+| `apps-script/Sante6Noyau.gs` | **généré** par `outils/sante6_noyau_gs.js` : contrat + moteur + doses + contrôles + `paquet.preparer/filtrer`, à l'identique |
+| `apps-script/Sante6.gs` | paquet, animal, trace, validation, administrations, registre, alertes |
+| `apps-script/Sante6Troupeau.gs` | déclencheurs des fiches troupeau |
+| `apps-script/Sante6Direction.gs` | partie direction, photos d'ordonnance |
+| `outils/sante6_paquet.js` | construit et contrôle le paquet à partir des sources (hors dépôt) |
+
+Le noyau (`contrat`, `moteur`, `horizon`, `doses`, `controles`, et les fonctions pures de `paquet`) est du **JS pur** : pas de DOM,
+pas d'`import`, la date courante est toujours donnée en argument. Il tourne dans le navigateur, dans Node (tests) et dans Apps
+Script (V8). Même code des deux côtés : le serveur refait le calcul avant d'enregistrer.
+
+Le module reste `sante`. Quand la v6 est ouverte pour la personne, `modules/sante.js › rendre / tuile / alertes` passent la main à
+`ARVORIK.sante6`. Les actions s'appellent `sante.v6_…` (droits du module `sante`, démo par `ARVORIK.modules.sante.demo`).
+
+## 3. Le paquet (`format: "arvorik-sante6-1"`)
+Un fichier JSON dans Drive ; son identifiant est la propriété de script `SANTE6_PAQUET_FICHIER`. Servi par `sante.v6_paquet {version}`
+(`{inchange: true}` si le téléphone a déjà la version), gardé côté serveur dans `CacheService` par morceaux de 90 000 caractères, et
+côté téléphone dans IndexedDB (`arvorik_sante6 › paquet`).
+```
+{ format, version, source, formule_appel, appel_direct: [..],
+  arbres: {id: Arbre}, cartes: {code: Carte}, produits: {id: Produit}, regles: [Regle], declencheurs: [Declencheur],
+  preremplissage: {idCase: Prerempli}, reglages: [ReglageQK], direction: {a_completer, annexe_e, questions, ordonnances, relecture} }
+```
+- **Arbre** `{id, type: "A"|"T", titre, pour, quand, encadre, depart, cases: {id: Case}}`.
+- **Case** `{id, n, t, texte, sorties: [{r, vers}], cartes: [..], arbres: [..], cases_cibles: [..], appel: null|"formule"|"direct", urgent, photo, photos: [], mesures?: [..]}` ;
+  `t` : `observation | question | action | urgence | protocole | renvoi | fin` ; `r: ""` = suite sans question ; `vers` = id de case, ou id d'arbre (→ sa case `depart`).
+- **Carte** `{code, nom, appareil, statut: "complet"|"a_completer"|"appel_seul", ordonnance: {statut, date, texte}, qui: [..], qui_texte, lignes: [Ligne], consignes: [..], texte: {dose_et_consigne, rythme_duree, delai_lait, delai_viande, interdits}, controles: [{j, texte}], bandeaux: [..], page_pdf, photos: []}`.
+- **Ligne** (une par produit et par condition) `{id, produit, produit_nom, choix: 1|2, condition: {texte, si: [Fait]}, categorie, voie, mode, ml_par_kg, ml_par_kg_max, dose_fixe, unite, max_par_point_ml, nb, nb_max, intervalle_h, duree_j, duree_j_max, rythme_texte, delai: {lait: Delai, viande: Delai, depart}, qui: [..], qui_texte, a_completer, verifie_pdf, texte_source, page_pdf, exemple: {poids_kg, dose}|null, variantes: [..]}` ;
+  `mode` : `par_poids | fixe | par_quartier | par_onglon | texte` (`texte` = on montre `texte_source`, aucun chiffre calculé).
+- **Delai** `{h, type, notice_h, minimum_h, ordonnance_h, texte, cite}` ; `type` : `notice | hors_notice | ordonnance | sans_objet | interdit | a_completer` ; `h` = délai retenu, en heures.
+- **Produit** `{id, nom, statut: "garde"|"retire", classes: [..], remplace_par, remplace_texte, stock_restant_texte, famille, rang, conditionnement: {texte, unite, contenance, unite_contenance}, stock_minimum: {texte, quantite}, delai_lait_notice, delai_viande_notice, ordonnance: {statut, texte}, antibiotique, noms_horizon: [..], photos: []}`.
+- **Prerempli** `{donnee, op, valeur?, oui, non?, dit}` : la réponse proposée quand une donnée connue répond à la case (seuil écrit dans la case seulement).
+- **ReglageQK** `{id, cle, titre, en_vigueur, texte_en_vigueur, options: [{code, libelle, effets: [{cible: "ligne"|"carte"|"regle"|"case"|"produit", id, champs}]}]}`.
+- **Filtre salarié** (serveur) : pas de bloc `direction`, pas de `bandeaux` ; ligne réservée → produit et « réservé à … » sans dose
+  (sauf réglage `sante.v6.dose_reservee_visible`) ; ligne `verifie_pdf: false` → servie comme `a_completer`.
+
+## 4. Animal, état, contexte
+```
+Animal  = {numero, nom, categorie: "vache"|"genisse"|"veau", sexe, age_j, lactation, jours_lactation, tarie, gestante, gestation_j,
+           poids_kg, poids_source: "horizon"|"pese"|"estime"|null, au_robot, propylene_robot, lot, cellules, quartier_alerte, quartiers,
+           alertes_robot: [..], mesures, normale, source}
+Etat    = {couchee, sur_sternum, avale, deshydrate, faible, a_jeun, diarrhee_depuis_h, temperature_rectale, temperature_vaginale, bhb, choc, …}
+EnCours = [{produit, classes: [..], quantite, unite, quand, soin, source: "appli"|"horizon"}]
+Contexte = {animal, etat, en_cours, maintenant, utilisateur: {prenom, role, direction, forme: {injection, intramammaire, voie_orale}}, reglages, reponses_securite}
+Fait    = {fait: "animal.gestation_j", op, valeur}     // op : = != < <= > >= vrai faux dans connu inconnu
+```
+Une valeur `null` = **inconnue** : une condition qui en dépend n'est ni vraie ni fausse, l'appli pose la question.
+`S6.outils.fait(contexte, chemin)`, `S6.outils.condition(contexte, fait)`, `S6.outils.conditions(contexte, [faits])`.
+La liste Horizon (`santeApi_`, action `jour`) passe par vache un bloc facultatif `v6` : `{poids_kg, poids_date, gestante, gestation_j,
+tarie, lot, au_robot, propylene_robot, cellules, quartiers, activite, alertes_robot, mammites_lactation, derniere_mammite}`.
+
+## 5. Moteur d'arbre – `S6.moteur`
+```
+demarrer(paquet, {arbre, animal, mode: "A"|"T", alerte?}) → Session
+courant(paquet, session) → {arbre, case, propose: {r, dit}|null, peutRevenir, profondeur}
+repondre(paquet, session, {r, src, v?}) → Session       choisir(paquet, session, cible) → Session       revenir(paquet, session) → Session
+fin(paquet, session) → null | {type: "carte"|"fin"|"appel"|"renvoi_T", cartes: [..], case, appel, suite}
+verifier(paquet) → [erreurs]
+```
+**Session** `{id, v, paquet, debut, maj, mode, animal: {numero, categorie}, pile: [arbres], case, etapes: [Etape], mesures: {}, cartes: [], statut: "en_cours"|"fini"|"abandonne"}`.
+**Etape** (la trace « id de case → réponse ») `{case, r, src, v, t, annule?}` ; `src` : `salarie | horizon_confirme | horizon_corrige | mesure | auto`.
+Un diagnostic individuel commence toujours par l'arbre d'entrée (`S6.C.ARBRE_ENTREE`). Rien n'est effacé de la trace : un retour arrière marque l'étape `annule`.
+`S6.horizon.animal(ligneListe, extra?) → Animal` ; `S6.horizon.propose(paquet, idCase, contexte) → {r, dit}|null` ; `S6.horizon.piste(paquet, animal) → {arbre, titre, dit: [..]}|null`.
+
+## 6. Doses et délais – `S6.doses`
+```
+prescrire(paquet, codeCarte, contexte, options?) → Prescription      // options : {choix, lignes, debut}
+delais(prescription, administrations, maintenant) → {lait: Fin, viande: Fin}
+planifier(lignePrescrite, debutISO) → [{n, prevu}]
+quantiteStock(lignePrescrite, produit) → {quantite, unite, texte} | null
+```
+**Prescription** `{carte, paquet, animal, poids_kg, poids_source, calcule_le, complet, manque: [..], lignes: [LignePrescrite], consignes: [..], fin: {lait: Fin, viande: Fin}}`.
+**LignePrescrite** `{ligne, produit, produit_nom, choix, voie, etat: "ok"|"texte"|"a_completer"|"reserve"|"hors_condition", dose_ml, dose_ml_max, dose_texte, unite, quantite, points: {n, ml_par_point, max_ml, texte}, administrations: [{n, prevu}], rythme_texte, nb, intervalle_h, qui, qui_texte, detail, texte_source, page_pdf}`.
+**Fin** `{h, ligne, prevue, texte, type, cite}`.
+Règles : dose = mL/kg × poids ; arrondi au 0,5 mL à partir de 5 mL, au 0,05 mL en dessous (le PDF écrit « 1,25 mL pour 50 kg » ; `S6.outils.arrondi`, réglage `sante.v6.arrondi_ml`), jamais au-dessus d'un plafond écrit (`dose_max_ml`) ;
+points = `ceil(dose / max_par_point_ml)`, volumes égaux ; poids inconnu → `manque: ["poids"]`, aucune dose ; fin de délai = dernière
+administration + `h`, arrondie à l'heure pleine suivante ; pour la carte, la fin la plus tardive ; `interdit` → « jamais » ;
+`a_completer` → pas de date. Chaque `exemple` d'une ligne doit être retrouvé à l'identique (test).
+Champs de ligne facultatifs (ajout du 20/12, lus par `S6.doses`, écrits par l'outil du paquet) : `dose_max_ml` (plafond écrit, ex. Baycox 24 mL ;
+`dose_max` accepté en repli), `debut_h` (décalage du début de la ligne, ex. « J2 et J3 » = 24), `plan_h` (heures de chaque administration
+depuis le début de la ligne quand le rythme n'est pas régulier, ex. `[0, 12, 24, 48, 72, 96]` pour 2 injections le 1er jour puis 1 par jour), `delai.lait.depart` /
+`delai.viande.depart` = `"velage"` (tarissement : délai compté depuis le vêlage ; `options.velage` de `prescrire`).
+
+## 7. Contrôles de sécurité – `S6.controles`
+```
+questions(paquet, prescription, contexte) → [{fait, question, type: "oui_non"|"nombre"|"choix", options?, regle, propose?}]
+evaluer(paquet, prescription, contexte) → Verdict
+Verdict = {ok, bloquants: [{regle, ligne, produit, message, texte_regle, appel, levee}], avertissements: [..], rappels: [..], ajuste: [{ligne, dose_ml, raison}], a_demander: [faits]}
+```
+**Regle** (donnée du paquet) `{id, texte, source, type, niveau, quand: {produits, classes, voies, cartes}, si: [Fait], demander: [{fait, question, type}], avec?: {classes, fenetre_h, meme_jour}, plafond?: {classe, max_ml_jour, si_robot_ml, reglage}, levee: null|"direction", message, appel, reglage}` ;
+`type` : `interdit | association | plafond | reserve | ordonnance | fenetre | rappel | calcul` ; `niveau` : `bloquant | avertissement | rappel`.
+L'évaluateur est générique : aucun nom de produit dans le code. `ok` est faux tant qu'il reste un bloquant non levé ou un fait à demander.
+Un blocage affiche toujours : pourquoi (texte de la règle) et la consigne d'appel.
+
+## 8. API
+| Action | Qui | Entrée → sortie |
+|---|---|---|
+| `sante.v6_paquet` | v6 ouverte | `{version}` → `{paquet, version, role}` ou `{inchange: true, version}` |
+| `sante.v6_animal` | v6 ouverte | `{numero, categorie?}` → `{trouve, animal, en_cours, soins, session?}` |
+| `sante.v6_trace` (écriture) | v6 ouverte | `{session}` → `{enregistre}` |
+| `sante.v6_valider` (écriture) | v6 ouverte | `FicheSoin` → `{enregistre, id, bloquants, ecarts, controles, fin}` |
+| `sante.v6_administration` (écriture) | v6 ouverte | `{id, soin, ligne, n, fait_le, quantite, unite, quartiers?, saisi_horizon, marque, remarque?}` → `{enregistre, fin, reste, stock?}` |
+| `sante.v6_arreter` (écriture) | direction, auteur | `{soin, raison}` → `{enregistre}` |
+| `sante.v6_en_cours` | v6 ouverte | → `{a_faire, lait_jete, viande, recents}` |
+| `sante.v6_registre` | direction | `{du, au, animal?}` → `{lignes}` |
+| `sante.v6_alertes` | v6 ouverte | → `{alertes}` (forme des alertes du socle) |
+| `troupeau.etat` | v6 ouverte | → `{calcule_le, passage, alertes: [AlerteT], fiches, sans_donnee?}` |
+| `troupeau.suivi` (écriture) | v6 ouverte | `{alerte, fiche, session, fin}` → `{enregistre}` |
+| `troupeau.alertes` | v6 ouverte | → `{alertes}` |
+| `sante_direction.etat` | direction | → `{a_completer, annexe_e, reglages_qk, relecture, ordonnances}` (+ `questions`, `seuils_manquants`, `resume`, `ouverture_salaries_possible`) |
+| `sante_direction.ordonnance` (écriture, file) | direction | `{id, carte?, question?, photo, remarque}` → `{enregistre, fichier}` |
+| `sante_direction.corrige`, `.relu` (écritures) | direction / Kevin | `{ligne, corrige, remarque}` / `{carte, relu}` → `{enregistre}` |
+| `sante_direction.choisir` (écriture) | Kevin | `{qk, code}` (écrit `sante.v6.qkNN` ; code vide = règle en vigueur) ou `{declencheur, orange?, rouge?, choix?}` (écrit `troupeau.seuils`) → `{enregistre}` |
+| `pharmacie.v6_synchroniser` (écriture) | valideur | → `{ajoutes, modifies, retires}` |
+
+**FicheSoin** `{id, diagnostic, animal, carte, paquet, prescription, verdict, reponses_securite, valide_le, valide_par, appel, hors_reseau, fuseau_min}`.
+Le serveur recharge le paquet, refait `prescrire` et `evaluer` avec ses propres données (traitements en cours), compare, puis enregistre.
+En ligne, un blocage trouvé par le serveur refuse la validation ; pour une validation venue de la file hors réseau, elle est enregistrée
+et une alerte rouge part à la direction.
+Fonctions entre fichiers serveur (toujours testées par `typeof … === "function"`) : `sante6Ouvert_(u)`, `sante6Direction_(u)`,
+`sante6Paquet_()`, `sante6PaquetPour_(u)`, `sante6Animal_(numero)`, `sante6Soins_(jours)`, `sante6Administrations_(jours)`,
+`sante6TroupeauVeille_()`, `pharmaSortieSoin_(u, {ref, produit_id, produit_nom, quantite, unite, date, animal, soin})`,
+`pharmaV6Synchroniser_(produits)`, `sante6Installer()` (à lancer une fois dans l'éditeur).
+
+## 9. Onglets (créés au premier usage)
+| Onglet | Colonnes |
+|---|---|
+| `Sante6_traces` | Horodatage · Id diagnostic · Prénom · Animal · Catégorie · Mode · Statut · Arbres · Dernière case · Fin · Cartes · Nb étapes · Paquet · Étapes (JSON) · Mesures (JSON) |
+| `Sante6_soins` | Id soin · Créé le · Prénom · Animal · Catégorie · Carte · Id diagnostic · Poids kg · Source du poids · Statut · Fin lait · Fin viande · Délais définitifs · Paquet · Hors réseau · Écarts serveur · Prescription (JSON) · Sécurité (JSON) · Administrations (JSON) |
+| `Sante6_registre` | Horodatage · Date · Heure · Animal · Catégorie · Carte · Motif · Produit (id) · Médicament · Quantité · Unité · Voie · Quartier ou patte · Ordonnance · Fin lait · Fin viande · Fait par · Saisi dans Horizon · Animal marqué · Id soin · N° · Remarque |
+| `Sante6_ordonnances` | Id · Horodatage · Prénom · Carte · Question · Fichier (id) · Remarque · Statut |
+| `Sante6_troupeau` | Horodatage · Jour · Passage · Id alerte · Déclencheur · Fiche · Niveau · Valeur · Détail · Suivi par · Suivi le · Id diagnostic |
+| `Sante6_corrections` | Ligne · Corrigé · Par · Le · Remarque |
+
+Le registre reçoit **une ligne par administration faite** (ajouts seulement). Un soin v6 est aussi écrit dans `Sante_soins` (v0.5) :
+« À revoir », les contrôles Mieux / Pareil / Pire, la vérification du lendemain dans l'export Horizon et l'efficacité continuent de marcher.
+Chaque administration notée sort la quantité du stock (`pharmaSortieSoin_`, référence `soin:<id>:<ligne>:<n>`) ; la ligne correspondante de
+l'export Horizon n'est pas comptée une 2e fois ; sous le stock minimum, une alerte part (réglage `sante.v6.alerte_stock_pour`).
+
+## 10. Déclencheurs des fiches troupeau
+**Declencheur** `{id, fiche, titre, mesure, fenetre_j, op, orange, rouge, passages: [..], texte_source, page_pdf, etat: "actif"|"sans_seuil"|"sans_donnee"|"manuel"}`.
+**AlerteT** `{id, declencheur, fiche, niveau, titre, detail, valeur, depuis, suivi}`.
+Une mesure = une fonction du registre `S6T_MESURES[cle](donnees) → {valeur, n, detail} | null` (`null` = donnée absente : pas d'alerte).
+Un déclencheur sans seuil écrit ne s'allume jamais tout seul : il devient une question à Kevin (réglage `troupeau.seuils`).
+`sante6TroupeauVeille_()` est appelée par le relevé de 10 min de `Rapports.gs` et ne recalcule que si les données ont changé.
+L'écran ne montre que l'orange et le rouge, avec la fiche à suivre.
+
+## 11. Réglages
+| Clé | Défaut | Sens |
+|---|---|---|
+| `sante.v6.ouvert_pour` | Kevin ; Xavier | prénoms, `tous`, ou `non` (retour à l'écran v0.5 pour tout le monde) |
+| `sante.v6.direction` | Xavier | voient tout et font les gestes réservés, en plus de Kevin |
+| `sante.v6.formes` | vide | JSON `{geste: [prénoms]}` pour `injection`, `intramammaire`, `voie_orale` |
+| `sante.v6.dose_reservee_visible` | non | dose des gestes réservés montrée aux salariés |
+| `sante.v6.arrondi_ml` | 0,5 | pas d'arrondi des doses de 5 mL et plus |
+| `sante.v6.poids_age_max_j` | 60 | âge maximal d'un poids Horizon |
+| `sante.v6.poids_defaut` | vide | poids proposés à l'écran « poids estimé » (JSON) |
+| `sante.v6.propylene_max_ml` | vide (= paquet) | plafond de la règle de type `plafond` |
+| `sante.v6.qk01` … `sante.v6.qk10` | vide (= règle en vigueur) | option choisie pour chaque règle en attente |
+| `sante.v6.alerte_stock_pour` | Xavier | destinataires de l'alerte sous le stock minimum (décision de Kevin du 20/12 : Xavier seulement) |
+| `sante.v6.reprise_h` | 24 | durée de vie d'un diagnostic interrompu |
+| `sante.v6.prerempli` | sauter | `sauter` (décision de Kevin du 20/12 : donnée du robot de moins de 24 h → case sautée et notée dans la trace), `confirmer` (une touche) ou `calendrier` |
+| `sante.v6.securite_robot` | confirmer | questions de sécurité (`S6.controles`) : `confirmer` = une donnée du robot peut **bloquer** seule, jamais **débloquer** seule (réponse proposée, une touche) ; `sauter` = la donnée du robot compte dans les deux sens. Réponse de Kevin du 20/12 : inséminée = gestante possible, donc `confirmer`. |
+| `troupeau.passages` | 05:00 ; 13:00 ; 17:00 | heures des passages |
+| `troupeau.seuils` | vide | seuils cochés par Kevin pour les déclencheurs sans seuil écrit (JSON) |
+
+Propriétés de script : `SANTE6_PAQUET_FICHIER` (obligatoire), `SANTE6_ORDONNANCES_DOSSIER`.
+Rappel : les réglages sont envoyés à tous les téléphones ; aucune donnée réservée à la direction ne va dans un réglage.
+
+## 12. Téléphone : stockage, hors réseau, démo
+- IndexedDB `arvorik_sante6 › paquet` : `{prenom, version, role, recu, paquet}` ; localStorage `arvorik_s6_session_<numero>` (reprise) et
+  `arvorik_s6_soins` (soins pas encore confirmés par le serveur). Tout est effacé à la déconnexion.
+- Sans réseau : arbre, carte, contrôles et validation marchent (la validation attend dans la file du socle). Sans paquet reçu une
+  première fois : écran « il faut du réseau une première fois » + la consigne d'appel.
+- Paramètres d'ouverture : `ctx.aller('sante', {diag6: {numero, cat, source, signaleId?}})`, `{fiche, alerte?}`, `{carte, numero}`, `{soin6}`.
+- Démo : `S6.DEMO_PAQUET` (inventé) ; les actions `v6_*` sont ajoutées à `ARVORIK.modules.sante.demo`.
+
+## 13. Tests
+- `node tests/sante6_moteur_test.js`, `sante6_doses_test.js`, `sante6_controles_test.js`, `sante6_paquet_test.js`, `sante6_gs_test.js`,
+  `sante6_troupeau_gs_test.js`, `sante6_direction_test.js`, `pharmacie6_gs_test.js`, `sante6_noms_test.js`, `sante6_cas_test.js`.
+- `python3 tests/sante6_playwright.py [captures]`, `python3 tests/sante6_troupeau_playwright.py [captures]` (390 × 844, démo).
+- Les tests sur les vraies données lisent `ARVORIK_V6_DIR` (dossier hors dépôt) et se sautent s'il manque. Le dépôt ne contient que des
+  données inventées marquées « FAUX » ou « démo ».
+
+## 14. Déployer
+1. Construire le paquet (`node outils/sante6_paquet.js --sources … --donnees … --sortie …`), le déposer dans Drive, poser `SANTE6_PAQUET_FICHIER`.
+2. Apps Script : ajouter `Sante6Noyau`, `Sante6`, `Sante6Troupeau`, `Sante6Direction` ; remplacer les fichiers modifiés ; lancer une fois
+   `sante6Installer()` ; Déployer › Gérer les déploiements › **Nouvelle version**.
+3. Appli : `version` de `config.js` et `VERSION` de `sw.js` à 0.6.0, publier.
+4. Temps 1 : `sante.v6.ouvert_pour` = Kevin ; Xavier. Temps 2, après l'accord écrit de Kevin : `tous`. Retour arrière : `non`.
+
+## 15. Ajouts du 20/12 (demandes des lots, décisions de Kevin) – ils complètent les § 3 à 11
+
+**Décisions de Kevin (DECISIONS_KEVIN.md) qui touchent le contrat**
+- G1 : `sante.v6.prerempli = sauter`. Une case dont le robot connaît la réponse (donnée de moins de 24 h) est sautée et tracée
+  `src: "robot"` (`S6.C.SRC.ROBOT`) avec `v`, `dit`, `donnee_le`, `origine`. Jamais pour l'urgence (A-0 case 2), « plusieurs
+  animaux ? », les températures (pré-remplissage `usage: "jamais"`), ni dans le sens qui débloque (`robot_seul: ["Oui"]`).
+- Sécurité : `sante.v6.securite_robot = confirmer`. **Inséminée = gestante possible** : `S6.horizon.animal` rend alors
+  `gestante: true`, `gestation_confirmee: false`, `gestation_j` = jours depuis l'insémination ; les interdits de gestation
+  jouent. `gestante: false` venu du robot n'est jamais pris seul par une règle de sécurité.
+- G3 : « qui » = colonne du PDF corrigée par Kevin (`qui_pdf` garde le PDF, `qui_source`, `decision_kevin`). **Aucune injection en
+  veine par un salarié** : ligne à plusieurs voies → `voies: ["IV","IM","SC"]`, `voies_salarie: ["IM","SC"]` ; voie IV seule →
+  réservée. Exception écrite par Kevin pour une 1re injection urgente : en veine par Kevin ou Xavier ; **s'ils sont absents, le salarié
+  la fait en IM** (ligne du paquet, pas du code). La sonde reste à Kevin ou Xavier.
+- G4 : `sante.v6.alerte_stock_pour = Xavier`.
+
+**§ 3 Paquet – forme compacte.** Le fichier servi omet les valeurs par défaut des cases et des lignes (`cartes: []`,
+`arbres: []`, `cases_cibles: []`, `appel: null`, `urgent: false`, `photo: false`, `photos: []`, champs de dose `null`…).
+`S6.paquet.preparer(paquet, reglages)` (ou `S6.paquet.completer`) remet la forme entière : **tout code lit un paquet préparé**,
+jamais le fichier brut. `filtrer` rend la forme compacte (prête à envoyer). `regles` = S-01 à S-12, leurs morceaux (`S-05b`,
+champ `groupe` : l'écran affiche « S-05 »), les interdits des fiches (`I-P0xx`, `C-…`) et `K-IV`.
+Champs ajoutés — **Ligne** : `pages_pdf: [..]`, `source_dose` (`"fiche produit"`, `"décision de Kevin du 20/12"`), `arrondi: "bas"`
+(produit à marge étroite), `voies`, `voies_salarie`, `voie_texte`, `qui_pdf`, `qui_source`, `qui_pourquoi`, `kevin_seul`, `masquee`, `debut_h`,
+`plan_h`, `dose_max_ml`, `delai.<sens>.depart: "velage"`, `delai.<sens>.non_autorise` (cascade : 168 h de lait, 672 h de viande).
+**Carte** : `qui_pdf`, `decision_kevin`. **Option QK** : `effet` (`en_vigueur | calcule | a_venir`), `lettre`.
+**Relecture** (direction) : `dose_fiche_produit`. **Prerempli** (forme étendue) : `si`, `si_non`, `cas`, `tous` / `un` / `accord`,
+`confirmer`, `robot_seul`, `usage: "jamais" | "piste"`, `origine`, `genre`, `seuil_ecrit`, `definition`.
+**Case** : une sortie peut avoir `n: null` (sortie S sans numéro affiché) ; `mesures` peut contenir `bhb`.
+
+**§ 4 Animal** : en plus `donnees_le` (heure de la donnée du robot = `genere` de la liste santé), `gestation_confirmee`,
+`mammites_lactation`, `rumination_baisse_pct`. Faits `etat.` ajoutés par les règles : `debout_avale`, `infection`,
+`vaccin_aujourdhui`, `diuretique_aujourdhui`, `propylene_aujourdhui_ml`, `vele_moins_2_mois`, `vendu_63j`,
+`donne_aujourdhui.<P-xxx>`. `etat.debout_avale`, `sur_sternum`, `avale` ne sont **jamais** pré-remplis : toujours demandés.
+
+**§ 5 Moteur** – `courant(paquet, session, contexte?)` rend en plus `options` (`genre`: reponse, suite, renvoi, fiche_T, reprise ;
+`action`: repondre, choisir, ouvrir ; `titre`), `fin`, `indice` (« Le robot dit… », sans répondre), `rang {n, sur}`, `mesures`,
+`derniere`. **Session** : `depart`, `reprises`, `fiches_T`, `prerempli`, `donnees`, `donnees_le`, `mesures_le`, `dernieres`, `alerte`.
+**Etape** : `src` peut valoir `robot` ; en plus `vers`, `cible`, `ouvre`, `reprises`, `cartes`, `vus`, `mesures`,
+`mesures_manquantes`, `dit`, `donnee_le`, `origine`. **fin** : `arbres`, `feuilles`. Fonctions en plus : `recalculer`, `robot(session)`
+(ce que le robot a répondu). Une case à plusieurs suites montre la carte (ou la fiche T) **et** « Continuer » (`fin().suite`).
+« Puis : T-11a » reprend la fiche déjà ouverte là où elle s'était arrêtée. L'écran exige les deux températures (le moteur note
+seulement `mesures_manquantes`).
+
+**§ 6 Doses** – arrondi : 0,5 mL à partir de 5 mL, **0,05 mL en dessous** ; `arrondi: "bas"` arrondit vers le bas. Sans maximum
+par point écrit : `points.n = null` (pas de « 1 point » inventé). Fourchette (`ml_par_kg` + `ml_par_kg_max`) : « de … à … mL »,
+`quantite: null` (notée au geste). **LignePrescrite** en plus : `voies`, `voies_permises`, `voie_texte`, `condition`, `raison`,
+`attend`, `reserve`, `plan_inconnu`, `delai`, `points_max`. **Prescription** en plus : `options` (rejouées par le serveur),
+`avertissements` (`lignes_a_choisir`, `lignes_meme_produit`, `plafond`, `reglage`), `anomalies`, `erreur`, `nom`, `statut_carte`,
+`debut`, `velage`, `formule_appel`. **Fin** en plus : `definitive`, `au_moins` (date connue quand un produit reste à compléter :
+`prevue` est alors `null` ; les listes « lait jeté » lisent `prevue || au_moins`), `non_datees`, `lignes_a_completer` ; `h: 0` →
+« aucun délai ». Notice 0 → au moins 1 j **seulement au-delà de la notice** (S-03).
+
+**§ 7 Contrôles** – **Regle**, champs facultatifs : `groupe`, `si_levee`, `message_direction`, `message_refus`,
+`message_alternative`, `message_sans_chiffre`, `avertir_direction`, `reponse_obligatoire`, `sauf`, `statuts_ok`,
+`avec.produits / faits / faits_quand`, `plafond.fait_robot / fait_au_robot / fait_deja`, `demander[].confirmer`, `texte_source`,
+`page`, `page_source`. **Verdict** : bloquant avec `regle` (affichée), `regle_id`, `produit_nom`, `appel_texte` (formule exacte) ;
+`avertissements[].levee`. Contrôles de base sans donnée : `PRODUIT` (inconnu ou retiré, remplaçant dit), `A_COMPLETER`, `QUI`,
+`CARTE`, `PRESCRIPTION`. La ligne prescrite peut porter `voie_choisie` (IV choisie par un salarié → bloqué). La direction ne lève
+que `levee: "direction"` ; un interdit reste bloqué pour tous.
+
+**§ 8 API** – `sante.v6_paquet` répond `paquet_version` (l'API écrase `version` par la sienne) : le téléphone compare
+`paquet_version`. Un **refus** du serveur (soin bloqué, IV par un salarié…) = réponse `ok: false` + `erreur` (+ `donnees:
+{bloquants, ecarts}` quand `Api.gs` les passe) : l'écran l'affiche comme un blocage, ce n'est pas une panne.
+`sante.v6_administration` accepte `voie` (facultatif, écrite au registre). `FicheSoin.options` (facultatif) = options de
+`prescrire`. `AdminPrevue` : en plus `carte_nom`, `quantite`, `unite`, `quartiers`, `voies` ; « lait jeté » : `fin_texte`.
+`sante.v6_trace` répond `{enregistre, robot: n}`. Écritures : `_cree` et `_envoi` (facultatifs) datent la création et l'envoi.
+`troupeau.suivi` accepte l'id ou la Session, et `fin` en texte ou `{type}`.
+
+**§ 10 Déclencheurs** – ids avec un **D majuscule**, comme les données : `T-7.1/D1`. Le « rouge 5 sur 7 j » du paquet FAUX est
+une **forme d'exemple**, pas une donnée : « 5 cas en 7 jours » n'est pas un seuil du PDF (T-7.1/D2 est `sans_seuil` tant que Kevin
+n'a pas répondu). Un déclencheur qui a un seuil écrit reste `actif` (`op_orange`, `op_rouge`, `origine_seuil`).
+`troupeau.seuils` (réglage, JSON) : `{"<id>": {"orange"?: n, "rouge"?: n, "jours"?: n, "choix"?: "<code>"}}` ; une entrée sans
+`orange` ni `rouge` = pas de seuil. `jours` = « en combien de jours » pour les déclencheurs qui comptent des cas.
+Le cache de la liste santé garde la clé `sante_v03` avec `format: "v06"` (une réponse ancienne n'est pas reprise) ; passer à
+`sante_v06` demande de changer `Api.gs` et `tests/sante_gs_test.js` ensemble.
+
+**Écran v0.5 gardé** – `modules/sante.js` expose `alertesV05(ctx)` et `rendreV05(el, ctx)` : `modules/sante6.js` les appelle quand
+la v6 est fermée pour la personne (même écran qu'en v0.5.12). À la déconnexion, `app.js` appelle `ARVORIK.sante6.paquet.effacer()`.
+
+**Écrans (`modules/sante6.js`)** – mode démo : la v6 reste fermée tant que le réglage `sante.v6.ouvert_pour` n'est pas posé dans la
+démo, ou sans `&v6=1` (= Kevin ; Xavier), `&v6=tous` ou `&v6=<prénom>` dans l'adresse (les écrans v0.5 de la démo restent tels quels).
+`ARVORIK.sante6.ecran` : outils d'écran partagés avec `integres.js` (« Bovins à consulter »). Les réglages `sante.v6.*` sont ajoutés
+à ceux du module `sante` (Administration › Réglages). « Arrêter ce traitement » (direction) : écran de l'appli, raisons proposées
+dans `RAISONS_ARRET` (à valider par Kevin) + « Autre » en texte ou dictée. Une case à deux suites montre un bouton principal
+« Continuer le diagnostic de <n°> » et, en dessous, le renvoi de groupe avec son titre (jamais deux boutons au même texte).
+Carte ouverte sans animal (`{carte}` seul, relecture de Kevin) : la catégorie est celle des lignes de la carte quand elle est unique.
+Tests à l'écran avec le paquet réel : `tests/sante6_cas_playwright.py` (les 10 cas de la mission, `ARVORIK_V6_DIR`).

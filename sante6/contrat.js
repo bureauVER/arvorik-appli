@@ -1,0 +1,178 @@
+/* Arvorik v0.6.0 – santé v6 – CONTRAT : constantes et petits outils communs à tous les fichiers de la santé v6.
+   JS pur : navigateur, Node (tests) et Apps Script V8 (recopié dans apps-script/Sante6Noyau.gs par outils/sante6_noyau_gs.js).
+   Ce fichier est la source unique des noms (actions de l'API, clés de réglages, onglets, types). Voir docs/sante_v6.md.
+   Il appartient au chef d'orchestre : un lot qui a besoin d'un changement le demande dans son rapport, il ne le fait pas.
+   Aucune donnée de la ferme ici (ni produit, ni dose, ni seuil) : elles viennent du « paquet santé v6 » servi par l'API. */
+(function (racine) {
+  'use strict';
+  var S6 = racine.S6 = racine.S6 || {};
+  if (racine.ARVORIK) racine.ARVORIK.sante6 = S6;
+  else if (typeof window !== 'undefined') { window.ARVORIK = window.ARVORIK || {modules: {}}; window.ARVORIK.sante6 = S6; }
+
+  var C = S6.C = {
+    VERSION_APPLI: '0.6.0',
+    FORMAT_PAQUET: 'arvorik-sante6-1',
+    ARBRE_ENTREE: 'A-0',
+
+    /* types de case (paquet.arbres[id].cases[id].t) */
+    TYPES_CASE: ['observation', 'question', 'action', 'urgence', 'protocole', 'renvoi', 'fin'],
+    /* source d'une réponse dans la trace (Etape.src) */
+    SRC: {SALARIE: 'salarie', HORIZON_CONFIRME: 'horizon_confirme', HORIZON_CORRIGE: 'horizon_corrige', MESURE: 'mesure', AUTO: 'auto',
+      ROBOT: 'robot'},   // robot : case sautée, répondue par une donnée du robot de moins de 24 h (décision G1 de Kevin, 20/12)
+    /* valeurs à saisir sur une case (Case.mesures) : clé → {unite, min, max} (bornes de saisie seulement, pas des seuils médicaux) */
+    MESURES: {
+      temperature_rectale: {titre: 'Température rectale', unite: '°C', min: 30, max: 44},
+      temperature_vaginale: {titre: 'Température vaginale', unite: '°C', min: 30, max: 44},
+      bhb: {titre: 'BHB', unite: 'mmol/L', min: 0, max: 10},
+      poids_kg: {titre: 'Poids', unite: 'kg', min: 20, max: 1200}
+    },
+    CATEGORIES: ['vache', 'genisse', 'veau'],
+    /* qui peut faire un geste (Carte.qui, Ligne.qui) */
+    QUI: {SALARIE_FORME: 'salarie_forme', DIRECTION: 'direction', VETERINAIRE: 'veterinaire'},
+    /* gestes pour lesquels un salarié est « formé » (réglage sante.v6.formes) et voies qui s'y rattachent */
+    GESTES: ['injection', 'intramammaire', 'voie_orale'],
+    VOIES: {IM: 'injection', SC: 'injection', IV: 'injection', intramammaire: 'intramammaire', orale: 'voie_orale', bolus: 'voie_orale', drench: 'voie_orale',
+      locale: null, intra_uterine: null, pansement: null, autre: null},
+    MODES_DOSE: ['par_poids', 'fixe', 'par_quartier', 'par_onglon', 'texte'],
+    ETATS_LIGNE: ['ok', 'texte', 'a_completer', 'reserve', 'hors_condition'],
+    TYPES_DELAI: ['notice', 'hors_notice', 'ordonnance', 'sans_objet', 'interdit', 'a_completer'],
+    STATUTS_CARTE: ['complet', 'a_completer', 'appel_seul'],
+    STATUTS_ORDONNANCE: ['recue', 'protocole_de_soins', 'sans_objet', 'a_photographier'],
+    /* classes de produit utilisées par les règles S (paquet.produits[id].classes) */
+    CLASSES: ['antibiotique', 'ains', 'corticoide', 'sulfamide_tmp', 'diuretique', 'propylene', 'calcium', 'bolus', 'drench', 'sedatif', 'intramammaire', 'antiparasitaire', 'vaccin', 'aliment'],
+    TYPES_REGLE: ['interdit', 'association', 'plafond', 'reserve', 'ordonnance', 'fenetre', 'rappel', 'calcul'],
+    NIVEAUX_REGLE: ['bloquant', 'avertissement', 'rappel'],
+    OPS: ['=', '!=', '<', '<=', '>', '>=', 'vrai', 'faux', 'dans', 'connu', 'inconnu'],
+    APPEL: {FORMULE: 'formule', DIRECT: 'direct'},
+    ETATS_DECLENCHEUR: ['actif', 'sans_seuil', 'sans_donnee', 'manuel'],
+
+    /* actions de l'API (noms exacts, voir docs/sante_v6.md § API) */
+    ACTIONS: {
+      PAQUET: 'sante.v6_paquet', ANIMAL: 'sante.v6_animal', TRACE: 'sante.v6_trace', VALIDER: 'sante.v6_valider',
+      ADMINISTRATION: 'sante.v6_administration', ARRETER: 'sante.v6_arreter', EN_COURS: 'sante.v6_en_cours',
+      REGISTRE: 'sante.v6_registre', ALERTES: 'sante.v6_alertes',
+      TROUPEAU_ETAT: 'troupeau.etat', TROUPEAU_SUIVI: 'troupeau.suivi', TROUPEAU_ALERTES: 'troupeau.alertes',
+      DIRECTION_ETAT: 'sante_direction.etat', DIRECTION_ORDONNANCE: 'sante_direction.ordonnance',
+      DIRECTION_CORRIGE: 'sante_direction.corrige', DIRECTION_RELU: 'sante_direction.relu',
+      DIRECTION_CHOISIR: 'sante_direction.choisir',
+      PHARMACIE_SYNCHRONISER: 'pharmacie.v6_synchroniser'
+    },
+    /* clés de réglages et leur défaut (Kevin les change dans Administration › Réglages) */
+    REGLAGES: {
+      'sante.v6.ouvert_pour': 'Kevin ; Xavier',
+      'sante.v6.direction': 'Xavier',
+      'sante.v6.formes': '',
+      'sante.v6.dose_reservee_visible': false,
+      'sante.v6.arrondi_ml': 0.5,
+      'sante.v6.poids_age_max_j': 60,
+      'sante.v6.poids_defaut': '',
+      'sante.v6.propylene_max_ml': '',
+      'sante.v6.alerte_stock_pour': 'Xavier',          // décision de Kevin du 20/12 (G4) : Xavier seulement
+      'sante.v6.reprise_h': 24,
+      'sante.v6.prerempli': 'sauter',                 // décision de Kevin du 20/12 (G1) : sauter | confirmer | calendrier
+      'sante.v6.securite_robot': 'confirmer',         // questions de SÉCURITÉ : le robot bloque seul, ne débloque jamais seul (Kevin, 20/12) ; « sauter » possible
+      'troupeau.passages': '05:00 ; 13:00 ; 17:00',
+      'troupeau.seuils': ''
+    },
+    CLE_QK: function (n) { return 'sante.v6.qk' + (n < 10 ? '0' : '') + n; },   // QK-01 … QK-10 → sante.v6.qk01 … qk10
+    /* onglets de la base (créés au premier usage) et propriétés de script */
+    ONGLETS: {TRACES: 'Sante6_traces', SOINS: 'Sante6_soins', REGISTRE: 'Sante6_registre', ORDONNANCES: 'Sante6_ordonnances',
+      TROUPEAU: 'Sante6_troupeau', CORRECTIONS: 'Sante6_corrections'},
+    PROPRIETES: {PAQUET: 'SANTE6_PAQUET_FICHIER', ORDONNANCES: 'SANTE6_ORDONNANCES_DOSSIER'},
+    /* stockage sur le téléphone */
+    STOCKAGE: {BASE_IDB: 'arvorik_sante6', MAGASIN: 'paquet', SESSION: 'arvorik_s6_session_', SOINS: 'arvorik_s6_soins'},
+    CACHE_MORCEAU: 90000
+  };
+
+  /* ---------- outils purs ---------- */
+  var O = S6.outils = S6.outils || {};
+  /* « 12,5 » → 12.5 ; null si ce n'est pas un nombre */
+  O.num = function (v) {
+    if (v === null || v === undefined || v === '') return null;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    var n = Number(String(v).replace(/\s/g, '').replace(',', '.'));
+    return isFinite(n) ? n : null;
+  };
+  /* sans accents, minuscules, espaces simples */
+  O.norm = function (s) {
+    return String(s === null || s === undefined ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  };
+  /* liste « a ; b » (ou tableau) → ['a', 'b'] */
+  O.liste = function (v) {
+    if (Array.isArray(v)) return v.map(function (x) { return String(x).trim(); }).filter(Boolean);
+    return String(v === null || v === undefined ? '' : v).split(/\s*[;,]\s*/).map(function (x) { return x.trim(); }).filter(Boolean);
+  };
+  /* arrondi d'une dose : au pas (0,5 mL par défaut) à partir de 5 mL, au 0,05 mL en dessous (le PDF écrit « 1,25 mL pour
+     50 kg » : un pas de 0,1 mL ne le retrouverait pas) ; au plus proche, moitié vers le haut ; calcul en entiers (pas de bruit
+     de flottant) ; jamais NaN. Même règle que S6.doses (qui gère en plus le plafond écrit). */
+  O.arrondi = function (ml, pas) {
+    var x = O.num(ml); if (x === null) return null;
+    var p = x < 5 ? 0.05 : (O.num(pas) > 0 ? O.num(pas) : 0.5);
+    var u = Math.round(x * 1e6), q = Math.round(p * 1e6);
+    return Math.round(Math.floor((u + q / 2) / q) * q) / 1e6;
+  };
+  /* nombre à la française, sans zéro inutile : 17.5 → « 17,5 » ; 1.25 → « 1,25 » ; 70 → « 70 ».
+     dec donné : nombre exact de décimales (2.5, 2 → « 2,50 »). */
+  O.fr = function (n, dec) {
+    var x = O.num(n); if (x === null) return '';
+    if (dec !== undefined) return x.toFixed(dec).replace('.', ',');
+    return (Math.round(x * 100) / 100).toFixed(2).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',');
+  };
+  /* instant ISO + des heures → instant (objet Date) ; arrondi à l'heure pleine suivante si demandé */
+  O.ajouterHeures = function (iso, h, heurePleine) {
+    var d = new Date(new Date(iso).getTime() + Number(h) * 3600000);
+    if (heurePleine && (d.getMinutes() || d.getSeconds() || d.getMilliseconds())) { d.setMinutes(0, 0, 0); d = new Date(d.getTime() + 3600000); }
+    return d;
+  };
+  /* identifiant créé par le téléphone (écritures rejouables) : s_…, d_…, a_… */
+  O.uid = function (prefixe) {
+    return (prefixe || 'x') + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  };
+  /* lit un fait dans le contexte : « animal.gestation_j », « etat.couchee », « utilisateur.direction » ;
+     les réponses aux questions de sécurité (contexte.reponses_securite) passent avant ; undefined → null (inconnu) */
+  O.fait = function (contexte, chemin) {
+    var rs = (contexte && contexte.reponses_securite) || {};
+    if (Object.prototype.hasOwnProperty.call(rs, chemin) && rs[chemin] !== null && rs[chemin] !== undefined) return rs[chemin];
+    var o = contexte, parts = String(chemin).split('.');
+    for (var i = 0; i < parts.length; i++) { if (o === null || o === undefined || typeof o !== 'object') return null; o = o[parts[i]]; }
+    return o === undefined ? null : o;
+  };
+  /* évalue une condition {fait, op, valeur} : true, false, ou null si le fait est inconnu */
+  O.condition = function (contexte, c) {
+    var v = O.fait(contexte, c.fait), op = c.op || '=', w = c.valeur;
+    if (op === 'connu') return v !== null;
+    if (op === 'inconnu') return v === null;
+    if (v === null) return null;
+    if (op === 'vrai') return v === true || v === 'oui';
+    if (op === 'faux') return v === false || v === 'non';
+    if (op === 'dans') return Array.isArray(w) && w.indexOf(v) >= 0;
+    if (op === '=') return v === w || (O.num(v) !== null && O.num(v) === O.num(w));
+    if (op === '!=') return !(v === w || (O.num(v) !== null && O.num(v) === O.num(w)));
+    var a = O.num(v), b = O.num(w); if (a === null || b === null) return null;
+    return op === '<' ? a < b : op === '<=' ? a <= b : op === '>' ? a > b : op === '>=' ? a >= b : null;
+  };
+  /* toutes les conditions : true si toutes vraies, false si une est fausse, null si aucune n'est fausse mais une est inconnue */
+  O.conditions = function (contexte, liste) {
+    var inconnu = false;
+    for (var i = 0; i < (liste || []).length; i++) { var r = O.condition(contexte, liste[i]); if (r === false) return false; if (r === null) inconnu = true; }
+    return inconnu ? null : true;
+  };
+  /* la santé v6 est-elle ouverte pour cette personne ? valeur = réglage sante.v6.ouvert_pour (texte) ; même règle des deux côtés.
+     « non » : personne (retour arrière, Kevin compris) ; « tous » : tout le monde ; sinon liste de prénoms (Kevin toujours). */
+  C.ouvert = function (valeur, prenom, role) {
+    var v = valeur === undefined || valeur === null || valeur === '' ? C.REGLAGES['sante.v6.ouvert_pour'] : valeur;
+    var l = O.liste(v).map(O.norm);
+    if (l.length === 1 && (l[0] === 'non' || l[0] === 'personne')) return false;
+    if (l.length === 1 && (l[0] === 'tous' || l[0] === 'oui')) return true;
+    if (role === 'kevin' || role === 'admin') return true;
+    return l.indexOf(O.norm(prenom)) >= 0;
+  };
+  /* Kevin, ou un prénom du réglage sante.v6.direction : voit tout, peut faire les gestes réservés */
+  C.direction = function (valeur, prenom, role) {
+    if (role === 'kevin' || role === 'admin') return true;
+    var v = valeur === undefined || valeur === null || valeur === '' ? C.REGLAGES['sante.v6.direction'] : valeur;
+    return O.liste(v).map(O.norm).indexOf(O.norm(prenom)) >= 0;
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = S6;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
