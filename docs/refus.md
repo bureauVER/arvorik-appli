@@ -1,5 +1,10 @@
 # Module Refus (v0.5.9)
 
+## v0.6.1 (Kevin, 20/12/2026)
+- Après les refus des VL, sous le planning des mélangeuses : bouton **« Avant la mélangeuse › »** : ouvre la page du même nom dans la
+  mélangeuse (vaches, heure, jusqu'à quand, nombre de mélangeuses, heures de ration, refus visés, prépa ; voir docs/melangeuse.md).
+  Le socle l'ouvre avec `ctx.aller('melangeuse', {page: 'avant', t})` (une seule fois par toucher).
+
 ## Nouveau en v0.5.9 (Kevin, 10 et 12/12/2026)
 - Deux questions séparées : **4. « Ça chauffe ? »** et **5. « C'est surtout de la paille ? »** (colonne `paille` ; `mangeable` est aussi gardé).
   L'une ou l'autre = « Jette tout » (lame orange pour les VL et la prépa).

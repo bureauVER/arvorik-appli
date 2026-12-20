@@ -414,9 +414,12 @@ function blocVL() {
   const d = (Number(etat.ajust) || 0) - (Number(V.ajustH) || 0);
   return `<div class="rf-carte mg-vl rf-vl">${U.tableau(V, etat.ajust, {aide: 'Touche « Garder ce réglage » : la mélangeuse et le reste de la semaine se recalculent.'})}
     ${d ? `<button class="rf-grand" id="rf-ajok" type="button">Garder ce réglage (${(etat.ajust > 0 ? '+' : '') + etat.ajust} h)</button>` : ''}
-    ${U.semaine(V)}</div>`;
+    ${U.semaine(V)}
+    ${V.mode === 'semaine' && CTX.aller ? '<button class="rf-grand" id="rf-avant" type="button">Avant la mélangeuse ›</button>' : ''}</div>`;
 }
 function brancherVL(c) {
+  /* v0.6.1 (Kevin, 20/12) : après les refus, la page « Avant la mélangeuse » (vaches, heures, refus visés, prépa), avant le chargement */
+  c.querySelector('#rf-avant')?.addEventListener('click', () => CTX.aller('melangeuse', {page: 'avant', t: Date.now()}));
   c.querySelectorAll('[data-ajh]').forEach(b => b.addEventListener('click', () => { const x = Number(b.dataset.ajh); etat.ajust = x === 0 ? 0 : Math.max(-6, Math.min(12, (Number(etat.ajust) || 0) + x)); dessiner(); }));
   c.querySelector('#rf-ajok')?.addEventListener('click', async ev => {
     ev.target.disabled = true; ev.target.textContent = 'Recalcul…';

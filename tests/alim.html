@@ -74,10 +74,10 @@ function lireFichier(input) {
     img.onerror = rej; img.src = url;
   });
 }
-function ctx() {
+function ctx(prm) {
   const [prenom, role] = $('#t-qui').value.split('|');
   const c = {
-    demo: true, utilisateur: {prenom, role, droits: []}, esc,
+    demo: true, utilisateur: {prenom, role, droits: []}, esc, params: prm || {},
     fr: (n, d = 0) => Number(n).toLocaleString('fr-FR', {minimumFractionDigits: d, maximumFractionDigits: d}),
     num: s => { const v = parseFloat(String(s ?? '').replace(/\s/g, '').replace(',', '.')); return isNaN(v) ? null : v; },
     api(action, donnees) {
@@ -86,7 +86,7 @@ function ctx() {
       return new Promise((res, rej) => setTimeout(() => { try { res(f(JSON.parse(JSON.stringify(donnees || {})))); } catch (e) { rej(e); } }, 80));
     },
     bandeau(m) { $('#t-bandeau').textContent = m || ''; },
-    aller(nom) { montrer(nom === 'accueil' ? 'accueil' : nom); },
+    aller(nom, p) { montrer(nom === 'accueil' ? 'accueil' : nom, p); },
     photo: lireFichier,
     lireChiffre(photo, o) {
       const att = o && o.attendu ? o.attendu : 1000, n = Math.round(att * (1 + (Math.random() - 0.5) * 0.02));
@@ -122,10 +122,10 @@ function ctx() {
 }
 function dessinerMessages() { $('#t-msgs').innerHTML = messages.length ? '<b>Messages envoyés (démo)</b>' + messages.map(m => `<div>À ${esc(m.a)} : ${esc(m.texte)}</div>`).join('') : ''; }
 let vue = 'accueil';
-function montrer(v) {
+function montrer(v, p) {
   vue = v; document.querySelectorAll('.t-barre [data-v]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v));
   const el = document.createElement('section'); el.id = 't-vue'; $('#t-vue').replaceWith(el);
-  const c = ctx();
+  const c = ctx(p);
   if (v === 'accueil') {
     const mods = ['refus', 'melangeuse', 'ration'].filter(n => A.modules[n].roles.includes(c.utilisateur.role) || c.utilisateur.role === 'kevin');
     const dessinerTuiles = () => { el.innerHTML = `<h2 style="margin:0 0 12px">Bonjour ${esc(c.utilisateur.prenom)}</h2><div class="t-tuiles">${mods.map(n => { const t = A.modules[n].tuile(c) || {}; return `<button class="t-tuile ${esc(t.etat)}" data-m="${n}"><b>${esc(t.titre)}</b><small>${esc(t.sous)}</small>${t.badge ? `<span class="t-badge">${esc(t.badge)}</span>` : ''}</button>`; }).join('')}</div>`; };
