@@ -89,6 +89,7 @@
 .s6-delais b{display:block;font-size:17px;line-height:1.2;color:var(--ink)}
 .s6-delais small{display:block;font-size:12px;margin-top:2px}
 .s6-jamais{color:var(--bad)!important}
+.s6-interdit-court{color:var(--bad);font-weight:700;font-size:17px;margin:6px 0}
 .s6-qui{font-size:15px;margin:0 2px 8px}
 .s6-consignes{margin:0 0 8px;padding-left:22px;font-size:16px}
 .s6-avert{display:flex;align-items:center;gap:8px;background:var(--warnbg);color:var(--warnink);border-radius:12px;padding:8px 10px;margin:0 0 8px;font-size:15px;font-weight:600}

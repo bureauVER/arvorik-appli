@@ -231,6 +231,14 @@ def main():
                 propose = any(mot in l and re.search(r'\d+(,\d+)? ?(mL|kg)', l) for l in lignes)
                 note(not propose, f"{nom} : {x['nom']} interdit pour cet animal : pas proposé avec une dose")
                 note(FORMULE in tn or bloc, f"{nom} : la consigne d'appel exacte est à l'écran")
+            # blocage : le 2e choix « sur avis du vétérinaire » n'a pas de bouton (la consigne d'appel à la place) ; un autre 2e choix garde son bouton
+            if bloc:
+                l2 = pg.evaluate("code => (ARVORIK.sante6.paquet.courant.cartes[code].lignes || []).filter(l => l.choix === 2).map(l => (l.condition && l.condition.texte) || '')", code)
+                if l2 and all(re.search(r'v[ée]t[ée]rinaire', x, re.I) for x in l2):
+                    note(pg.locator('[data-a=deuxieme]').count() == 0 and 'Essayer le 2e choix' not in t, f"{nom} : blocage, 2e choix sur avis du vétérinaire : pas de bouton « Essayer le 2e choix »")
+                    note(FORMULE in t.replace('’', "'").lower() or FORMULE in t.replace('’', "'"), f"{nom} : blocage : la formule d'appel exacte est à l'écran à la place du bouton")
+                elif l2:
+                    note(pg.locator('[data-a=deuxieme]').count() == 1, f"{nom} : blocage, 2e choix possible : le bouton « Essayer le 2e choix » reste")
             return t, bloc
 
         for cas in ORACLE['cas']:
@@ -292,6 +300,30 @@ def main():
                 cap(pg, f"kevin_voir_carte_{cas7['carte']}")
                 note(not pg.erreurs, f'Kevin, voir la carte : aucune erreur dans la console ({pg.erreurs[:2]})')
                 ctx.close()
+            # ---------- M-02A, vache pleine : une seule mention « À compléter », la formule d'appel, l'interdit en rouge sans déplier ----------
+            cas3 = next((c for c in ORACLE['cas'] if c.get('carte') == 'M-02A'), None)
+            if cas3:
+                cas3p = dict(cas3, animal=dict(cas3.get('animal', {}), gestante=True, jours_gestation=150, couchee=False))
+                for qui in ('Elise', 'Kevin'):
+                    ctx, pg = nouvelle(qui, cas3p)
+                    an3 = animal_de(cas3p)
+                    pg.evaluate("x => ARVORIK.socle.aller('sante', {carte: x.c, numero: x.n, cat: x.k})", {'c': 'M-02A', 'n': an3['numero'], 'k': an3['categorie']})
+                    pg.wait_for_timeout(600)
+                    repondre_securite(pg, cas3p)
+                    pg.wait_for_timeout(300)
+                    ligne = pg.locator('.s6-l-a_completer')
+                    note(ligne.count() == 1, f'M-02A vache pleine ({qui}) : une ligne « à compléter »')
+                    if ligne.count():
+                        tl = ligne.first.inner_text().replace('’', "'")
+                        note(tl.upper().count('À COMPLÉTER') == 1 and '[' not in tl, f'M-02A vache pleine ({qui}) : une seule mention « À compléter », sans crochets ({tl[:120]!r})')
+                        note(re.search(r'À compléter : ' + re.escape(FORMULE), tl) is not None, f'M-02A vache pleine ({qui}) : « À compléter : » suivi de la formule d\'appel exacte')
+                        red = ligne.first.locator('.s6-interdit-court')
+                        note(red.count() == 1 and red.first.is_visible() and re.search(r'interdit.*vache pleine', red.first.inner_text(), re.I) is not None, f'M-02A vache pleine ({qui}) : interdit visible sans déplier (ligne rouge courte)')
+                        if red.count():
+                            note(len(red.first.inner_text()) < 80, f'M-02A vache pleine ({qui}) : la ligne rouge est courte ({red.first.inner_text()!r})')
+                    cap(pg, f'm02a_pleine_{qui}')
+                    note(not pg.erreurs, f'M-02A vache pleine ({qui}) : aucune erreur dans la console ({pg.erreurs[:2]})')
+                    ctx.close()
             # ---------- parcours h : appli v0.6.0 avec un serveur encore en v0.5 (action inconnue) : pas d'erreur, écran v0.5 gardé ----------
             ctx = nav.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, service_workers='block')
             # le « serveur » de démo ne connaît pas encore sante.v6_paquet : posé dès le chargement, avant le premier appel

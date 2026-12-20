@@ -26,7 +26,7 @@ def main():
     proc = subprocess.Popen(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faux_serveur_api.js'), 'v04'], stdout=subprocess.PIPE, text=True)
     api = 'http://127.0.0.1:%d' % json.loads(proc.stdout.readline())['port']
     journal = lambda: json.loads(urllib.request.urlopen(api + '/journal').read().decode())['lignes']
-    config = ('self.ARVORIK_CONFIG = {apiUrl: "%s/exec", version: "0.5.0", modules: ["journee+css", "consignes+css", "equipe+css", "attente_test"], tesseract: "", kevinApiUrl: ""};' % api)
+    config = ('self.ARVORIK_CONFIG = {apiUrl: "%s/exec", version: "0.6.0", modules: ["journee+css", "consignes+css", "equipe+css", "attente_test"], tesseract: "", kevinApiUrl: ""};' % api)
     ok, ko, n = [], [], [0]
 
     def note(c, m):
@@ -59,7 +59,7 @@ def main():
             ctx, page, err = ouvrir('KEVINTESTANCIENLIEN1')
             t = page.inner_text('#journeeAccueil')
             capture(page, 'Kevin ma journee')
-            note('attend la mise à jour du serveur (v0.5)' in t and 'En attendant' in t, 'Ma journée : carte « Cette partie attend la mise à jour du serveur (v0.5). En attendant : … »')
+            note('attend la mise à jour du serveur (v0.6.0)' in t and 'En attendant' in t, 'Ma journée : carte « Cette partie attend la mise à jour du serveur (v0.5). En attendant : … »')
             note('Refus de tous les lots' in t and 'Refus' in page.inner_text('.jr-postes'), 'Ma journée : tâches du planning (roles_planning.json lu par la base v0.4) : Kevin = Refus')
             note('Chargements de la mélangeuse' not in t and 'Bottes coupées' in t, 'Ma journée : pas la mélangeuse (Léa) ; tâches de l\'équipe')
             note('Alerte du téléphone (test)' in t, 'Ma journée : alertes des modules qui marchent')
@@ -70,7 +70,7 @@ def main():
             note(any(l[1] == 'Kevin' and l[2] == 'tache' for l in J), 'coche « Refus » envoyée dans la base par l\'action v0.2 « tache »')
             note(sum(1 for l in J if l[2] == 'journee.jour') == 1, 'action manquante (journee.jour) demandée une seule fois')
             page.evaluate("location.hash = 'm/attente_test'"); page.wait_for_timeout(900)
-            note('Cette partie attend la mise à jour du serveur (v0.5)' in page.inner_text('#v-module'), 'module dont l\'action manque : carte d\'attente (socle)')
+            note('Cette partie attend la mise à jour du serveur (v0.6.0)' in page.inner_text('#v-module'), 'module dont l\'action manque : carte d\'attente (socle)')
             capture(page, 'Kevin module sans action')
             page.evaluate("location.hash = 'm/consignes'"); page.wait_for_timeout(1200)
             tc = page.inner_text('#v-module')

@@ -100,7 +100,9 @@ const occupee = e => /op[ée]ration est en cours|en cours, r[ée]essa/i.test(Str
    et l'action n'est plus redemandée jusqu'au prochain démarrage de l'appli. */
 const ACTIONS_ABSENTES = new Set();
 const actionAbsente = e => !!e && (!!(e.reponse && e.reponse.actionAbsente) || /Action inconnue/i.test(String(e.message || '')));
-const carteMajServeur = enAttendant => `<div class="card maj-serveur"><h3>Cette partie attend la mise à jour du serveur (v0.5)</h3>
+/* version lue dans config.js (jamais écrite en dur) */
+const versionServeur = () => 'v' + (CFG.version || '');
+const carteMajServeur = enAttendant => `<div class="card maj-serveur"><h3>Cette partie attend la mise à jour du serveur (${esc(versionServeur())})</h3>
   <p>En attendant : ${esc(enAttendant || 'utilise les autres écrans, ils marchent.')}</p>
   <p class="mut">Kevin recopie les nouveaux fichiers dans l'Apps Script de la base : ensuite, cet écran marchera tout seul.</p></div>`;
 
@@ -1259,7 +1261,7 @@ async function rendreAccueil() {
       const t = await Promise.race([Promise.resolve(MODS[n].tuile(ctxPour(n, PARAMS[n]))), attendre(4000).then(() => ({titre: MODS[n].titre, sous: 'pas de réponse pour l\'instant'}))]);
       return t ? tuileHtml(n, t) : '';
     } catch (e) {
-      if (actionAbsente(e)) return tuileHtml(n, {titre: MODS[n].titre || n, sous: 'attend la mise à jour du serveur (v0.5)', etat: ''});
+      if (actionAbsente(e)) return tuileHtml(n, {titre: MODS[n].titre || n, sous: 'attend la mise à jour du serveur (' + versionServeur() + ')', etat: ''});
       console.error('Tuile ' + n + ' :', e); return tuileHtml(n, {titre: MODS[n].titre || n, sous: 'écran en panne', etat: 'alerte', badge: '!'});
     }
   }));

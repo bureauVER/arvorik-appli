@@ -92,7 +92,7 @@ photos et images santé jamais sur GitHub (servies par l'API, Drive).
 
 ### Base pas encore à jour (appli v0.5, API v0.4)
 - Une action inconnue de la base (« Action inconnue ») n'est **pas une panne** : l'écran montre la carte
-  « Cette partie attend la mise à jour du serveur (v0.5). En attendant : … » (jamais « Cet écran a un problème », pas d'erreur console) ;
+  « Cette partie attend la mise à jour du serveur (vX.Y.Z : la version est lue dans config.js). En attendant : … » (jamais « Cet écran a un problème », pas d'erreur console) ;
   l'action n'est plus redemandée avant le prochain démarrage ; une saisie en file pour cette action reste sur le téléphone.
 - Pour les modules : `ctx.actionAbsente(e)`, `ctx.carteMajServeur(texteEnAttendant)`, `ctx.versionServeur()` ; propriété de module
   `enAttendant: "…"` (texte de la carte si `rendre` échoue pour cette raison).

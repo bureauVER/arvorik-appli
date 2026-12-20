@@ -893,19 +893,31 @@ function vue(el, ctx, P0) {
     if (b && b.message) return b.message;
     return majuscule(String(l.raison || l.dose_texte || 'réservé à Kevin ou Xavier').replace(/^réservé/i, 'Réservé')) + (/[.!]$/.test(l.raison || '') ? '' : '.');
   }
+  /* ligne « à compléter » : une seule mention (« À compléter : … » dans la dose), donc pas de « [À COMPLÉTER] » répété dans le titre */
+  const nomAffiche = l => l.etat === 'a_completer' ? (String(l.produit_nom || '').replace(/^\s*\[À COMPLÉTER\]\s*/i, '') || 'Traitement') : (l.produit_nom || '');
+  /* ligne « à compléter » de la vache pleine : l'interdit de la carte (lu dans le texte « interdits ») en une ligne rouge, sans déplier */
+  function interditPleine(l) {
+    if (l.etat !== 'a_completer') return '';
+    const src = ligneSource(l), pleine = ((src.condition && src.condition.si) || []).some(c => c.fait === 'animal.gestante' && c.valeur === true);
+    if (!pleine) return '';
+    const seg = String(((P.cartes[D.carte] || {}).texte || {}).interdits || '').split(/\s*;\s*/).find(x => /interdit/i.test(x) && /(pleine|gestante)/i.test(x));
+    if (!seg) return '';
+    return `<div class="s6-interdit-court">⛔ ${escS(seg.replace(/\s*[:(].*$/, '').replace(/\s+$/, ''))}.</div>`;
+  }
   function blocLigne(l, i) {
     const aj = ajusteDe(l.ligne), reserve = estReservee(l), src = ligneSource(l);
     let dose = '';
-    if (reserve) dose = `<div class="s6-dose s6-reserve">${escS(texteReserve(l))}</div><div class="s6-pts">${escS(majuscule(formule(P)))}.</div>`;
-    else if (l.etat === 'a_completer') dose = `<div class="s6-dose s6-acomp">[À COMPLÉTER]</div><div class="s6-pts">${U.direction ? 'Dose pas encore écrite dans l\'appli : note la quantité donnée.' : escS(majuscule(formule(P))) + '.'}</div>`;
+    if (l.etat === 'a_completer') dose = `<div class="s6-dose s6-acomp">À compléter : ${escS(formule(P))}.</div>${U.direction ? '<div class="s6-pts">Dose pas encore écrite dans l\'appli : note la quantité donnée.</div>' : ''}`;
+    else if (reserve) dose = `<div class="s6-dose s6-reserve">${escS(texteReserve(l))}</div><div class="s6-pts">${escS(majuscule(formule(P)))}.</div>`;
     else if (l.etat === 'texte') dose = `<div class="s6-dose-texte">${escS(l.dose_texte || l.texte_source)}</div><div class="s6-pts">Dose écrite dans la carte (pas de calcul).</div>`;
     else dose = `<div class="s6-dose${doseAffichee(l, aj ? aj.dose_ml : undefined).length > 22 ? ' long' : ''}">${escS(doseAffichee(l, aj ? aj.dose_ml : undefined))}${l.etat === 'reserve' ? ' <small>geste réservé : toi</small>' : ''}</div>
       ${aj ? `<div class="s6-pts s6-ajuste">${escS(aj.raison || '')}</div>` : ''}${l.par === 'quartier' && D.quartiers ? `<div class="s6-pts">Quartier : ${escS(D.quartiers.map(q => QUARTIERS[q] || q).join(', '))}${D.quartiersRobot ? ' (robot)' : ''} <button type="button" class="s6-lien" data-a="changer_quartier">changer</button></div>` : ''}${l.points && l.points.texte ? `<div class="s6-pts">${escS(l.points.texte)}${l.points_max && l.points_max.texte && l.points_max.texte !== l.points.texte ? ' · au plus haut : ' + escS(l.points_max.texte) : ''}</div>` : ''}`;
     const adm = l.administrations || [], suivantes = adm.slice(1).filter(a => a.prevu).slice(0, 3).map(a => quand(a.prevu));
     return `<div class="s6-l s6-l-${escS(l.etat)}${reserve ? ' s6-l-reservee' : ''}" data-ligne="${escS(l.ligne)}">
-      <div class="s6-l-h"><b>${RONDS[i] || (i + 1) + '.'} ${escS(l.produit_nom || '')}</b><span class="s6-voie">${escS(voiesDe(l).map(voieTxt).join(' ou '))}</span></div>
+      <div class="s6-l-h"><b>${RONDS[i] || (i + 1) + '.'} ${escS(nomAffiche(l))}</b><span class="s6-voie">${escS(voiesDe(l).map(voieTxt).join(' ou '))}</span></div>
       ${dose}${!reserve && voiesDe(l).length > 1 ? `<div class="s6-voies">${voiesDe(l).map(v => `<button type="button" class="s6-chip" data-a="voie" data-l="${escS(l.ligne)}" data-v="${escS(v)}" aria-pressed="${(D.voies || {})[l.ligne] === v}">${escS(v)}</button>`).join('')}</div>` : ''}
-      ${reserve ? '' : `<div class="s6-quand">${escS(l.rythme_texte || '')}${suivantes.length ? ' · puis ' + escS(suivantes.join(', ')) : ''}${l.choix === 2 ? ' · 2e choix' : ''}</div>`}
+      ${interditPleine(l)}
+      ${reserve || l.etat === 'a_completer' ? '' : `<div class="s6-quand">${escS(l.rythme_texte || '')}${suivantes.length ? ' · puis ' + escS(suivantes.join(', ')) : ''}${l.choix === 2 ? ' · 2e choix' : ''}</div>`}
       ${l.condition ? `<div class="s6-cond">si : ${escS(l.condition)}</div>` : ''}
       ${U.direction && src.source_dose ? `<div class="s6-src">dose prise dans la ${escS(src.source_dose)}${(src.pages_pdf || []).length ? ' (p. ' + escS(src.pages_pdf.join(', ')) + ')' : ''}</div>` : ''}</div>`;
   }
@@ -937,7 +949,7 @@ function vue(el, ctx, P0) {
       ${avert.map(a => (a.lignes || []).length > 1 ? `<div class="s6-avert col"><span>⚠ ${escS(a.t)}</span>${a.lignes.map(id => { const x = ls.find(y => y.ligne === id) || {}; return `<button type="button" class="btn petit" data-a="garder" data-c="${escS(a.lignes.join('|'))}" data-g="${escS(id)}">Garder : ${escS(x.condition || x.produit_nom || id)}</button>`; }).join('')}</div>`
         : `<div class="s6-avert${D.lus[a.id] ? ' lu' : ''}"><span>⚠ ${escS(a.t)}</span>${D.lus[a.id] ? '<small>lu</small>' : `<button type="button" class="btn petit" data-a="lu" data-c="${escS(a.id)}">J'ai lu</button>`}</div>`).join('')}
       ${interdits ? `<details class="s6-interdits"><summary>⚠ Interdits de la carte</summary><p>${escS(interdits)}</p></details>` : ''}
-      ${res.length ? `<div class="s6-reserve-bloc"><b>${fs.length ? 'Pas pour toi' : 'Geste réservé'} :</b> ${escS(res.map(l => l.produit_nom).join(', '))}.${blocFormule(P)}${boutonsAppel(ctx, false)}<button type="button" class="s6-rep" data-a="preparer">Préparer et prévenir Kevin et Xavier</button></div>` : ''}
+      ${res.length ? `<div class="s6-reserve-bloc"><b>${fs.length ? 'Pas pour toi' : 'Geste réservé'} :</b> ${escS(res.map(nomAffiche).join(', '))}.${blocFormule(P)}${boutonsAppel(ctx, false)}<button type="button" class="s6-rep" data-a="preparer">Préparer et prévenir Kevin et Xavier</button></div>` : ''}
       <div class="s6-actions">
         ${peutValider ? `<button type="button" class="s6-rep principal valider" data-a="valider">${appelSeul ? "J'ai fait les consignes" : fs.length < ls.length ? 'Je valide ce que je fais' : 'Je valide ce soin'}</button>`
           : nonLus.length && (appelSeul || fs.length) ? '<p class="s6-aide">Lis les points en orange (« J\'ai lu ») pour valider.</p>' : ''}
@@ -967,7 +979,10 @@ function vue(el, ctx, P0) {
   /* blocage : écran rouge, pourquoi + la consigne d'appel exacte ; pas de bouton « valider » ; « J'ai eu Kevin / Xavier » est noté */
   function ecranBlocage() {
     const bl = autres(), carte = P.cartes[D.carte] || {}, direct = bl.some(b => b.appel === 'direct');
-    const deux = (carte.lignes || []).some(l => Number(l.choix) === 2) && !Object.keys(D.choix || {}).length;
+    const deuxL = (carte.lignes || []).filter(l => Number(l.choix) === 2 && !Object.keys(D.choix || {}).length);
+    /* 2e choix « sur avis du vétérinaire » (lu dans la condition de la ligne) : pas de bouton à une touche, la consigne d'appel à la place */
+    const surAvis = l => /v[ée]t[ée]rinaire/i.test(String((l.condition && l.condition.texte) || l.condition || ''));
+    const deux = deuxL.some(l => !surAvis(l)), avisSeul = deuxL.length > 0 && !deux;
     el.innerHTML = `<div class="s6 s6-bloque">${haut(titreAnimal())}<div class="s6-bloc">
       <h2>⛔ Pas ce traitement</h2><p class="s6-fil">${escS(D.carte)} · ${escS(carte.nom || '')}</p>
       ${bl.map(b => `<div class="s6-pourquoi"><b>Pourquoi :</b> ${escS(b.message || b.texte_regle || '')}${b.texte_regle && b.texte_regle !== b.message ? `<small>${/^S-/.test(b.regle || '') ? escS(b.regle) + ' : ' : ''}${escS(b.texte_regle)}</small>` : ''}</div>`).join('')}
@@ -975,6 +990,7 @@ function vue(el, ctx, P0) {
       ${D.appel ? `<div class="alert o">Noté : tu as eu ${escS(D.appel.a_repondu)} (${escS(quand(D.appel.quand))}). Seuls Kevin ou Xavier peuvent valider ce soin, depuis leur téléphone.</div>`
         : `<div class="s6-reps deux"><button type="button" class="s6-rep" data-a="eu" data-v="Kevin">J'ai eu Kevin</button><button type="button" class="s6-rep" data-a="eu" data-v="Xavier">J'ai eu Xavier</button></div>`}
       ${deux ? '<button type="button" class="s6-rep" data-a="deuxieme">Essayer le 2e choix</button>' : ''}
+      ${avisSeul ? `<p class="s6-formule s6-avis"><b>2e choix : seulement si le vétérinaire le dit.</b> ${escS(majuscule(formule(P)))}.</p>` : ''}
       <button type="button" class="s6-rep" data-a="retour">Revenir au diagnostic</button></div></div>`;
   }
 
