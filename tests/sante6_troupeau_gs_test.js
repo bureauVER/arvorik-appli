@@ -157,7 +157,7 @@ ok(r.ok && /paquet/.test(r.erreur || '') && r.alertes.length === 0, 'paquet abse
 const conf = lireF('config.js'), sw = lireF('sw.js'), api = lireF('apps-script/Api.gs'), app = lireF('app.js'), html = lireF('index.html');
 const vConf = (/version:\s*"([^"]+)"/.exec(conf) || [])[1], vSw = (/const VERSION = '([^']+)'/.exec(sw) || [])[1], vApi = (/var API_VERSION = "([^"]+)"/.exec(api) || [])[1];
 const S6 = require(path.join(RACINE, 'sante6/contrat.js'));
-ok(vConf === '0.6.0' && vSw === vConf && vApi === vConf && S6.C.VERSION_APPLI === vConf, `même version partout : config ${vConf}, sw ${vSw}, API ${vApi}, contrat ${S6.C.VERSION_APPLI}`);
+ok(vConf === '0.6.1' && vSw === vConf && vApi === vConf && S6.C.VERSION_APPLI === vConf, `même version partout : config ${vConf}, sw ${vSw}, API ${vApi}, contrat ${S6.C.VERSION_APPLI}`);
 const NOYAU = ['contrat', 'moteur', 'horizon', 'doses', 'controles', 'paquet', 'demo'];
 const posH = NOYAU.map(n => html.indexOf('src="sante6/' + n + '.js"'));
 ok(posH.every(p => p > 0) && posH.every((p, i) => !i || p > posH[i - 1]) && posH[0] > html.indexOf('src="arbres.js"'), 'index.html : sante6/*.js chargés après arbres.js, dans l\'ordre du contrat');

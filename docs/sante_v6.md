@@ -350,7 +350,7 @@ Demande de Kevin du 20/12 (« Note globale partie 3 » § 4 b et c, décisions d
 "retard_robot"|"fraiche", heures|jours, texte}, fraiche: null|{jours, ingestion_pct, bhb, retard_h}, retard_h, raison}`.
 - `ligne` : « Suspicion mammite · arrière gauche · grave » ; retard au robot (≥ 12 h, hors fraîche) : « Chute de lait due au retard au robot
   (19 h). La ramener. » ; fraîche (≤ 14 j) : « Fraîche vêlée (6 j) · ingestion à 64 % des fraîches saines · BHB à faire (J4 à J8) ».
-- Grave : lait des 24 h ≤ 50 % de la normale, T° du lait ≥ normale + 1 °C, rumination ≤ 50 % de la normale (« effondrée »), signalée
+- Grave : lait des 24 h ≤ 50 % de la normale, T° du lait ≥ normale + 1 °C, rumination ≤ 65 % de la normale (« effondrée » : seuil de l'arbre de tri tiré de l'historique Horizon, Kevin 20/12 à 21 h), signalée
   couchée ou abattue, note classée grave. Pas de gravité pour une fraîche (pas de normale) ni pour un retard au robot (chute expliquée).
 - Quartier : plus forte hausse sur `v6.quartiers.XX.conductivite_normale` si le PC l'écrit ; sinon le plus haut des quatre ; sinon le seul en
   alerte ; sinon celui écrit dans l'alerte (« Conductivité AvG »).
@@ -372,7 +372,7 @@ salarié, texte dicté et instantané (un 2e appel pour la même réponse ne dou
 
 **Champ `assistant` du lot e** (`vache.assistant = {reformee, depart, alertes_coupees, diagnostic_obligatoire, depuis, note}`, posé par
 `santeApi_` → `assistantEtatListe_`) : il fait foi quand il est là. `alertes_coupees` → la vache sort de la liste (« sortie ») ;
-alertes plus coupées (réforme annulée, départ + 3 jours) → elle revient ; `diagnostic_obligatoire` (note grave, même `en_attente`) →
+alertes plus coupées (réforme annulée) → elle revient ; réformée qui s'aggrave (mêmes règles) → elle revient, températures d'abord ; `diagnostic_obligatoire` (note grave, même `en_attente`) →
 températures d'abord tant qu'aucune n'est notée après `depuis`, puis diagnostic obligatoire jusqu'au diagnostic fini. Le téléphone
 l'applique aussi seul si le bloc `attention` n'a pas d'`etat`. Les messages de 13 h (`santeRevoirPrevenir_`, Sante.gs) sautent les
 vaches `assistant.alertes_coupees`. Réponse `doublon: true` : « Cette note est déjà partie. » ; `delai_viande.fin` = date, « jamais »
@@ -385,7 +385,7 @@ les températures pré-remplies (`diag6.temperatures` → `D.temps0` dans `modul
 **Alerte** : `santeAttentionPrevenir_(etat)` (relevé de 10 min, `Rapports.gs`) : « URGENT : vache qui se dégrade. … » aux salariés, une fois par liste.
 
 **Réglages** (Administration › Réglages, module `vaches_voir` ; mêmes clés et défauts au serveur `ATTENTION_REGLAGES` et au téléphone
-`REGLAGES_ATTENTION`) : `sante.attention.grave_lait_pct` (50), `grave_temp_lait_c` (1), `grave_rumination_pct` (50), `retard_robot_h` (12),
+`REGLAGES_ATTENTION`) : `sante.attention.grave_lait_pct` (50), `grave_temp_lait_c` (1), `grave_rumination_pct` (65), `retard_robot_h` (12),
 `fraiche_j` (14), `fraiche_bhb` (« 4-8 ; 14-21 »), `aggrave_lait_pct` (70), `aggrave_lait_baisse_pct` (20), `aggrave_rumination_pct` (50),
 `aggrave_temp_lait_c` (39,5), `aggrave_robot_h` (12), `aggrave_conductivite` (0).
 

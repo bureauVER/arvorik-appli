@@ -1300,7 +1300,10 @@ function demoContexte(d, ctx) {
 const demo = {
   contexte: demoContexte,
   noter: () => ({note: true}),
-  phrases: () => ({phrases: []})
+  phrases: () => ({phrases: []}),
+  /* v0.6.1 : coût du mois montré dans « Cette appli » (chiffres INVENTÉS pour la démo ; aucune API appelée) */
+  cout: () => ({mois: new Date().toISOString().slice(0, 7), appels: 12, echecs: 0, jetons_entree: 9600, jetons_sortie: 2400, dollars: 0.0022,
+    cle_presente: true, api_active: true, pause: null, notes_en_attente: 1, mois_precedents: []})
 };
 Object.keys(demo).forEach(k => { demo['assistant.' + k] = demo[k]; });
 
@@ -1312,6 +1315,11 @@ A.modules.assistant = {
   roles: ['salarie', 'chauffeur', 'kevin'],
   tuile() { return null; },        // pas de tuile : on l'ouvre par le micro (ou Plus › Assistant sur l'ordinateur)
   rendre,
+  /* v0.6.1 : réglages de l'assistant par l'API (les mêmes que le serveur, Assistant.gs ASSISTANT_REGLAGES) */
+  reglages: {
+    'assistant.api': {defaut: 'oui', titre: 'Assistant : Claude lit les notes et les vocaux (oui / non ; non = les notes sont gardées telles quelles)'},
+    'assistant.traitements_jours': {defaut: 60, titre: 'Bouton « Autre » (réforme) : traitements cherchés sur ce nombre de jours en arrière pour le délai viande avant un départ'}
+  },
   demo
 };
 A.assistant = {ouvrir, fermer, traiter: (phrase, voix) => traiter(phrase, null, !!voix), parseur: P, etat: () => etat};

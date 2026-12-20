@@ -26,12 +26,14 @@
 - **« Mélangeuse de 10 t »** (écran du chargement, à côté de « Préparer la mélangeuse », et page « Avant ») : lance tout de suite une mélangeuse
   de 10 000 kg (même chemin que « Préparer la mélangeuse » ; mêmes aliments et même ordre que la mélangeuse prévue ; part de la prépa gardée).
   L'appli recalcule et dit **s'il faut une 2e mélangeuse** (téléphone tout de suite, puis le planning du serveur : `vl.deuxieme`) ;
-  si oui, elle propose **« À la suite ce matin »** ou **« Ce soir »** (`melangeuse.vl_heure_soir`, 17:00) ; **Kevin choisit** (Kevin ou un
-  responsable ; un salarié voit « Kevin choisit ») ; le choix est gardé (`VL_jour.mel2_quand`, `nb`) et repris par le planning :
-  2e mélangeuse 45 min après la 1re, ou le soir (2e distribution le même jour dans le planificateur, option `soir`). Sans choix, une fois
-  la 1re faite, la 2e est proposée à la suite si c'est encore le matin, sinon le soir (avant : pas de 2e après 12 h).
+  si oui, elle propose **« À la suite »** ou **« À l'heure que je choisis »** (champ d'heure, n'importe quand dans la journée ; décision
+  de Kevin du 20/12 à 21 h : plus d'heure fixe le soir, le réglage `melangeuse.vl_heure_soir` n'existe plus) ; **Kevin choisit** (Kevin ou
+  un responsable ; un salarié voit « Kevin choisit ») ; le choix est gardé (`VL_jour.mel2_quand` = `matin` (à la suite) ou `soir`
+  (= à l'heure choisie), `VL_jour.mel2_heure`, `nb`) et repris par le planning : 2e mélangeuse 45 min après la 1re, ou à l'heure choisie
+  (2e distribution le même jour dans le planificateur, option `soir`). Sans heure, rien n'est envoyé. Une heure choisie qui ne vient pas
+  après la 1re mélangeuse (+ 45 min) vaut « à la suite ». Sans choix, une fois la 1re faite, la 2e est proposée à la suite.
   La mélangeuse de 10 t est notée `dix_num` (n° de la mélangeuse du jour) : tant qu'elle n'est pas comptée, le planning la compte à 10 000 kg.
-- Carte « Ration VL d'aujourd'hui » : quand le planning prévoit une 2e mélangeuse aujourd'hui, même question (à la suite ce matin / ce soir).
+- Carte « Ration VL d'aujourd'hui » : quand le planning prévoit une 2e mélangeuse aujourd'hui, même question (à la suite / à l'heure que je choisis).
 - Rien ne change pour les autres lots (génisses, Plémy, prémix) : la limite ne concerne que les mélangeuses VL calculées par l'appli.
 - Tests : `node tests/melangeuse_avant_test.js` (limite 10 000 / 11 000, planificateur, recalculs de la page, téléphone = serveur, 2e mélangeuse
   matin / soir, 10 t, calcul « jour ») ; `python3 tests/melangeuse_avant_playwright.py` (téléphone 390 × 844).
@@ -296,7 +298,6 @@ Codes ferme : colonne Code de la feuille. Secours : réglage `melangeuse.codes_s
 | `planning.roles`, `planning.alias` | voir plus haut | R7 |
 | `melangeuse.vl_max_kg` | 10 000 | v0.6.1 : kg au plus par mélangeuse VL dans tous les calculs (avant 10 500) |
 | `melangeuse.vl_max_ajuste_kg` | 11 000 | v0.6.1 : seulement après une erreur de chargement (aliment trop chargé) |
-| `melangeuse.vl_heure_soir` | `17:00` | v0.6.1 : 2e mélangeuse « le soir » |
 | `melangeuse.vl_heure_min` | `07:30` | v0.6.1 : 1re distribution au plus tôt (avertissement de la page « Avant la mélangeuse ») |
 
 Propriétés de script : `MEL_SHEET_ID` (obligatoire), `PLANNING_URL` (planning), `MEL_DOSSIER` (créée seule).

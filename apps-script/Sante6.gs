@@ -980,7 +980,7 @@ function mod_sante_v6_valider_(u, p) {
   if (reserves.length && !sante6Direction_(u) && typeof messageApi_ === "function") {   // « Préparer et prévenir » : le geste réservé attend Kevin ou Xavier
     try {
       sante6Liste_(sante6PourDirection_()).forEach(function (q) {
-        messageApi_("Appli santé", q, numero + " : soin " + codeCarte + " préparé par " + u.prenom + ". Geste réservé à faire : " + reserves.map(function (l) { return l.produit_nom || l.produit; }).join(", ") + ".", "sante?soin6=" + id, "sante", { heures: false });
+        messageApi_(u.prenom, q, numero + " : soin " + codeCarte + " préparé par " + u.prenom + ". Geste réservé à faire : " + reserves.map(function (l) { return l.produit_nom || l.produit; }).join(", ") + ".", "sante?soin6=" + id, "sante", { heures: false });
       });
     } catch (e5) { /* prénom inconnu */ }
   }

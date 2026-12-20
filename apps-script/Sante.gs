@@ -541,10 +541,12 @@ function santeValideur_(u) {
 }
 function santeValideurSeul_(u) { if (!santeValideur_(u)) throw new Error("Réservé à " + santeValideurs_().concat(["Kevin"]).join(" ou ") + "."); }
 /* message automatique aux valideurs (Xavier), Kevin en secours si le prénom n'est pas dans Personnes */
-function santeMessageValideurs_(texte, lien) {
-  var envoyes = [];
-  santeValideurs_().forEach(function (v) { try { messageApi_("Appli santé", v, texte, lien || "sante", "sante"); envoyes.push(v); } catch (e) { /* prénom inconnu */ } });
-  if (!envoyes.length) { try { messageApi_("Appli santé", "kevin", texte, lien || "sante", "sante"); envoyes.push("kevin"); } catch (e2) { /* rien */ } }
+/* v0.6.1 : « de » = le prénom de la personne dont le geste envoie le message (contrôle « pire » ou « pas mieux », produit signalé) :
+   « Messages » ne montre plus que les messages d'une personne et les alertes urgentes ; sans « de », le message reste automatique (caché). */
+function santeMessageValideurs_(texte, lien, de) {
+  var envoyes = [], auteur = String(de || "").trim() || "Appli santé";
+  santeValideurs_().forEach(function (v) { try { messageApi_(auteur, v, texte, lien || "sante", "sante"); envoyes.push(v); } catch (e) { /* prénom inconnu */ } });
+  if (!envoyes.length) { try { messageApi_(auteur, "kevin", texte, lien || "sante", "sante"); envoyes.push("kevin"); } catch (e2) { /* rien */ } }
   return envoyes;
 }
 
@@ -776,7 +778,7 @@ function mod_sante_controle_(u, p) {
   if (etat === "pire" || (etat === "pareil" && j >= dernierJ)) {
     envoyes = santeMessageValideurs_((etat === "pire" ? "PIRE au contrôle J" + j : "Pas mieux au dernier contrôle (J" + j + ")") + " – " + s.animal + " : " +
       (s.probleme_nom || s.probleme || "") + (s.fiche ? " (" + s.fiche + ")" : "") + ", soigné le " + santeDateFr_(s.date) + ". Vu par " + u.prenom +
-      (p.remarque ? " : « " + santeTexte_(p.remarque, 200) + " »" : "") + ". À toi de décider de la suite.", "sante?onglet=revoir");
+      (p.remarque ? " : « " + santeTexte_(p.remarque, 200) + " »" : "") + ". À toi de décider de la suite.", "sante?onglet=revoir", u.prenom);
   }
   journalApi_(u, "santé", "contrôle J" + j + " " + s.animal + " : " + etat);
   return { enregistre: true, statut: s.statut, message: envoyes };

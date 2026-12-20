@@ -10,7 +10,7 @@
   else if (typeof window !== 'undefined') { window.ARVORIK = window.ARVORIK || {modules: {}}; window.ARVORIK.sante6 = S6; }
 
   var C = S6.C = {
-    VERSION_APPLI: '0.6.0',
+    VERSION_APPLI: '0.6.1',
     FORMAT_PAQUET: 'arvorik-sante6-1',
     ARBRE_ENTREE: 'A-0',
 

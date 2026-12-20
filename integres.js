@@ -244,7 +244,7 @@ function robotPiste(b, esc) {
 const REGLAGES_ATTENTION = {
   'sante.attention.grave_lait_pct': {defaut: 50, titre: 'Mammite grave : lait des 24 h à ce % de sa normale ou moins'},
   'sante.attention.grave_temp_lait_c': {defaut: 1, titre: 'Mammite grave : T° du lait au moins ce nombre de °C au-dessus de sa normale'},
-  'sante.attention.grave_rumination_pct': {defaut: 50, titre: 'Mammite grave : rumination effondrée = rumination des 24 h à ce % de sa normale ou moins'},
+  'sante.attention.grave_rumination_pct': {defaut: 65, titre: 'Mammite grave : rumination effondrée = rumination des 24 h à ce % de sa normale ou moins'},
   'sante.attention.retard_robot_h': {defaut: 12, titre: 'Retard au robot : cause écrite sur la carte à partir de ce nombre d\'heures sans venir au robot'},
   'sante.attention.fraiche_j': {defaut: 14, titre: 'Fraîche vêlée : jusqu\'à ce nombre de jours après le vêlage, pas comparée à sa normale (règles des fraîches)'},
   'sante.attention.fraiche_bhb': {defaut: '4-8 ; 14-21', titre: 'Fraîches : BHB à date fixe (jours après le vêlage, ex. « 4-8 ; 14-21 »)'},
@@ -384,7 +384,7 @@ function reponseNote(z, carteEl, b, ctx, motif, B, r) {
     if (r.statut !== 'compris') h.push('<p class="mut">Note gardée. Claude la relira.</p>');   // grave même sans Claude (mots graves vus par le serveur)
     if (r.texte_propre) h.push(`<p class="mut bv-propre">Claude a noté : « ${esc(r.texte_propre)} »</p>`);
     if (r.delai_viande && r.delai_viande.bloque_depart) h.push(`<div class="alert b bv-viande">${esc(texteViande(r.delai_viande.fin, r.date_depart))}</div>`);
-    if (sortie) h.push(`<div class="alert i">Diagnostic arrêté, alertes coupées : elle sort de la liste${r.date_depart ? ' (départ ' + esc(jourTxt(r.date_depart)) + ')' : ''}.</div>`);
+    if (sortie) h.push(`<div class="alert i">Diagnostic arrêté, alertes coupées : elle sort de la liste${r.date_depart ? ' (départ ' + esc(jourTxt(r.date_depart)) + ')' : ''}. Elle reviendra seulement si elle s'aggrave.</div>`);
     else if (act.includes('arreter_diagnostic')) h.push('<div class="alert i">Diagnostic arrêté.</div>');
     if (grave) h.push(`<div class="alert b">Grave : diagnostic obligatoire. D'abord les températures rectale et vaginale.${prev ? ' ' + esc(prev) : ''}</div><div class="btns"><button type="button" class="btn bad" data-temps>Températures puis diagnostic</button></div>`);
     else if (prev && act.includes('prevenir')) h.push(`<p class="mut">${esc(prev)}</p>`);

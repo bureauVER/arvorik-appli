@@ -222,10 +222,22 @@ var ASSISTANT_FORCEES = { reforme_depart: ["arreter_diagnostic", "couper_alertes
 var ASSISTANT_TARIF_DEFAUT = { entree: 0.10, sortie: 0.50, seuil: 100000, entree_long: 0.50, sortie_long: 2.50,
   source: "tarif public d'Anthropic (platform.claude.com/docs/en/about-claude/pricing, lu le 20/12/2026)" };
 var ASSISTANT_MSG_ATTENTE = "Note gardée. Claude la relira.";
-var ASSISTANT_REFORME_JOURS_APRES = 3;    // alertes coupées jusqu'au départ + 3 jours ; encore là après : elle revient dans les cartes
-var ASSISTANT_GRAVE_JOURS = 7;            // « grave » : diagnostic obligatoire jusqu'au prochain diagnostic (ou soin), 7 jours au plus
+/* Décisions de Kevin du 20/12/2026 (21 h) :
+   - vache réformée par « Autre » : ses alertes restent coupées, sans date de retour ; elle ne revient QUE si elle s'aggrave
+     (règles « s'aggrave » des cartes, SanteAttention.gs) ou si la réforme est annulée (assistant.decider) ;
+   - note « grave » : le diagnostic reste obligatoire JUSQU'À CE QU'IL SOIT FAIT (plus de limite de 7 jours) ;
+   - traitements cherchés avant un départ (délai viande à vérifier) : 60 jours en arrière, réglage assistant.traitements_jours. */
 var ASSISTANT_NOTE_HEURES = 36;           // dernière note montrée avec la vache (champ assistant.note de la liste santé)
-var ASSISTANT_TRAITEMENTS_JOURS = 60;     // traitements v0.5 ou Horizon (délai viande pas calculé) : « à vérifier » avant un départ
+var ASSISTANT_TRAITEMENTS_JOURS_DEFAUT = 60;   // traitements v0.5 ou Horizon (délai viande pas calculé) : « à vérifier » avant un départ
+/* réglages déclarés (Administration › Réglages) */
+var ASSISTANT_REGLAGES = [
+  { cle: "assistant.api", defaut: "oui", titre: "Assistant : Claude lit les notes et les vocaux (oui / non ; non = les notes sont gardées telles quelles)" },
+  { cle: "assistant.traitements_jours", defaut: ASSISTANT_TRAITEMENTS_JOURS_DEFAUT, titre: "Bouton « Autre » (réforme) : traitements cherchés sur ce nombre de jours en arrière pour le délai viande avant un départ" }
+];
+function assistantTraitementsJours_() {
+  var v = typeof reglageApi_ === "function" ? Number(String(reglageApi_("assistant.traitements_jours", ASSISTANT_TRAITEMENTS_JOURS_DEFAUT)).replace(",", ".")) : ASSISTANT_TRAITEMENTS_JOURS_DEFAUT;
+  return isFinite(v) && v >= 1 && v <= 730 ? v : ASSISTANT_TRAITEMENTS_JOURS_DEFAUT;
+}
 var ASSISTANT_ETAT_CACHE = "assistant_etat_v1";
 var ASSISTANT_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 /* signes de gravité dits par Kevin (couchée, chaude, ne mange plus) et leurs équivalents ; texte sans accents, en minuscules */
@@ -635,9 +647,9 @@ function assistantDelaiViande_(animal, depart) {
   var bloque = pire.type !== "date" || !depart || fin > depart + " 00:00";
   return bloque ? { fin: fin, bloque_depart: true } : null;
 }
-/* traitements des 60 derniers jours sans délai viande calculé par l'appli (soins v0.5 hors v6, export Horizon) → [{jour: "JJ/MM", produit}] */
+/* traitements des 60 derniers jours (réglage assistant.traitements_jours) sans délai viande calculé par l'appli (soins v0.5 hors v6, export Horizon) → [{jour: "JJ/MM", produit}] */
 function assistantTraitementsAVerifier_(animal) {
-  var tz = assistantTz_(), lim = Utilities.formatDate(new Date(Date.now() - ASSISTANT_TRAITEMENTS_JOURS * 864e5), tz, "yyyy-MM-dd"), out = [], ids6 = {};
+  var tz = assistantTz_(), lim = Utilities.formatDate(new Date(Date.now() - assistantTraitementsJours_() * 864e5), tz, "yyyy-MM-dd"), out = [], ids6 = {};
   var jourDe = function (v) { return typeof santeJour_ === "function" ? santeJour_(v, tz) : (v instanceof Date ? Utilities.formatDate(v, tz, "yyyy-MM-dd") : String(v || "").replace(/^'/, "").slice(0, 10)); };
   var ajouter = function (j, prod) { if (j && j >= lim && !out.some(function (x) { return x.iso === j && x.produit === prod; })) out.push({ iso: j, jour: j.slice(8, 10) + "/" + j.slice(5, 7), produit: assistantTexte_(prod, 40) }); };
   try { if (typeof sante6SoinsLire_ === "function") sante6SoinsLire_(1500).forEach(function (s) { ids6[s.id] = 1; }); } catch (e) { /* rien */ }
@@ -698,14 +710,13 @@ function assistantEtatAnimaux_() {
   Object.keys(R).forEach(function (a) {
     var r = R[a], dep = String(r[1] instanceof Date ? Utilities.formatDate(r[1], tz, "yyyy-MM-dd") : r[1]).replace(/^'/, "").trim();
     if (String(r[8]) !== "réformée") return;
-    if (dep && assistantDateValide_(dep) && auj > assistantPlusJours_(dep, ASSISTANT_REFORME_JOURS_APRES)) return;   // départ dépassé : revient dans les cartes
     var e = de(a); e.reformee = true; e.depart = assistantDateValide_(dep) ? dep : null; e.alertes_coupees = true;
   });
   var graves = {};
   assistantNotesLignes_(600).v.forEach(function (r) {
     var n = assistantNoteDeLigne_(r), t = n.quand instanceof Date ? n.quand.getTime() : 0;
     if (!n.id || !n.animal || !t) return;
-    if (n.categorie === "grave" && t > now - ASSISTANT_GRAVE_JOURS * 864e5 && (!graves[n.animal] || graves[n.animal] < t)) graves[n.animal] = t;
+    if (n.categorie === "grave" && (!graves[n.animal] || graves[n.animal] < t)) graves[n.animal] = t;   // jusqu'à ce que le diagnostic soit fait
     if (t > now - ASSISTANT_NOTE_HEURES * 3600000) de(n.animal).note = { id: n.id, quand: Utilities.formatDate(n.quand, tz, "dd/MM HH:mm"), par: n.prenom,
       categorie: n.categorie || null, statut: n.statut === "en attente" ? "en_attente" : "compris", texte: assistantTexte_(n.propre || n.texte, 300) };
   });
@@ -724,7 +735,7 @@ function assistantEtatAnimaux_() {
 function assistantExamensDepuis_(t) {
   var out = [];
   var lire = function (nom, nc, colT, colA, si) {
-    assistantDernieres_(nom, nc, 400).forEach(function (r) {
+    assistantDernieres_(nom, nc, 5000).forEach(function (r) {   // large : une note grave reste ouverte jusqu'au diagnostic, sans limite de jours
       var h = r[colT - 1], d = h instanceof Date ? h : new Date(String(h || "").replace(/^'/, ""));
       if (!d || isNaN(d.getTime()) || d.getTime() <= t) return;
       if (si && !si(r)) return;

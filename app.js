@@ -1322,10 +1322,41 @@ async function rendreAppli() {
   ch.innerHTML = `<h3>Rapidité</h3><div class="kv"><span>Ouverture de l'appli</span><b>${CHRONO.ouverture ? fr(CHRONO.ouverture / 1000, 1) + ' s' : '—'}</b>`
     + `<span>Réponse du serveur (moyenne)</span><b>${moy !== null ? fr(moy / 1000, 1) + ' s' : '—'}</b><span>Écrans servis par le téléphone</span><b>${CHRONO.appels.filter(x => x.source.startsWith('téléphone')).length} sur ${CHRONO.appels.length}</b></div>`
     + (CHRONO.appels.length ? '<details><summary>Derniers échanges</summary>' + CHRONO.appels.slice(0, 20).map(x => `<div class="kv"><span>${esc(heure(new Date(x.quand)))} · ${esc(x.action)}</span><b>${x.ms ? fr(x.ms / 1000, 1) + ' s · ' : ''}${esc(x.source)}</b></div>`).join('') + '</details>' : '');
+  rendreCoutAssistant();   // v0.6.1 : pas attendu (l'écran s'affiche tout de suite)
   $('#infoModules').innerHTML = '<h3>Écrans</h3>' + Object.keys(STATUT).map(n => `<div class="kv"><span>${esc((MODS[n] && MODS[n].titre) || n)}</span><b>${esc(STATUT[n])}${MODS[n] && voit(n) ? '' : MODS[n] ? ' · caché' : ''}</b></div>`).join('');
   const dp = $('#demoPersonnes');
   dp.classList.toggle('hide', !DEMO);
   if (DEMO) dp.innerHTML = '<h3>Démo : voir l\'appli comme…</h3><div class="chips">' + DEMO_ETAT.personnes.map(p => `<button type="button" class="chip" data-demo="${esc(p.prenom)}" aria-pressed="${p.prenom === U.prenom}">${esc(p.prenom)} <small>${esc(ROLES[p.role] || p.role)}</small></button>`).join('') + '</div>';
+}
+/* v0.6.1 : « Assistant (Claude) : coût du mois » dans « Cette appli », pour Kevin et la direction (réglage sante.v6.direction,
+   défaut Xavier) seulement. UN appel (assistant.cout), seulement à l'ouverture de cet écran, jamais au démarrage. Le coût est pris
+   sur le crédit déjà compris dans l'abonnement : l'appli ne propose jamais d'ajouter des fonds. Serveur pas à jour ou refus : rien. */
+const voitCoutAssistant = () => {
+  if (!U) return false;
+  if (U.role === 'kevin') return true;
+  const n = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const r = reglage('sante.v6.direction', 'Xavier');
+  return (Array.isArray(r) ? r : String(r || '').split(/\s*[;,]\s*/)).map(n).filter(Boolean).includes(n(U.prenom));
+};
+async function rendreCoutAssistant() {
+  let c = $('#infoCout');
+  if (!voitCoutAssistant()) { if (c) c.remove(); return; }
+  if (!c) { c = document.createElement('div'); c.className = 'card'; c.id = 'infoCout'; $('#infoConnexion').before(c); }
+  if (!c.dataset.ok) c.innerHTML = '<h3>Assistant (Claude)</h3><p class="mut">Coût du mois : lecture…</p>';
+  let r = null;
+  try { r = await transport('assistant.cout', {}); } catch (e) { r = null; }
+  c = $('#infoCout'); if (!c) return;
+  if (!r || r.ok === false) { if (!c.dataset.ok) c.innerHTML = '<h3>Assistant (Claude)</h3><p class="mut">Coût du mois : pas lu pour l\'instant.</p>'; return; }
+  const dollars = x => { const v = Number(x) || 0; return (v > 0 && v < 0.01 ? 'moins de 0,01' : fr(v, 2)) + ' $'; };
+  const mois = String(r.mois || '').replace(/^(\d{4})-(\d{2})$/, '$2/$1');
+  const etat = r.api_active === false ? 'coupé (réglage)' : r.cle_presente === false ? 'pas de clé : les notes sont gardées' : r.pause ? 'en pause : ' + r.pause : 'en marche';
+  c.dataset.ok = '1';
+  c.innerHTML = `<h3>Assistant (Claude)</h3><div class="kv"><span>Coût de ${esc(mois || 'ce mois-ci')}</span><b>${esc(dollars(r.dollars))}</b>`
+    + `<span>Notes lues par Claude</span><b>${esc(String(r.appels || 0))}</b>`
+    + `<span>Notes en attente</span><b>${esc(String(r.notes_en_attente || 0))}</b>`
+    + `<span>État</span><b class="cout-etat">${esc(etat)}</b></div>`
+    + `<p class="mut">Pris sur le crédit déjà compris dans l'abonnement. Rien à payer en plus.</p>`
+    + ((r.mois_precedents || []).length ? '<details><summary>Mois d\'avant</summary>' + r.mois_precedents.map(m => `<div class="kv"><span>${esc(String(m.mois || '').replace(/^(\d{4})-(\d{2})$/, '$2/$1'))} · ${esc(String(m.appels || 0))} note(s)</span><b>${esc(dollars(m.dollars))}</b></div>`).join('') + '</details>' : '');
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-demo]'); if (b) { const u = new URL(location.href); u.searchParams.set('demo', b.dataset.demo); u.hash = 'accueil'; location.href = u.toString(); } });
 

@@ -140,7 +140,7 @@ L'écran n'appelle jamais l'API d'Anthropic ; ce fichier ne dessine aucun écran
     dans l'onglet. Le salarié n'est **jamais bloqué**.
 - **Messages** au salarié : réforme « C'est noté : 6643 réformée, départ lundi 21/12. Alertes coupées. » (+ « Délai viande
   jusqu'au 24/12 à 18 h 00 : le départ est bloqué. », + « Traitement du 12/12 : délai viande à vérifier avant le départ. » pour un
-  soin v0.5 ou un traitement Horizon de moins de 60 jours sans délai calculé) ; grave « C'est grave : fais le diagnostic
+  soin v0.5 ou un traitement Horizon de moins de 60 jours, réglage `assistant.traitements_jours`, sans délai calculé) ; grave « C'est grave : fais le diagnostic
   maintenant (T° rectale et vaginale). Kevin et Xavier sont prévenus. » ; « C'est noté : déjà vue. », « … cause expliquée. »,
   « … à surveiller. Si elle va moins bien, fais le diagnostic. ».
 
@@ -178,9 +178,11 @@ L'écran n'appelle jamais l'API d'Anthropic ; ce fichier ne dessine aucun écran
 `santeApi_` (Api.gs) ajoute à chaque vache concernée un champ **`assistant`** (jamais gardé dans le cache de la liste) :
 `{reformee, depart: "AAAA-MM-JJ" | null, alertes_coupees, diagnostic_obligatoire, depuis: "JJ/MM HH:mm" | null,
 note: {id, quand, par, categorie, statut: "compris" | "en_attente", texte} | null}`.
-- `alertes_coupees` : vache réformée, jusqu'au départ + 3 jours (`ASSISTANT_REFORME_JOURS_APRES`) ; encore dans la liste après :
-  elle revient dans les cartes. Kevin annule une réforme avec `assistant.decider` (autre catégorie).
-- `diagnostic_obligatoire` : note « grave » (même en attente) de moins de 7 jours, tant qu'aucun diagnostic n'est fini
+- `alertes_coupees` : vache réformée, sans date de retour (décision de Kevin du 20/12 à 21 h) : elle ne revient dans les cartes QUE
+  si elle s'aggrave (règles « s'aggrave » de `SanteAttention.gs`, comparées à l'instantané pris à la note). Kevin annule une réforme
+  avec `assistant.decider` (autre catégorie).
+- `diagnostic_obligatoire` : note « grave » (même en attente), JUSQU'À CE QUE le diagnostic soit fait (plus de limite de 7 jours) :
+  tant qu'aucun diagnostic n'est fini
   (`Sante6_traces` « fini », soin v6, passage ou soin v0.5) après la note. L'écran impose alors T° rectale ET vaginale.
 - `note` : la dernière note de moins de 36 h. État gardé 2 min, effacé à chaque note.
 

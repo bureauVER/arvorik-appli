@@ -51,7 +51,6 @@ function reglages(ctx) {
     pasBalance: n('melangeuse.pas_balance_kg', 5),             // v0.5.12 : la balance affiche de 5 en 5 kg (unités 0 ou 5) : aide la lecture de la photo
     cap: n('melangeuse.vl_max_kg', 10000),                     // v0.6.1 (Kevin, 20/12) : 10 000 kg au plus par mélangeuse dans les calculs (avant 10 500)
     capMax: n('melangeuse.vl_max_ajuste_kg', 11000),           // v0.6.1 : jusqu'à 11 000 kg seulement après une erreur de chargement (un aliment trop chargé)
-    heureSoir: String(r('melangeuse.vl_heure_soir', '17:00')), // v0.6.1 : 2e mélangeuse « le soir », vers cette heure
     heureMin: String(r('melangeuse.vl_heure_min', '07:30'))    // v0.6.1 : 1re distribution au plus tôt (avertissement sur la page « Avant la mélangeuse »)
   };
 }
@@ -301,7 +300,7 @@ function dessinerChargement(c) {
   brancherOrdre(c, t);
   brancherVL(c);
   brancherAjust(c);
-  c.querySelectorAll('.mg-vl [data-q2]').forEach(b => b.addEventListener('click', () => choisirMel2(b.dataset.q2, b.dataset.deja)));
+  c.querySelectorAll('.mg-vl .mg-d2').forEach(z => { const b0 = z.querySelector('[data-q2]'); if (b0) brancherMel2(z, (q, m) => choisirMel2(q, b0.dataset.deja, m), () => dessiner()); });
   c.querySelectorAll('[data-fr]').forEach(b => b.addEventListener('click', () => { E.frChoix = b.dataset.fr; E.frFacteur = fr.facteur; demarrer(t, b.dataset.fr === 'oui' ? fr.facteur : 1, b.dataset.fr === 'oui' ? 'ajusté aux refus' : 'mélangeuse gardée'); }));
 
   const zone = c.querySelector('#mg-action');
@@ -498,9 +497,9 @@ function carteVLSemaine(P, t) {
 /* v0.6.1 : le planning prévoit une 2e mélangeuse aujourd'hui : à la suite le matin ou le soir, Kevin choisit */
 function blocDeuxieme(V) {
   const d = V && V.deuxieme; if (!d || !d.faut || d.deja > 1) return '';
-  const peut = peutChoisirMel2(CTX), hs = hFr(d.heureSoir || '17:00');
-  return `<div class="mg-note i mg-d2"><b>2e mélangeuse aujourd'hui</b> (≈ ${kg(d.kg)} kg${d.heure ? ', vers ' + hFr(d.heure) : ''})${d.quand ? ' : ' + QUAND[d.quand] + ' (choix de Kevin).' : peut ? ' : à la suite ce matin ou ce soir ?' : '. Kevin choisit : à la suite le matin ou le soir.'}
-    ${peut ? `<div class="mg-2">${['matin', 'soir'].map(q => `<button type="button" class="mg-btn" data-q2="${q}" data-deja="${d.deja || 0}" aria-pressed="${d.quand === q}">${q === 'matin' ? 'À la suite ce matin' : 'Ce soir (' + hs + ')'}</button>`).join('')}</div>` : ''}</div>`;
+  const peut = peutChoisirMel2(CTX), h2 = minutesDe(d.heureChoisie);
+  return `<div class="mg-note i mg-d2"><b>2e mélangeuse aujourd'hui</b> (≈ ${kg(d.kg)} kg${d.heure ? ', vers ' + hFr(d.heure) : ''})${d.quand ? ' : ' + quand2Txt(d.quand, h2) + ' (choix de Kevin).' : peut ? ' : à la suite, ou à l\'heure que tu choisis ?' : '. Kevin choisit : à la suite ou à une autre heure.'}
+    ${peut ? choixMel2Html(d.quand, h2, d.deja) : ''}</div>`;
 }
 /* ±h : aperçu en direct sur la prochaine mélangeuse ; enregistré avec « Préparer la mélangeuse » */
 function brancherAjust(c) {
@@ -579,7 +578,28 @@ function isoPlusMin(dateAuj, min) {
 }
 const tonnes = cap => (Number(cap) / 1000).toLocaleString('fr-FR', {maximumFractionDigits: 1}) + ' t';
 const peutChoisirMel2 = ctx => kevin(ctx) || !!(((ctx && ctx.utilisateur) || {}).responsable);
-const QUAND = {matin: 'à la suite ce matin', soir: 'ce soir'};
+/* v0.6.1 (Kevin, 20/12 à 21 h) : la 2e mélangeuse se fait « à la suite » ou « à l'heure que je choisis » (n'importe quand dans la
+   journée) : plus d'heure fixe le soir. En interne, « soir » = « à l'heure choisie » (nom gardé) ; l'heure est à part (mel2Heure). */
+const QUAND = {matin: 'à la suite', soir: 'à l\'heure choisie'};
+const quand2Txt = (quand, hMin) => !quand ? '' : quand === 'soir' ? (hMin === null || hMin === undefined ? 'heure à choisir' : 'à ' + hFr(hhmmMin(hMin))) : QUAND.matin;
+let MEL2_OUVERT = false;   // « À l'heure que je choisis » touché, heure pas encore donnée : le champ d'heure reste affiché
+function choixMel2Html(quand, hMin, deja) {
+  const h = quand !== 'soir' || hMin === null || hMin === undefined ? '' : hhmmMin(hMin), ouvert = quand === 'soir' || MEL2_OUVERT;
+  return `<div class="mg-2"><button type="button" class="mg-btn" data-q2="matin" data-deja="${deja || 0}" aria-pressed="${quand === 'matin' && !MEL2_OUVERT}">À la suite</button>`
+    + `<button type="button" class="mg-btn" data-q2="soir" data-deja="${deja || 0}" aria-pressed="${ouvert}">À l'heure que je choisis</button></div>`
+    + (ouvert ? `<label class="mg-h2">Heure de la 2e mélangeuse<input type="time" data-h2 value="${h}"></label>` : '');
+}
+/* branche les 2 boutons et le champ d'heure d'une zone ; surChoix(quand, minutes | null) n'est appelé qu'avec un choix complet */
+function brancherMel2(z, surChoix, redessiner) {
+  z.querySelectorAll('[data-q2]').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.q2 === 'matin') { MEL2_OUVERT = false; surChoix('matin', null); return; }
+    MEL2_OUVERT = true;
+    const i0 = z.querySelector('[data-h2]');
+    if (i0 && minutesDe(i0.value) !== null) { surChoix('soir', minutesDe(i0.value)); return; }
+    redessiner('soir');
+  }));
+  z.querySelectorAll('[data-h2]').forEach(i => i.addEventListener('change', () => { const m = minutesDe(i.value); if (m !== null) surChoix('soir', m); }));
+}
 /* la prochaine mélangeuse VL à faire (tournée du serveur) */
 function prochaineVL(P) { return ((P && P.tournees) || []).find(x => x.calcul === 'appli' && !x.faitAilleurs && !((P.faits || {})[x.id])) || null; }
 /* état de la page, tout rempli d'après le planning du serveur */
@@ -594,25 +614,28 @@ function avantInitial(P) {
     prepaVaches: Number(pr.vaches) || 0, prepaKgVache: Number(pr.kgBrutVacheExact) || Number(pr.kgBrutVache) || 0, prepaJours: Number(pr.jours) || 2,
     prepaAujourdhui: (Number(V.prepaJour) || 0) > 0, prepaProchaine: pr.prochaine || '',
     nb: Math.max(1, Math.min(2, restants.length || 1)), cap: Number(V.cap) || s.cap, capMax: Number(V.capMax) || s.capMax,
-    hSoir: minutesDe(d2.heureSoir) ?? minutesDe(s.heureSoir) ?? 1020, hMin: minutesDe(V.heureMin || s.heureMin), quand: d2.quand || '', cible: 'heures', heures: 0, jusqua: 0};
+    hSoir: minutesDe(d2.heureChoisie), hMin: minutesDe(V.heureMin || s.heureMin), quand: d2.quand || '', cible: 'heures', heures: 0, jusqua: 0};
   const kVL = Math.max(0, (Number(V.resteACharger) || 0) - (Number(V.prepaJour) || 0)), r0 = avantCalcul(Object.assign({}, e, {heures: 0}));
   e.heures = r0.C > 0 ? kVL / r0.C : 0;
   const r = avantCalcul(e);
   e.jusqua = Math.round(r.fin); e.heures = Math.round(r.H * 10) / 10; e.cible = 'jusqua';
-  e.ref = {vaches: e.vaches, margePct: e.margePct, prepaVaches: e.prepaVaches, nb: e.nb, hD: e.hD, K: r.K, quand: e.quand};
+  e.ref = {vaches: e.vaches, margePct: e.margePct, prepaVaches: e.prepaVaches, nb: e.nb, hD: e.hD, K: r.K, quand: e.quand, hSoir: e.hSoir};
   return e;
 }
 /* la page a-t-elle été changée à la main ? (sinon rien n'est envoyé : le planning reste automatique) */
 function avantChange(e) {
   const R = e && e.ref; if (!R) return false;
   const r = avantCalcul(e);
-  return e.vaches !== R.vaches || e.margePct !== R.margePct || e.prepaVaches !== R.prepaVaches || e.nb !== R.nb || e.hD !== R.hD || Math.abs(r.K - R.K) > 5 || (e.quand || '') !== (R.quand || '');
+  return e.vaches !== R.vaches || e.margePct !== R.margePct || e.prepaVaches !== R.prepaVaches || e.nb !== R.nb || e.hD !== R.hD || Math.abs(r.K - R.K) > 5 || (e.quand || '') !== (R.quand || '') || (e.quand === 'soir' && (e.hSoir ?? null) !== (R.hSoir ?? null));
 }
 function valeursAvant(e) {
   const r = avantCalcul(e), o = {avant: 1, vaches: e.vaches, margePct: e.margePct, prepaVaches: e.prepaVaches, heures: Math.round(r.H * 100) / 100,
     jusqua: isoPlusMin(e.date, r.fin), nb: Math.min(3, e.deja + e.nb)};
   o[e.deja ? 'mel2' : 'mel1'] = hhmmMin(e.hD);
-  if (e.nb >= 2 && e.quand && peutChoisirMel2(CTX)) o.mel2Quand = e.quand;
+  if (e.nb >= 2 && peutChoisirMel2(CTX)) {
+    if (e.quand === 'matin') o.mel2Quand = 'matin';
+    else if (e.quand === 'soir' && e.hSoir !== null && e.hSoir !== undefined) { o.mel2Quand = 'soir'; o.mel2Heure = hhmmMin(e.hSoir); }   // sans heure : rien n'est envoyé
+  }
   return o;
 }
 /* tournée VL de N kg (prépa comprise) : aliments dans les proportions de la mélangeuse prévue, dans le même ordre */
@@ -729,12 +752,11 @@ function dessinerAvant(c) {
   }));
   c.querySelectorAll('[data-nb]').forEach(b => b.addEventListener('click', () => { e.touche = true; e.nb = Number(b.dataset.nb); if (e.nb < 2) e.quand = ''; avantMaj(c); }));
   c.querySelectorAll('[data-jour]').forEach(b => b.addEventListener('click', () => { e.touche = true; const r = avantCalcul(e); e.jusqua = Number(b.dataset.jour) * 1440 + (((Math.round(r.fin) % 1440) + 1440) % 1440); e.cible = 'jusqua'; avantMaj(c); }));
-  c.querySelector('#av-res').addEventListener('click', ev => { const b = ev.target.closest('[data-q2]'); if (!b) return; e.touche = true; e.quand = b.dataset.q2; e.nb = Math.max(2, e.nb); avantMaj(c); });
   c.querySelector('#av-go').addEventListener('click', () => avantPreparer());
   c.querySelector('#av-10t').addEventListener('click', () => lancerDix(true));
   c.querySelector('#av-auto').addEventListener('click', async ev => {
     ev.target.disabled = true;
-    try { const np = await api('vljour', {_ecriture: true, vaches: 'auto', margePct: 'auto', prepaVaches: 'auto', heures: 'auto', jusqua: 'auto', nb: 'auto', mel1: 'auto', mel2: 'auto', dixT: 'auto', ...(peutChoisirMel2(CTX) ? {mel2Quand: 'auto'} : {})});
+    try { const np = await api('vljour', {_ecriture: true, vaches: 'auto', margePct: 'auto', prepaVaches: 'auto', heures: 'auto', jusqua: 'auto', nb: 'auto', mel1: 'auto', mel2: 'auto', dixT: 'auto', ...(peutChoisirMel2(CTX) ? {mel2Quand: 'auto'} : {})});   // mel2Quand « auto » efface aussi l'heure choisie
       if (np && np.tournees) E.plan = np; E.av = null; dessiner(); msg('Calcul de l\'appli remis.', 'ok'); }
     catch (x) { ev.target.disabled = false; msg(x.message); }
   });
@@ -753,21 +775,25 @@ function avantMaj(c, sauf) {
   const vh = c.querySelector('#av-vh'); if (vh) vh.textContent = e.vachesHorizon && e.vachesHorizon !== e.vaches ? `${e.vachesSource || 'Horizon'} : ${e.vachesHorizon}` : (e.vachesSource || 'Horizon');
   const ph = c.querySelector('#av-ph'); if (ph) ph.textContent = e.prepaAujourdhui ? `= ${kg(r.prepaKg)} kg gardés sur la 1re mélangeuse (${e.prepaJours} jours)` : `pas de part prépa aujourd'hui${e.prepaProchaine ? ' (prochaine le ' + dateFr(e.prepaProchaine) + ')' : ''}`;
   const peut = peutChoisirMel2(CTX);
-  const lignesMel = r.mels.map((m, i) => `<span>Mélangeuse ${e.deja + i + 1}${i === 0 ? ' · ' + hFr(hhmmMin(e.hD)) : e.quand ? ' · ' + (e.quand === 'soir' ? 'ce soir ' + hFr(hhmmMin(e.hSoir)) : 'à la suite') : ''}${i === 0 && r.prepaKg ? ' <small>(dont ' + kg(r.prepaKg) + ' prépa)</small>' : ''}</span><b>${kg(m)} kg</b>`).join('');
+  const lignesMel = r.mels.map((m, i) => `<span>Mélangeuse ${e.deja + i + 1}${i === 0 ? ' · ' + hFr(hhmmMin(e.hD)) : e.quand ? ' · ' + quand2Txt(e.quand, e.hSoir) : ''}${i === 0 && r.prepaKg ? ' <small>(dont ' + kg(r.prepaKg) + ' prépa)</small>' : ''}</span><b>${kg(m)} kg</b>`).join('');
   const notes = [];
   if (r.manque > 0) notes.push(`<div class="mg-note b"><b>Trop pour ${r.nb} mélangeuse${r.nb > 1 ? 's' : ''}</b> (${kg(r.cap)} kg au plus chacune) : il manque ${kg(r.manque)} kg. La ration tiendrait seulement jusqu'à ${quandTxt(r.finReel, e.date)}.${r.nb < 2 ? ' Il faut une 2e mélangeuse.' : ''}</div>`);
   if (r.nb >= 2 && !r.faut2e) notes.push(`<div class="mg-note i">Tout tient dans 1 mélangeuse (${kg(r.cap)} kg au plus).</div>`);
   if ((r.faut2e || r.nb >= 2) && e.deja === 0) {
-    notes.push(`<div class="mg-note i mg-d2"><b>2e mélangeuse${e.quand ? ' : ' + QUAND[e.quand] + (e.quand === 'soir' ? ' (' + hFr(hhmmMin(e.hSoir)) + ')' : '') : ''}</b>${peut ? '' : ' · Kevin choisit : à la suite le matin ou le soir.'}
-      ${peut ? `<div class="mg-2">${['matin', 'soir'].map(q => `<button type="button" class="mg-btn" data-q2="${q}" aria-pressed="${e.quand === q}">${q === 'matin' ? 'À la suite ce matin' : 'Ce soir (' + hFr(hhmmMin(e.hSoir)) + ')'}</button>`).join('')}</div>` : ''}</div>`);
+    notes.push(`<div class="mg-note i mg-d2"><b>2e mélangeuse${e.quand ? ' : ' + quand2Txt(e.quand, e.hSoir) : ''}</b>${peut ? '' : ' · Kevin choisit : à la suite ou à une autre heure.'}
+      ${peut ? choixMel2Html(e.quand, e.hSoir, e.deja) : ''}</div>`);
   }
-  if (r.trouSoir) notes.push(`<div class="mg-note w">La 1re mélangeuse ne tient pas jusqu'au soir : auge vide vers ${quandTxt(r.trouSoir.vers, e.date)}.</div>`);
+  if (r.trouSoir) notes.push(`<div class="mg-note w">La 1re mélangeuse ne tient pas jusqu'à ${hFr(hhmmMin(e.hSoir))} : auge vide vers ${quandTxt(r.trouSoir.vers, e.date)}.</div>`);
   if (e.hMin !== null && e.hMin !== undefined && e.hD < e.hMin) notes.push(`<div class="mg-note w">Distribution avant ${hFr(hhmmMin(e.hMin))} : plus tôt que la 1re distribution permise.</div>`);
   if (e.cible === 'jusqua' && r.K === 0 && r.resteD > 0) notes.push(`<div class="mg-note i">La ration à l'auge suffit déjà jusque-là.</div>`);
   c.querySelector('#av-res').innerHTML = `<div class="av-tot"><span>À charger</span><b>${kg(r.mels.reduce((a, x) => a + x, 0))} kg</b></div>
     <div class="mg-mut">${kg(r.K)} kg pour les VL${r.prepaKg ? ' + ' + kg(r.prepaKg) + ' kg pour la prépa vêlage' : ''} · ${kg(r.C)} kg/h (${n1v(e.margePct)} % de refus visés)</div>
     <div class="mg-kv">${lignesMel}<span>Encore à l'auge à ${hFr(hhmmMin(e.hD))}</span><b>${heuresTxtAv(r.resteDH)} (≈ ${kg(r.resteD)} kg)</b>
       <span>La ration tiendra jusqu'à</span><b>${quandTxt(r.manque > 0 ? r.finReel : r.fin, e.date)}</b></div>${notes.join('')}`;
+  /* 2e mélangeuse : « à la suite » ou « à l'heure que je choisis » (le champ d'heure reste ouvert tant que l'heure n'est pas donnée) */
+  const z2 = c.querySelector('#av-res .mg-d2');
+  if (z2 && peut) brancherMel2(z2, (q, m) => { e.touche = true; e.quand = q; e.hSoir = q === 'soir' ? m : null; e.nb = Math.max(2, e.nb); avantMaj(c); },
+    () => { e.touche = true; e.quand = 'soir'; e.nb = Math.max(2, e.nb); avantMaj(c); const i = c.querySelector('#av-res [data-h2]'); if (i) i.focus(); });
   const go = c.querySelector('#av-go');
   if (go) { go.textContent = 'Préparer la mélangeuse · ' + kg(r.mels[0]) + ' kg'; go.disabled = !(r.mels[0] >= 1) || !!(E.ch && !E.ch.fini); }
   const dixB = c.querySelector('#av-10t'); if (dixB) dixB.disabled = !!(E.ch && !E.ch.fini);
@@ -800,29 +826,32 @@ async function lancerDix(depuisAvant) {
     const np = await api('vljour', envoi);
     if (np && np.vl && !np.vl.erreur && np.tournees) {
       E.plan = np; const d2 = np.vl.deuxieme;
-      if (d2 && E.ch && E.ch.dix === dix && dix.num === 1) { dix.faut = !!d2.faut; dix.kg2 = d2.kg || 0; dix.heure2 = d2.heure || ''; dix.serveur = true; if (d2.quand) dix.quand = d2.quand; store.ecrire(E.ch); }
+      if (d2 && E.ch && E.ch.dix === dix && dix.num === 1) { dix.faut = !!d2.faut; dix.kg2 = d2.kg || 0; dix.heure2 = d2.heure || ''; dix.serveur = true; if (d2.quand) { dix.quand = d2.quand; dix.hSoir = minutesDe(d2.heureChoisie); } store.ecrire(E.ch); }
       dessiner();
     }
   } catch (x) { msg('Pas envoyé : ' + x.message + ' (la mélangeuse part quand même).', 'w'); }
 }
-/* 2e mélangeuse : à la suite le matin ou le soir ; Kevin choisit (gardé dans la base, repris par le planning) */
-async function choisirMel2(quand, deja) {
+/* 2e mélangeuse : « à la suite » ou « à l'heure que je choisis » (heureMin, en minutes) ; Kevin choisit (gardé dans la base, repris par le planning) */
+async function choisirMel2(quand, deja, heureMin) {
   if (!peutChoisirMel2(CTX)) { msg('C\'est Kevin qui choisit.', 'w'); return; }
-  if (E.ch && E.ch.dix) { E.ch.dix.quand = quand; store.ecrire(E.ch); }
-  if (E.av) { E.av.quand = quand; E.av.nb = Math.max(2, E.av.nb); }
+  const h = quand === 'soir' && heureMin !== null && heureMin !== undefined ? heureMin : null;
+  if (quand === 'soir' && h === null) { MEL2_OUVERT = true; dessiner(); return; }   // l'heure d'abord : rien n'est envoyé sans elle
+  MEL2_OUVERT = false;
+  if (E.ch && E.ch.dix) { E.ch.dix.quand = quand; E.ch.dix.hSoir = h; store.ecrire(E.ch); }
+  if (E.av) { E.av.quand = quand; E.av.hSoir = h; E.av.nb = Math.max(2, E.av.nb); }
   dessiner();
-  try { const np = await api('vljour', {_ecriture: true, mel2Quand: quand, nb: Math.max(2, Number(deja) || 0)}); if (np && np.tournees) { E.plan = np; if (!(E.ch && !E.ch.fini)) dessiner(); } }   // la 2e mélangeuse du jour : 2 en tout
+  try { const np = await api('vljour', {_ecriture: true, mel2Quand: quand, ...(h !== null ? {mel2Heure: hhmmMin(h)} : {}), nb: Math.max(2, Number(deja) || 0)}); if (np && np.tournees) { E.plan = np; if (!(E.ch && !E.ch.fini)) dessiner(); } }   // la 2e mélangeuse du jour : 2 en tout
   catch (x) { msg('Choix pas enregistré : ' + x.message, 'w'); }
 }
 /* bloc « 2e mélangeuse » : après une mélangeuse de 10 t (chargement en cours ou fini) */
 function blocDix(dix) {
   if (!dix || dix.num !== 1) return '';
-  const peut = peutChoisirMel2(CTX), hs = hFr(hhmmMin(dix.hSoir ?? 1020));
+  const peut = peutChoisirMel2(CTX);
   if (!dix.faut) return `<div class="mg-note i mg-d2"><b>Mélangeuse de 10 t</b> : la ration tiendra jusqu'à ${quandTxt(dix.fin, dix.date)}. Pas besoin d'une 2e mélangeuse aujourd'hui.</div>`;
-  return `<div class="mg-note w mg-d2"><b>Il faut une 2e mélangeuse aujourd'hui</b> (≈ ${kg(dix.kg2)} kg)${dix.quand ? ' : ' + QUAND[dix.quand] + (dix.quand === 'soir' ? ' (' + hs + ')' : '') + '.' : peut ? '. Quand ?' : '. Kevin choisit : à la suite le matin ou le soir.'}
-    ${peut ? `<div class="mg-2">${['matin', 'soir'].map(q => `<button type="button" class="mg-btn" data-q2="${q}" aria-pressed="${dix.quand === q}">${q === 'matin' ? 'À la suite ce matin' : 'Ce soir (' + hs + ')'}</button>`).join('')}</div>` : ''}</div>`;
+  return `<div class="mg-note w mg-d2"><b>Il faut une 2e mélangeuse aujourd'hui</b> (≈ ${kg(dix.kg2)} kg)${dix.quand ? ' : ' + quand2Txt(dix.quand, dix.hSoir) + '.' : peut ? '. Quand ?' : '. Kevin choisit : à la suite ou à une autre heure.'}
+    ${peut ? choixMel2Html(dix.quand, dix.hSoir, 0) : ''}</div>`;
 }
-function brancherDix(z, deja) { z.querySelectorAll('[data-q2]').forEach(b => b.addEventListener('click', () => choisirMel2(b.dataset.q2, deja))); }
+function brancherDix(z, deja) { z.querySelectorAll('.mg-d2').forEach(z2 => brancherMel2(z2, (q, m) => choisirMel2(q, deja, m), () => choisirMel2('soir', deja, null))); }
 
 /* ordre de chargement : choisi sur le téléphone, gardé pour le lendemain (Kevin, 07/12) */
 function blocOrdre(t) {
@@ -1344,10 +1373,10 @@ function demoVLSemaine(m, refus) {
   const jj = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
   const st = rv ? {kg: Math.round((Number(rv.resteMin) || 0) / 60 * C), heures: Math.round((Number(rv.resteMin) || 0) / 6) / 10, jusqua: rv.fin || '09:00', joursPlus: 0, source: 'refus (démo)'} : {kg: 280, heures: 1.2, jusqua: '09:10', joursPlus: 0, source: 'estimé (démo)', estime: true};
   /* v0.6.1 : journée calculée (mélangeuse de démo réglée, page « Avant la mélangeuse », mélangeuse de 10 t) */
-  const calc = cap !== 5000 || ['vaches', 'margePct', 'prepaVaches', 'heures', 'mel2Quand', 'dixT'].some(k => P[k] !== undefined);
+  const calc = cap !== 5000 || ['vaches', 'margePct', 'prepaVaches', 'heures', 'mel2Quand', 'mel2Heure', 'dixT'].some(k => P[k] !== undefined);
   const vD = Number(P.vaches) || v, margeD = P.margePct !== undefined ? Number(P.margePct) / 100 : marge, C2 = calc ? Math.round(vD * bt / 24 * (1 + margeD) * 10) / 10 : C;
   if (P.prepaVaches !== undefined) { prepa.vaches = Number(P.prepaVaches); prepa.source = 'donné dans l\'appli'; prepa.kg = Math.round(prepa.vaches * 25 * 2); }
-  const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes(), hD = minutesDe(P.mel1) ?? 570, dix = Number(P.dixT) === 1, quand = P.mel2Quand || '';
+  const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes(), hD = minutesDe(P.mel1) ?? 570, dix = Number(P.dixT) === 1, hChoisie = minutesDe(P.mel2Heure), quand = P.mel2Quand === 'soir' ? (hChoisie !== null ? 'soir' : '') : (P.mel2Quand || '');
   let jour0 = null, deuxieme;
   if (calc) {
     const e = {vaches: vD, cvH: bt / 24, margePct: margeD * 100, stockKg: st.kg, tRef: nowMin, hD, prepaVaches: prepa.vaches, prepaKgVache: 25, prepaJours: 2, prepaAujourdhui: prepa.kg > 0,
@@ -1357,10 +1386,10 @@ function demoVLSemaine(m, refus) {
     e.nb = nbJour; r = avantCalcul(e);
     const melsJour = r.mels.slice();
     if (dix) { melsJour[0] = cap; if (melsJour.length > 1) melsJour[1] = Math.max(0, Math.round(r.total - cap)); }
-    const restants = melsJour.slice(faits.length), h2 = quand === 'soir' ? '17:00' : hhmmMin(hD + 45);
+    const restants = melsJour.slice(faits.length), h2 = hhmmMin(quand === 'soir' ? Math.max(hChoisie, hD + 45) : hD + 45);   // heure choisie avant la 1re : à la suite
     jour0 = {nb: Math.max(nbJour, faits.length), heure: hhmmMin(hD), heure2: melsJour.length > 1 ? h2 : '', mels: restants, prepaKg: faits.length ? 0 : r.prepaKg, prepa: r.prepaKg, h2};
     deuxieme = {faut: (faits.length === 0 && (melsJour.length >= 2 || r.total > cap + 0.5)) || (faits.length === 1 && restants.length >= 1), kg: melsJour.length >= 2 ? melsJour[1] : Math.max(0, Math.round(r.total - cap)),
-      heure: melsJour.length >= 2 ? h2 : '', quand, heureSoir: '17:00', heureSuite: hhmmMin(hD + 45), deja: faits.length};
+      heure: melsJour.length >= 2 ? h2 : '', quand, heureChoisie: quand === 'soir' ? hhmmMin(hChoisie) : '', heureSuite: hhmmMin(hD + 45), deja: faits.length};
   }
   const semaine = plan.map((x, d) => {
     if (d === 0 && jour0) return {date: decalerJour(0), jour: jj[now.getDay()], aujourdhui: true, premix: premix(0), nb: jour0.nb, deja: faits.length, heure: jour0.heure, heure2: jour0.heure2, soir: quand === 'soir', mels: jour0.mels, kgVL: 0, prepaKg: jour0.prepaKg, resteH: reste[0], compte: true};
@@ -1368,7 +1397,7 @@ function demoVLSemaine(m, refus) {
     return {date: decalerJour(d), jour: jj[new Date(Date.now() + d * 864e5).getDay()], aujourdhui: d === 0, premix: premix(d), nb: premix(d) ? 1 : x[0], deja: d === 0 ? faits.length : 0, heure: x[1], heure2: x[0] > 1 ? '10:15' : '', mels: premix(d) ? [x[2][0]] : mels, kgVL: 0, prepaKg: x[3], resteH: reste[d], compte: d < 7};
   });
   const j0 = semaine[0], restants = j0.mels, prepaJ = jour0 ? jour0.prepaKg : (faits.length ? 0 : 400), totVL = dejaT + restants.reduce((a, k) => a + k, 0) - prepaJ;
-  if (!deuxieme) deuxieme = {faut: !faits.length && restants.length >= 2, kg: restants[1] || 0, heure: restants.length >= 2 ? '10:15' : '', quand, heureSoir: '17:00', heureSuite: '10:15', deja: faits.length};
+  if (!deuxieme) deuxieme = {faut: !faits.length && restants.length >= 2, kg: restants[1] || 0, heure: restants.length >= 2 ? '10:15' : '', quand, heureChoisie: quand === 'soir' ? hhmmMin(hChoisie) : '', heureSuite: '10:15', deja: faits.length};
   const hRest = i => jour0 ? (i === 0 && !faits.length ? jour0.heure : jour0.h2) : (i === 0 && !faits.length ? '09:30' : '10:15');
   const mels = faits.map((f, i) => ({num: i + 1, fait: true, source: 'appli', total: f.total, heure: f.heure, chauffeur: f.chauffeur}))
     .concat(restants.map((k, i) => ({num: faits.length + i + 1, fait: false, total: Math.round(k), heure: hRest(i), prepaKg: i === 0 && !faits.length ? prepaJ : 0})));
@@ -1427,8 +1456,10 @@ const demo = {
   vljour: d => {
     demoPlan(); const P = D.mel.vlParams = D.mel.vlParams || {};
     if (d.mel2Quand && d.mel2Quand !== 'auto' && !peutChoisirMel2(CTX)) throw new Error('C\'est Kevin qui choisit quand faire la 2e mélangeuse.');
+    if (d.mel2Quand === 'soir' && minutesDe(d.mel2Heure) === null) throw new Error('2e mélangeuse : choisis l\'heure.');
+    if (d.mel2Quand === 'auto' || d.mel2Quand === 'matin') delete P.mel2Heure;
     const nums = ['pctForce', 'ajustH', 'vaches', 'margePct', 'prepaVaches', 'heures', 'dixT', 'nb'];   // v0.6.1 : page « Avant la mélangeuse », 10 t, 2e mélangeuse
-    ['mel1', 'mel2', 'demain', 'nb', 'pctForce', 'ajustH', 'vaches', 'margePct', 'prepaVaches', 'heures', 'jusqua', 'mel2Quand', 'dixT'].forEach(k => { if (d[k] === 'auto') delete P[k]; else if (d[k] !== undefined && d[k] !== '') P[k] = nums.includes(k) ? nombre(d[k]) : d[k]; });
+    ['mel1', 'mel2', 'demain', 'nb', 'pctForce', 'ajustH', 'vaches', 'margePct', 'prepaVaches', 'heures', 'jusqua', 'mel2Quand', 'mel2Heure', 'dixT'].forEach(k => { if (d[k] === 'auto') delete P[k]; else if (d[k] !== undefined && d[k] !== '') P[k] = nums.includes(k) ? nombre(d[k]) : d[k]; });
     if (d.ajustH !== undefined && d.heures === undefined) delete P.heures;
     if (d.heures !== undefined && d.heures !== 'auto' && d.ajustH === undefined) delete P.ajustH;
     return demoPlan();
@@ -1458,7 +1489,6 @@ A.modules.melangeuse = {
     /* v0.6.1 (Kevin, 20/12/2026) */
     'melangeuse.vl_max_kg': {defaut: 10000, titre: 'Mélangeuse VL : kg au plus par mélangeuse dans tous les calculs (10 000 ; avant 10 500)'},
     'melangeuse.vl_max_ajuste_kg': {defaut: 11000, titre: 'Mélangeuse VL : kg au plus seulement après une erreur de chargement (un aliment trop chargé : aliments suivants augmentés)'},
-    'melangeuse.vl_heure_soir': {defaut: '17:00', titre: 'Mélangeuse VL : heure de la 2e mélangeuse quand Kevin choisit « le soir »'},
     'melangeuse.vl_heure_min': {defaut: '07:30', titre: 'Mélangeuse VL : 1re distribution au plus tôt (avertissement sur la page « Avant la mélangeuse »)'}
   },
   /* pour les tests */

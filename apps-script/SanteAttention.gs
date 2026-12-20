@@ -7,7 +7,8 @@
       Chaque vache reçoit un bloc « attention » : la ligne de la carte (« Suspicion mammite · arrière gauche · grave »),
       la maladie, le quartier (celui dont la conductivité monte le plus), la gravité et ses raisons, la cause évidente
       (retard au robot, fraîche vêlée). Règles validées par Kevin le 20/12 :
-      - mammite GRAVE si au moins un : lait des 24 h ≤ 50 % de sa normale ; T° du lait + 1 °C ; rumination effondrée ;
+      - mammite GRAVE si au moins un : lait des 24 h ≤ 50 % de sa normale ; T° du lait + 1 °C ; rumination effondrée (≤ 65 % de
+        sa normale : seuil de l'arbre de tri tiré de l'historique Horizon de la ferme, décision de Kevin du 20/12 à 21 h) ;
         vache couchée ou abattue (bovin signalé « couchée » ou « abattue », ou note que Claude classe « grave »). Sinon LÉGÈRE ;
       - retard au robot à partir de 12 h : cause écrite tout de suite (« Chute de lait due au retard au robot (19 h). La ramener. »),
         pas de gravité ni de température pour l'instant (chez une fraîche vêlée, le retard est écrit dans sa ligne de fraîche) ;
@@ -21,7 +22,8 @@
         robot ; pas venue au robot depuis 12 h. Elle revient alors SANS note rapide : T° rectale et vaginale obligatoires
         (action vaches_voir.temperatures), puis diagnostic complet ;
       - note classée « grave » par Claude : même chose (températures puis diagnostic) ;
-      - « Autre » compris comme réforme / départ avec alertes coupées : la vache sort de la liste (« Sorties ») ;
+      - « Autre » compris comme réforme / départ avec alertes coupées : la vache sort de la liste (« Sorties »), sans date de
+        retour ; elle ne revient QUE si elle s'aggrave (mêmes règles), décision de Kevin du 20/12 à 21 h ;
       - vache grave dès le départ : diagnostic obligatoire, la note reste possible en plus (elle ne la sort pas de la liste) ;
       - Kevin et la direction (réglage sante.v6.direction) reçoivent la TRACE des notes : texte dicté, réécriture de Claude,
         salarié, heure ; les autres seulement la dernière note réécrite.
@@ -44,7 +46,7 @@ var ATTENTION_JOURS_LUS = 30;   // les notes plus vieilles ne sont plus relues (
 var ATTENTION_REGLAGES = [
   { cle: "sante.attention.grave_lait_pct", defaut: 50, titre: "Mammite grave : lait des 24 h à ce % de sa normale ou moins" },
   { cle: "sante.attention.grave_temp_lait_c", defaut: 1, titre: "Mammite grave : T° du lait au moins ce nombre de °C au-dessus de sa normale" },
-  { cle: "sante.attention.grave_rumination_pct", defaut: 50, titre: "Mammite grave : rumination effondrée = rumination des 24 h à ce % de sa normale ou moins" },
+  { cle: "sante.attention.grave_rumination_pct", defaut: 65, titre: "Mammite grave : rumination effondrée = rumination des 24 h à ce % de sa normale ou moins" },
   { cle: "sante.attention.retard_robot_h", defaut: 12, titre: "Retard au robot : cause écrite sur la carte à partir de ce nombre d'heures sans venir au robot" },
   { cle: "sante.attention.fraiche_j", defaut: 14, titre: "Fraîche vêlée : jusqu'à ce nombre de jours après le vêlage, pas comparée à sa normale (règles des fraîches)" },
   { cle: "sante.attention.fraiche_bhb", defaut: "4-8 ; 14-21", titre: "Fraîches : BHB à date fixe (jours après le vêlage, ex. « 4-8 ; 14-21 »)" },
@@ -363,15 +365,16 @@ function santeAttentionEtat_(v, a, evs, R, genere) {
   if (!e || e.motif === "temperatures") return out;
   if (e.categorie === "grave") { out.etat = "grave_note"; return out; }        // même « en_attente » : le serveur du lot e a vu les mots graves
   if (e.statut !== "compris") { out.etat = "en_attente"; return out; }
-  if (e.categorie === "reforme_depart" || (e.actions || []).indexOf("couper_alertes") >= 0) { out.etat = "sortie"; return out; }
-  if (a && a.gravite === "grave") return out;                                   // grave dès le départ : la note ne la sort pas
-  /* « au passage suivant » : la liste est plus récente que celle de la note (sans liste notée : plus récente que la note) */
+  var sortie = e.categorie === "reforme_depart" || (e.actions || []).indexOf("couper_alertes") >= 0;   // réformée : alertes coupées
+  if (!sortie && a && a.gravite === "grave") return out;                        // grave dès le départ : la note ne la sort pas
+  /* « au passage suivant » : la liste est plus récente que celle de la note (sans liste notée : plus récente que la note).
+     Une réformée aussi : ses alertes ne reviennent QUE si elle s'aggrave (Kevin, 20/12 à 21 h). */
   var g0 = santeAttentionDate_(e.snap && e.snap.genere ? e.snap.genere : e.genere) || santeAttentionDate_(e.quand), g1 = santeAttentionDate_(genere);
   if (g1 && g0 && g1.getTime() > g0.getTime()) {
     var r = santeAttentionAggrave_(v, e.snap || {}, R);
-    if (r.length) { out.etat = "aggrave"; out.aggrave = { raisons: r, depuis: { quand: e.quand, prenom: e.prenom } }; return out; }
+    if (r.length) { out.etat = "aggrave"; out.reformee = sortie; out.aggrave = { raisons: r, depuis: { quand: e.quand, prenom: e.prenom } }; return out; }
   }
-  out.etat = "vue";
+  out.etat = sortie ? "sortie" : "vue";
   return out;
 }
 /* « 20/12 07:12 » (forme du champ « assistant » du lot e) → Date (année en cours ; plus d'un jour dans le futur → l'année d'avant) */
@@ -383,19 +386,22 @@ function santeAttentionDateCourte_(x) {
   return d;
 }
 /* ce que le serveur de l'assistant (lot e, champ « assistant » de la vache : {reformee, depart, alertes_coupees,
-   diagnostic_obligatoire, depuis, note}) a posé fait foi pour la réforme (alertes coupées jusqu'au départ + 3 jours, réforme
-   annulée) et pour le diagnostic obligatoire après une note grave (jusqu'au prochain diagnostic fini). Sans ce champ : nos notes. */
+   diagnostic_obligatoire, depuis, note}) a posé fait foi pour la réforme (alertes coupées sans date de retour ; réforme annulée)
+   et pour le diagnostic obligatoire après une note grave (jusqu'à ce que le diagnostic soit fait). Sans ce champ : nos notes.
+   Une réformée qui s'aggrave revient (températures puis diagnostic) ; ses températures prises, elle reste dans la liste. */
 function santeAttentionAssistant_(st, as, evs) {
   var d = st.derniere;
-  if (!as || typeof as !== "object") {
-    if (st.etat === "sortie" && d && d.date_depart) {
-      var dep = santeAttentionDate_(d.date_depart + "T23:59:59");
-      if (dep && Date.now() > dep.getTime() + 3 * 86400000) st.etat = "liste";     // départ passé de 3 jours : elle revient
-    }
-    return st;
+  if (!as || typeof as !== "object") return st;
+  if (as.alertes_coupees) {
+    st.depart = as.depart || (d && d.date_depart) || "";
+    if (st.etat === "aggrave") { st.reformee = true; return st; }                  // réformée qui s'aggrave : elle revient
+    /* températures prises après la note de réforme (elle s'était aggravée) : elle reste dans la liste, chemin normal */
+    var noteR = (evs || []).filter(function (e) { return e.motif !== "temperatures" && (e.categorie === "reforme_depart" || (e.actions || []).indexOf("couper_alertes") >= 0); }).pop();
+    if (d && d.motif === "temperatures" && noteR && new Date(d.quand).getTime() >= new Date(noteR.quand).getTime()) { st.etat = "liste"; st.reformee = true; return st; }
+    st.etat = "sortie"; return st;
   }
-  if (as.alertes_coupees) { st.etat = "sortie"; st.depart = as.depart || (d && d.date_depart) || ""; return st; }
-  if (st.etat === "sortie") st.etat = "liste";                                     // réforme annulée ou départ passé
+  if (st.etat === "sortie") st.etat = "liste";                                     // réforme annulée
+  if (st.etat === "aggrave" && st.reformee) { st.etat = "liste"; st.aggrave = null; st.reformee = false; }   // réforme annulée : carte normale
   if (as.diagnostic_obligatoire) {
     var dep2 = santeAttentionDateCourte_(as.depuis);
     var tempsApres = (evs || []).some(function (e) { return e.motif === "temperatures" && (!dep2 || new Date(e.quand).getTime() >= dep2.getTime()); });

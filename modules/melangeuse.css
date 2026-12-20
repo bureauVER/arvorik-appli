@@ -184,3 +184,5 @@ body.mg-plein .mg-onglets{display:none}
 .mg-d2 .mg-btn[aria-pressed=true]{background:#1E6B45;color:#fff}
 .mg-mode .mg-d2{font-size:15px}
 @media (max-width:360px){.av-pm{grid-template-columns:52px minmax(0,1fr) 52px}.av-in{font-size:22px}.av-tot b{font-size:26px}}
+/* v0.6.1 : 2e mélangeuse « à l'heure que je choisis » : gros champ d'heure sous les deux boutons */
+.mg-h2{display:block;margin-top:10px;font:600 15px Inter,system-ui,sans-serif}.mg-h2 input{display:block;width:100%;min-height:52px;margin-top:6px;padding:8px 12px;border:1px solid #1E6B45;border-radius:12px;font:700 20px Inter,system-ui,sans-serif;background:#fff;color:#12301F}

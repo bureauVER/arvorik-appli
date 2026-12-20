@@ -247,13 +247,23 @@ const avantSoir = V.semaine[0].heure2;
 /* 3. 2e mélangeuse : « matin » ou « soir » : Kevin choisit (pas un salarié) */
 assert.throws(() => run('mod_melangeuse_vljour_(U.lea, {mel2Quand: "soir"})'), /Kevin qui choisit/); ok++;
 vrai(V.deuxieme.faut && !V.deuxieme.quand, 'il faut une 2e mélangeuse ; pas encore choisi');
-P = run('mod_melangeuse_vljour_(U.kevin, {mel2Quand: "soir"})'); V = P.vl;
-egal(V.deuxieme.quand, 'soir', 'choix de Kevin gardé');
-egal(P.tournees.find(t => t.id === 'VL2').heure, '17:00', '2e mélangeuse ce soir à 17 h');
+/* Kevin, 20/12 à 21 h : plus d'heure fixe le soir : « à l'heure que je choisis » demande l'heure (n'importe quand dans la journée) */
+assert.throws(() => run('mod_melangeuse_vljour_(U.kevin, {mel2Quand: "soir"})'), /choisis l'heure/); ok++;
+assert.throws(() => run('mod_melangeuse_vljour_(U.kevin, {mel2Quand: "soir", mel2Heure: "25:99"})'), /choisis l'heure/); ok++;
+vrai(!/vl_heure_soir/.test(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Melangeuse.gs'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', 'modules', 'melangeuse.js'), 'utf8')), 'plus de réglage d\'heure fixe du soir');
+P = run('mod_melangeuse_vljour_(U.kevin, {mel2Quand: "soir", mel2Heure: "14:30"})'); V = P.vl;
+egal(V.deuxieme.quand, 'soir', 'choix de Kevin gardé'); egal(V.deuxieme.heureChoisie, '14:30', 'heure choisie rendue au téléphone');
+egal(P.tournees.find(t => t.id === 'VL2').heure, '14:30', '2e mélangeuse à l\'heure choisie (14 h 30)');
+/* heure choisie avant la 1re mélangeuse (ou déjà passée) : pas d'erreur, les 2 mélangeuses restent prévues, même total */
+P = run('mod_melangeuse_vljour_(U.kevin, {mel2Quand: "soir", mel2Heure: "00:05"})'); V = P.vl;
+vrai(!V.erreur && P.tournees.filter(t => /^VL[12]$/.test(t.id)).length === 2, 'heure choisie très tôt : toujours 2 mélangeuses (' + P.tournees.filter(t => /^VL/.test(t.id)).map(t => t.id + ' ' + t.heure).join(', ') + ')');
+proche(tot(P.tournees.find(t => t.id === 'VL1')) + tot(P.tournees.find(t => t.id === 'VL2')), 24 * Cs + V.prepaJour, 6, 'heure choisie très tôt : même total');
+P = run('mod_melangeuse_vljour_(U.kevin, {mel2Quand: "soir", mel2Heure: "17:00"})'); V = P.vl;
+egal(P.tournees.find(t => t.id === 'VL2').heure, '17:00', '2e mélangeuse à 17 h (choisie)');
 egal(V.semaine[0].heure2, '17:00', 'planning : 2e à 17 h (avant : ' + avantSoir + ')');
 proche(tot(P.tournees.find(t => t.id === 'VL1')) + tot(P.tournees.find(t => t.id === 'VL2')), 24 * Cs + V.prepaJour, 6, 'le soir : même total (kg de la page)');
 P = run('mod_melangeuse_vljour_(U.kevin, {mel2Quand: "matin"})');
-egal(P.vl.deuxieme.quand, 'matin'); egal(P.tournees.find(t => t.id === 'VL2').heure, '10:15', 'à la suite le matin (45 min après)');
+egal(P.vl.deuxieme.quand, 'matin'); egal(P.vl.deuxieme.heureChoisie, '', 'à la suite : l\'heure choisie est effacée'); egal(P.tournees.find(t => t.id === 'VL2').heure, '10:15', 'à la suite le matin (45 min après)');
 /* 4. retour au calcul de l'appli */
 P = run('mod_melangeuse_vljour_(U.kevin, {vaches: "auto", margePct: "auto", prepaVaches: "auto", heures: "auto", jusqua: "auto", nb: "auto", mel1: "auto", mel2Quand: "auto"})'); V = P.vl;
 egal(V.vaches, 100, 'retour au nombre de vaches de la base'); egal(V.deuxieme.quand, '', 'choix effacé');
@@ -267,11 +277,11 @@ vrai(!V.avertissements.some(a => /Même avec 2/.test(a)), 'planning normal');
 P = run('mod_melangeuse_vljour_(U.lea, {vaches: 220})'); V = P.vl;
 vrai(V.deuxieme.faut && V.deuxieme.kg > 0, '220 vaches + 10 t : il faut une 2e mélangeuse (' + V.deuxieme.kg + ' kg)');
 proche(tot(P.tournees.find(t => /^VL/.test(t.id))), 10000, 3, 'la 1re reste à 10 t');
-P = run('mod_melangeuse_vljour_(U.kevin, {mel2Quand: "soir", nb: 2})'); V = P.vl;
+P = run('mod_melangeuse_vljour_(U.kevin, {mel2Quand: "soir", mel2Heure: "17:00", nb: 2})'); V = P.vl;
 egal(P.tournees.find(t => t.id === 'VL2').heure, '17:00', '10 t puis la 2e ce soir');
 proche(tot(P.tournees.find(t => t.id === 'VL1')), 10000, 3, 'toujours 10 t pour la 1re');
 const vj = run('mel_lignes_(MEL_VLJOUR, 50)');
-vrai(vj.some(o => String(o.mel2_quand) === 'soir' && o.prenom === 'Kevin') && vj.some(o => Number(o.dix_num) === 1) && vj.some(o => Number(o.vaches) === 220), 'VL_jour garde les choix (vaches, 10 t, 2e le soir, qui)');
+vrai(vj.some(o => String(o.mel2_quand) === 'soir' && String(o.mel2_heure).replace(/^'/, '') === '17:00' && o.prenom === 'Kevin') && vj.some(o => Number(o.dix_num) === 1) && vj.some(o => Number(o.vaches) === 220), 'VL_jour garde les choix (vaches, 10 t, 2e le soir, qui)');
 /* 6. réglage changé par Kevin (ex. 9 000 kg) : suivi partout */
 run('ecrireReglageApi_(U.kevin, "melangeuse.vl_max_kg", "9000", "", "melangeuse")');
 P = run('mod_melangeuse_plan_(U.lea, {})');

@@ -90,7 +90,10 @@ def main():
             ctx, page, err = ouvrir('LEATESTANCIENLIEN01')
             t = page.inner_text('#journeeAccueil')
             note('Chargements de la mélangeuse' in t and 'Refus de tous les lots' not in t, 'Léa : Ma journée = Mélangeuse (planning)')
-            note('Consigne : La barrière de la case 3' in page.inner_text('#bandeau'), 'Léa : la consigne de Kevin arrive en message')
+            # v0.6.1 : plus de bandeau bleu « Message de … » : la seule porte est le bouton du bas « Messages (N) »
+            page.evaluate("location.hash = 'messages'"); page.wait_for_timeout(1500)
+            note('Consigne : La barrière de la case 3' in page.inner_text('#msgListe'), 'Léa : la consigne de Kevin arrive en message')
+            page.evaluate("location.hash = 'accueil'"); page.wait_for_timeout(800)
             note('Équipe' not in page.locator('#menuListe').inner_text() if page.locator('#menuListe').count() else True, 'Léa : pas d\'écran Équipe')
             capture(page, 'Lea ma journee')
             note(not err, 'Léa : aucune erreur console' + ('' if not err else ' : ' + ' | '.join(err[:4])))

@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.6.0)
+# Arvorik – appli de la ferme (v0.6.1)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).
@@ -14,6 +14,18 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.6.1 (20/12/2026, « Note globale partie 3 » de Kevin) : **Messages** : une seule porte, le bouton du bas « Messages (N) » ;
+  plus de résumés automatiques ; il reste les messages des personnes et les alertes urgentes (vache qui se dégrade, stock de médicament
+  sous le minimum). **Cartes d'attention santé** en une ligne (« Suspicion mammite · arrière gauche · grave »), cause écrite tout de suite
+  (retard au robot, fraîche vêlée). **Trois boutons** sur chaque vache : Diagnostic, Note ou vocal, Autre (réforme : diagnostic arrêté,
+  alertes coupées, délai viande qui bloque le départ) ; une vache qui s'aggrave revient avec les températures rectale et vaginale
+  obligatoires. **Assistant** : les notes et les vocaux sont compris par Claude (API ; la clé est une propriété du script, jamais dans le
+  code) ; il ne donne jamais de produit, de dose ni de délai ; sans réponse, la note est gardée et personne n'est bloqué ; coût du mois
+  dans « Cette appli » (Kevin et Xavier). **Mélangeuses** : 10 000 kg au plus dans les calculs (11 000 kg seulement après une erreur de
+  chargement), page « Avant la mélangeuse », bouton « Mélangeuse de 10 t », 2e mélangeuse « à la suite » ou « à l'heure que je choisis ».
+  Décisions de Kevin du 20/12 à 21 h : réformée = alertes coupées, retour seulement si elle s'aggrave ; note grave = diagnostic
+  obligatoire jusqu'à ce qu'il soit fait ; rumination effondrée = 65 % de la normale ou moins. Tests : `node tests/fusion_v061_gs_test.js`,
+  `attention_gs_test.js`, `assistant_api_gs_test.js`, `messages_v061_gs_test.js`, `melangeuse_avant_test.js` et leurs tests Playwright.
 - v0.6.0 (20/12/2026, chantier « santé v6 », détail : `docs/sante_v6.md`) : le module **Santé** reçoit l'encyclopédie santé v6 À CÔTÉ de
   l'ancien écran. Elle s'ouvre par le réglage `sante.v6.ouvert_pour` (Kevin ; Xavier d'abord, puis `tous`) ; `non` ramène l'ancien
   écran tout de suite, sans redéployer. Nouveau : diagnostic guidé par les arbres de la v6, carte de soin avec dose au poids et délais,

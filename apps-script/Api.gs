@@ -27,7 +27,7 @@
    - v0.6.1 (lot b, SanteAttention.gs) : santeApi_ ajoute à chaque vache le bloc « attention » (carte courte) ; jourApi_ passe
      la liste par santeAttentionPour_(liste, u) (vaches vues avec une note, qui s'aggravent, trace des notes pour la direction).
    ===================================================================== */
-var API_VERSION = "0.6.0";
+var API_VERSION = "0.6.1";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";

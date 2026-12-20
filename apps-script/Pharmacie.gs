@@ -703,7 +703,7 @@ function mod_pharmacie_recu_(u, p) {
 function mod_pharmacie_signaler_(u, p) {
   var nom = String(p.produit || "").slice(0, 80), texte = String(p.texte || "presque vide").slice(0, 300);
   if (!nom) throw new Error("Quel produit ?");
-  var dest = typeof santeMessageValideurs_ === "function" ? santeMessageValideurs_("Pharmacie : " + nom + " – " + texte + " (signalé par " + u.prenom + ").", "pharmacie?onglet=commande") : [];
+  var dest = typeof santeMessageValideurs_ === "function" ? santeMessageValideurs_("Pharmacie : " + nom + " – " + texte + " (signalé par " + u.prenom + ").", "pharmacie?onglet=commande", u.prenom) : [];   // v0.6.1 : au nom de la personne (visible dans Messages)
   return { enregistre: true, a: dest };
 }
 function mod_pharmacie_decompter_(u, p) {

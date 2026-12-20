@@ -6,7 +6,7 @@
    Pour le mettre à jour après un changement de sante6/*.js : node outils/sante6_noyau_gs.js, puis recopier ce fichier dans
    l'éditeur Apps Script (fichier « Sante6Noyau »).
    Sources :
-     sante6/contrat.js  sha256 8c6df62ebd08577a
+     sante6/contrat.js  sha256 895e00c07b3782d7
      sante6/moteur.js  sha256 bcabff4e4ff12e33
      sante6/horizon.js  sha256 46a38a74dac85c84
      sante6/doses.js  sha256 e652b348d19a21ff
@@ -26,7 +26,7 @@
   else if (typeof window !== 'undefined') { window.ARVORIK = window.ARVORIK || {modules: {}}; window.ARVORIK.sante6 = S6; }
 
   var C = S6.C = {
-    VERSION_APPLI: '0.6.0',
+    VERSION_APPLI: '0.6.1',
     FORMAT_PAQUET: 'arvorik-sante6-1',
     ARBRE_ENTREE: 'A-0',
 

@@ -51,4 +51,20 @@ ok(lignes().some(l => l[0] === 'o3') && lignes().some(l => l[0] === 'p1') && lig
 ok(g.executer('messagesEffacerResumes()').effaces === 0, 'nettoyage relancé : 0 (sûr)');
 ok(g.journal().some(l => /résumés effacés/.test(l[2] + l[3]) || /effacé/.test(String(l[4]))), 'nettoyage noté dans l\'historique');
 
+/* 5. (fusion v0.6.1) un message envoyé par le GESTE d'une personne (contrôle « pire », produit signalé, soin préparé avec un geste
+      réservé) part à son nom : il reste visible ; le même sans nom reste automatique (caché). Les deux alertes urgentes passent. */
+const g2 = F.creer().charger(['apps-script/Api.gs', 'apps-script/Sante.gs']);
+g2.props.API_CLES = JSON.stringify({XAVIERCLETEST00001: {prenom: 'Xavier', role: 'salarie', actif: true}});
+g2.personnes([{prenom: 'Kevin', role: 'kevin', mail: 'kevin@ferme-test.invalid'}, {prenom: 'Xavier', role: 'salarie', mail: 'xavier@ferme-test.invalid'}, {prenom: 'Lea', role: 'salarie', mail: 'lea@ferme-test.invalid'}]);
+g2.executer('santeValideurs_ = function () { return ["Xavier"]; }');
+g2.executer('santeMessageValideurs_("PIRE au contrôle J2 – 9001 : test. Vu par Lea. À toi de décider de la suite.", "sante?onglet=revoir", "Lea")');
+g2.executer('santeMessageValideurs_("Soin pas trouvé dans l\'export (test)", "sante")');
+g2.executer('messageApi_("Appli", "Xavier", "URGENT : vache qui se dégrade. Une vache vue avec une note s\'aggrave : 9002 (test)", "vaches_voir", "sante")');
+g2.executer('messageApi_("Appli", "Xavier", "URGENT : FAUX-PRODUIT sous le stock minimum (stock 1 flacon, minimum 2)", "pharmacie?onglet=commande", "pharmacie")');
+const l2 = g2.appel('XAVIERCLETEST00001', 'socle.messages', {}).liste;
+ok(l2.some(m => m.de === 'Lea' && /^PIRE au contrôle/.test(m.texte)), 'contrôle « pire » : message au nom de la personne, visible');
+ok(!l2.some(m => /Soin pas trouvé/.test(m.texte)), 'message automatique sans nom : caché');
+ok(l2.some(m => /^URGENT : vache qui se dégrade/.test(m.texte)) && l2.some(m => /^URGENT : .* sous le stock minimum/.test(m.texte)), 'les deux alertes urgentes (vache qui se dégrade, stock sous le minimum) sont affichées');
+ok(l2.length === 3, 'liste : 3 messages, rien d\'autre (' + l2.length + ')');
+
 console.log(`\n${nOk} OK, ${nKo} échec(s)`); process.exit(nKo ? 1 : 0);

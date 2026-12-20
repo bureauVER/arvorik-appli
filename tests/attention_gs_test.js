@@ -41,8 +41,10 @@ ok(calc(vache({d: {lait: 20.04}})).gravite === 'legere', 'lait à 50,1 % : lég�
 ok(calc(vache({d: {temp_lait_max: 39.6}})).gravite === 'grave', 'T° du lait +1,0 °C : grave');
 ok(calc(vache({d: {temp_lait_max: 39.3}, n: {temp_lait_max: 38.3}})).gravite === 'grave', 'T° du lait 39,3 sur 38,3 (+1 °C, arrondi des décimales) : grave');
 ok(calc(vache({d: {temp_lait_max: 39.5}})).gravite === 'legere', 'T° du lait +0,9 °C : légère');
-ok(calc(vache({d: {rumination: 250}})).gravite === 'grave' && /rumination effondrée/.test(calc(vache({d: {rumination: 250}})).grave_si[0]), 'rumination à 50 % : effondrée, grave');
-ok(calc(vache({d: {rumination: 255}})).gravite === 'legere', 'rumination à 51 % : légère');
+/* Kevin, 20/12 à 21 h : « rumination effondrée » = 65 % de sa normale ou moins (arbre de tri tiré de l'historique Horizon) */
+ok(calc(vache({d: {rumination: 325}})).gravite === 'grave' && /rumination effondrée \(65 %/.test(calc(vache({d: {rumination: 325}})).grave_si[0]), 'rumination à 65 % : effondrée, grave');
+ok(calc(vache({d: {rumination: 330}})).gravite === 'legere', 'rumination à 66 % : légère');
+ok(G.ATTENTION_REGLAGES.find(x => x.cle === 'sante.attention.grave_rumination_pct').defaut === 65 && G.ATTENTION_REGLAGES.find(x => x.cle === 'sante.attention.aggrave_rumination_pct').defaut === 50, 'réglages : effondrée 65 %, « s\'aggrave » sous 50 % (inchangé)');
 a = calc(vache({d: {lait: null, rumination: null, temp_lait_max: null}, n: {lait: null, rumination: null, temp_lait_max: null}}));
 ok(a.gravite === null && a.ligne === 'Suspicion mammite · arrière gauche', 'sans chiffres : pas de gravité écrite (« ' + a.ligne + ' »)');
 /* quartier */
@@ -231,7 +233,7 @@ ok(ecrire(E, 'assistant.note', {animal: '9832', motif: 'autre', texte: 'reforme,
 ok(pour([vl('9832')]).attention_vues.some(v => v.numero === '9832' && v.etat === 'sortie'), 'sans le champ du lot e : notre note de réforme la sort de la liste');
 ok(pour([vl('9832', {assistant: {alertes_coupees: false, diagnostic_obligatoire: false, note: null}})]).vaches.length === 1, 'lot e : réforme annulée (alertes plus coupées) → elle revient dans la liste');
 g.executer('santeAttentionNote_({prenom: "Tom"}, {animal: "9834", motif: "autre", texte: "partie"}, {statut: "compris", note_id: "VIEUX1", categorie: "reforme_depart", date_depart: "' + ilYaH(24 * 5).slice(0, 10) + '", actions: ["couper_alertes"], message: "Réformée."})');
-ok(pour([vl('9834')]).vaches.length === 1, 'sans le champ du lot e : départ passé de plus de 3 jours → elle revient dans la liste');
+ok(pour([vl('9834')]).vaches.length === 0 && pour([vl('9834')]).attention_vues.some(v => v.numero === '9834' && v.etat === 'sortie'), 'réformée, départ passé de 5 jours : toujours cachée (pas de retour à une date ; Kevin, 20/12 à 21 h)');
 r = ecrire(E, 'assistant.note', {animal: '9835', motif: 'note', texte: 'elle est couchee [panne]', source: 'vocal'});
 ok(r.statut === 'en_attente' && r.categorie === 'grave' && pour([vl('9835')]).vaches[0].attention.etat === 'grave_note', 'note en attente mais classée grave (mots graves) : traitée comme grave');
 r = ecrire(E, 'assistant.note', {animal: '9836', motif: 'note', texte: 'un peu de grumeaux [panne]', source: 'texte'});

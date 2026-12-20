@@ -966,9 +966,9 @@ function mod_melangeuse_roles_() { return ["chauffeur", "salarie", "kevin"]; }
    ===================================================================== */
 var MEL_VLJOUR = "VL_jour";
 /* v0.6.1 : colonnes de la page « Avant la mélangeuse » (vaches, refus visés, prépa, heures de ration, jusqu'à quand) et de la
-   mélangeuse de 10 t (dix_num = n° de la mélangeuse lancée à 10 t ; mel2_quand = 2e mélangeuse « matin » ou « soir », choix de Kevin) */
+   mélangeuse de 10 t (dix_num = n° de la mélangeuse lancée à 10 t ; mel2_quand = 2e mélangeuse « matin » (à la suite) ou « soir » (= à l'heure choisie, mel2_heure), choix de Kevin) */
 var MEL_ENT_VLJOUR = ["horodatage", "date", "prenom", "nb_melangeuses", "heure_mel1", "heure_mel2", "demain", "pct_force", "pct_veille", "debut_veille", "commentaire", "ajust_h",
-  "vaches", "marge_pct", "prepa_vaches", "heures_ration", "jusqua", "mel2_quand", "dix_num"];
+  "vaches", "marge_pct", "prepa_vaches", "heures_ration", "jusqua", "mel2_quand", "dix_num", "mel2_heure"];
 /* v0.6.1 (Kevin, 20/12/2026) : 10 000 kg au plus par mélangeuse dans TOUS les calculs (avant 10 500) ; jusqu'à 11 000 kg seulement
    après une erreur de chargement (un aliment trop chargé : recalcul en direct sur le téléphone). Réglages déclarés dans modules/melangeuse.js. */
 var MEL_VL_CAP_DEFAUT = 10000, MEL_VL_CAP_ERREUR_DEFAUT = 11000;
@@ -1088,10 +1088,17 @@ function mod_melangeuse_vljour_(u, p) {
     if (jq !== "auto" && !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(jq)) throw new Error("Jusqu'à quand : AAAA-MM-JJ HH:MM.");
     o.jusqua = jq === "auto" ? "auto" : "'" + jq; n++;
   }
-  if (p.mel2Quand !== undefined && p.mel2Quand !== null && p.mel2Quand !== "") {   // v0.6.1 : 2e mélangeuse à la suite le matin ou le soir : Kevin choisit
+  if (p.mel2Quand !== undefined && p.mel2Quand !== null && p.mel2Quand !== "") {
+    /* v0.6.1 (Kevin, 20/12 à 21 h) : 2e mélangeuse « à la suite » (matin) ou « à l'heure que je choisis » (soir + mel2Heure, n'importe
+       quand dans la journée) : plus d'heure fixe le soir. Kevin choisit. */
     var q = String(p.mel2Quand);
-    if (["matin", "soir", "auto"].indexOf(q) < 0) throw new Error("2e mélangeuse : « matin » ou « soir ».");
+    if (["matin", "soir", "auto"].indexOf(q) < 0) throw new Error("2e mélangeuse : « à la suite » ou « à l'heure choisie ».");
     if (!mel_peutChoisirMel2_(u)) throw new Error("C'est Kevin qui choisit quand faire la 2e mélangeuse.");
+    if (q === "soir") {
+      var hq = mel_min_(String(p.mel2Heure === undefined || p.mel2Heure === null ? "" : p.mel2Heure).trim());
+      if (hq === null || hq >= 1440) throw new Error("2e mélangeuse : choisis l'heure.");
+      o.mel2_heure = "'" + mel_hhmm_(hq);
+    } else o.mel2_heure = "auto";
     o.mel2_quand = q; n++;
   }
   if (p.dixT !== undefined && p.dixT !== null && p.dixT !== "") {   // v0.6.1 : mélangeuse de 10 t lancée (n° de la mélangeuse du jour)
@@ -1376,7 +1383,7 @@ function mel_vlCalcul_(f, tz, refus) {
    - chaque matin, les refus (heures de ration qui restent, photos) recalculent tout le reste de la semaine, sans validation ;
    - v0.6.1 (Kevin, 20/12) : page « Avant la mélangeuse » (vaches, heure, jusqu'à quand, nombre, heures de ration, refus visés,
      prépa : le téléphone calcule, la base garde le choix dans VL_jour et le planning le reprend) ; mélangeuse de 10 t ; quand il
-     faut une 2e mélangeuse : « à la suite le matin » ou « le soir » (melangeuse.vl_heure_soir), Kevin choisit (VL_jour.mel2_quand).
+     faut une 2e mélangeuse : « à la suite » ou « à l'heure choisie » (VL_jour.mel2_quand et mel2_heure), Kevin choisit.
    Méthode : ration à l'auge comptée en heures ; appétit mesuré entre deux refus (kg distribués ÷ heures mangées) ;
    pour chaque jour 1 ou 2 mélangeuses et une heure de distribution ; on garde d'abord le moins de mélangeuses sur
    7 jours, puis le moins de vieille ration à l'auge. Réglage melangeuse.vl_planning = « jour » : retour au calcul v0.5.6.
@@ -1764,15 +1771,17 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   var resteMaxH = mel_num_(mel_reglage_("melangeuse.vl_reste_max_h", 14)) || 0;
   var tot = function (l) { return l.reduce(function (a, x) { return a + x; }, 0); };
   var dernierFait = faits.reduce(function (m, x) { var h = mel_min_(x.dernier || x.heure || x.debut); return h !== null && h > m ? h : m; }, -1);
-  /* v0.6.1 (Kevin, 20/12) : quand il faut une 2e mélangeuse, l'appli propose « à la suite le matin » ou « le soir » ; Kevin choisit (gardé ici) */
-  var hSoir = mel_min_(mel_reglage_("melangeuse.vl_heure_soir", "17:00")); if (hSoir === null) hSoir = 1020;
+  /* v0.6.1 (Kevin, 20/12) : quand il faut une 2e mélangeuse, l'appli propose « à la suite » ou « à l'heure que je choisis » ; Kevin
+     choisit (gardé ici). « soir » = à l'heure choisie (hSoir, n'importe quand dans la journée) ; sans heure, pas de choix. */
+  var hSoir = mel_min_(P.mel2_heure);
   var quand = /^(matin|soir)$/.test(String(P.mel2_quand || "")) ? String(P.mel2_quand) : "";
+  if (quand === "soir" && hSoir === null) quand = "";
   var fixesInfo = null;
   for (var d = 0; d < D; d++) {
     var date = mel_isoPlus_(auj, d), js = mel_jourSemaine_(date), j = { date: date, premix: joursPremix.indexOf(js) >= 0, maxMel: 2, heures1: h1.slice(), heures2: h2.slice(), heuresExc: hExc.slice(), prepaKg: 0 };
     if (prepa.kg > 0 && date >= prepa.prochaine && mel_jours_(prepa.prochaine, date) % prepa.jours === 0 && !(d === 0 && prepa.donneeAujourdhui)) j.prepaKg = prepa.kg;
     if (d === 0) {
-      var plusTot = nowMin + 20, soirH = Math.min(1439, Math.max(plusTot, hSoir));
+      var plusTot = nowMin + 20, soirH = hSoir === null ? null : Math.min(1439, Math.max(plusTot, hSoir));
       j.deja = faits.length;
       j.heures1 = h1.filter(function (h) { return h >= plusTot; }); if (!j.heures1.length) j.heures1 = [Math.min(plusTot, 1439)];
       j.heures2 = h2.filter(function (h) { return h >= plusTot; }); if (!j.heures2.length) j.heures2 = [Math.min(plusTot, 1439)];
@@ -1780,14 +1789,18 @@ function mel_vlCalculSemaine_(f, tz, refus) {
       var finFen = Math.max.apply(null, h1.concat(h2).concat([690])) + 30;   // à la suite = encore le matin (fin des heures + 30 min ; Kevin 12/12 et 13/12)
       if (j.deja) {
         var suite = Math.min(1439, Math.max(plusTot, dernierFait + ecart2)), h2Main = mel_min_(P.heure_mel2);
-        /* sans choix de Kevin : à la suite si c'est encore le matin, sinon le soir (proposé ; Kevin choisit) */
-        j.heuresSuite = quand === "soir" ? [soirH] : quand === "matin" ? [suite] : (suite <= finFen ? [suite] : [soirH]);
+        /* sans choix de Kevin : à la suite (proposé ; Kevin choisit « à la suite » ou son heure) */
+        j.heuresSuite = quand === "soir" ? [soirH] : [suite];
         if (h2Main !== null && h2Main >= plusTot) j.heuresSuite = [h2Main];   // heure donnée sur la page « Avant la mélangeuse »
       }
       if (Number(P.nb_melangeuses) > 0) j.forceNb = Math.max(Number(P.nb_melangeuses), j.deja);
       if (quand && j.deja <= 1) j.forceNb = Math.max(j.forceNb || 0, 2);
-      if (quand === "soir" && !j.deja) j.soir = soirH;
       var hf = mel_min_(P.heure_mel1); if (hf !== null && hf >= nowMin && !j.deja) j.forceHeure = hf;
+      /* heure choisie pour la 2e : elle compte si elle vient après la 1re (+ l'écart entre deux mélangeuses) ; sinon la 2e part à la suite */
+      if (quand === "soir" && !j.deja) {
+        var h1re = j.forceHeure !== undefined && j.forceHeure !== null ? j.forceHeure : Math.min.apply(null, j.heures1);
+        if (soirH >= h1re + ecart2) j.soir = soirH;
+      }
       j.ajoutKg = (mel_num_(P.ajust_h) || 0) * C;
       if (j.deja && j.premix && !quand) j.maxMel = Math.max(1, j.deja);
       /* v0.6.1 : kg fixés à la main : heures de ration de la page « Avant la mélangeuse » (VL) + part prépa ; mélangeuse de 10 t lancée */
@@ -1860,8 +1873,8 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   /* v0.6.1 : 2e mélangeuse du jour : faut-il la faire, combien, quand (choix de Kevin : « matin » à la suite ou « soir ») */
   var aFaire = mels.filter(function (x) { return !x.fait; }), m2 = faits.length === 0 ? aFaire[1] : faits.length === 1 ? aFaire[0] : null;
   var heureSuite = j0.heure !== null && j0.heure !== undefined ? mel_hhmm_(faits.length ? j0.heure : j0.heure + ecart2) : "";
-  var deuxieme = { faut: !!m2, kg: m2 ? m2.total : 0, heure: m2 ? m2.heure : "", quand: quand, soir: !!m2 && mel_min_(m2.heure) !== null && mel_min_(m2.heure) >= hSoir - 60,
-                   heureSoir: mel_hhmm_(Math.max(nowMin + 20, hSoir)), heureSuite: quand === "soir" ? "" : heureSuite, deja: faits.length };
+  var deuxieme = { faut: !!m2, kg: m2 ? m2.total : 0, heure: m2 ? m2.heure : "", quand: quand, soir: !!m2 && quand === "soir",
+                   heureChoisie: quand === "soir" ? mel_hhmm_(hSoir) : "", heureSuite: quand === "soir" ? "" : heureSuite, deja: faits.length };
   var avant = { vaches: P.vaches || "", margePct: P.marge_pct === undefined ? "" : P.marge_pct, prepaVaches: P.prepa_vaches === undefined ? "" : P.prepa_vaches,
                 heures: P.heures_ration === undefined ? "" : P.heures_ration, jusqua: P.jusqua || "", nb: P.nb_melangeuses || "", heure: P.heure_mel1 || "", heure2: P.heure_mel2 || "",
                 dixNum: Number(P.dix_num) || 0, par: P.par || "", kgVL: fixesInfo ? fixesInfo.kgVL : null, manque: fixesInfo ? fixesInfo.manque : 0 };
