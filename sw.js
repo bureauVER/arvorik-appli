@@ -1,4 +1,4 @@
-/* Arvorik v0.5.8 : service worker. Garde l'APPLI (code, styles, icônes) dans le téléphone.
+/* Arvorik : service worker (v0.5.8, puis v0.6.0 : noyau de la santé v6). Garde l'APPLI (code, styles, icônes) dans le téléphone.
    Règles :
    - seuls les fichiers de l'appli (même origine, sans paramètre) sont mis en cache ;
    - JAMAIS de réponse de l'API (script.google.com), de la Partie Kevin, de Google Drive ou d'un autre site :
@@ -7,12 +7,15 @@
      le réseau. La nouvelle version est téléchargée en entier, en fond, dès que le numéro change (sw.js relu à chaque retour
      dans l'appli et toutes les 30 min) ; ensuite le bandeau « Nouvelle version installée · Ouvrir » apparaît.
      Une version n'est jamais mélangée avec une autre : chaque version a son propre cache, rempli d'un coup ;
-   - le nom du cache contient le numéro de version : changer VERSION (ici ET dans config.js) à chaque mise en ligne. */
-const VERSION = '0.5.12';
+   - le nom du cache contient le numéro de version : changer VERSION (ici ET dans config.js) à chaque mise en ligne.
+   v0.6.0 (santé v6) : le noyau commun sante6/*.js fait partie des fichiers obligatoires : le diagnostic, la carte et les
+   contrôles de sécurité marchent sans réseau (le paquet de données, lui, est gardé par l'appli dans IndexedDB, jamais ici). */
+const VERSION = '0.6.0';
 try { importScripts('config.js'); } catch (e) { /* config illisible : on garde la liste de base */ }
 const CONF = self.ARVORIK_CONFIG || {};
 const CACHE = 'arvorik-v' + (CONF.version || VERSION);
 const BASE = ['./', './index.html', './style.css', './app.js', './lecture7.js', './integres.js', './arbres.js', './config.js', './manifest.webmanifest',
+  './sante6/contrat.js', './sante6/moteur.js', './sante6/horizon.js', './sante6/doses.js', './sante6/controles.js', './sante6/paquet.js', './sante6/demo.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const MODULES = [];
 (CONF.modules || []).forEach(m => {

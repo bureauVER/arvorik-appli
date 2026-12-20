@@ -26,7 +26,7 @@ const tampon = () => { const s = g.cache.journal_tampon_v1; return s ? JSON.pars
 
 /* 1. lecture simple : rien dans l'onglet pendant l'appel, une ligne dans le tampon */
 let r = g.appel(T, 'exemple.lire', {numero: '1234'});
-ok(r.ok && r.vu && r.version === '0.5.8', 'lecture : réponse normale (version 0.5.8)');
+ok(r.ok && r.vu && r.version === g.executer('API_VERSION'), 'lecture : réponse normale (version ' + r.version + ')');
 const f0 = lignesFeuille();
 ok(tampon() === 1, 'lecture : sa ligne de journal attend dans le cache');
 g.appel(T, 'exemple.lire', {numero: '1235'});

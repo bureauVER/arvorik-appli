@@ -13,7 +13,9 @@
        nouvel export « Traitements saisis » → santeHorizonQuotidien() tout de suite (relecture, vérification des soins,
          décompte pharmacie ; relancer ne double rien), au plus tard vers 7 h comme avant s'il n'y a pas d'export du jour ;
        nouveaux exports du dossier 08 → données Repro préparées (cache de Repro.gs) ;
-       v0.5.2 : à 7 h 15 (réglage rapports.heure_controle), aucun compte rendu d'export Horizon du jour → alerte orange à Kevin.
+       v0.5.2 : à 7 h 15 (réglage rapports.heure_controle), aucun compte rendu d'export Horizon du jour → alerte orange à Kevin ;
+       v0.6.0 : déclencheurs des fiches troupeau (sante6TroupeauVeille_, Sante6Troupeau.gs) : recalculés seulement quand la liste
+         santé, les soins, les KPI ou le passage (5 h, 13 h, 17 h) ont changé ; une alerte rouge = un message par jour au plus.
    - rapportsInstallerDeclencheur() : à lancer UNE fois par Kevin depuis l'éditeur. Il REMPLACE le déclencheur de 7 h de
      santeHorizonQuotidien (le relevé le fait, plus tôt) ; le rapport mensuel de la santé ne change pas.
    Lecture seule des fichiers (rien n'est effacé ni modifié dans Drive). Aucun prix : un montant écrit dans un compte rendu
@@ -210,6 +212,8 @@ function rapportsVeille() {
     /* v0.5.4 : KPI de l'« Accueil Arvorik » (travail lourd seulement si un fichier a changé, sinon une fois par heure) */
     try { if (typeof kpiVeille_ === "function") { var k = kpiVeille_(false); if (!k.rien) e.kpi = { quand: quandApi_(new Date()), lignes: k.lignes || 0, changes: (k.etat && k.etat.changes) || [] }; } }
     catch (x) { e.kpi = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
+    /* v0.6.0 : « Santé du troupeau » : déclencheurs des fiches T, après la liste santé, la santé et les KPI (qu'ils relisent) */
+    try { if (typeof sante6TroupeauVeille_ === "function") e.troupeau = sante6TroupeauVeille_(e.troupeau); } catch (x) { e.troupeau = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     e.veille = quandApi_(new Date());
     rapportsEtatEcrire_(e);
     return e;

@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.5.12)
+# Arvorik – appli de la ferme (v0.6.0)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).
@@ -14,6 +14,14 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.6.0 (20/12/2026, chantier « santé v6 », détail : `docs/sante_v6.md`) : le module **Santé** reçoit l'encyclopédie santé v6 À CÔTÉ de
+  l'ancien écran. Elle s'ouvre par le réglage `sante.v6.ouvert_pour` (Kevin ; Xavier d'abord, puis `tous`) ; `non` ramène l'ancien
+  écran tout de suite, sans redéployer. Nouveau : diagnostic guidé par les arbres de la v6, carte de soin avec dose au poids et délais,
+  contrôles de sécurité, écran « Santé du troupeau » (fiches déclenchées par Horizon), partie direction « Santé · à régler »,
+  pharmacie liée aux soins (produits retirés → remplaçant), bouton « Diagnostic v6 » dans la fiche d'un veau malade. Le vétérinaire
+  et sa clinique ne sont plus nommés nulle part (« à valider par le vétérinaire ») ; test : `node tests/sante6_noms_test.js`.
+  Les données de la v6 (paquet de santé) ne sont jamais dans le dépôt : elles viennent de l'API. Aucun prix dans la santé v6
+  (`tests/verif_depot_public.py` le vérifie). Mise en ligne en deux temps, voir `docs/sante_v6.md`.
 - v0.5.12 (19/12/2026, Kevin : « les lectures des photos de la mélangeuse n'étaient pas bonnes du tout ») : nouvelle lecture de
   l'**écran 7 segments de la balance** (`lecture7.js`, dans le téléphone, sans réseau) : on trouve l'écran, on remet les chiffres
   droits, on lit les 7 segments ; balance au pas de 5 kg (`melangeuse.pas_balance_kg`), la cible de l'ingrédient aide un peu.
@@ -77,7 +85,7 @@ Journal des versions
   par un salarié (`sante.signaler`), soins dont le contrôle est dû (sautés quand Horizon montre la guérison : plus d'alerte du robot,
   lait à 90 % de sa normale, rumination revenue, T° du lait normale), veaux notés malades. Toucher un bovin ouvre le **diagnostic
   guidé** : T° rectale ET vaginale, tri rapide selon la suspicion, diagnostic probable, traitement qui a le mieux réussi à la ferme
-  (« à valider par le Dr Simon »), puis la fiche de soin validée, déjà remplie. **Refus** : le salarié donne les heures de ration,
+  (« à valider par le vétérinaire »), puis la fiche de soin validée, déjà remplie. **Refus** : le salarié donne les heures de ration,
   l'appli donne les kg brut à confirmer (Oui / À modifier) ; « refus encore mangeables ? » ; ça chauffe, surtout de la paille ou plus
   mangeable → « Jette tout » (Bréhand : hangar à paille ; Plémy : jeter). Base : `Api.gs` (liste santé enrichie) et `Sante.gs`
   (bovins signalés), nouvelle version à déployer. Test : `python3 tests/bovins_v053_playwright.py`.

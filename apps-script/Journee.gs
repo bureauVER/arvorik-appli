@@ -8,6 +8,8 @@
      Un poste que personne ne tient aujourd'hui (ou planning illisible) : ses tâches deviennent des tâches « équipe »
      (visibles par tous, faites par n'importe qui), pour qu'aucune ne se perde.
    - Alertes : alertes stockées (alerteApi_, Api.gs) + alertes calculées par les modules (mod_<module>_alertes_(u)).
+     v0.6.0 : + « Santé du troupeau » (troupeau, Sante6Troupeau.gs) : alertes orange et rouges des fiches T et rappels des
+     routines (pédiluve, tarissement, naissance…), seulement pour ceux qui ont la santé v6 (mod_troupeau_ouvert_).
    - Soir (journeeSoir, déclencheur vers 20 h 30) : chaque tâche pas faite est reportée au lendemain (en orange
      « reportée d'hier ») ET signalée aux responsables (Xavier) par un message (dans ses heures de travail).
    - Matin (journeeResumeMatin, déclencheur vers 7 h 30) : résumé pour Xavier et Kevin (réglage journee.resume_pour) :
@@ -38,7 +40,7 @@ var JR_RECURRENTES_DEFAUT = [
 ];
 /* modules dont la base demande les alertes (mod_<module>_alertes_(u) → [{niveau, texte, lien, id}]) ; les autres
    fonctions mod_*_alertes_ trouvées dans le script sont prises aussi. Jamais la Partie Kevin (prix). */
-var JR_MODULES_ALERTES = ["sante", "pharmacie", "stocks", "veaux", "refus", "melangeuse", "gnr", "repro", "consignes", "equipe"];
+var JR_MODULES_ALERTES = ["sante", "troupeau", "pharmacie", "stocks", "veaux", "refus", "melangeuse", "gnr", "repro", "consignes", "equipe"];
 var JR_ROLES_JOURNEE = ["salarie", "responsable", "chauffeur", "kevin"];
 
 function mod_journee_roles_() { return JR_ROLES_JOURNEE; }

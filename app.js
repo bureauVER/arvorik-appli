@@ -11,6 +11,11 @@
    v0.5.8 (rapidité, demande de Kevin du 12/12/2026) : les derniers chiffres reçus s'affichent tout de suite (« chiffres d'il y a
    X min ») puis sont remplacés tout seuls par les chiffres frais ; écrans préparés d'avance ; écrans ouverts envoyés par paquets ;
    démarrage avec le profil déjà connu ; chrono dans « Cette appli ».
+   v0.6.0 (santé v6, 20/12/2026) : propriété de module « ouvertPour(c) » (c = {utilisateur, prenom, role, reglage}) lue par voit()
+   AVANT « Kevin voit tout » : un module qui la déclare est caché quand elle rend faux, pour Kevin aussi (mise en ligne en deux
+   temps et retour arrière par le réglage sante.v6.ouvert_pour) ; lectures gardées : sante.v6_en_cours, troupeau.etat,
+   sante_direction.etat (jamais sante.v6_paquet : il a son propre stockage, IndexedDB). Chaque écriture porte _cree (heure du geste)
+   et _envoi (heure d'envoi), en millisecondes du téléphone : le serveur voit si elle a attendu dans la file (hors réseau).
    Règle : aucun prix dans le code. Chiffres gardés sur le téléphone (localStorage) : seulement les lectures de la liste LECTURES_GARDEES.
    Partie Kevin, ration et stocks (marges, coûts, prix) : gardés sur le téléphone de Kevin seulement (choix de Kevin du 12/12/2026),
    jamais sur ceux des salariés ni du nutritionniste (pour eux : en mémoire tant que l'appli est ouverte). */
@@ -137,7 +142,11 @@ async function reprendreFileV02() {
 
 /* ---------- échanges avec l'API ---------- */
 /* la clé part dans « _cle » ; « cle » aussi (API v0.2) sauf si le module a son propre champ « cle » */
-function corps(action, donnees) { const b = {...donnees, _cle: CLE, action}; if (!('cle' in donnees)) b.cle = CLE; return b; }
+function corps(action, donnees) {
+  const b = {...donnees, _cle: CLE, action}; if (!('cle' in donnees)) b.cle = CLE;
+  if (donnees._ecriture) b._envoi = Date.now();          // v0.6.0 : heure d'envoi (avec _cree : temps passé dans la file, même horloge)
+  return b;
+}
 async function transport(action, donnees = {}) {
   if (ACTIONS_ABSENTES.has(action)) throw new ErreurApi('Action inconnue : ' + action + ' (serveur pas encore à jour)', {ok: false, actionAbsente: true});
   if (DEMO) { await attendre(80); return demoRepondre(action, donnees); }
@@ -160,6 +169,10 @@ async function transport(action, donnees = {}) {
 function deconnecter(msg) {
   store.del('arvorik_jeton'); store.del('arvorik_cle'); store.del('arvorik_profil');
   cacheNettoyer(true); MEMO.clear(); store.del('arvorik_prechargement');   // v0.5.8 : plus aucun chiffre gardé sur ce téléphone
+  /* v0.6.0 : santé v6 : diagnostics en cours, soins gardés (localStorage arvorik_s6_…) et paquet (IndexedDB arvorik_sante6) effacés.
+     Les saisies en attente d'envoi restent dans la file (rien n'est perdu). */
+  try { const l = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('arvorik_s6_')) l.push(k); } l.forEach(k => localStorage.removeItem(k)); } catch (e) {}
+  try { const P = A.sante6 && A.sante6.paquet; if (P && typeof P.effacer === 'function') Promise.resolve(P.effacer()).catch(() => {}); } catch (e) {}
   U = {prenom: '', role: ''};
   ecranCle(msg);
 }
@@ -176,7 +189,7 @@ async function api(action, donnees = {}, nomModule) {
   if (!donnees._ecriture) return lire(action, donnees, nomModule);
   apresEcriture();
   const id = donnees._id || uid();
-  const d = {...donnees, _id: id, _ecriture: true}; delete d._file;
+  const d = {...donnees, _id: id, _ecriture: true, _cree: donnees._cree || Date.now()}; delete d._file;   // v0.6.0 : _cree = heure du geste
   const it = {_id: id, action, donnees: d, cree: Date.now(), qui: U.prenom, module: nomModule || ''};
   if (donnees._file || !navigator.onLine || nAttente > 0) {
     await fileAttente.ajouter(it); viderFile();
@@ -213,7 +226,9 @@ const LECTURES_GARDEES = new Set(['jour', 'socle.messages', 'kpi.tuiles', 'kpi.s
   'melangeuse.plan', 'melangeuse.vljour', 'ration.etat', 'sante.jour', 'sante.base', 'sante.choix', 'sante.signales', 'sante.alertes',
   'sante.a_revoir', 'sante.horizon', 'sante.efficacite', 'sante.rapport', 'sante.propositions', 'veaux.liste', 'veaux.niches', 'veaux.lait',
   'veaux.veau', 'stocks.etat', 'pharmacie.etat', 'pharmacie.alertes', 'pharmacie.consommation', 'repro.donnees', 'gnr.donnees', 'gnr.listes',
-  'gnr.controle', 'rapports.liste', 'equipe.jour', 'equipe.a_valider', 'equipe.alertes', 'consignes.liste', 'consignes.alertes']);
+  'gnr.controle', 'rapports.liste', 'equipe.jour', 'equipe.a_valider', 'equipe.alertes', 'consignes.liste', 'consignes.alertes',
+  /* v0.6.0 : santé v6 (affichage immédiat des soins à continuer, de la santé du troupeau et de la partie direction) */
+  'sante.v6_en_cours', 'troupeau.etat', 'sante_direction.etat']);
 /* chiffres sensibles (marges, coûts, prix) : sur le téléphone de Kevin seulement (choix de Kevin du 12/12/2026) */
 const LECTURES_KEVIN = /^(kevin|ration|stocks)\./;
 const FRAIS_MS = 20000;              // une réponse de moins de 20 s n'est pas redemandée
@@ -429,6 +444,7 @@ function roleVoit(mod) { return roleDans(Array.isArray(mod.roles) && mod.roles.l
    un nutritionniste seulement si le module l'autorise (roles) ET que Kevin l'a coché pour lui. */
 function voit(nom, u = U, droits = DROITS) {
   const mod = MODS[nom]; if (!mod) return false;
+  if (typeof mod.ouvertPour === 'function' && !ouvertPour(mod, nom, u)) return false;   // v0.6.0 : fermé pour cette personne, Kevin compris
   if (u.role === 'kevin') return true;
   const roles = Array.isArray(mod.roles) && mod.roles.length ? mod.roles : ROLES_DEFAUT;
   if (mod.groupe === 'kevin') return u.role === 'nutritionniste' && roles.includes('nutritionniste') && droits[nom] === true;
@@ -438,6 +454,14 @@ function voit(nom, u = U, droits = DROITS) {
   return roleDans(roles, u.role);
 }
 const visibles = () => ORDRE.filter(n => voit(n));
+/* v0.6.0 : ouvertPour(c) du module, avec un petit contexte de la personne regardée (elle-même, ou une autre dans Administration › Droits) :
+   c.utilisateur {prenom, role, responsable}, c.prenom, c.role, c.reglage(cle, defaut), c.demo. Une erreur = fermé (prudence). */
+function ouvertPour(mod, nom, u) {
+  try {
+    return !!mod.ouvertPour({module: nom, demo: DEMO, prenom: u.prenom, role: u.role, utilisateur: {prenom: u.prenom, role: u.role, responsable: !!u.responsable},
+      reglage: (cle, defaut) => reglage(cle, defaut, nom)});
+  } catch (e) { return false; }
+}
 
 /* ---------- chargement des modules ---------- */
 function chargerScript(src) {
@@ -461,8 +485,23 @@ async function chargerModules() {
   }));
   construireModules(liste.map(m => m.nom));
 }
+/* v0.6.0 : réglages de la santé v6 montrés à Kevin (Administration › Réglages). Les valeurs par défaut sont celles du contrat
+   (sante6/contrat.js, S6.C.REGLAGES : décisions de Kevin du 20/12 : passer la question quand le robot sait, alerte de stock à Xavier,
+   dose des gestes réservés cachée aux salariés, temps 1 = Kevin et Xavier). Déclarés ici, avant les modules : le titre d'ici fait foi. */
+const REGLAGES_SANTE6 = [
+  ['sante.v6.ouvert_pour', 'Santé v6 : pour qui ? Des prénoms (séparés par ;), « tous », ou « non » pour revenir à l\'ancien écran Santé pour tout le monde'],
+  ['sante.v6.direction', 'Santé v6 : qui voit tout et décide, en plus de Kevin (prénoms séparés par ;)'],
+  ['sante.v6.prerempli', 'Santé v6 : le robot connaît déjà la réponse : « sauter » la question, « confirmer » d\'une touche, ou « calendrier » (sauter seulement les jours de lait, la lactation)'],
+  ['sante.v6.dose_reservee_visible', 'Santé v6 : montrer la dose aux salariés pour un geste réservé (oui / non)'],
+  ['sante.v6.alerte_stock_pour', 'Pharmacie : qui reçoit l\'alerte quand un médicament passe sous le stock minimum (prénoms séparés par ;)']
+];
+function declarerReglagesSante6() {
+  const C = A.sante6 && A.sante6.C; if (!C || !C.REGLAGES) return;
+  REGLAGES_SANTE6.forEach(([cle, titre]) => { if (cle in C.REGLAGES) declarerReglage(cle, C.REGLAGES[cle], titre, 'sante'); });
+}
 function construireModules(ordreConfig) {
-  const vrais = Object.keys(A.modules).filter(n => /^[a-z0-9_]+$/.test(n) && A.modules[n] && typeof A.modules[n].rendre === 'function');
+  declarerReglagesSante6();
+  const vrais =Object.keys(A.modules).filter(n => /^[a-z0-9_]+$/.test(n) && A.modules[n] && typeof A.modules[n].rendre === 'function');
   Object.keys(A.modules).forEach(n => { if (!vrais.includes(n)) STATUT[n] = 'invalide (pas de rendre)'; });
   const remplaces = new Set();
   vrais.forEach(n => { remplaces.add(n); (A.modules[n].remplace || []).forEach(x => remplaces.add(x)); });

@@ -19,8 +19,13 @@
      liste) ; file « À valider » générique (une écriture avec _a_valider = un résumé → Xavier valide dans l'écran Équipe).
      Modules Journee.gs (Ma journée, résumé du matin 7 h 30, report du soir), Consignes.gs, Equipe.gs.
    - AUCUN PRIX dans cette base : les chiffres financiers vivent dans la Partie Kevin (compte arvorik.bzh).
+   - v0.6.0 (santé v6, 20/12/2026) : les actions « sante.v6_… » (Sante6.gs), « troupeau.… » (Sante6Troupeau.gs) et
+     « sante_direction.… » (Sante6Direction.gs) passent par le routeur habituel (module.action → mod_<module>_<action>_).
+     Nouveau : un module peut déclarer mod_<module>_ouvert_(u) → false = fermé pour cette personne, Kevin compris
+     (mise en ligne en deux temps : réglage sante.v6.ouvert_pour ; « non » = retour arrière). La liste santé (santeApi_)
+     passe en plus, par vache, le bloc facultatif « v6 » écrit par le PC des robots (poids, gestation, quartiers…).
    ===================================================================== */
-var API_VERSION = "0.5.8";
+var API_VERSION = "0.6.0";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";
@@ -127,6 +132,8 @@ function api_(e, body) {
     out = { ok: false, erreur: String((err && err.message) || err) };
     if (err && err.reconnecter) out.reconnecter = true;
     if (err && err.semaineTest) out.semaineTest = true;
+    /* v0.6.0 : un refus peut porter des détails pour l'écran (ex. santé v6 : blocages et écarts trouvés par le serveur) */
+    if (err && err.donnees && typeof err.donnees === "object") out.donnees = err.donnees;
     if (!AUTH_ACTIONS[a]) { try { journalAppelApi_(u || { prenom: "?", role: "", appareil: cleU ? "clé refusée" : "sans clé" }, a, p, "REFUSÉ : " + out.erreur); } catch (x) {} }
     else if (REQ_API && !REQ_API.authNote) { try { var pa = personneParMailApi_(p.mail); journalAuthApi_(pa ? pa.prenom : "?", p.appareil, "refusé : " + out.erreur); } catch (x) {} }
   }
@@ -405,14 +412,17 @@ function tacheApi_(u, p) {
   journalApi_(u, "tâche", t.libelle + (p.remarque ? " : " + p.remarque : ""));
   return jourApi_(u);
 }
-/* Liste santé : lue dans Drive (fichier du passage de 5 h 30), gardée 10 min en cache. Lecture seule. */
+/* Liste santé : lue dans Drive (fichier du passage de 5 h 30), gardée 10 min en cache. Lecture seule.
+   v0.6.0 : bloc facultatif « v6 » par vache (santeV6Api_) ; la réponse gardée porte format « v06 » : une réponse gardée par
+   l'ancienne version (sans ce bloc) n'est pas reprise. (La clé du cache reste « sante_v03 » : d'autres fichiers l'effacent.) */
+var SANTE_LISTE_FORMAT = "v06";
 function santeApi_() {
   var c = CacheService.getScriptCache(), k = "sante_v03", s = c.get(k);
-  if (s) return JSON.parse(s);
+  if (s) { try { var g = JSON.parse(s); if (g && g.format === SANTE_LISTE_FORMAT) return g; } catch (x) { /* relue ci-dessous */ } }
   var out;
   try {
     var L = JSON.parse(DriveApp.getFileById(santeListeFichier_()).getBlob().getDataAsString("UTF-8")), now = new Date();
-    out = { genere: L.genere_le || "", passage: String(L.passage || "").slice(0, 10), probleme: String(L.probleme || "").slice(0, 400), rappels: L.rappels || [], vaches: [], laitSepare: [] };
+    out = { format: SANTE_LISTE_FORMAT, genere: L.genere_le || "", passage: String(L.passage || "").slice(0, 10), probleme: String(L.probleme || "").slice(0, 400), rappels: L.rappels || [], vaches: [], laitSepare: [] };
     (L.vaches || []).forEach(function (v) {
       var t = v.traitement || {};
       out.vaches.push({ numero: v.numero, nom: v.nom || "", lactation: v.lactation, jours: v.jours_lactation, robot: v.robot || "",
@@ -423,7 +433,9 @@ function santeApi_() {
         traitement: t.maladie || t.debut ? { maladie: String(t.maladie || "").slice(0, 80), debut: String(t.debut || "").slice(0, 16), fin: String(t.fin || "").slice(0, 16) } : null,
         courbes: String(v.courbes_depuis_traitement || "").slice(0, 20),
         /* v0.5.5 : passages santé de 13 h et 17 h : vache vue ce matin qui va moins bien → contrôle court */
-        vueMatin: !!v.vue_matin, revoir: santeRevoirApi_(v.revoir) });
+        vueMatin: !!v.vue_matin, revoir: santeRevoirApi_(v.revoir),
+        /* v0.6.0 : santé v6 (poids, gestation, quartiers, alertes du robot…) ; null si le PC ne l'écrit pas encore */
+        v6: santeV6Api_(v.v6) });
       if (t.lait_separe_jusqu_au && new Date(t.lait_separe_jusqu_au) > now)
         out.laitSepare.push({ numero: v.numero, jusquau: t.lait_separe_jusqu_au, maladie: t.maladie || "" });
     });
@@ -437,7 +449,8 @@ function santeApi_() {
     out.suivi = (L.suivi || []).slice(0, 80).map(function (x) {
       return { numero: String(x.numero || ""), mesures: santeMesuresApi_(x.mesures), normale: santeNormaleApi_(x.normale), courbes: String(x.courbes_depuis_traitement || "").slice(0, 20) };
     });
-    c.put(k, JSON.stringify(out), 600);
+    /* v0.6.0 : une liste trop grosse pour le cache (100 ko) reste lisible : elle est seulement relue au prochain appel */
+    try { c.put(k, JSON.stringify(out), 600); } catch (xc) { /* pas gardée */ }
   } catch (e) { out = { erreur: "Liste santé illisible : " + e.message }; }
   return out;
 }
@@ -461,7 +474,41 @@ function santeMesuresApi_(m) {
 function santeNormaleApi_(o) {
   if (!o || typeof o !== "object") return null;
   var n = function (v) { var x = Number(v); return v === null || v === "" || v === undefined || isNaN(x) ? null : x; };
-  return { lait: n(o.lait), rumination: n(o.rumination), temp_lait_max: n(o.temp_lait_max) };
+  /* v0.6.0 : normale d'ingestion passée si le PC l'écrit (fiche T-1 : ingestion −20 % de la normale) */
+  return { lait: n(o.lait), rumination: n(o.rumination), temp_lait_max: n(o.temp_lait_max), ingestion: n(o.ingestion) };
+}
+/* v0.6.0 (santé v6) : bloc « v6 » d'une vache, écrit par le PC des robots (prompt du passage du matin). Recopié champ par champ,
+   borné ; un champ absent vaut null : l'appli pose alors la question (poids estimé, « elle est pleine ? »…). Rien n'est deviné. */
+var SANTE_V6_QUARTIERS = ["AVG", "AVD", "ARG", "ARD"];
+function santeV6Api_(o) {
+  if (!o || typeof o !== "object" || Object.prototype.toString.call(o) === "[object Array]") return null;
+  var n = function (v) { var x = typeof v === "number" ? v : Number(String(v === null || v === undefined ? "" : v).replace(",", ".").replace(/\s/g, "")); return v === null || v === "" || v === undefined || !isFinite(x) ? null : x; };
+  var b = function (v) { if (v === true || v === false) return v; var t = String(v === null || v === undefined ? "" : v).trim().toLowerCase(); return /^(oui|vrai|true|1)$/.test(t) ? true : /^(non|faux|false|0)$/.test(t) ? false : null; };
+  var t = function (v, m) { return v === null || v === undefined || v === "" || typeof v === "object" ? null : String(v).slice(0, m || 40); };
+  var nt = function (v, m) { var x = n(v); return x !== null ? x : t(v, m); };   // nombre si c'en est un, sinon court texte
+  var q = null;
+  if (o.quartiers && typeof o.quartiers === "object") {
+    q = {};
+    SANTE_V6_QUARTIERS.forEach(function (k) {
+      var x = o.quartiers[k];
+      q[k] = x && typeof x === "object" ? { conductivite: n(x.conductivite), temperature: n(x.temperature), alerte: b(x.alerte) !== null ? b(x.alerte) : t(x.alerte, 40) } : null;
+    });
+  }
+  return { poids_kg: n(o.poids_kg), poids_date: t(o.poids_date, 25), gestante: b(o.gestante), gestation_j: n(o.gestation_j), tarie: b(o.tarie),
+    lot: t(o.lot, 40), au_robot: b(o.au_robot), propylene_robot: n(o.propylene_robot), cellules: n(o.cellules), quartiers: q, activite: nt(o.activite, 40),
+    alertes_robot: (Object.prototype.toString.call(o.alertes_robot) === "[object Array]" ? o.alertes_robot : []).slice(0, 8).map(function (x) { return String(x === null || x === undefined ? "" : x).slice(0, 140); }).filter(String),
+    mammites_lactation: n(o.mammites_lactation), derniere_mammite: t(o.derniere_mammite, 25),
+    /* v0.6.0 (décision de Kevin du 20/12 : inséminée = gestante possible) : recopiés seulement s'ils sont écrits par le PC des robots,
+       jamais déduits ici. inseminee : true | false | null (inconnu) ; date_insemination : « AAAA-MM-JJ » ou null */
+    inseminee: b(o.inseminee), date_insemination: santeV6DateApi_(o.date_insemination) };
+}
+/* date écrite par le PC des robots : « AAAA-MM-JJ » (une heure après est ignorée) ou « JJ/MM/AAAA » → « AAAA-MM-JJ » ; sinon null */
+function santeV6DateApi_(v) {
+  var s = String(v === null || v === undefined ? "" : v).trim(), m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/.exec(s);
+  if (!m) { var f = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s); if (f) m = [s, f[3], f[2], f[1]]; }
+  if (!m) return null;
+  var mo = Number(m[2]), j = Number(m[3]);
+  return mo >= 1 && mo <= 12 && j >= 1 && j <= 31 ? m[1] + "-" + m[2] + "-" + m[3] : null;
 }
 function santeSuspicionsApi_(l) {
   return (Array.isArray(l) ? l : []).slice(0, 4).map(function (x) { return { pathologie: String((x || {}).pathologie || "").slice(0, 10), motif: String((x || {}).motif || "").slice(0, 300) }; });
@@ -583,6 +630,9 @@ function droitsApi_() {
   return t;
 }
 function droitModuleApi_(u, mod) {
+  /* v0.6.0 : écran fermé pour cette personne (ex. santé v6 en temps 1, ou « non » = retour arrière) : refusé, Kevin compris */
+  var fo = GLOBAL_API["mod_" + mod + "_ouvert_"];
+  if (typeof fo === "function") { var ouvert = true; try { ouvert = fo(u) !== false; } catch (e) { ouvert = false; } if (!ouvert) return false; }
   if (u.role === "kevin") return true;
   var d = (droitsApi_()[u.prenom] || {})[mod];
   if (d === true || d === false) return d;
@@ -962,7 +1012,8 @@ function ongletJournalApi_() {
   c.put("journal_entete_ok", "1", 3600);
   return sh;
 }
-var OBJET_CHAMPS_API = ["numero", "animal", "vache", "veau", "mere", "ref", "machine", "lot", "code_lot", "tournee", "silo", "code", "fourrage", "signe", "categorie", "onglet", "ecran", "prenom", "id"];
+var OBJET_CHAMPS_API = ["numero", "animal", "vache", "veau", "mere", "ref", "machine", "lot", "code_lot", "tournee", "silo", "code", "fourrage", "signe",
+  "carte", "fiche", "soin", "alerte", "categorie", "onglet", "ecran", "prenom", "id"];   // v0.6.0 : carte, fiche (T), soin, alerte (santé v6)
 function objetApi_(a, p) {
   for (var i = 0; i < OBJET_CHAMPS_API.length; i++) {
     var k = OBJET_CHAMPS_API[i], v = p[k];

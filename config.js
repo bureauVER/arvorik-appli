@@ -7,13 +7,15 @@
      (0.5.7, puis 0.5.8, 0.5.9, 0.5.10…) ; le même numéro dans la description du déploiement Apps Script s'il change.
    - modules : liste des modules, dans l'ordre des tuiles de l'accueil. Le socle charge modules/<nom>.js.
      v0.5 : journee (accueil « Ma journée »), consignes, equipe (Xavier et Kevin), assistant (bouton micro, pas de tuile).
+     v0.6.0 (santé v6) : sante6 (écrans du diagnostic v6, chargé après sante), troupeau (« Santé du troupeau »),
+     sante_direction (« Santé · à régler », Kevin et Xavier). Le noyau commun sante6/*.js est chargé par index.html.
      Écrire « nom+css » pour charger aussi modules/<nom>.css.
    - tesseract : bibliothèque de lecture des chiffres sur photo, chargée seulement quand on en a besoin.
    Aucun prix, aucun mot de passe, aucune clé ici : ce fichier est public. */
 self.ARVORIK_CONFIG = {
   apiUrl: "https://script.google.com/macros/s/AKfycbwcGqu-NXALIEXoYdJeH5pTJIUE61h7eWxQOiZTm03KcSsUcgS7yisf5xCc_CCcnt9Rcw/exec",
-  version: "0.5.12",
-  modules: ["journee+css", "kpi+css", "consignes+css", "equipe+css", "assistant+css", "refus+css", "melangeuse+css", "sante+css", "pharmacie+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "rapports+css", "kevin+css"],
+  version: "0.6.0",
+  modules: ["journee+css", "kpi+css", "consignes+css", "equipe+css", "assistant+css", "refus+css", "melangeuse+css", "sante+css", "sante6+css", "troupeau+css", "sante_direction+css", "pharmacie+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "rapports+css", "kevin+css"],
   tesseract: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
   /* kevinApiUrl : adresse /exec de l'API « Partie Kevin » (compte arvorik.bzh, voir docs/deploiement_partie_kevin.md).
      Vide = démo (chiffres inventés « exemple »). L'adresse seule ne donne rien : il faut un jeton personnel. */

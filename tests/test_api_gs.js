@@ -79,7 +79,7 @@ vm.runInContext('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.sema
 let r = appel('X', 'socle.demarrer');
 ok(!r.ok && /Lien personnel/.test(r.erreur), 'clé inconnue refusée');
 r = appel('KEV', 'socle.demarrer');
-ok(r.ok && r.utilisateur.role === 'kevin' && r.personnes.length === 4 && r.version === '0.5.8', 'socle.demarrer (ancien rôle admin → kevin)');
+ok(r.ok && r.utilisateur.role === 'kevin' && r.personnes.length === 4 && r.version === vm.runInContext('API_VERSION', G), 'socle.demarrer (ancien rôle admin → kevin), version ' + r.version);
 r = appel('KEV', 'inconnu.truc');
 ok(!r.ok && /Action inconnue/.test(r.erreur), 'action de module inconnue');
 r = appel('MAT', 'socle.personnes');
