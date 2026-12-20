@@ -164,8 +164,11 @@ s = G.pharmaSortieSoin_(KEVIN, {ref: 'soin:S1:M-01A#1:1', produit_id: 'P-901', q
 ok(s.ok && s.deja && lignesDe('soin:S1:M-01A#1:1').length === 1 && lire(pr1).stock === 0.98, 'même référence rejouée : UNE seule sortie, stock inchangé');
 const alertes = () => g.feuilles.Alertes ? g.feuilles.Alertes.d.slice(1).filter(l => /pharma_seuil_v6_/.test(l[0])) : [];
 ok(alertes().length === 1 && alertes()[0][2] === 'orange' && alertes()[0][3] === 'xavier' && /sous le stock minimum/.test(alertes()[0][4]), 'alerte orange pour « xavier » (réglage par défaut)');
+const msgStock = () => (g.feuilles.Messages ? g.feuilles.Messages.d.slice(1) : []).filter(l => /sous le stock minimum/.test(l[4]));
+ok(msgStock().length >= 1 && msgStock().every(l => /^URGENT : /.test(l[4])) && msgStock().some(l => l[3] === 'xavier' || l[3] === 'Xavier'), 'v0.6.1 : l\'alerte de stock arrive aussi dans Messages, urgente, pour Xavier');
+const nMsgStock = msgStock().length;
 s = G.pharmaSortieSoin_(KEVIN, {ref: 'soin:S2:M-01A#1:1', produit_id: 'P-901', quantite: 17.5, unite: 'mL', date: J(0), animal: '9902', soin: 'S2'});
-ok(s.decompte && s.sous_seuil && !s.alerte && alertes().length === 1, 'encore sous le minimum : pas de 2e alerte (une fois tant que le stock reste dessous)');
+ok(s.decompte && s.sous_seuil && !s.alerte && alertes().length === 1 && msgStock().length === nMsgStock, 'encore sous le minimum : pas de 2e alerte (une fois tant que le stock reste dessous)');
 ok(lire(pr1).stock === 0.91 && lire(pr1).statut === 'sous_seuil', 'stock 0,91 : sous le stock minimum (orange)');
 /* pas de double décompte avec l'export Horizon : la ligne Horizon de l'administration de la 9901 */
 lignesHz = [{ref: 'hz1', date: J(0), animal: '9901', produit: 'Flacon FAUX', dose: '20 ml'}, {ref: 'hz2', date: J(0), animal: '9903', produit: 'Flacon FAUX', dose: '25 ml'}];

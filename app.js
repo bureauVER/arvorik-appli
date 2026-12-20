@@ -659,11 +659,10 @@ function majBandeau() {
   $('#bDemo').innerHTML = DEMO ? `<div class="demo">Mode démo${U.prenom ? ' (' + esc(U.prenom) + ')' : ''} : rien n'est enregistré.</div>` : '';
   const off = !navigator.onLine;
   $('#bReseau').innerHTML = (off || nAttente) ? `<div class="off" id="enAttente">${off ? 'Pas de réseau. ' : ''}${nAttente ? nAttente + ' en attente d\'envoi.' : 'Tes saisies seront envoyées au retour du réseau.'}</div>` : '';
-  const nl = MSG.liste.filter(m => !m.lu && m.de !== U.prenom);
-  const b = $('#badgeMsg'); b.textContent = MSG.nonLus; b.classList.toggle('hide', !MSG.nonLus);
-  const b2 = $('#badgeMsgBas'); if (b2) { b2.textContent = MSG.nonLus; b2.classList.toggle('hide', !MSG.nonLus); }
-  const m = nl[0];
-  $('#bCourrier').innerHTML = m ? `<div class="courrier">${ICONES.messages}<div class="t"><b>Message de ${esc(m.de)}</b><span>${esc(m.texte)}</span></div><button type="button" data-lu="${esc(m.id)}">Lu</button>${m.lien ? `<button type="button" data-ouvrir="${esc(m.lien)}">Ouvrir</button>` : ''}</div>` : '';
+  /* v0.6.1 : une seule porte vers les messages = le bouton du bas « Messages (N) » ; N = ce qui reste affiché dans la liste, non lu */
+  MSG.nonLus = MSG.liste.filter(m => !m.lu && m.de !== U.prenom).length;
+  const lib = $('#libMsgBas'); if (lib) lib.textContent = MSG.nonLus ? 'Messages (' + MSG.nonLus + ')' : 'Messages';
+  const bm = $('#barre [data-v=messages]'); if (bm) bm.setAttribute('aria-label', MSG.nonLus ? 'Messages : ' + MSG.nonLus + ' non lu(s)' : 'Messages');
 }
 
 /* ---------- messages ---------- */
@@ -710,11 +709,11 @@ function rendreMessages() {
     catch (x) { bandeau(x.message); }
   });
   const L = MSG.liste;
-  $('#msgListe').innerHTML = L.length ? L.map(m => `<div class="msg${!m.lu && m.de !== U.prenom ? ' nonlu' : ''}" data-id="${esc(m.id)}">
-    <div class="h"><b>${m.de === U.prenom ? 'Toi → ' + esc(nomDest(m.a)) : esc(m.de)}</b><span>${esc(m.quand || '')}</span></div>
+  $('#msgListe').innerHTML = L.length ? L.map(m => `<article class="msg${!m.lu && m.de !== U.prenom ? ' nonlu' : ''}" data-id="${esc(m.id)}">
+    <div class="h"><b class="auteur">${m.de === U.prenom ? 'Toi → ' + esc(nomDest(m.a)) : esc(m.de)}</b><span class="heure">${esc(m.quand || '')}</span></div>
     <p>${esc(m.texte)}</p>
     ${(!m.lu && m.de !== U.prenom) || m.lien ? `<div class="btns deux">${!m.lu && m.de !== U.prenom ? `<button class="btn petit" type="button" data-lu="${esc(m.id)}">Lu</button>` : ''}${m.lien ? `<button class="btn petit" type="button" data-ouvrir="${esc(m.lien)}">Ouvrir</button>` : ''}</div>` : ''}
-  </div>`).join('') : '<div class="card"><p class="mut">Aucun message.</p></div>';
+  </article>`).join('') : '<div class="card"><p class="mut">Aucun message.</p></div>';
 }
 const nomDest = a => ({kevin: 'Kevin', chauffeur: 'le chauffeur', salarie: 'les salariés', tous: 'tout le monde'}[a] || a);
 function initMessages() {
@@ -729,7 +728,6 @@ function initMessages() {
       rendreMessages();
     } catch (e) { $('#msgInfo').innerHTML = `<div class="alert b">${esc(e.message)}</div>`; }
   });
-  $('#bCourrierHaut').addEventListener('click', () => naviguer('messages'));
 }
 
 /* ---------- photos ---------- */
@@ -1184,7 +1182,7 @@ function rendreMenu() {
   });
   const k = modulesDuGroupe('kevin');
   if (k.length) h += `<div class="mn-groupe">Partie Kevin</div>` + k.map(mod).join('');
-  h += `<div class="mn-groupe">Appli</div>` + item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '')
+  h += `<div class="mn-groupe">Appli</div>` + item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '').replace('class="mn sous"', 'class="mn sous mn-pc"')
     + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, nAttente || '');
   L.innerHTML = h;
 }
@@ -1304,8 +1302,7 @@ function rendrePlus() {
   $('#plusKevin').classList.toggle('hide', U.role !== 'kevin' && !k.length);
   $('#plusKevin p').textContent = U.role === 'kevin' ? 'Visible par toi seul. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.' : 'Ouvert par Kevin. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.';
   $('#plusKevinListe').innerHTML = k.map(n => entree('m/' + n, MODS[n].titre || n, MODS[n].sous || '', MODS[n].icone)).join('') || '<div class="card"><p class="mut">Le module Partie Kevin n\'est pas encore installé.</p></div>';
-  $('#plusAppli').innerHTML = entree('messages', 'Messages', MSG.nonLus ? MSG.nonLus + ' non lu(s)' : 'écrire à quelqu\'un', ICONES.messages, MSG.nonLus || '')
-    + (U.role === 'kevin' ? entree('admin', 'Administration', 'personnes, droits, réglages, photos', ICONES.admin) : '')
+  $('#plusAppli').innerHTML = (U.role === 'kevin' ? entree('admin', 'Administration', 'personnes, droits, réglages, photos', ICONES.admin) : '')
     + entree('appli', 'Cette appli', 'version, saisies en attente' + (DEMO ? ', mode démo' : ''), ICONES.appli, nAttente || '');
 }
 document.addEventListener('click', e => { const t = e.target.closest('[data-h2]'); if (t) naviguer(t.dataset.h2); });
@@ -1522,7 +1519,7 @@ function demoUtilisateur() {
 }
 function demoMessagesPour(u) {
   const pour = m => m.de === u.prenom || m.a === u.prenom || m.a === 'tous' || m.a === u.role || (m.a === 'salarie' && u.role === 'chauffeur');
-  const liste = DEMO_ETAT.messages.filter(pour).sort((a, b) => b.date - a.date).map(m => ({id: m.id, de: m.de, a: m.a, texte: m.texte, lien: m.lien, quand: ilYa((Date.now() - m.date) / 60000), lu: m.de === u.prenom || m.luPar.includes(u.prenom)}));
+  const liste = DEMO_ETAT.messages.filter(pour).filter(m => !/^Appli/i.test(m.de) || /^URGENT\b/.test(m.texte)).sort((a, b) => b.date - a.date).map(m => ({id: m.id, de: m.de, a: m.a, texte: m.texte, lien: m.lien, quand: ilYa((Date.now() - m.date) / 60000), lu: m.de === u.prenom || m.luPar.includes(u.prenom)}));
   return {liste, nonLus: liste.filter(m => !m.lu).length};
 }
 /* démo : quelques catégories du catalogue réel, avec la colonne « valeur » (images dessinées, pas les vraies) */

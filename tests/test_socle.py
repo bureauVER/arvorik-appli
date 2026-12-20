@@ -149,11 +149,13 @@ def main():
         r = page.evaluate("ARVORIK.socle.reglage('exemple.seuil_temperature', 39.5)")
         note(r == 39, f'Réglage modifié par Kevin lu par ctx.reglage : {r}')
         # messages
-        page.click('#bCourrierHaut'); page.wait_for_timeout(300)
+        # v0.6.1 : une seule porte = le bouton du bas « Messages (N) » (plus d'enveloppe dans l'en-tête)
+        note(page.locator('#bCourrierHaut').count() == 0, 'Messages : plus d\'enveloppe dans l\'en-tête')
+        badge = page.inner_text('#libMsgBas')
+        page.click('#barre [data-v=messages]'); page.wait_for_timeout(300)
         note('La 4521 boite' in page.inner_text('#msgListe'), 'Messages : message de Xavier reçu')
-        badge = page.inner_text('#badgeMsg')
         page.click('#msgListe [data-lu]'); page.wait_for_timeout(300)
-        note(page.inner_text('#badgeMsg') != badge, f'Messages : badge mis à jour après « Lu » ({badge} → {page.inner_text("#badgeMsg")})')
+        note(page.inner_text('#libMsgBas') != badge, f'Messages : compteur du bouton du bas mis à jour après « Lu » ({badge} → {page.inner_text("#libMsgBas")})')
         page.select_option('#msgA', 'Matteo'); page.fill('#msgTexte', 'Charge la mélangeuse à 10 h.'); page.click('#bMsgEnvoyer'); page.wait_for_timeout(300)
         note('Message envoyé' in page.inner_text('#msgInfo'), 'Messages : envoi à Matteo')
         # Cette appli
