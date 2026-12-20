@@ -189,7 +189,8 @@ function assistantSansPrix_(o) {
    Sécurité : Claude ne reçoit que le texte de la note et les données de la vache de la liste du matin (numéro, lot, jours de
    lait, gestation, alertes) : ni prénom, ni prix. Il ne donne jamais de produit, de dose, de délai ni de diagnostic (tout vient
    des cartes v6 et de la pharmacie figée). Couchée, chaude, ne mange plus… = « grave » (vérifié aussi par le serveur, même
-   sans réponse de Claude) : la vache repasse en diagnostic obligatoire (T° rectale ET vaginale), Kevin et Xavier sont prévenus.
+   sans réponse de Claude ; un signe nié comme « pas couchée » ou « pas de fièvre » ne compte pas, v0.6.1) : la vache repasse
+   en diagnostic obligatoire (T° rectale ET vaginale), Kevin et Xavier sont prévenus.
    La clé : propriété du script ANTHROPIC_API_KEY, lue au moment de l'appel ; jamais écrite ailleurs, jamais dans un journal,
    un onglet, une réponse ou un message d'erreur (assistantSansCle_).
    Coût : jetons d'entrée et de sortie de chaque appel (champ usage), total du mois en dollars (assistant.cout, « Cette appli »),
@@ -240,8 +241,20 @@ function assistantTraitementsJours_() {
 }
 var ASSISTANT_ETAT_CACHE = "assistant_etat_v1";
 var ASSISTANT_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
-/* signes de gravité dits par Kevin (couchée, chaude, ne mange plus) et leurs équivalents ; texte sans accents, en minuscules */
-var ASSISTANT_GRAVE_RE = /\b(couchees?|(est|reste|toujours|encore) couche|se leve (plus|pas)|se releve (plus|pas)|ne se (re)?leve|chaudes?|a chaud|fievre|fievreuse|(ne )?mange (plus|pas|rien|presque rien)|plus manger|abattues?|ne boit (plus|pas)|paralys\w*|convuls\w*|saigne\w*|hemorrag\w*|meteoris\w*|etouff\w*|ne respire|respire (mal|fort)|agonis\w*|mourante?)\b/;
+/* signes de gravité dits par Kevin (couchée, chaude, ne mange plus) et leurs équivalents ; texte sans accents, en minuscules.
+   Règle de SECOURS du serveur (pas de réponse valable de Claude) et garde-fou (Claude répond « pas grave » alors que la note dit
+   un signe grave). v0.6.1, Kevin le 20/12 à 21 h 40 : « Claude comprend le "pas" » :
+   - signes qui se disent avec une négation (« ne mange plus », « ne boit plus », « ne se lève plus », « respire mal ») :
+     toujours graves (ASSISTANT_GRAVE_TOUJOURS_RE) ;
+   - les autres (couchée, chaude, fièvre, abattue, saigne…) ne comptent PAS s'ils sont niés : « pas couchée », « n'est pas
+     couchée », « pas de fièvre », « n'a pas de fièvre », « sans fièvre », « n'est plus couchée », « ne saigne plus ».
+     Un « plus » sans « ne » (« elle est plus couchée ») reste grave : côté prudent. La ponctuation coupe la négation. */
+var ASSISTANT_GRAVE_TOUJOURS_RE = /\b(se leve (plus|pas)|se releve (plus|pas)|ne se (re)?leve|(ne )?mange (plus|pas(?! mal)|rien|presque rien)|plus manger|ne boit (plus|pas)|ne respire|respire (mal|fort))\b/;
+var ASSISTANT_GRAVE_RE = /\b(couchees?|(est|reste|toujours|encore) couche|chaudes?|a chaud|fievre|fievreuse|abattues?|paralys\w*|convuls\w*|saigne\w*|hemorrag\w*|meteoris\w*|etouff\w*|agonis\w*|mourante?)\b/g;
+/* négation juste avant le signe (dans la même phrase), avec seulement des petits mots entre : « pas (du tout) (de) », « n'a plus de »… */
+var ASSISTANT_NEG_AVANT_RE = /(^| )(pas|jamais|aucune?|sans|ni|non|ne? (\S+ ){0,2}plus)( (du tout|de|d|du|des|la|le|les|l|un|une|tres|trop|si|vraiment|encore|eu|ete|vu|signe|signes|trace))*$/;
+/* négation juste après un verbe (« ne saigne pas », « ne s'étouffe plus ») */
+var ASSISTANT_NEG_APRES_RE = /^ (pas|plus|jamais|guere|point)\b/;
 /* mots qui ne doivent jamais apparaître dans la réécriture s'ils ne sont pas dans la note : produits, soins, doses, délais, diagnostics */
 var ASSISTANT_AJOUTS = ["antibio", "inflammatoire", "inject", "piqu", "perfus", "drench", "bolus", "seringue", "calci", "propylen", "vaccin",
   "pommade", "intramammaire", "tarisseur", "oblet", "comprime", "medicament", "produit", "dose", "posolog", "delai", "attente", "trait", "soign",
@@ -388,6 +401,7 @@ function assistantPromptSysteme_() {
     "1. texte_propre : la note réécrite proprement en français simple (orthographe, ponctuation, phrases courtes), 300 caractères au plus. Garde le sens exact et les mots du salarié. N'ajoute RIEN : aucun produit, aucune dose, aucun délai, aucun diagnostic, aucun nom de maladie, aucun conseil, aucun chiffre qui n'est pas dans la note. Ne remplace pas ce qu'il décrit par un nom de maladie.",
     "2. categorie, une seule, prise dans cette liste :",
     '- "grave" : la note dit que la vache est couchée ou ne se relève pas, qu\'elle est chaude ou a de la fièvre, qu\'elle ne mange plus, qu\'elle est abattue, ou un autre signe d\'urgence (ne boit plus, respire mal, saigne, gonflée, tremble…). Si un de ces signes est là, c\'est "grave", même si la note parle aussi d\'autre chose, réforme comprise.',
+    '  Lis les négations : un signe nié n\'est PAS un signe grave (« pas couchée », « elle n\'est pas couchée », « pas de fièvre », « elle n\'a pas de fièvre », « pas chaude », « n\'est plus couchée »). Mais « ne mange plus », « ne boit plus », « ne se relève pas », « respire mal » SONT des signes graves.',
     '- "reforme_depart" : la vache est réformée ou va partir (abattoir, vente, marchand, camion).',
     '- "deja_vue" : la vache a déjà été vue, examinée ou soignée (par le salarié, Kevin, Xavier ou le vétérinaire).',
     '- "cause_expliquee" : la note explique la cause de l\'alerte et ce n\'est pas une maladie (retard au robot, changement de lot, fraîche vêlée, chaleurs, erreur de mesure…).',
@@ -602,7 +616,21 @@ function assistantReponse_(id, r) {
     date_depart: r.date_depart || null, actions: (r.actions || []).slice(), prevenir: (r.prevenir || []).slice(),
     message: r.message || ASSISTANT_MSG_ATTENTE, delai_viande: r.delai_viande || null };
 }
-function assistantMotsGraves_(texte) { var m = ASSISTANT_GRAVE_RE.exec(" " + assistantNorm_(texte) + " "); return m ? m[0].trim() : ""; }
+/* le premier signe grave NON NIÉ de la note (« » s'il n'y en a pas) ; la ponctuation reste une coupure (« | ») */
+function assistantMotsGraves_(texte) {
+  var t = " " + String(texte === null || texte === undefined ? "" : texte).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[.,;:!?()\n\r]+/g, " | ").replace(/[^a-z0-9|]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  var m = ASSISTANT_GRAVE_TOUJOURS_RE.exec(t);
+  if (m) return m[0].trim();
+  var re = new RegExp(ASSISTANT_GRAVE_RE.source, "g");
+  while ((m = re.exec(t))) {
+    var avant = t.slice(0, m.index).replace(/\s+$/, ""), apres = t.slice(m.index + m[0].length);
+    if (ASSISTANT_NEG_AVANT_RE.test(avant)) continue;                                   // « pas couchée », « pas de fièvre »
+    if (/(^| )ne?( se| s)?$/.test(avant) && ASSISTANT_NEG_APRES_RE.test(apres)) continue;  // « ne saigne pas »
+    return m[0].trim();
+  }
+  return "";
+}
 
 /* diagnostic v6 en cours pour cette vache → arrêté (une ligne « abandonne » dans Sante6_traces : il ne se reprend plus) */
 function assistantArreterDiagnostic_(animal, u, noteId) {

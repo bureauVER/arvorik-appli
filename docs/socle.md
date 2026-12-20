@@ -175,7 +175,7 @@ ARVORIK.modules.gnr = {
 
 | Rôle | Voit |
 |---|---|
-| `kevin` | tout, toujours ; Administration ; bouton « Partie Kevin » |
+| `kevin` | tout, toujours ; Administration ; Partie Kevin (menu et Plus ; v0.6.1 : plus de bouton dans l'en-tête, qui n'affiche que « Arvorik ») |
 | `salarie`, `chauffeur` | les modules dont `roles` contient son rôle, sauf si Kevin décoche ; **jamais** le groupe `kevin`, même coché |
 | `nutritionniste` | seulement les modules dont `roles` contient `nutritionniste` ; pour le groupe `kevin` : seulement si Kevin l'a **coché** pour lui |
 

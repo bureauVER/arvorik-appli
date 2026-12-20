@@ -253,7 +253,7 @@ const REGLAGES_ATTENTION = {
   'sante.attention.aggrave_rumination_pct': {defaut: 50, titre: 'S\'aggrave : rumination sous ce % de sa normale'},
   'sante.attention.aggrave_temp_lait_c': {defaut: 39.5, titre: 'S\'aggrave : T° du lait à ce chiffre ou plus (°C)'},
   'sante.attention.aggrave_robot_h': {defaut: 12, titre: 'S\'aggrave : pas venue au robot depuis ce nombre d\'heures ou plus'},
-  'sante.attention.aggrave_conductivite': {defaut: 0, titre: 'S\'aggrave : conductivité d\'un quartier plus haute que ce chiffre au-dessus de celle de la note (0 = toute hausse)'}
+  'sante.attention.aggrave_conductivite_pct': {defaut: 10, titre: 'S\'aggrave : conductivité d\'un quartier en hausse d\'au moins ce % par rapport à celle de la note (0 = toute hausse)'}
 };
 const p2i = n => String(n).padStart(2, '0');
 /* « 07:12 » aujourd'hui, « 19/12 07:12 » un autre jour */
@@ -646,7 +646,9 @@ function demoNote(d, ctx) {
   const t = sansAccent(d.texte), u = (ctx && ctx.utilisateur) || {}, id = 'DN' + Date.now().toString(36);
   let panne = false; try { panne = sessionStorage.getItem('arvorik_demo_api') === 'panne'; } catch (e) { panne = false; }
   let rep;
-  const motsGraves = /couchee|ne mange plus|abattue|ne se leve|chaude|fievre/.test(t);
+  /* v0.6.1 : un signe nié (« pas couchée », « n'a pas de fièvre ») ne compte pas ; « ne mange plus » reste grave (comme le serveur) */
+  const tg = t.replace(/[.,;:!?]+/g, ' | ').replace(/(^|\s)(pas|jamais|aucune?|sans|ni|n'est plus|n'a plus)( (du tout|de|d'|eu|ete|tres|trop))* ?(couchee|chaude|fievre|abattue)/g, ' ');
+  const motsGraves = /couchee|ne mange plus|abattue|ne se leve|chaude|fievre/.test(tg);
   if (panne) rep = motsGraves ? {statut: 'en_attente', note_id: id, texte_propre: '', categorie: 'grave', date_depart: null, actions: ['prevenir'], prevenir: ['Kevin', 'Xavier'], message: 'Note gardée. Elle a l\'air grave : diagnostic obligatoire, Kevin et Xavier sont prévenus.', delai_viande: null}
     : {statut: 'en_attente', note_id: id, texte_propre: '', categorie: null, date_depart: null, actions: [], prevenir: [], message: 'Note gardée. Claude la relira.', delai_viande: null};
   else if (/reforme|depart|\bpart\b|vendue|boucher/.test(t)) {

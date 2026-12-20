@@ -92,8 +92,23 @@ ok(ag({d: {rumination: 245}}).some(x => /rumination à 49 %/.test(x)), 'ruminati
 ok(ag({d: {rumination: 250}}).length === 0, 'rumination à 50 % juste : ne s\'aggrave pas (« sous 50 % »)');
 ok(ag({d: {temp_lait_max: 39.5}}).some(x => /T° du lait 39,5 °C/.test(x)), 'T° du lait 39,5 °C : s\'aggrave');
 ok(ag({d: {temp_lait_max: 39.4}}).length === 0, 'T° du lait 39,4 °C : ne s\'aggrave pas');
-ok(ag({v6: {quartiers: {AVG: {conductivite: 5.0}, AVD: {conductivite: 5.1}, ARG: {conductivite: 6.3, alerte: true}, ARD: {conductivite: 5.0}}}}).some(x => /conductivité en hausse \(arrière gauche\)/.test(x)), 'conductivité 6,2 → 6,3 : en hausse');
-ok(ag({v6: {quartiers: {AVG: {conductivite: 5.0}, AVD: {conductivite: 5.1}, ARG: {conductivite: 6.2, alerte: true}, ARD: {conductivite: 5.0}}}}).length === 0, 'conductivité égale : pas en hausse');
+/* v0.6.1, Kevin le 20/12 à 21 h 40 : « conductivité en hausse » = +10 % ou plus sur un quartier depuis la note */
+const condArg = c => ag({v6: {quartiers: {AVG: {conductivite: 5.0}, AVD: {conductivite: 5.1}, ARG: {conductivite: c, alerte: true}, ARD: {conductivite: 5.0}}}});
+ok(condArg(6.82).some(x => /conductivité en hausse \(arrière gauche, \+10 %\)/.test(x)), 'conductivité +10 % (6,2 → 6,82) : en hausse (« ' + condArg(6.82).join(', ') + ' »)');
+ok(condArg(6.758).length === 0, 'conductivité +9 % (6,2 → 6,758) : pas en hausse');
+ok(condArg(6.3).length === 0, 'conductivité 6,2 → 6,3 (+1,6 %) : plus en hausse (avant : toute hausse comptait)');
+ok(condArg(6.2).length === 0, 'conductivité égale : pas en hausse');
+ok(G.ATTENTION_REGLAGES.find(x => x.cle === 'sante.attention.aggrave_conductivite_pct').defaut === 10 && !G.ATTENTION_REGLAGES.some(x => x.cle === 'sante.attention.aggrave_conductivite'), 'réglage « conductivité en hausse » : +10 % par défaut (sante.attention.aggrave_conductivite_pct)');
+/* v0.6.1, Kevin le 20/12 à 21 h 40 : une vache DÉJÀ sous 70 % à la note ne revient que si son lait baisse encore (−20 % depuis la note) */
+const s65 = Object.assign({}, snap, {lait: 26, lait_pct: 65});              // 26 kg = 65 % de sa normale (40 kg) au moment de la note
+ok(ag({d: {lait: 25.6}}, s65).length === 0, 'lait à 65 % à la note puis 64 % : ne revient pas (déjà sous 70 %, baisse de 1,5 %)');
+ok(ag({d: {lait: 20.8}}, s65).some(x => /lait −20 % depuis la note/.test(x)) && !ag({d: {lait: 20.8}}, s65).some(x => /lait à \d+ % de sa normale/.test(x)), 'lait à 65 % à la note puis 52 % (−20 %) : revient (« ' + ag({d: {lait: 20.8}}, s65).join(', ') + ' »)');
+ok(ag({d: {lait: 25.6, temp_lait_max: 39.6}}, s65).some(x => /T° du lait 39,6 °C/.test(x)), 'déjà sous 70 % à la note : une autre règle (T° du lait 39,6 °C) la fait revenir');
+{ const sAncien = Object.assign({}, snap, {lait: 26}); delete sAncien.lait_pct;   // ancien instantané (sans lait_pct) : % recalculé avec sa normale
+  ok(ag({d: {lait: 25.6}}, sAncien).length === 0 && ag({d: {lait: 20.8}}, sAncien).length === 1, 'ancien instantané sans lait_pct : même règle (65 % → 64 % : non ; → 52 % : oui)'); }
+ok(ag({d: {lait: 27.96}}, Object.assign({}, snap, {lait: 28.4, lait_pct: 71})).some(x => /lait à 70 % de sa normale/.test(x)), 'au-dessus de 70 % à la note (71 %) puis 69,9 % : revient (inchangé)');
+{ const v = vache({d: {lait: 26}}); v.attention = calc(v); const i = J(G.santeAttentionInstantane_(v, '2026-12-20T05:10:00'));
+  ok(i.lait === 26 && i.lait_pct === 65 && i.conductivite.ARG === 6.2, 'instantané pris à la note : lait en % de sa normale (65 %) et conductivité par quartier'); }
 ok(ag({v: {criteres: ['Conductivité', 'Chute de lait']}}).some(x => /nouvelle alerte du robot \(chute de lait\)/.test(x)), 'nouvelle alerte « Chute de lait » : s\'aggrave');
 ok(ag({}, Object.assign({}, snap, {alertes: ['conductivite', 'alerte arg', 'chute de lait']})).length === 0, 'une alerte de moins : ne s\'aggrave pas');
 ok(ag({v: {pourquoi: ['Pas venue au robot depuis 12 h']}}).some(x => /pas venue au robot depuis 12 h/.test(x)), 'pas venue au robot depuis 12 h : s\'aggrave');

@@ -193,6 +193,23 @@ scenario = () => claude({texte_propre: 'Elle est chaude, à surveiller.', catego
 r = garder(note(L, '6700', 'elle est chaude, à surveiller'));
 ok(r.statut === 'compris' && r.categorie === 'grave' && JSON.stringify(r.actions) === '["prevenir"]' && r.prevenir.length === 2, 'chaude : grave par le serveur même si Claude dit « à surveiller »');
 ok(/mise en « grave » par le serveur/.test(col(ligneNote(r.note_id), 'Raison')), 'grave du serveur : raison notée');
+/* v0.6.1, Kevin le 20/12 à 21 h 40 : « Claude comprend le "pas" » : un signe nié ne compte pas pour le serveur */
+[['pas couchée', ''], ['couchée', 'couchee'], ['ne mange plus', 'ne mange plus'], ['n\'a pas de fièvre', ''], ['elle n\'est pas couchée', ''], ['pas chaude', ''],
+  ['pas couchée mais ne mange plus', 'ne mange plus'], ['n\'est pas couchée, chaude', 'chaude'], ['ne boit plus', 'ne boit plus'], ['respire mal', 'respire mal'],
+  ['ne se lève plus', 'ne se leve'], ['elle n\'est plus couchée', ''], ['elle est plus couchée que d\'habitude', 'couchee'], ['ne saigne pas', ''], ['sans fièvre', '']]
+  .forEach(([t, attendu]) => { const m = G.assistantMotsGraves_(t); ok(m === attendu, 'signe grave du serveur : « ' + t + ' » → ' + (attendu ? '« ' + attendu + ' »' : 'pas grave') + ' (' + JSON.stringify(m) + ')'); });
+scenario = () => claude({texte_propre: 'Elle n\'est pas couchée, elle mange bien.', categorie: 'a_surveiller', date_depart: null, actions: ['arreter_diagnostic']});
+r = garder(note(L, '6700', 'elle n\'est pas couchée, elle mange bien'));
+ok(r.statut === 'compris' && r.categorie === 'a_surveiller' && !/mise en « grave »/.test(col(ligneNote(r.note_id), 'Raison')), '« pas couchée », Claude dit « à surveiller » : sa catégorie fait foi (pas mise en grave)');
+ok(/Lis les négations/.test(G.assistantPromptSysteme_()) && /« pas couchée »/.test(G.assistantPromptSysteme_()) && /« ne mange plus », « ne boit plus »/.test(G.assistantPromptSysteme_()), 'prompt système : Claude lit les négations (pas couchée ≠ grave ; ne mange plus = grave)');
+pauseOff();
+scenario = () => reponse(529, {type: 'error', error: {type: 'overloaded_error', message: 'Overloaded'}});
+r = note(L, '6700', 'pas couchée, n\'a pas de fièvre');   // (pas dans « reponses » : la relecture plus bas cherche la note grave de la 6650)
+ok(r.statut === 'en_attente' && r.categorie === null && r.prevenir.length === 0 && r.message === 'Note gardée. Claude la relira.', 'sans Claude, « pas couchée, n\'a pas de fièvre » : pas grave, note gardée');
+pauseOff();
+r = note(L, '6700', 'elle est couchée');   // (pas dans « reponses » : la relecture plus bas cherche la note grave de la 6650)
+ok(r.statut === 'en_attente' && r.categorie === 'grave' && r.prevenir.length === 2, 'sans Claude, « elle est couchée » : grave (diagnostic obligatoire, Kevin et Xavier prévenus)');
+pauseOff();
 /* Claude en panne, la note dit « ne mange plus » : grave quand même */
 pauseOff();
 scenario = () => reponse(529, {type: 'error', error: {type: 'overloaded_error', message: 'Overloaded'}});

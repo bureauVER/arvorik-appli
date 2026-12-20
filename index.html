@@ -16,15 +16,12 @@
 <body>
 <div class="app">
 <div class="haut">
+  <!-- v0.6.1 (Kevin, 20/12 à 21 h 40) : l'en-tête affiche SEULEMENT « Arvorik » (un toucher = Accueil), sur téléphone et sur PC.
+       Prénom, rôle et version : « Cette appli » (et la tuile « Cette appli » de Plus). Partie Kevin : menu et Plus.
+       PC : « Nouvelle saisie » et « Assistant » sont en haut du menu fixe (comme Messages), pas dans l'en-tête. -->
   <header>
     <div class="r">
-      <div class="marque"><h1><button id="bMarque" class="marque-btn" type="button" aria-label="Arvorik : ouvrir l'Accueil Arvorik (KPI de la ferme)">Arvorik</button></h1><small id="sousTitre">Chargement…</small></div>
-      <div class="hd">
-        <button id="bSaisieHaut" class="btn-haut" type="button" data-action="saisie"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Nouvelle saisie</button>
-        <button id="bMicroHaut" class="btn-haut micro" type="button" data-action="micro" aria-label="Assistant (micro)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Assistant</button>
-        <button id="bKevin" class="pk hide" type="button">Partie Kevin</button>
-        <span id="qui"></span>
-      </div>
+      <div class="marque"><h1><button id="bMarque" class="marque-btn" type="button" aria-label="Arvorik : ouvrir l'Accueil Arvorik (KPI de la ferme)">Arvorik</button></h1></div>
     </div>
   </header>
   <div id="bandeau"><div id="bDemo"></div><div id="bReseau"></div><div id="bMaj"></div><div id="bMsg"></div></div>

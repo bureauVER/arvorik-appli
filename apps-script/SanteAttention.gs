@@ -20,7 +20,10 @@
       - elle S'AGGRAVE (au passage suivant, comparé à l'instantané pris à la note) si au moins un : lait sous 70 % de sa normale
         ou −20 % depuis la note ; rumination sous 50 % ; T° du lait ≥ 39,5 °C ; conductivité en hausse ; nouvelle alerte du
         robot ; pas venue au robot depuis 12 h. Elle revient alors SANS note rapide : T° rectale et vaginale obligatoires
-        (action vaches_voir.temperatures), puis diagnostic complet ;
+        (action vaches_voir.temperatures), puis diagnostic complet. Décisions de Kevin du 20/12 à 21 h 40 :
+        « conductivité en hausse » = +10 % ou plus sur un quartier par rapport à sa valeur au moment de la note ;
+        une vache DÉJÀ sous 70 % de sa normale au moment de la note ne revient que si son lait baisse encore (−20 % depuis
+        la note) ou si une autre règle se déclenche (au-dessus de 70 % à la note : elle revient si elle passe sous 70 %) ;
       - note classée « grave » par Claude : même chose (températures puis diagnostic) ;
       - « Autre » compris comme réforme / départ avec alertes coupées : la vache sort de la liste (« Sorties »), sans date de
         retour ; elle ne revient QUE si elle s'aggrave (mêmes règles), décision de Kevin du 20/12 à 21 h ;
@@ -55,7 +58,7 @@ var ATTENTION_REGLAGES = [
   { cle: "sante.attention.aggrave_rumination_pct", defaut: 50, titre: "S'aggrave : rumination sous ce % de sa normale" },
   { cle: "sante.attention.aggrave_temp_lait_c", defaut: 39.5, titre: "S'aggrave : T° du lait à ce chiffre ou plus (°C)" },
   { cle: "sante.attention.aggrave_robot_h", defaut: 12, titre: "S'aggrave : pas venue au robot depuis ce nombre d'heures ou plus" },
-  { cle: "sante.attention.aggrave_conductivite", defaut: 0, titre: "S'aggrave : conductivité d'un quartier plus haute que ce chiffre au-dessus de celle de la note (0 = toute hausse)" }
+  { cle: "sante.attention.aggrave_conductivite_pct", defaut: 10, titre: "S'aggrave : conductivité d'un quartier en hausse d'au moins ce % par rapport à celle de la note (0 = toute hausse)" }
 ];
 
 /* ---------- petits outils ---------- */
@@ -225,7 +228,9 @@ function santeAttentionInstantane_(v, genere) {
   v = v || {};
   var d = ((v.mesures || {}).dernieres_24h) || {}, q = (v.v6 && v.v6.quartiers) || {}, c = {};
   Object.keys(ATTENTION_QUARTIERS).forEach(function (k) { var x = santeAttentionNb_(q[k] && q[k].conductivite); if (x !== null) c[k] = x; });
-  return { genere: String(genere || ""), lait: santeAttentionNb_(d.lait), rumination: santeAttentionNb_(d.rumination), temp_lait: santeAttentionNb_(d.temp_lait_max),
+  var lt = santeAttentionNb_(d.lait), nl = santeAttentionNb_((v.normale || {}).lait), fraiche = !!(v.attention && v.attention.fraiche);
+  return { genere: String(genere || ""), lait: lt, rumination: santeAttentionNb_(d.rumination), temp_lait: santeAttentionNb_(d.temp_lait_max),
+    lait_pct: !fraiche && lt !== null && nl > 0 ? santeAttentionArrondi_(lt / nl * 100) : null,   // v0.6.1 : % de sa normale à la note
     conductivite: c, alertes: santeAttentionAlertes_(v), retard_h: v.attention ? v.attention.retard_h : null, gravite: v.attention ? v.attention.gravite : null };
 }
 /* raisons pour lesquelles la vache s'aggrave depuis l'instantané (liste vide = elle ne s'aggrave pas) */
@@ -235,14 +240,21 @@ function santeAttentionAggrave_(v, snap, R) {
   var fraiche = !!a.fraiche, lt = nb(d.lait), nl = nb(no.lait), ru = nb(d.rumination), nru = nb(no.rumination), tl = nb(d.temp_lait_max);
   var pl = !fraiche && lt !== null && nl > 0 ? santeAttentionArrondi_(lt / nl * 100) : null;
   var baisse = lt !== null && snap.lait > 0 ? santeAttentionArrondi_((lt - snap.lait) / snap.lait * 100) : null;
-  if (pl !== null && pl < R.aggrave_lait_pct) r.push("lait à " + Math.round(pl) + " % de sa normale");
+  /* lait en % de sa normale au moment de la note (instantané v0.6.1 ; ancien instantané : recalculé avec la normale du jour) */
+  var pl0 = Object.prototype.hasOwnProperty.call(snap, "lait_pct") ? nb(snap.lait_pct) : (nb(snap.lait) !== null && nl > 0 ? santeAttentionArrondi_(snap.lait / nl * 100) : null);
+  var dejaSous = pl0 !== null && pl0 < R.aggrave_lait_pct;   // déjà sous 70 % à la note : elle ne revient que si le lait BAISSE ENCORE
+  if (pl !== null && pl < R.aggrave_lait_pct && !dejaSous) r.push("lait à " + Math.round(pl) + " % de sa normale");
   else if (baisse !== null && baisse <= -R.aggrave_lait_baisse_pct) r.push("lait \u2212" + Math.round(-baisse) + " % depuis la note");
   if (!fraiche && ru !== null && nru > 0) { var pr = santeAttentionArrondi_(ru / nru * 100); if (pr < R.aggrave_rumination_pct) r.push("rumination à " + Math.round(pr) + " % de sa normale"); }
   if (tl !== null && santeAttentionArrondi_(tl, 2) >= R.aggrave_temp_lait_c) r.push("T° du lait " + santeAttentionFr_(tl) + " °C");
-  var q = (v.v6 && v.v6.quartiers) || {}, c0 = snap.conductivite || {};
+  /* conductivité en hausse : +10 % ou plus (réglage) sur un quartier par rapport à sa valeur au moment de la note ; 0 = toute hausse */
+  var q = (v.v6 && v.v6.quartiers) || {}, c0 = snap.conductivite || {}, sc = nb(R.aggrave_conductivite_pct);
+  if (sc === null || sc < 0) sc = 10;
   Object.keys(ATTENTION_QUARTIERS).forEach(function (k) {
-    var c = nb(q[k] && q[k].conductivite);
-    if (c !== null && nb(c0[k]) !== null && santeAttentionArrondi_(c - c0[k]) > R.aggrave_conductivite) r.push("conductivité en hausse (" + ATTENTION_QUARTIERS[k] + ")");
+    var c = nb(q[k] && q[k].conductivite), ck = nb(c0[k]);
+    if (c === null || ck === null || ck <= 0) return;
+    var hausse = santeAttentionArrondi_((c - ck) / ck * 100);
+    if (sc > 0 ? hausse >= sc : hausse > 0) r.push("conductivité en hausse (" + ATTENTION_QUARTIERS[k] + ", +" + Math.round(hausse) + " %)");
   });
   var avant = (snap.alertes || []).map(santeAttentionBas_), nouv = santeAttentionAlertes_(v).filter(function (x) { return avant.indexOf(x) < 0; });
   if (nouv.length) r.push("nouvelle alerte du robot (" + nouv.slice(0, 2).join(", ") + ")");

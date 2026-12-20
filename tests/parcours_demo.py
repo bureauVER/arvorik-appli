@@ -93,7 +93,11 @@ def main():
                     t = page.inner_text('#admHist')
                     note('Matteo' in t and 'Xavier' not in t, f'{qui} › historique filtré sur une personne')
             if qui == 'Kevin':
-                page.click('#bKevin'); capture('bouton Partie Kevin')
+                page.evaluate("location.hash = 'plus'"); page.wait_for_timeout(400)   # v0.6.1 : plus de bouton « Partie Kevin » dans l'en-tête
+                note(page.inner_text('header').strip() == 'Arvorik', f'{qui} › en-tête « Arvorik » seul')
+                k1 = page.locator('#plusKevinListe [data-h2]').first
+                if k1.count(): k1.click(); page.wait_for_timeout(500)
+                capture('Partie Kevin depuis Plus')
             if qui in ('Matteo', 'Kevin'):   # GNR (G1) : plus de choix « chauffeur » sur l'écran Plein, la personne connectée est notée
                 page.evaluate("ARVORIK.socle.aller('gnr', {onglet: 'plein'})"); page.wait_for_timeout(900)
                 capture('GNR plein sans choix du chauffeur')

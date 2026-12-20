@@ -61,7 +61,10 @@ const ICONES = {
   appli: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>',
   module: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>',
   photo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M8 6l2-3h4l2 3"/></svg>',
-  journee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 2v4M16 2v4M8 12l2.5 2.5L16 9"/></svg>'
+  journee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 2v4M16 2v4M8 12l2.5 2.5L16 9"/></svg>',
+  /* v0.6.1 : « Nouvelle saisie » et « Assistant » en haut du menu fixe du PC */
+  saisie: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  micro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>'
 };
 
 /* ---------- mode démo, clé personnelle ---------- */
@@ -1108,7 +1111,6 @@ function afficher(h) {
     if (h === 'appli') rendreAppli();
   }
   majCourant(h);
-  $('#bKevin').setAttribute('aria-current', !!(moduleCourant && MODS[moduleCourant].groupe === 'kevin'));
   signalerVu(h);
 }
 /* v0.5 : bouton courant de la barre du bas (Ma journée, Messages) et du menu (tiroir) */
@@ -1167,14 +1169,17 @@ function menuOuvrir(o) {
   m.setAttribute('aria-hidden', String(!o && !estOrdinateur()));
   $('#voile').classList.toggle('hide', !o);
   const bm = $('#bMenu'); if (bm) bm.setAttribute('aria-expanded', String(!!o));
-  if (o) { rendreMenu(); const f = m.querySelector('.mn[aria-current=true]') || m.querySelector('.mn'); if (f) f.focus(); }
+  if (o) { rendreMenu(); const f = m.querySelector('.mn[aria-current=true]') || m.querySelector('.mn:not(.mn-pc)'); if (f) f.focus(); }
 }
+/* v0.6.1 : sur PC (pas de barre du bas), « Nouvelle saisie » et « Assistant » sont en haut du menu fixe : l'en-tête n'a plus que « Arvorik » */
 function rendreMenu() {
   const L = $('#menuListe'); if (!L || !U.prenom) return;
   $('#menuQui').textContent = U.prenom + ' · ' + ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role);
   const item = (h, titre, icone, sous, badge) => `<button type="button" class="mn${sous ? ' sous' : ''}" data-mn="${esc(h)}" aria-current="${courant === h}">${icone || ICONES.module}<span>${esc(titre)}</span>${badge ? `<b class="pt">${esc(badge)}</b>` : ''}</button>`;
   const mod = n => item('m/' + n, MODS[n].titre || n, MODS[n].icone, true);
-  let h = item('accueil', 'Ma journée', ICONES.journee);
+  const act = (a, titre, icone) => `<button type="button" class="mn mn-pc mn-act" data-action="${a}">${icone}<span>${esc(titre)}</span></button>`;
+  let h = act('saisie', 'Nouvelle saisie', ICONES.saisie) + (microCache() ? '' : act('micro', 'Assistant', ICONES.micro));
+  h += item('accueil', 'Ma journée', ICONES.journee);
   modulesDuGroupe('journee').filter(n => !MODS[n].accueil).forEach(n => { h += item('m/' + n, MODS[n].titre || n, MODS[n].icone); });
   ['alim', 'veaux', 'sante', 'plus'].forEach(g => {
     const l = modulesDuGroupe(g).filter(n => !MODS[n].accueil); if (!l.length) return;
@@ -1214,10 +1219,10 @@ $('#feuille') && $('#feuille').addEventListener('click', e => {
 /* ---------- v0.5 : micro → assistant (module assistant), s'il est installé ----------
    Appelé DIRECTEMENT dans le clic (geste de la personne : sinon le navigateur refuse le micro).
    Micro caché aux nutritionnistes et à ceux pour qui Kevin a décoché l'assistant. */
+function microCache() { return U.role === 'nutritionniste' || (!!MODS.assistant && !voit('assistant')); }
 function micro() {
-  const cache = U.role === 'nutritionniste' || (!!MODS.assistant && !voit('assistant'));
+  const cache = microCache();
   const b = $('#bMicro'); if (b) b.style.visibility = cache ? 'hidden' : '';
-  const h = $('#bMicroHaut'); if (h) h.classList.toggle('hide', cache);
   return !cache;
 }
 function ouvrirAssistant() {
@@ -1228,7 +1233,6 @@ function ouvrirAssistant() {
   try { const r = as.ouvrir(ctx); if (r && typeof r.catch === 'function') r.catch(e => bandeau('Assistant : ' + e.message)); }
   catch (e) { console.error('Assistant :', e); bandeau('Assistant : ' + e.message); }
 }
-$('#bKevin').addEventListener('click', () => naviguer('kevin'));
 addEventListener('hashchange', () => afficher(location.hash.slice(1)));
 
 /* ---------- accueil (maquette Main) ---------- */
@@ -1303,7 +1307,7 @@ function rendrePlus() {
   $('#plusKevin p').textContent = U.role === 'kevin' ? 'Visible par toi seul. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.' : 'Ouvert par Kevin. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.';
   $('#plusKevinListe').innerHTML = k.map(n => entree('m/' + n, MODS[n].titre || n, MODS[n].sous || '', MODS[n].icone)).join('') || '<div class="card"><p class="mut">Le module Partie Kevin n\'est pas encore installé.</p></div>';
   $('#plusAppli').innerHTML = (U.role === 'kevin' ? entree('admin', 'Administration', 'personnes, droits, réglages, photos', ICONES.admin) : '')
-    + entree('appli', 'Cette appli', 'version, saisies en attente' + (DEMO ? ', mode démo' : ''), ICONES.appli, nAttente || '');
+    + entree('appli', 'Cette appli', U.prenom + ' · version ' + (CFG.version || '') + ' · saisies en attente' + (DEMO ? ' · mode démo' : ''), ICONES.appli, nAttente || '');   // v0.6.1 : prénom et version ici (plus dans l'en-tête)
 }
 document.addEventListener('click', e => { const t = e.target.closest('[data-h2]'); if (t) naviguer(t.dataset.h2); });
 
@@ -1669,11 +1673,10 @@ function cxEtape(n) { $('#cxEtape1').classList.toggle('hide', n !== 1); $('#cxEt
 function ecranSemaineTest(msg) {
   $('#videTitre').textContent = 'Semaine de test';
   $('#videTexte').textContent = msg || 'L\'appli est en test cette semaine. Kevin te dira quand elle s\'ouvre pour toi.';
-  montrerVue('v-vide'); $('#sousTitre').textContent = ''; $('#barre').classList.add('hide'); $('#menu').classList.add('hide');
+  montrerVue('v-vide'); $('#barre').classList.add('hide'); $('#menu').classList.add('hide');
 }
 function ecranCle(msg) {
-  montrerVue('v-cle'); $('#sousTitre').textContent = ''; $('#barre').classList.add('hide'); $('#menu') && $('#menu').classList.add('hide');
-  $('#bKevin') && $('#bKevin').classList.add('hide');
+  montrerVue('v-cle'); $('#barre').classList.add('hide'); $('#menu') && $('#menu').classList.add('hide');
   cxEtape(1); cxMsg(msg || '');
 }
 async function cxDemander() {
@@ -1747,7 +1750,8 @@ async function demarrer() {
     if (e instanceof ErreurApi && /Action inconnue/.test(e.message)) {           // API encore en v0.2 : on garde les écrans v0.2
       try { const j = await transport('jour', {}); p = {utilisateur: j.utilisateur, droits: {}, reglages: {}, personnes: []}; } catch (x) { bandeau(x.message); }
     } else bandeau(e instanceof ErreurReseau ? 'Pas de réseau : l\'appli marche avec ce qu\'elle connaît, tes saisies partiront plus tard.' : e.message, e instanceof ErreurReseau ? 'w' : 'b');
-    if (!p) { if (!U.prenom) { $('#sousTitre').textContent = 'Pas de réseau'; return; } } else appliquerProfil(p);
+    /* v0.6.1 : plus de « Pas de réseau » dans l'en-tête (seulement « Arvorik ») : l'écran le dit, avec le bandeau */
+    if (!p) { if (!U.prenom) { $('#videTitre').textContent = 'Pas de réseau'; $('#videTexte').textContent = 'Il faut du réseau pour ouvrir l\'appli la première fois. Réessaie quand il revient.'; montrerVue('v-vide'); return; } } else appliquerProfil(p);
   }
   lancerInterface();
 }
@@ -1763,18 +1767,13 @@ async function profilFrais() {
   }
   majBandeau();
   if (JSON.stringify([U.role, U.responsable, DROITS, REGLAGES, ROLES_JOUR]) !== avant) {
-    $('#bKevin').classList.toggle('hide', U.role !== 'kevin');
     rendreMenu(); micro();
-    $('#sousTitre').textContent = ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role) + ' · v' + (CFG.version || '');
     if (!INTERAGI) afficher(location.hash.slice(1) || 'accueil');
   }
 }
 function lancerInterface() {
-  $('#qui').textContent = U.prenom;
-  $('#bKevin').classList.toggle('hide', U.role !== 'kevin');
   $('#barre').classList.remove('hide'); $('#menu').classList.remove('hide');
   menuOuvrir(false); rendreMenu(); micro();
-  $('#sousTitre').textContent = ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role) + ' · v' + (CFG.version || '');
   /* v0.5.5 : en ouvrant l'appli, tout le monde arrive sur l'Accueil Arvorik (chiffres du jour), s'il le voit */
   const h0 = location.hash.slice(1) || (MODS.kpi && voit('kpi') ? 'm/kpi' : 'accueil');
   if (!location.hash.slice(1)) history.replaceState(null, '', '#' + h0);

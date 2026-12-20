@@ -387,7 +387,9 @@ les températures pré-remplies (`diag6.temperatures` → `D.temps0` dans `modul
 **Réglages** (Administration › Réglages, module `vaches_voir` ; mêmes clés et défauts au serveur `ATTENTION_REGLAGES` et au téléphone
 `REGLAGES_ATTENTION`) : `sante.attention.grave_lait_pct` (50), `grave_temp_lait_c` (1), `grave_rumination_pct` (65), `retard_robot_h` (12),
 `fraiche_j` (14), `fraiche_bhb` (« 4-8 ; 14-21 »), `aggrave_lait_pct` (70), `aggrave_lait_baisse_pct` (20), `aggrave_rumination_pct` (50),
-`aggrave_temp_lait_c` (39,5), `aggrave_robot_h` (12), `aggrave_conductivite` (0).
+`aggrave_temp_lait_c` (39,5), `aggrave_robot_h` (12), `aggrave_conductivite_pct` (10 : +10 % sur un quartier depuis la note ;
+v0.6.1, Kevin le 20/12 à 21 h 40). Une vache déjà sous `aggrave_lait_pct` au moment de la note ne revient que si son lait
+baisse encore (`aggrave_lait_baisse_pct` depuis la note) ou si une autre règle se déclenche.
 
 **Ce que le PC des robots peut écrire en plus** (bloc `v6` de `liste_vaches.json`, tous facultatifs) : `heures_sans_robot` (ou
 `derniere_traite` « AAAA-MM-JJTHH:mm ») ; `quartiers.XX.conductivite_normale` (médiane J-14 à J-7) ; `ingestion_pct_fraiches` (ingestion
