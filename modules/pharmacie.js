@@ -6,7 +6,10 @@
    produits ; Kevin = tout + coûts.
    COÛTS : seulement sur le téléphone de Kevin, lus à la demande dans la Partie Kevin (action pharmacie_prix, son jeton),
    jamais gardés (ni localStorage, ni file hors réseau, ni cache), effacés quand l'appli passe en arrière-plan.
-   Aucun prix, aucun identifiant de fichier dans ce fichier (dépôt public). Démo : produits et chiffres INVENTÉS. */
+   Aucun prix, aucun identifiant de fichier dans ce fichier (dépôt public). Démo : produits et chiffres INVENTÉS.
+   v0.6.0 (santé v6) : stock des 48 produits gardés (conditionnement, stock minimum) ; « au besoin » = pas de stock permanent
+   (jamais d'épuisé en rouge) ; un produit retiré montre son remplaçant (ou « à confirmer par Kevin ») ; bouton « Mettre à jour la
+   liste v6 » (valideur). Les COÛTS ne se calculent QUE dans l'onglet « Coûts » (Kevin seul) : aucun prix ailleurs dans l'écran. */
 (function () {
 'use strict';
 const ARV = (self.ARVORIK = self.ARVORIK || {});
@@ -19,9 +22,11 @@ const frP = (n, d = 2) => n === null || n === undefined || n === '' ? '–' : Nu
 const normP = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 const LS = {lire(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }, ecrire(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* plein */ } }};
 const estKevin = u => ['kevin', 'admin'].includes(String((u || {}).role || '').toLowerCase());
-const UNITES = ['flacon', 'ml', 'injecteur', 'tube', 'seringue', 'bolus', 'dose', 'sachet', 'boîte', 'comprimé', 'unité'];
-const COULEUR = {rupture: 'rouge', sous_seuil: 'orange', ok: 'vert', inconnu: 'bleu'};
-const LIBELLE = {rupture: 'épuisé', sous_seuil: 'sous le seuil', ok: 'ok', inconnu: 'pas encore compté'};
+const UNITES = ['flacon', 'ml', 'injecteur', 'tube', 'seringue', 'bolus', 'dose', 'sachet', 'boîte', 'comprimé', 'unité', 'kg', 'g', 'seau', 'fût', 'poche', 'aérosol', 'dispositif', 'bouteille', 'kit', 'ampoule'];
+const UNITES_CONTENANCE = ['ml', 'L', 'g', 'kg', 'UI', 'tube', 'seringue', 'flacon', 'dose', 'bolus'];
+const COULEUR = {rupture: 'rouge', sous_seuil: 'orange', ok: 'vert', inconnu: 'bleu', au_besoin: 'gris', a_completer: 'jaune', retire: 'gris'};
+const LIBELLE = {rupture: 'épuisé', sous_seuil: 'sous le stock minimum', ok: 'ok', inconnu: 'pas encore compté', au_besoin: 'pas de stock permanent', a_completer: 'minimum à compléter', retire: 'retiré'};
+const ORDRE_STATUT = ['rupture', 'sous_seuil', 'a_completer', 'inconnu', 'ok', 'au_besoin', 'retire'];
 function reglageP(ctx, cle, def) { try { const v = ctx && typeof ctx.reglage === 'function' ? ctx.reglage(cle, def) : def; return v === undefined || v === null || v === '' ? def : v; } catch (e) { return def; } }
 function valideurs(ctx) {
   const def = ((ARV.modules.sante && ARV.modules.sante.reglages) || {})['sante.valideurs'];
@@ -67,25 +72,48 @@ const DEMO = {
     {id: 'PH001', nom: 'Mamivet (démo)', unite: 'injecteur', contenance: '', unite_contenance: '', seuil: 4, vise: 12, alias: 'MAMIVET FORTE', stock: 3},
     {id: 'PH002', nom: 'Pneumovac (démo)', unite: 'flacon', contenance: 100, unite_contenance: 'ml', seuil: 1, vise: 3, alias: '', stock: 1.8},
     {id: 'PH003', nom: 'Calcibol (démo)', unite: 'bolus', contenance: '', unite_contenance: '', seuil: 4, vise: 10, alias: '', stock: 0},
-    {id: 'PH004', nom: 'Produit D (démo)', unite: 'tube', contenance: '', unite_contenance: '', seuil: 2, vise: 0, alias: '', stock: null}],
+    {id: 'PH004', nom: 'Produit D (démo)', unite: 'tube', contenance: '', unite_contenance: '', seuil: 2, vise: 0, alias: '', stock: null},
+    /* v0.6.0 : cas de la liste v6 (produits INVENTÉS « FAUX ») */
+    {id: 'PH005', id6: 'P-901', nom: 'Seau FAUX (démo)', unite: 'seau', contenance: 10, unite_contenance: 'kg', seuil: 1, vise: 0, alias: '', stock: 2},
+    {id: 'PH006', id6: 'P-902', nom: 'Vaccin FAUX (démo)', unite: 'flacon', contenance: 50, unite_contenance: 'ml', seuil: 0, vise: 0, alias: '', stock: 0, au_besoin: true},
+    {id: 'PH007', id6: 'P-903', nom: 'Pâte FAUSSE (démo)', unite: 'unité', contenance: '', unite_contenance: '', seuil: 0, vise: 0, alias: '', stock: null, seuil_a_completer: true},
+    {id: 'PH008', id6: 'P-904', nom: 'Ancien produit FAUX (démo)', unite: 'flacon', contenance: '', unite_contenance: '', seuil: 0, vise: 0, alias: 'ANCIEN FAUX', stock: null, retire: true, remplace_par: ['P-901']},
+    {id: 'PH009', id6: 'P-905', nom: 'Autre ancien FAUX (démo)', unite: 'flacon', contenance: '', unite_contenance: '', seuil: 0, vise: 0, alias: '', stock: null, retire: true, remplace_par: ['P-904']},
+    {id: 'PH010', id6: 'P-906', nom: 'Dernier ancien FAUX (démo)', unite: 'flacon', contenance: '', unite_contenance: '', seuil: 0, vise: 0, alias: '', stock: null, retire: true, remplace_par: []}],
   commandes: [], inventaireMois: false,
-  inconnus: [{date: '2026-12-05', animal: '9903', produit: 'Produit inconnu X', dose: '10 cc', raison: 'produit pas dans la pharmacie'}]
+  inconnus: [{date: '2026-12-05', animal: '9903', produit: 'Produit inconnu X', dose: '10 cc', raison: 'produit pas dans la pharmacie'}],
+  retires_horizon: [{date: '2026-12-06', animal: '9904', produit: 'ANCIEN FAUX', dose: '10 ml', retire: 'Ancien produit FAUX (démo)', statut: 'remplace', texte: '« Ancien produit FAUX (démo) » est retiré. À la place : Seau FAUX (démo).', raison: 'produit retiré'}]
 };
 const memeNom = (a, b) => { const f = x => normP(String(x ?? '').replace(/\(d[ée]mo\)/i, '')); return !!f(a) && f(a) === f(b); };
-const statutDemo = p => p.stock === null ? 'inconnu' : p.stock <= 0 ? 'rupture' : p.stock <= p.seuil ? 'sous_seuil' : 'ok';
+/* même règle que le serveur (pharmaStock_) : « au besoin » = jamais d'épuisé ; retiré = jamais d'alerte ; minimum à compléter = ni rouge ni orange */
+const statutDemo = p => p.stock === null ? (p.retire ? 'retire' : p.au_besoin ? 'au_besoin' : 'inconnu')
+  : p.stock <= 0 ? (p.retire ? 'retire' : p.au_besoin ? 'au_besoin' : p.seuil_a_completer ? 'a_completer' : 'rupture') : p.stock <= p.seuil ? 'sous_seuil' : 'ok';
+/* « « X » est retiré. À la place : … » : même texte que le serveur (pharmaRemplacement_) */
+function remplacementDemo(r) {
+  const par = (r.remplace_par || []).map(id => DEMO.produits.find(x => x.id6 === id)).filter(x => x && !x.retire);
+  const tete = '« ' + r.nom + ' » est retiré.';
+  if (par.length) return {statut: 'remplace', par: par.map(x => ({id: x.id6, nom: x.nom})), texte: tete + ' À la place : ' + par.map(x => x.nom).join(' ou ') + '.'};
+  if ((r.remplace_par || []).length) return {statut: 'a_confirmer', par: [], texte: tete + ' Le remplaçant écrit est lui aussi retiré : à confirmer par Kevin.'};
+  return {statut: 'aucun', par: [], texte: tete + ' Pas de remplaçant écrit : à voir avec Kevin.'};
+}
+const noteDemo = p => p.retire ? remplacementDemo(p).texte : p.au_besoin ? 'Pas de stock permanent : commandé au besoin.' : p.seuil_a_completer ? 'Stock minimum à compléter par Kevin.' : '';
 const DEMO_API = {
   etat: (d, ctx) => {
-    const produits = DEMO.produits.map(p => ({id: p.id, nom: p.nom, unite: p.unite, stock: p.stock, seuil: p.seuil, vise: p.vise, statut: statutDemo(p), contenance: p.contenance, unite_contenance: p.unite_contenance, alias: p.alias,
-      inventaire: p.stock === null ? null : {date: '2026-12-01', quantite: p.stock}}));
-    if (!estValideur(ctx, (ctx || {}).utilisateur)) return {produits: produits.map(p => ({id: p.id, nom: p.nom, unite: p.unite, stock: p.stock, seuil: p.seuil, statut: p.statut})), valideur: false};
+    const produits = DEMO.produits.filter(p => !p.retire || (p.stock || 0) > 0).map(p => ({id: p.id, nom: p.nom, unite: p.unite, stock: p.stock, seuil: p.seuil, vise: p.vise, statut: statutDemo(p), contenance: p.contenance, unite_contenance: p.unite_contenance, alias: p.alias,
+      au_besoin: !!p.au_besoin, seuil_a_completer: !!p.seuil_a_completer, retire: !!p.retire, note: noteDemo(p), inventaire: p.stock === null ? null : {date: '2026-12-01', quantite: p.stock}}));
+    if (!estValideur(ctx, (ctx || {}).utilisateur)) return {produits: produits.map(p => ({id: p.id, nom: p.nom, unite: p.unite, stock: p.stock, seuil: p.seuil, statut: p.statut, au_besoin: p.au_besoin, retire: p.retire, note: p.note})), valideur: false};
     const enCours = {}; DEMO.commandes.filter(c => c.statut === 'commandée').forEach(c => { enCours[c.produit_id] = c.commandee; });
     const commande = produits.filter(p => (p.statut === 'rupture' || p.statut === 'sous_seuil') && !enCours[p.id])
       .map(p => ({id: p.id, produit: p.nom, stock: p.stock, seuil: p.seuil, unite: p.unite, statut: p.statut, quantite: Math.max(1, Math.ceil((p.vise || 2 * p.seuil) - Math.max(p.stock || 0, 0)))}));
+    const retires = DEMO.produits.filter(p => p.retire).map(p => { const r = remplacementDemo(p); return {id6: p.id6, nom: p.nom, statut: r.statut, par: r.par, texte: r.texte, stock_restant: '', stock: p.stock, unite: p.unite}; });
     return {produits, valideur: true, kevin: estKevin((ctx || {}).utilisateur), commande, commandes: DEMO.commandes.filter(c => c.statut === 'commandée'), inconnus: DEMO.inconnus,
+      retires_horizon: DEMO.retires_horizon, retires, v6: {actif: true, gardes: DEMO.produits.filter(p => p.id6 && !p.retire).length, retires: retires.length, a_completer: DEMO.produits.filter(p => p.seuil_a_completer).length, synchro: '2026-12-20 05:00:00'},
       inventaire_mois: DEMO.inventaireMois, depuis: '2026-12-01', mouvements: []};
   },
   produit: d => { let p = DEMO.produits.find(x => x.id === d.id); if (!p) { p = {id: 'PH' + String(DEMO.produits.length + 1).padStart(3, '0'), stock: null}; DEMO.produits.push(p); }
-    Object.assign(p, {nom: d.nom, unite: d.unite, contenance: d.contenance, unite_contenance: d.unite_contenance, seuil: numP(d.seuil) || 0, vise: numP(d.vise) || 0, alias: d.alias || ''}); return {enregistre: true, id: p.id}; },
+    Object.assign(p, {nom: d.nom, unite: d.unite, contenance: d.contenance, unite_contenance: d.unite_contenance, seuil: numP(d.seuil) || 0, vise: numP(d.vise) || 0, alias: d.alias || '', au_besoin: d.au_besoin === 'on' || d.au_besoin === true}); return {enregistre: true, id: p.id}; },
+  v6_synchroniser: () => ({ajoutes: 0, modifies: 0, retires: 0, inchanges: DEMO.produits.filter(p => p.id6).length, total_gardes: DEMO.produits.filter(p => p.id6 && !p.retire).length, total_retires: DEMO.produits.filter(p => p.retire).length,
+    ecarts: [], conserves: [], retires_avec_stock: [], a_completer: {stock_minimum: DEMO.produits.filter(p => p.seuil_a_completer).map(p => p.nom), conditionnement: []}}),
   inventaire: d => { if (!d.photo && !d.raison) throw new Error("Prends la photo de l'armoire, ou dis pourquoi tu ne peux pas.");
     const ecarts = [], crees = [];
     (d.comptes || []).forEach(c => {
@@ -110,10 +138,11 @@ const DEMO_API = {
     const out = [];
     e.produits.forEach(p => {
       if (p.statut === 'rupture') out.push({id: 'pharma_rupture_' + p.id, module: 'pharmacie', niveau: enCours[p.id] ? 'bleu' : 'rouge', titre: 'Pharmacie : ' + p.nom + ' épuisé', sous: enCours[p.id] ? 'commandé' : 'à commander à la clinique', lien: 'pharmacie?onglet=commande'});
-      if (p.statut === 'sous_seuil') out.push({id: 'pharma_seuil_' + p.id, module: 'pharmacie', niveau: enCours[p.id] ? 'bleu' : 'orange', titre: 'Pharmacie : ' + p.nom + ' sous le seuil', sous: 'stock ' + frP(p.stock) + ' ' + p.unite + ' / seuil ' + p.seuil, lien: 'pharmacie?onglet=commande'});
+      if (p.statut === 'sous_seuil') out.push({id: 'pharma_seuil_' + p.id, module: 'pharmacie', niveau: enCours[p.id] ? 'bleu' : 'orange', titre: 'Pharmacie : ' + p.nom + ' sous le stock minimum', sous: 'stock ' + frP(p.stock) + ' ' + p.unite + ' / minimum ' + p.seuil, lien: 'pharmacie?onglet=commande'});
     });
     if (!e.inventaire_mois) out.push({id: 'pharma_inventaire', module: 'pharmacie', niveau: 'jaune', titre: 'Inventaire de la pharmacie du mois', sous: "photo de l'armoire + comptage", lien: 'pharmacie?onglet=inventaire'});
     if (e.inconnus.length) out.push({id: 'pharma_inconnus', module: 'pharmacie', niveau: 'jaune', titre: e.inconnus.length + ' traitement Horizon pas décompté', sous: 'produit ou dose à vérifier', lien: 'pharmacie?onglet=produits'});
+    if ((e.retires_horizon || []).length) out.push({id: 'pharma_retires', module: 'pharmacie', niveau: 'jaune', titre: e.retires_horizon.length + ' traitement Horizon avec un produit retiré', sous: 'voir le produit de remplacement', lien: 'pharmacie?onglet=produits'});
     return {alertes: out};
   }
 };
@@ -309,12 +338,15 @@ function vue(el, ctx) {
     await ETAT_PRET;
     ({stock: ecranStock, inventaire: ecranInventaire, commande: ecranCommande, produits: ecranProduits, couts: ecranCouts})[ONGLET]();
   }
+  /* ligne « stock · minimum » : un produit « au besoin » n'a pas de minimum à montrer (jamais d'épuisé en rouge) */
+  const ligneStock = p => `Stock : <b>${p.stock === null ? '?' : esc(frP(p.stock))}</b> ${esc(p.unite)}${p.au_besoin ? ' · à commander au besoin' : p.seuil_a_completer ? ' · minimum à compléter' : ' · minimum ' + esc(frP(p.seuil))}${p.vise ? ' · visé ' + esc(frP(p.vise)) : ''}`;
   const carte = p => `<div class="card ph-prod ${COULEUR[p.statut] || ''}"><div class="ph-prod-h"><b>${esc(p.nom)}</b><span class="badge ${p.statut === 'rupture' ? 'b' : p.statut === 'sous_seuil' ? 'w' : p.statut === 'ok' ? 'o' : ''}">${esc(LIBELLE[p.statut] || p.statut)}</span></div>
-      <div>Stock : <b>${p.stock === null ? '?' : esc(frP(p.stock))}</b> ${esc(p.unite)} · seuil ${esc(frP(p.seuil))}${p.vise ? ' · visé ' + esc(frP(p.vise)) : ''}</div>
+      <div>${ligneStock(p)}</div>
+      ${p.note ? `<div class="mut ph-note">${esc(p.note)}</div>` : ''}
       ${p.inventaire ? `<div class="mut">Compté le ${esc(String(p.inventaire.date).split('-').reverse().join('/'))} : ${esc(frP(p.inventaire.quantite))}</div>` : ''}
       ${val ? '' : `<button type="button" class="btn petit" data-sig="${esc(p.id)}">Presque vide ? Prévenir ${esc(valideurs(ctx).join(', '))}</button>`}</div>`;
   function ecranStock() {
-    const l = (ETAT.produits || []).slice().sort((a, b) => ['rupture', 'sous_seuil', 'inconnu', 'ok'].indexOf(a.statut) - ['rupture', 'sous_seuil', 'inconnu', 'ok'].indexOf(b.statut) || a.nom.localeCompare(b.nom));
+    const l = (ETAT.produits || []).slice().sort((a, b) => ORDRE_STATUT.indexOf(a.statut) - ORDRE_STATUT.indexOf(b.statut) || a.nom.localeCompare(b.nom));
     el.innerHTML = `<div class="ph">${tete('Stock de la pharmacie')}
       ${ETAT.erreur ? `<div class="alert w">${esc(ETAT.erreur)}</div>` : ''}${ETAT.horsReseau ? `<div class="alert w">Pas de réseau : stock du ${esc(new Date(ETAT.horsReseau).toLocaleString('fr-FR'))}.</div>` : ''}
       <div class="ph-info">Le stock baisse tout seul avec les traitements saisis dans Horizon (export du matin). C'est ${esc(valideurs(ctx).join(', ') || 'Kevin')} qui commande à la clinique.</div>
@@ -322,7 +354,9 @@ function vue(el, ctx) {
       ${l.length ? l.map(carte).join('') : '<div class="alert i">Aucun produit encore. ' + (val ? 'Ajoute-les dans l\'onglet « Produits ».' : '') + '</div>'}
       ${val ? `<div class="ph-barre"><button type="button" class="btn" data-act="decompter">Relire Horizon et décompter</button>${ETAT.depuis ? `<span class="mut">Décompte depuis le ${esc(String(ETAT.depuis).split('-').reverse().join('/'))}</span>` : '<span class="mut">Le décompte commence au premier inventaire.</span>'}</div>
         ${(ETAT.inconnus || []).length ? `<div class="card ph-prod jaune"><b>Traitements Horizon pas décomptés</b>${ETAT.inconnus.map(x => `<div class="mut">${esc(String(x.date).split('-').reverse().join('/'))} · ${esc(x.animal)} · ${esc(x.produit)} · ${esc(x.dose)} : ${esc(x.raison)}</div>`).join('')}
-          <div class="mut">Ajoute le nom Horizon au produit (onglet Produits), ou l'unité de la dose.</div></div>` : ''}` : ''}
+          <div class="mut">Ajoute le nom Horizon au produit (onglet Produits), ou l'unité de la dose.</div></div>` : ''}
+        ${(ETAT.retires_horizon || []).length ? `<div class="card ph-prod gris"><b>Produit retiré saisi dans Horizon</b>${ETAT.retires_horizon.map(x => `<div class="mut">${esc(String(x.date).split('-').reverse().join('/'))} · ${esc(x.animal)} · ${esc(x.produit)} ${esc(x.dose)}</div><div class="ph-remp">${esc(x.texte)}</div>`).join('')}
+          <div class="mut">Rien n'est décompté pour ces lignes. Corrige la saisie dans Horizon si besoin.</div></div>` : ''}` : ''}
       <div id="ph-msg"></div></div>`;
     brancher();
   }
@@ -538,16 +572,24 @@ function vue(el, ctx) {
   function ecranProduits() {
     let noms = [];
     try { const b = (JSON.parse(localStorage.getItem('arvorik_sante_base') || 'null') || {}).base || {}; noms = Object.values(b.pharmacie || {}).map(x => x.nom).filter(Boolean).sort(); } catch (e) { noms = []; }
+    const v6 = ETAT.v6 || {actif: false, gardes: 0, retires: 0, a_completer: 0};
     el.innerHTML = `<div class="ph">${tete('Produits de la pharmacie')}
       <div class="ph-info">Pas de prix ici : les prix restent dans la Partie Kevin. « Noms dans Horizon » : les noms exacts de l'export, séparés par ; (ex. le nom long du produit).</div>
-      <div class="ph-table"><table><thead><tr><th>Produit</th><th>Unité</th><th>Contenance</th><th>Seuil</th><th>Visé</th><th>Noms dans Horizon</th><th></th></tr></thead><tbody>
-        ${(ETAT.produits || []).map(p => `<tr><td>${esc(p.nom)}</td><td>${esc(p.unite)}</td><td>${p.contenance ? esc(p.contenance + ' ' + (p.unite_contenance || '')) : ''}</td><td>${esc(frP(p.seuil))}</td><td>${esc(frP(p.vise))}</td><td>${esc(p.alias || '')}</td>
+      <div class="card ph-v6"><b>Liste de la santé v6</b>
+        <div class="mut">${v6.actif ? esc(v6.gardes + ' produits gardés · ' + v6.retires + ' retirés' + (v6.a_completer ? ' · ' + v6.a_completer + ' à compléter (stock minimum ou conditionnement)' : '')) : 'Pas encore mise en place.'}</div>
+        <button type="button" class="btn" data-act="v6-synchroniser">Mettre à jour la liste v6</button><div id="ph-v6-res"></div></div>
+      <div class="ph-table"><table><thead><tr><th>Produit</th><th>Unité</th><th>Contenance</th><th>Stock minimum</th><th>Visé</th><th>Noms dans Horizon</th><th></th></tr></thead><tbody>
+        ${(ETAT.produits || []).map(p => `<tr><td>${esc(p.nom)}${p.retire ? ' <em class="ph-nv gris">retiré</em>' : ''}</td><td>${esc(p.unite)}</td><td>${p.contenance ? esc(p.contenance + ' ' + (p.unite_contenance || '')) : (p.contenance_a_completer ? '<span class="ph-attn">à compléter</span>' : '')}</td><td>${p.au_besoin ? 'au besoin' : p.seuil_a_completer ? '<span class="ph-attn">à compléter</span>' : esc(frP(p.seuil))}</td><td>${esc(frP(p.vise))}</td><td>${esc(p.alias || '')}</td>
           <td><button type="button" class="btn petit" data-mod="${esc(p.id)}">Modifier</button></td></tr>`).join('')}</tbody></table></div>
+      ${(ETAT.retires || []).length ? `<details class="card ph-retires"><summary>Produits retirés (${ETAT.retires.length}) : par quoi les remplacer</summary>
+        ${ETAT.retires.map(r => `<div class="ph-rl ph-remp-l"><span><b>${esc(r.nom)}</b><small>${r.statut === 'remplace' ? 'À la place : ' + esc(r.par.map(x => x.nom).join(' ou ')) : r.statut === 'a_confirmer' ? '<span class="ph-attn">Remplaçant à confirmer par Kevin</span>' : 'Pas de remplaçant écrit'}${r.stock > 0 ? ' · il en reste ' + esc(frP(r.stock)) + ' ' + esc(r.unite) : ''}</small>
+          ${r.stock_restant && r.stock_restant !== '—' ? `<small class="mut">Écrit dans l'encyclopédie : ${esc(r.stock_restant)} (règle pour finir les stocks : en attente de Kevin)</small>` : ''}</span></div>`).join('')}</details>` : ''}
       <form class="card ph-form" id="ph-form"><h3 id="ph-form-t">Ajouter un produit</h3><input type="hidden" name="id">
         <label>Produit<input class="champ" name="nom" list="ph-noms" required></label><datalist id="ph-noms">${noms.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
         <label>Unité de stock<select class="champ" name="unite">${UNITES.map(x => `<option>${x}</option>`).join('')}</select></label>
-        <div class="ph-deux"><label>Contenance<input class="champ" name="contenance" inputmode="decimal" placeholder="ex. 100"></label><label>Unité<select class="champ" name="unite_contenance"><option></option><option>ml</option><option>g</option><option>tube</option><option>dose</option><option>bolus</option></select></label></div>
-        <div class="ph-deux"><label>Seuil mini<input class="champ" name="seuil" inputmode="decimal" required></label><label>Stock visé<input class="champ" name="vise" inputmode="decimal"></label></div>
+        <div class="ph-deux"><label>Contenance<input class="champ" name="contenance" inputmode="decimal" placeholder="ex. 100"></label><label>Unité<select class="champ" name="unite_contenance"><option></option>${UNITES_CONTENANCE.map(x => `<option>${x}</option>`).join('')}</select></label></div>
+        <div class="ph-deux"><label>Stock minimum<input class="champ" name="seuil" inputmode="decimal" required></label><label>Stock visé<input class="champ" name="vise" inputmode="decimal"></label></div>
+        <label class="ph-case"><input type="checkbox" name="au_besoin"> Pas de stock permanent (commandé au besoin : jamais « épuisé » en rouge)</label>
         <label>Noms dans Horizon<input class="champ" name="alias" placeholder="NOM DANS L'EXPORT ; autre nom"></label>
         <button type="submit" class="btn p ph-gros">Enregistrer le produit</button></form><div id="ph-msg"></div></div>`;
     brancher();
@@ -559,6 +601,7 @@ function vue(el, ctx) {
     });
   }
   async function ecranCouts() {
+    if (!kevin) { ONGLET = 'stock'; return ecranStock(); }   // les coûts (et les prix de la Partie Kevin) : Kevin seul
     el.innerHTML = `<div class="ph">${tete('Coûts de la pharmacie (Kevin)')}
       <div class="ph-info">Visible par toi seul. Prix lus dans la Partie Kevin à la demande, jamais gardés sur le téléphone ni dans la base de la ferme.</div>
       <button type="button" class="btn p" data-act="couts">Voir les coûts (3 derniers mois)</button><div id="ph-couts"></div></div>`;
@@ -584,7 +627,9 @@ function vue(el, ctx) {
       const sig = e.target.closest('[data-sig]');
       if (sig) { const p = (ETAT.produits || []).find(x => x.id === sig.dataset.sig); try { const r = await api('signaler', {_ecriture: true, produit: p.nom, texte: 'presque vide'}); bandeau(r && r.enAttente ? 'Pas de réseau : le message partira dès que possible.' : 'Prévenu : ' + ((r && r.a) || valideurs(ctx)).join(', ') + '.', 'o'); sig.disabled = true; } catch (x) { bandeau(x.message); } return; }
       const mod = e.target.closest('[data-mod]');
-      if (mod) { const p = (ETAT.produits || []).find(x => x.id === mod.dataset.mod), f = el.querySelector('#ph-form'); ['id', 'nom', 'unite', 'contenance', 'unite_contenance', 'seuil', 'vise', 'alias'].forEach(k => { if (f.elements[k]) f.elements[k].value = p[k] ?? ''; }); el.querySelector('#ph-form-t').textContent = 'Modifier ' + p.nom; f.scrollIntoView({behavior: 'smooth'}); return; }
+      if (mod) { const p = (ETAT.produits || []).find(x => x.id === mod.dataset.mod), f = el.querySelector('#ph-form');
+        ['unite', 'unite_contenance'].forEach(k => { const sel = f.elements[k]; if (sel && p[k] && ![...sel.options].some(o => o.value === p[k])) sel.add(new Option(p[k], p[k])); });   // une unité écrite par la liste v6 (ex. « bouteille »)
+        ['id', 'nom', 'unite', 'contenance', 'unite_contenance', 'seuil', 'vise', 'alias'].forEach(k => { if (f.elements[k]) f.elements[k].value = p[k] ?? ''; }); if (f.elements.au_besoin) f.elements.au_besoin.checked = !!p.au_besoin; el.querySelector('#ph-form-t').textContent = 'Modifier ' + p.nom; f.scrollIntoView({behavior: 'smooth'}); return; }
       /* inventaire en photos */
       const k = e.target.closest('[data-k]'), it = k && INV ? INV.items.find(x => x.k === k.dataset.k) : null;
       if (it) {
@@ -605,6 +650,18 @@ function vue(el, ctx) {
       if (a === 'decompter') { b.disabled = true; try { const r = await api('decompter', {}); bandeau(r.decompte && r.decompte.attente ? r.decompte.attente : 'Décompte fait : ' + ((r.decompte || {}).sorties || 0) + ' sortie(s).', 'o'); afficher(); } catch (x) { bandeau(x.message); b.disabled = false; } return; }
       if (a === 'photo-med' || a === 'photo-armoire') { MODE_PHOTO = a === 'photo-armoire' ? 'armoire' : 'med'; fichierPhoto().click(); return; }
       if (a === 'inv-vider') { invVider(); return afficher(); }
+      if (a === 'v6-synchroniser') {
+        b.disabled = true; const z = el.querySelector('#ph-v6-res'); z.innerHTML = '<div class="mut">Mise à jour…</div>';
+        try {
+          const r = await api('v6_synchroniser', {_ecriture: true});
+          z.innerHTML = `<div class="alert o">Liste v6 à jour : ${esc(r.ajoutes)} ajouté${r.ajoutes > 1 ? 's' : ''}, ${esc(r.modifies)} modifié${r.modifies > 1 ? 's' : ''}, ${esc(r.inchanges)} sans changement.
+            ${(r.ecarts || []).length ? '<br>À voir : ' + r.ecarts.map(x => esc(x.produit + ' (' + x.champ + ' : gardé ' + x.garde + ', liste v6 ' + x.paquet + ')')).join(' ; ') : ''}
+            ${(r.conserves || []).length ? '<br>Corrigés à la main, pas touchés : ' + r.conserves.map(esc).join(', ') : ''}
+            ${(r.retires_avec_stock || []).length ? '<br>Retirés mais il en reste : ' + r.retires_avec_stock.map(x => esc(x.produit + ' (' + frP(x.stock) + ' ' + x.unite + ')')).join(', ') : ''}</div>`;
+          b.disabled = false; bandeau('Liste v6 mise à jour.', 'o'); await charger();
+        } catch (x) { z.innerHTML = `<div class="alert w">${esc(x.message || x)}</div>`; b.disabled = false; }
+        return;
+      }
       if (a === 'inventaire') return enregistrerInventaire(b, msg);
       if (a === 'copier') { const t = texteCommande(); try { await navigator.clipboard.writeText(t); bandeau('Liste copiée.', 'o'); } catch (x) { msg.innerHTML = `<pre class="ph-pre">${esc(t)}</pre>`; } return; }
       if (a === 'commander') {
@@ -614,7 +671,7 @@ function vue(el, ctx) {
         catch (x) { msg.innerHTML = `<div class="alert w">${esc(x.message || x)}</div>`; }
         return;
       }
-      if (a === 'couts') return voirCouts();
+      if (a === 'couts') return kevin ? voirCouts() : undefined;   // les coûts ne se calculent que pour Kevin
     };
     el.oninput = e => {
       if (!INV) return;

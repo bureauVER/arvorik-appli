@@ -1,4 +1,4 @@
-# Module Pharmacie (v0.5)
+# Module Pharmacie (v0.5, complété en v0.6.0 par la santé v6)
 
 Demande de Kevin du 06/12/2026 (19 h 30) : stock par produit, décompte automatique à partir des traitements relus dans
 Horizon, seuil mini, alerte, inventaire mensuel par photo de l'armoire, liste de commande préparée ; c'est **Xavier** qui
@@ -50,6 +50,7 @@ inventaire du mois pas fait (jaune), traitements Horizon pas décomptés (jaune)
 | `pharmacie.decompter` | valideur | relit l'export Horizon et décompte |
 | `pharmacie.consommation` | valideur, Kevin | quantités sorties par mois et produit (sans prix : pour les coûts calculés chez Kevin) |
 | `pharmacie.alertes` | tous | alertes de « Ma journée » |
+| `pharmacie.v6_synchroniser` | valideur | **v0.6.0** : met la liste des produits de la santé v6 dans `Pharmacie_produits` (voir plus bas) → `{ajoutes, modifies, retires, inchanges, ecarts, conserves, retires_avec_stock, a_completer}` |
 
 Onglets : `Pharmacie_produits` (Id, Produit, Unité de stock, Contenance, Unité de contenance, Seuil mini, Stock visé, Noms dans Horizon, Actif,
 Remarque, Modifié par, Modifié le), `Pharmacie_mouvements` (Horodatage, Date, Id produit, Produit, Type, Quantité, Unité, Réf, Source, Prénom, Remarque),
@@ -80,9 +81,57 @@ n'est pas calculé et la ligne le dit). Tant que l'action n'existe pas, l'onglet
   le détail (« 3 flacons, dont 1 entamé à ½ de 100 ml (photo) ») va dans la remarque du mouvement. Les photos partent dans
   Administration › Photos (module pharmacie, clé `inventaire_medicament`) par la file d'envoi.
 
+## v0.6.0 – pharmacie de la santé v6 (demande de Kevin du 20/12/2026)
+Fichiers : `apps-script/Pharmacie.gs`, `modules/pharmacie.js`, `modules/pharmacie.css` (aucun autre fichier du dépôt ne change pour la pharmacie).
+Rien de la ferme n'est écrit dans le dépôt : la liste réelle (48 produits gardés, 53 retirés) arrive **par le paquet santé v6**
+(`sante6Paquet_().produits`) et entre dans la base par `pharmaV6Synchroniser_`.
+
+**Liste v6** (`pharmaV6Synchroniser_(produits?)`, action `pharmacie.v6_synchroniser`, bouton « Mettre à jour la liste v6 » de l'onglet Produits)
+- 11 colonnes ajoutées à droite de `Pharmacie_produits` (en-têtes ajoutés au premier usage, rien n'est déplacé) : Id v6 · Statut v6 · Au besoin ·
+  Seuil à compléter · Contenance à compléter · Remplacé par · Remplacé par (texte) · Stock restant (texte) · Conditionnement (texte) ·
+  Stock minimum (texte) · Synchro v6. `Pharmacie_mouvements` reçoit 3 colonnes : Animal · Lié à · Id soin.
+- Stock minimum du paquet = « Seuil mini » ; conditionnement = unité de stock + contenance (`flacon de 250 mL`, `boîte de 20 seringues`, `seau de 10 kg`,
+  `fût de 198 kg`, `ampoule de 600 UI`, `aérosol`, `poche`, `dispositif`, `kit`…). Accepte la forme du contrat (`conditionnement {texte, unite, contenance,
+  unite_contenance}`, `stock_minimum {texte, quantite}`) et celle de `pharmacie_48.json`.
+- **Rejouable** : même Id v6 = même ligne ; un produit saisi à la main avant (même nom) est adopté avec son Id et son historique. L'unité de stock d'un
+  produit qui a déjà des mouvements ne change jamais (écart signalé). Une ligne corrigée à la main après la synchro garde ses valeurs (Kevin peut
+  forcer). Rien n'est supprimé : un **retiré** est marqué « retiré », désactivé (sauf s'il reste du stock compté : la règle pour finir les stocks attend la
+  réponse de Kevin à QK-03) et garde son remplaçant.
+- Les mots de prix (€, prix, coût, tarif, facturé) sont retirés des textes ; aucun fournisseur, aucune consommation, aucun prix n'est gardé.
+
+**« Au besoin » = pas de stock permanent.** `Stock minimum` « au besoin » ou « 0 (commande au besoin) » → drapeau **Au besoin** : à 0 le produit est
+« pas de stock permanent » (gris), **jamais « épuisé » en rouge**, jamais dans la commande ni les alertes. Stock minimum « [À COMPLÉTER] » → statut
+« minimum à compléter » (jaune, ni rouge ni orange) et une alerte jaune pour Kevin seul. Un produit **jamais compté** reste « inconnu » (pas de stock négatif inventé).
+
+**Unités.** `cc` n'est lu comme des mL que pour un liquide ; pour un produit en kg ou en g (seau, fût) la ligne va dans « à vérifier » avec « la saisie Horizon
+est à corriger (en kg) ». « 2 tubes » = « 2 seringues » = « 2 injections » d'une boîte de seringues ; « 1 dose » d'un flacon : pas de décompte inventé.
+
+**Produit retiré** (`pharmaRemplacement_`, `pharmaRetireInfo_`). Une ligne Horizon dont le produit est retiré n'est plus « inconnue » : l'écran dit
+« « X » est retiré. À la place : Y. » Un remplaçant lui-même retiré (cas écrit dans l'encyclopédie) n'est jamais montré comme produit à acheter :
+« à confirmer par Kevin ». Sans remplaçant écrit : « Pas de remplaçant écrit : à voir avec Kevin. » Rien n'est décompté pour ces lignes (sauf le stock
+restant d'un retiré encore compté). L'onglet Produits montre la liste des retirés avec leur remplaçant.
+
+**Sortie de stock d'un soin** (`pharmaSortieSoin_(u, {ref, produit_id, produit_nom, quantite, unite, date, quand?, animal, soin})`, appelée par Sante6.gs).
+- Clé = `ref` (`soin:<id>:<ligne>:<n>`) : la même référence rejouée ne sort qu'**une** fois (`deja: true`).
+- Quantité convertie dans l'unité de stock (mL → fraction de flacon…). Pas convertible, produit absent ou unité manquante → ligne « à vérifier »
+  (`ok: true, decompte: false, a_verifier: true, raison`) : rien n'est inventé, le valideur la voit avec les lignes Horizon à vérifier.
+- **Pas de double décompte avec Horizon**, dans les deux sens (même produit, même animal, date à ± 1 jour) : ligne Horizon arrivée après → trace
+  « déjà compté (appli) » de quantité 0 ; sortie de l'appli arrivée après la ligne Horizon → trace « déjà compté (Horizon) » de quantité 0. Le stock ne baisse qu'une fois.
+- Une sortie de l'appli est comptée à l'heure exacte de l'administration (celle d'avant l'inventaire est déjà dans le comptage).
+- **Alerte sous le stock minimum** : au franchissement, `alerteApi_` orange (`id` `pharma_seuil_v6_<Id>`, une seule tant qu'elle est ouverte ; fermée quand
+  le stock remonte) pour le réglage **`sante.v6.alerte_stock_pour`** (défaut `Xavier` ; prénoms, `valideurs`, `responsables`, `tous`). « Ma journée » ne montre pas
+  deux fois la même alerte. Sans liste v6, ou si `sante.v6.ouvert_pour` = `non` (retour arrière), les valideurs reçoivent les alertes comme en v0.5.
+- Retour : `{ok, decompte, quantite, unite, stock, sous_seuil, alerte}` (ou `deja`, `deja_horizon`, `a_verifier`, `raison`).
+
+**Aucun prix.** Les coûts ne se calculent et ne s'affichent que dans l'onglet « Coûts » (Kevin seul, Partie Kevin, inchangé). Rien d'autre de la pharmacie
+(écrans, alertes, onglets de la base, messages) ne contient un prix ; la base refuse les mots de prix. `pharmacie.consommation` ne rend que des quantités.
+
 ## Tests
 - `node tests/sante_gs_test.js` : doses et unités, décompte, inventaire, stock, seuil, commande, alertes, droits, consommation sans prix.
-- `node tests/pharmacie_test.js` : contrat, coûts (calcul, pas de coût inventé), jamais gardés, démo, alertes.
+- `node tests/pharmacie_test.js` : contrat, coûts (calcul, pas de coût inventé), jamais gardés, démo, alertes, écrans v6 (au besoin, retirés, aucun prix hors Coûts).
+- `node tests/pharmacie6_gs_test.js` : unités et « cc », liste v6 (rejouable, adoption, écarts), « au besoin », retirés, sortie de soin rejouée, pas de double
+  décompte avec Horizon, « à vérifier », alerte et destinataires, aucun prix. Avec `ARVORIK_V6_DIR=<dossier du paquet de travail>` : les mêmes contrôles sur les
+  vrais 48 gardés et 53 retirés (sautés sinon).
 - `python3 tests/sante_v05_playwright.py` (partie 6) : stock, inventaire en photos (nom et contenu lus, 3 flacons dont 1 à ½ = 2,5,
   appli rechargée = inventaire repris, médicament nouveau ajouté, « Plus rien », compté sans photo), commande, produits, signaler, coûts de Kevin.
 - Page d'essai : `tests/sante.html?mod=pharmacie&role=salarie&prenom=Xavier` (ou `&role=kevin`).

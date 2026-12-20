@@ -33,7 +33,7 @@ ok(c.lignes[1].cout === null && /prix par boîte/.test(c.lignes[1].note) && /pas
   let e = await cx.api('pharmacie.etat');
   ok(e.valideur && e.commande.map(x => x.id).join() === 'PH003,PH001' || e.commande.map(x => x.id).sort().join() === 'PH001,PH003', 'valideur : liste de commande (épuisé + sous le seuil)');
   const em = await cm.api('pharmacie.etat');
-  ok(!em.valideur && !em.commande && em.produits.length === 4, 'salarié : stock seulement');
+  ok(!em.valideur && !em.commande && em.produits.length === 7, 'salarié : stock seulement (7 produits : les 3 retirés sans stock ne sont pas dans la liste)');
   let al = await M.alertes(cx);
   ok(al.some(a => a.niveau === 'rouge' && /épuisé/.test(a.titre)) && al.some(a => a.niveau === 'orange') && al.some(a => a.id === 'pharma_inventaire'), 'alertes : épuisé (rouge), sous le seuil (orange), inventaire du mois');
   ok(al.every(a => a.module === 'pharmacie' && /^pharmacie\?/.test(a.lien)), 'forme des alertes');
@@ -80,5 +80,51 @@ ok(c.lignes[1].cout === null && /prix par boîte/.test(c.lignes[1].note) && /pas
   ok(etat2.produits.find(p => p.id === 'PH003').stock === 4, 'nom tapé en minuscules sans « (démo) » : retrouve Calcibol');
   const t = M.tuile({utilisateur: {prenom: 'Xavier', role: 'salarie'}});
   ok(t && t.titre === 'Pharmacie', 'tuile');
+
+  /* ---------- v0.6.0 : santé v6 (produits INVENTÉS « FAUX ») ---------- */
+  const ev = await cx.api('pharmacie.etat'), pv = Object.fromEntries(ev.produits.map(p => [p.id, p]));
+  ok(pv.PH006.statut === 'au_besoin' && pv.PH006.stock === 0, '« au besoin » à 0 : pas de stock permanent, JAMAIS épuisé en rouge');
+  ok(!ev.commande.some(c => c.id === 'PH006') && !(await M.alertes(cx)).some(a => /PH006/.test(a.id)), '« au besoin » : ni dans la liste de commande ni dans les alertes');
+  M.demo['pharmacie.inventaire']({raison: 'test', comptes: [{id: 'PH002', quantite: 0}]}, cx);
+  ok((await cx.api('pharmacie.etat')).produits.find(p => p.id === 'PH002').statut === 'rupture', 'un produit ordinaire à 0 reste épuisé (rouge)');
+  ok(pv.PH007.statut === 'inconnu' && pv.PH007.seuil_a_completer && /minimum à compléter/i.test(pv.PH007.note), 'stock minimum [À COMPLÉTER] : pas d\'alerte inventée, note pour Kevin');
+  ok(ev.produits.every(p => p.id !== 'PH008') && ev.retires.length === 3, 'retirés : pas dans la liste du stock, listés à part');
+  const rt = Object.fromEntries(ev.retires.map(r => [r.id6, r]));
+  ok(rt['P-904'].statut === 'remplace' && rt['P-904'].par[0].nom === 'Seau FAUX (démo)' && /À la place : Seau FAUX/.test(rt['P-904'].texte), 'produit retiré : le remplaçant est affiché');
+  ok(rt['P-905'].statut === 'a_confirmer' && /à confirmer par Kevin/.test(rt['P-905'].texte) && !rt['P-905'].par.length, 'remplaçant lui-même retiré : « à confirmer par Kevin » (jamais montré comme produit à acheter)');
+  ok(rt['P-906'].statut === 'aucun' && /Pas de remplaçant écrit/.test(rt['P-906'].texte), 'aucun remplaçant écrit : on le dit, rien d\'inventé');
+  ok(ev.retires_horizon.length === 1 && /À la place : Seau FAUX/.test(ev.retires_horizon[0].texte), 'un produit retiré saisi dans Horizon montre son remplaçant (pas « inconnu »)');
+  ok((await M.alertes(cx)).some(a => a.id === 'pharma_retires'), 'alerte jaune : traitement Horizon avec un produit retiré');
+  const ds = await cm.api('pharmacie.etat');
+  ok(ds.produits.find(p => p.id === 'PH006').au_besoin === true && !ds.retires && !ds.retires_horizon, 'salarié : voit « pas de stock permanent », pas la liste des retirés');
+  const sy = M.demo['pharmacie.v6_synchroniser']({}, cx);
+  ok(sy.total_retires === 3 && sy.a_completer.stock_minimum.length === 1, 'action « Mettre à jour la liste v6 » (démo)');
+  /* statuts : même règle que le serveur */
+  ok(O.DEMO_API.etat({}, cx).produits.find(p => p.id === 'PH005').statut === 'ok', 'seau de 10 kg : stock 2 seaux, minimum 1 : ok');
+
+  /* aucun prix hors de l'onglet Coûts (Kevin seul) */
+  const sansPrix = x => !/€|\bprix\b|co[uû]t|tarif/i.test(JSON.stringify(x));
+  ok(sansPrix(ev) && sansPrix(ds) && sansPrix(await M.alertes(cx)), 'aucun prix dans l\'état de la pharmacie (valideur, salarié) ni dans les alertes');
+  const deb = src.indexOf('async function voirCouts'), fin = src.indexOf('function brancher()'), hors = (src.slice(0, deb) + src.slice(fin)).match(/€/g) || [];
+  ok(deb > 0 && fin > deb && hors.length === 0, 'le signe € n\'apparaît que dans voirCouts (onglet Coûts, Kevin seul)');
+  ok(/\{id: 'couts', titre: 'Coûts', k: true\}/.test(src) && /if \(!kevin\) \{ ONGLET = 'stock'; return ecranStock\(\); \}/.test(src) && /kevin \? voirCouts\(\)/.test(src), 'onglet Coûts : réservé à Kevin (onglet, écran et bouton)');
+  ok(/UNITES = \[[^\]]*'kg'[^\]]*'seau'[^\]]*'fût'[^\]]*'poche'[^\]]*'aérosol'[^\]]*'dispositif'/.test(src), 'unités ajoutées : kg, seau, fût, poche, aérosol, dispositif');
+  /* ---------- écrans (faux élément : le HTML produit est lu) ---------- */
+  const rendre = async (c, onglet) => {
+    const bidon = {addEventListener() {}, innerHTML: '', textContent: '', scrollIntoView() {}, style: {}}, el = {innerHTML: '', querySelector: () => bidon, querySelectorAll: () => [], addEventListener() {}};
+    global.document = {addEventListener() {}, dispatchEvent() {}, createElement: () => ({setAttribute() {}, addEventListener() {}}), body: {appendChild() {}}, visibilityState: 'visible'};
+    global.CustomEvent = function () {};
+    await M.rendre(el, Object.assign({}, c, {params: {onglet}})); await new Promise(r => setTimeout(r, 30));
+    return el.innerHTML;
+  };
+  const hStock = await rendre(cx, 'stock'), hProd = await rendre(cx, 'produits'), hSal = await rendre(cm, 'stock'), hCoutsSal = await rendre(cm, 'couts'), hCoutsX = await rendre(cx, 'couts'), hCoutsK = await rendre(ctx('Kevin', 'kevin'), 'couts');
+  ok(/Vaccin FAUX/.test(hStock) && /pas de stock permanent/.test(hStock) && /à commander au besoin/.test(hStock) && !/Vaccin FAUX[^]{0,300}épuisé/.test(hStock), 'écran Stock : « pas de stock permanent », pas « épuisé »');
+  ok(/Pâte FAUSSE/.test(hStock) && /minimum à compléter/.test(hStock), 'écran Stock : stock minimum à compléter');
+  ok(/Produit retiré saisi dans Horizon/.test(hStock) && /À la place : Seau FAUX/.test(hStock), 'écran Stock : un produit retiré saisi dans Horizon montre son remplaçant');
+  ok(/Mettre à jour la liste v6/.test(hProd) && /Produits retirés \(3\)/.test(hProd) && /Remplaçant à confirmer par Kevin/.test(hProd) && /Pas de remplaçant écrit/.test(hProd) && /À la place : Seau FAUX/.test(hProd), 'écran Produits : bouton de mise à jour, retirés avec leur remplaçant ou « à confirmer par Kevin »');
+  ok(/name="au_besoin"/.test(hProd) && /<option>seau<\/option>/.test(hProd) && /<option>fût<\/option>/.test(hProd) && /<option>aérosol<\/option>/.test(hProd) && /<option>kg<\/option>/.test(hProd), 'formulaire produit : case « pas de stock permanent », unités kg, seau, fût, aérosol');
+  ok(/Seau FAUX/.test(hSal) && !/Mettre à jour|Produits retirés|Relire Horizon|Coûts/.test(hSal), 'salarié : stock seul (ni mise à jour, ni retirés, ni Horizon, ni onglet Coûts)');
+  ok(![hStock, hProd, hSal, hCoutsSal, hCoutsX].some(h => /€|\bprix HT|Prix HT|co[uû]t HT/i.test(h)) && !/Coûts/.test(hCoutsSal) && !/Voir les coûts/.test(hCoutsX) && !/Voir les coûts/.test(hCoutsSal), 'aucun prix ni coût hors de l\'onglet Coûts : Xavier et les salariés ne l\'ont pas, même en le demandant');
+  ok(/Voir les coûts/.test(hCoutsK), 'onglet Coûts : Kevin seul');
   console.log('OK : ' + n + ' vérifications (pharmacie, téléphone).');
 })().catch(e => { console.error(e); process.exit(1); });

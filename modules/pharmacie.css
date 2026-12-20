@@ -61,3 +61,12 @@
 .ph-plus{margin:0}.ph-plus summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}.ph-plus[open]{display:flex;flex-direction:column;gap:8px}
 .ph-armoire{margin:0;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .ph-ok{color:var(--p-vert);font-weight:700;font-size:14px}
+/* v0.6.0 – santé v6 : pas de stock permanent / retiré (gris), minimum à compléter (jaune), remplaçant d'un produit retiré */
+.ph-prod.gris,.ph-ligne.gris{border-left-color:var(--mut,#7A857F)}
+.ph-note{font-size:13px;line-height:1.35}
+.ph-remp{font-size:14px;font-weight:700;color:var(--p-bleu);line-height:1.35;margin-bottom:4px}
+.ph-nv.gris{background:var(--mut,#7A857F)}
+.ph-v6{margin:0;display:flex;flex-direction:column;gap:6px}.ph-v6 .btn{min-height:48px;align-self:flex-start}
+.ph-retires{margin:0}.ph-retires summary{min-height:44px;display:flex;align-items:center;font-weight:700;cursor:pointer}
+.ph-remp-l small{display:block}
+.ph-case{flex-direction:row!important;align-items:center;gap:10px!important;font-weight:600;min-height:44px}.ph-case input{width:24px;height:24px;flex:none}
