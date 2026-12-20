@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test – santé v6 : écrans du diagnostic et du soin (démo, paquet FAUX)</title>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../modules/sante.css">
+<link rel="stylesheet" href="../modules/sante6.css">
+<style>
+/* page d'essai : le module seul, sans le socle (pas de barre du bas, pas d'en-tête) */
+.app{max-width:560px;padding:12px}
+#bandeau{background:var(--infobg);color:var(--info);padding:8px 12px;border-radius:10px;margin-bottom:8px}
+#journal{font:12px/1.4 ui-monospace,monospace;background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;max-height:200px;overflow:auto;margin-top:16px}
+#tuile{font-size:13px}
+</style>
+</head>
+<body>
+<div class="app">
+  <p class="mut" style="font-size:13px">Test local de la santé v6 (lot 6), mode démo, paquet INVENTÉ (FAUX). Rien n'est envoyé.
+    <a href="?role=salarie&amp;prenom=Matteo&amp;v6=tous">salarié (v6 ouverte)</a> ·
+    <a href="?role=kevin&amp;prenom=Kevin&amp;v6=1">Kevin</a> ·
+    <a href="?role=salarie&amp;prenom=Matteo">salarié, v6 fermée (écran v0.5)</a> ·
+    <a href="?role=salarie&amp;prenom=Matteo&amp;v6=tous&amp;tel=1">numéros d'essai</a></p>
+  <p class="mut" id="tuile"></p>
+  <div id="bandeau" hidden></div>
+  <section id="vue"></section>
+  <div id="journal"><b>Journal (écritures, messages)</b></div>
+</div>
+<!-- noyau de la santé v6 (même ordre que index.html) -->
+<script src="../sante6/contrat.js"></script>
+<script src="../sante6/moteur.js"></script>
+<script src="../sante6/horizon.js"></script>
+<script src="../sante6/doses.js"></script>
+<script src="../sante6/controles.js"></script>
+<script src="../sante6/paquet.js"></script>
+<script src="../sante6/demo.js"></script>
+<!-- socle d'essai (contexte ctx imité), liste de démo d'integres.js (animaux, bloc v6), module santé v0.5, écrans v6 -->
+<script src="sante_socle_stub.js"></script>
+<script>
+  /* la page d'essai n'a pas le socle : integres.js a besoin de quelques morceaux (démo des actions v0.2) */
+  window.ARVORIK = window.ARVORIK || {modules: {}}; window.ARVORIK.integres = window.ARVORIK.integres || {};
+</script>
+<script src="../integres.js"></script>
+<script src="../arbres.js"></script>
+<script src="../modules/sante.js"></script>
+<script src="../modules/sante6.js"></script>
+<script>
+  /* le contexte d'essai : « &v6=… » est lu par ARVORIK.sante6.ouvertPour (règle de la démo) ; Kevin et Xavier = direction */
+  (function () {
+    var c = window.SANTE_CTX; if (!c) return;
+    c.voit = function (n) { return n === 'vaches_voir' || n === 'sante'; };
+    c.heure = function (d) { d = d || new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    c.aujourdhui = new Date().toISOString().slice(0, 10);
+  })();
+</script>
+</body>
+</html>

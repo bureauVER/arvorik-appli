@@ -4,7 +4,7 @@
    2. La liste : vache fraîche vêlée de la démo avec le premier diagnostic de Claude (fièvre ou métrite, pas mammite),
       vache à conductivité = mammite ; génisse signalée ; veau malade ; contrôle sauté quand Horizon montre la guérison.
    3. Diagnostic guidé : T° rectale ET vaginale obligatoires, pas de question « premiers jets » pour la fraîche vêlée,
-      conclusion « Fièvre de lait », traitement de la ferme « à valider par le Dr Simon », fiche de soin ouverte préremplie.
+      conclusion « Fièvre de lait », traitement de la ferme « à valider par le vétérinaire », fiche de soin ouverte préremplie.
    4. Signaler un bovin pour plus tard : il apparaît dans la liste.
    5. Refus : heures de ration en boutons → kg brut à confirmer (Oui / À modifier) ; « encore mangeables ? » ;
       ça chauffe → « Jette tout » (hangar à paille à Bréhand, jeter à Plémy) et message « Prépare maintenant ».
@@ -89,7 +89,7 @@ def main():
         t = page.inner_text('.sante')
         note('Fièvre de lait' in t, 'conclusion : fièvre de lait')
         note('Bolus de calcium + Propylène + Tolfine' in t and 'peu de cas' in t, 'traitement de la ferme 2/2, marqué « peu de cas »')
-        note('À valider par le Dr Simon' in t, '« à valider par le Dr Simon »')
+        note('À valider par le vétérinaire' in t, '« à valider par le vétérinaire »')
         page.click('[data-act=dfiche]'); page.wait_for_timeout(900); cap('fiche_soin')
         t = page.inner_text('.sante')
         note('Diagnostic de Claude : Fièvre de lait' in t or 'Quelques vérifications' in t or 'Couchée' in t, 'fiche de soin ouverte après le diagnostic')

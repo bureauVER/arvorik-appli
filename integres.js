@@ -4,7 +4,11 @@
    - tableau     (Alimentation, Kevin) : indicateurs du jour (aucun prix)
    - vaches_voir (Santé) : liste du passage santé de 5 h 30, lecture seule
    + la carte « Mes tâches du jour » de l'accueil (v0.5 : seulement si le module « Ma journée » n'est pas là),
-   et les réponses du mode démo des actions v0.2 « jour » et « tache ». */
+   et les réponses du mode démo des actions v0.2 « jour » et « tache ».
+   v0.6.0 (santé v6, lot 6) : quand la santé v6 est ouverte pour la personne (ARVORIK.sante6, réglage sante.v6.ouvert_pour),
+   « Bovins à consulter » montre « Le robot dit » et « Piste » (arbre de l'encyclopédie v6) à la place du premier diagnostic,
+   les sections « À continuer aujourd'hui » et « Lait jeté », le bandeau « Santé du troupeau », et ouvre le diagnostic v6
+   (ctx.aller('sante', {diag6})). v6 fermée : l'écran v0.5 reste exactement le même. */
 (() => {
 'use strict';
 const A = window.ARVORIK = window.ARVORIK || {};
@@ -47,13 +51,18 @@ A.integres.tableau = {
    En premier dans Santé. Réunit : les vaches de la liste Horizon (passage santé) avec le premier diagnostic de Claude
    (A.arbres.prediagnostic), les bovins signalés par un salarié, les soins dont le contrôle est dû (sauf si Horizon montre
    que la vache s'est rétablie : A.arbres.retablie) et les veaux notés malades. Toucher un bovin ouvre le diagnostic guidé
-   du module Santé (températures, tri rapide, conclusion, traitements de la ferme à valider par le Dr Simon, fiche de soin).
+   du module Santé (températures, tri rapide, conclusion, traitements de la ferme à valider par le vétérinaire, fiche de soin).
    Le nom interne reste « vaches_voir » (droits et liens déjà donnés). */
 const CAT_TXT = c => /veau/i.test(c || '') ? 'veau' : /g[ée]nisse/i.test(c || '') ? 'génisse' : 'vache';
 const jj = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] : String(iso || ''); };
 let BV = null, BVt = 0;
+/* v0.6.0 : la santé v6 est-elle ouverte pour cette personne, avec l'encyclopédie reçue ? (sinon : écran v0.5, inchangé) */
+const S6E = () => (A.sante6 && A.sante6.ecran) || null;
+const v6Ouverte = ctx => { try { const e = S6E(); return !!(e && e.ouvert(ctx)); } catch (x) { return false; } };
 async function bovins(ctx, force) {
-  if (!force && BV && Date.now() - BVt < 60000) return BV;
+  const V6 = v6Ouverte(ctx);
+  if (!force && BV && Date.now() - BVt < 60000 && !!BV.v6 === V6) return BV;
+  const P6 = V6 ? await S6E().paquet(ctx, 1500).catch(() => null) : null;
   const ARB = A.arbres, j = await jour(ctx, force), S = j.sante || {};
   const auj = ctx.aujourdhui || new Date().toISOString().slice(0, 10);
   const sur = p => Promise.resolve().then(p).catch(() => null);
@@ -68,22 +77,25 @@ async function bovins(ctx, force) {
   const ajoute = it => { const k = it.cat + ':' + it.numero; if (parNum[k]) { it.tags.forEach(t => { if (!parNum[k].tags.includes(t)) parNum[k].tags.push(t); }); if (it.rang < parNum[k].rang) parNum[k].rang = it.rang; if (it.controle && !parNum[k].controle) parNum[k].controle = it.controle; if (it.signale && !parNum[k].signale) parNum[k].signale = it.signale; return; } parNum[k] = it; consulter.push(it); };
   /* 1. vaches de la liste Horizon */
   (S.vaches || []).forEach(v => {
-    const p = ARB ? ARB.prediagnostic(v) : {candidats: [], titre: '', stat: '', raisons: []};
+    /* v0.6.0 : v6 ouverte → « Le robot dit » + « Piste » (S6.horizon) ; sinon le premier diagnostic v0.5 */
+    const p6 = P6 ? S6E().piste(P6, v, {genere: S.genere}) : null;
+    const p = P6 ? null : ARB ? ARB.prediagnostic(v) : {candidats: [], titre: '', stat: '', raisons: []};
     /* v0.5.5 : passage de 13 h / 17 h : vache vue ce matin qui va moins bien → contrôle court, en premier */
     /* « vue le matin » (réponse de Kevin) = examinée dans l'appli aujourd'hui : contrôle court ; sinon diagnostic complet */
     const rv0 = v.revoir && (v.revoir.raisons || []).length ? v.revoir : null, rv = rv0 && v.vueMatin ? rv0 : null;
     const pass = (S.passage || (rv0 && rv0.heure) || 'l\'après-midi').replace(/^(\d+)h?$/, '$1 h');
     ajoute({type: 'horizon', numero: String(v.numero), cat: CAT_TXT(v.categorie), nom: v.nom || '', dim: v.jours, lactation: v.lactation, robot: v.robot,
       niveau: v.niveau || 0, changement: v.changement || '', pourquoi: v.pourquoi || [], prediag: p, revoir: rv, vueMatin: !!v.vueMatin,
+      ...(P6 ? {ligne: v, piste: p6 && p6.piste ? p6.piste : null} : {}),
       tags: rv ? ['examinée ce matin · à revoir (passage de ' + pass + ') : ' + rv0.raisons.join(', ')]
         : rv0 ? ['pas encore examinée · va moins bien (passage de ' + pass + ') : ' + rv0.raisons.join(', ')] : v.vueMatin ? ['examinée ce matin'] : [],
       rang: rv0 ? 0 : (v.niveau || 0) >= 40 ? 1 : 3});
   });
   /* 2. bovins signalés par un salarié */
   ((sig && sig.signales) || []).forEach(x => {
-    const cand = ARB ? ARB.candidatsDe(x.motifs || [], x.categorie, null) : [];
+    const cand = !P6 && ARB ? ARB.candidatsDe(x.motifs || [], x.categorie, null) : [];
     ajoute({type: 'signale', numero: String(x.animal), cat: CAT_TXT(x.categorie), nom: '', signale: x, pourquoi: [], tags: ['signalé par ' + x.prenom + (x.heure ? ' à ' + x.heure : '') + (x.motifs_txt ? ' : ' + x.motifs_txt : '') + (x.remarque ? ' (« ' + x.remarque + ' »)' : '')],
-      prediag: {candidats: cand, titre: cand.length ? 'À vérifier : ' + cand.map(c => c.nom).join(', ') : 'Diagnostic complet', stat: '', raisons: []}, rang: 2});
+      prediag: P6 ? null : {candidats: cand, titre: cand.length ? 'À vérifier : ' + cand.map(c => c.nom).join(', ') : 'Diagnostic complet', stat: '', raisons: []}, rang: 2});
   });
   /* 3. soins dont le contrôle est dû : pas de contrôle physique si Horizon montre qu'elle s'est rétablie */
   ((rev && rev.dus) || []).forEach(x => {
@@ -102,7 +114,12 @@ async function bovins(ctx, force) {
   });
   consulter.sort((a, b) => a.rang - b.rang || (b.niveau || 0) - (a.niveau || 0));
   BV = {consulter, retablies, enCours, S, signalesOk: !!sig, revOk: !!rev}; BVt = Date.now();
+  if (P6) BV.v6 = true;
   return BV;
+}
+/* v0.6.0 : ouvrir le diagnostic v6 de ce bovin (D.13) ; la ligne Horizon part avec (pré-remplissage, poids, gestation…) */
+function diag6(b, genere) {
+  return {diag6: {numero: b.numero, cat: b.cat === 'génisse' ? 'genisse' : b.cat, source: b.type, signaleId: b.signale ? b.signale.id : '', extra: b.ligne || null, genere: genere || null}};
 }
 function dossierDiag(b) {
   const p = b.prediag || {};
@@ -124,11 +141,12 @@ A.integres.vaches_voir = {
     const S = B.S || {}, g = S.genere ? new Date(S.genere) : null, vieux = g && (Date.now() - g.getTime()) > 30 * 3600e3;
     const carte = (b, i, liste) => {
       const p = b.prediag, info = [b.cat, b.nom, b.lactation ? b.lactation + 'e lactation' : '', b.dim !== undefined && b.dim !== null && b.cat === 'vache' ? 'vêlée il y a ' + b.dim + ' j' : '', b.robot ? 'robot ' + b.robot : ''].filter(Boolean).join(' · ');
-      const act = b.type === 'veau' ? ['veau', 'Voir le veau'] : b.revoir ? ['court', 'Contrôle court'] : (b.type === 'controle' ? ['ctl', 'Faire le contrôle'] : ['diag', 'Faire le diagnostic']);
+      const rp = B.v6 && b.type !== 'veau' && !b.revoir && b.type !== 'controle' && S6E() ? S6E().reprise(ctx, b.numero) : null;
+      const act = b.type === 'veau' ? ['veau', 'Voir le veau'] : b.revoir ? ['court', 'Contrôle court'] : (b.type === 'controle' ? ['ctl', 'Faire le contrôle'] : ['diag', rp ? 'Reprendre le diagnostic' : 'Faire le diagnostic']);
       return `<div class="vache bv ${b.rang <= 1 ? 'bv-urgent' : ''}"><div class="h"><span class="n">${esc(b.numero)}</span>${b.niveau ? `<span class="badge ${b.niveau >= 40 ? 'b' : b.niveau >= 15 ? 'w' : ''}">attention ${esc(b.niveau)}${b.changement ? ' · ' + esc(String(b.changement).toLowerCase()) : ''}</span>` : ''}</div>
         <div class="mut" style="font-size:13px">${esc(info)}</div>
-        ${p && p.titre ? `<div class="bv-susp"><b>Premier diagnostic de Claude</b> · ${esc(p.titre)}${p.candidats && p.candidats[0] && p.candidats[0].raisons.length ? ' — ' + esc(p.candidats[0].raisons.join(', ')) : ''}</div>` : ''}
-        ${(b.pourquoi || []).length || (p && p.raisons && p.raisons.length) ? `<ul>${(b.pourquoi || []).slice(0, 5).map(x => `<li>${esc(x)}</li>`).join('')}${(p && p.raisons || []).map(x => `<li>${esc(x)} sur 24 h (Horizon)</li>`).join('')}</ul>` : ''}
+        ${p && p.titre ? `<div class="bv-susp"><b>Premier diagnostic de Claude</b> · ${esc(p.titre)}${p.candidats && p.candidats[0] && p.candidats[0].raisons.length ? ' — ' + esc(p.candidats[0].raisons.join(', ')) : ''}</div>` : ''}${B.v6 && b.type === 'horizon' ? robotPiste(b, esc) : ''}
+        ${!(B.v6 && b.type === 'horizon') && ((b.pourquoi || []).length || (p && p.raisons && p.raisons.length)) ? `<ul>${(b.pourquoi || []).slice(0, 5).map(x => `<li>${esc(x)}</li>`).join('')}${(p && p.raisons || []).map(x => `<li>${esc(x)} sur 24 h (Horizon)</li>`).join('')}</ul>` : ''}
         ${b.tags.length ? `<div class="bv-tags">${b.tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
         ${p && p.stat ? `<div class="bv-stat">${esc(p.stat)}</div>` : ''}
         <div class="btns${(b.type === 'horizon' && b.controle) || b.revoir ? ' deux' : ''}"><button type="button" class="btn ${b.rang <= 1 ? 'bad' : 'pri'}" data-act="${act[0]}" data-l="${liste}" data-i="${i}">${act[1]}</button>
@@ -140,7 +158,7 @@ A.integres.vaches_voir = {
       <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir' : 'Rien à voir pour l\'instant'}. Liste Horizon${g ? ' du ' + g.toLocaleDateString('fr-FR') + ' à ' + ctx.heure(g) : ' pas encore reçue'}.</p>
       ${vieux ? `<div class="alert w">La liste Horizon date du ${esc(g.toLocaleDateString('fr-FR'))} : le passage santé du matin n'a pas tourné depuis. Les soins, veaux et bovins signalés sont à jour.</div>` : ''}
       ${S.erreur ? `<div class="alert w">${esc(S.erreur)}</div>` : ''}
-      <div class="btns"><button type="button" class="btn" data-act="signaler">+ Signaler un bovin</button></div>
+      ${B.v6 ? '<div id="bv6-haut"></div>\n      ' : ''}<div class="btns"><button type="button" class="btn" data-act="signaler">+ Signaler un bovin</button></div>
       <div id="bv-sig"></div>
       ${B.consulter.map((b, i) => carte(b, i, 'c')).join('') || '<div class="alert o">Aucun bovin à consulter.</div>'}
       ${B.retablies.length ? `<details class="card bv-plie"><summary><b>Pas besoin de contrôle : Horizon montre qu'elle va mieux (${B.retablies.length})</b></summary>
@@ -150,20 +168,51 @@ A.integres.vaches_voir = {
         ${B.enCours.map((b, i) => `<div class="bv-l"><span><b>${esc(b.numero)}</b><small>${esc(b.tags.join(' · '))}</small></span><button type="button" class="btn petit" data-act="veau" data-l="e" data-i="${i}">Voir</button></div>`).join('')}</details>` : ''}
       ${(S.laitSepare || []).length ? `<div class="card"><h3>Lait séparé (vaches de la liste)</h3>${S.laitSepare.map(l => `<div class="kv"><span>${esc(l.numero)}</span><b>jusqu'au ${esc(new Date(l.jusquau).toLocaleDateString('fr-FR'))}</b></div>`).join('')}<p class="mut">Ce lait ne part ni au tank ni aux veaux.</p></div>` : ''}
       ${(S.rappels || []).length ? `<div class="card"><h3>Rappels des robots</h3>${S.rappels.map(r => `<div>${esc(r)}</div>`).join('')}</div>` : ''}
-      <p class="mut">Premier diagnostic : ce que montre Horizon comparé à l'historique 2023–2026 de la ferme. Ce n'est pas une ordonnance : le diagnostic se confirme sur la vache.</p>`;
+      ${B.v6 ? '<p class="mut">Le robot dit : ce que montre Horizon. Piste : l\'arbre de l\'encyclopédie santé à suivre. Le diagnostic se confirme sur la vache.</p>'
+        : '<p class="mut">Premier diagnostic : ce que montre Horizon comparé à l\'historique 2023–2026 de la ferme. Ce n\'est pas une ordonnance : le diagnostic se confirme sur la vache.</p>'}`;
+    if (B.v6) hautV6(el.querySelector('#bv6-haut'), ctx);
     const liste = l => l === 'r' ? B.retablies : l === 'e' ? B.enCours : B.consulter;
     el.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => {
       const a = btn.dataset.act;
       if (a === 'signaler') return formSignaler(el.querySelector('#bv-sig'), ctx, () => A.integres.vaches_voir.rendre(el, ctx, true));
       const b = liste(btn.dataset.l)[+btn.dataset.i]; if (!b) return;
       if (a === 'veau') return ctx.aller('veaux', {veau: b.numero});
-      if (a === 'court') return controleCourt(el.querySelector('#bv-court-' + btn.dataset.l + '-' + btn.dataset.i), b, ctx, B.S.passage || '', () => ctx.aller('sante', {diag: dossierDiag(b)}), () => { BV = null; A.integres.vaches_voir.rendre(el, ctx, true); });
+      if (a === 'court') return controleCourt(el.querySelector('#bv-court-' + btn.dataset.l + '-' + btn.dataset.i), b, ctx, B.S.passage || '', () => ctx.aller('sante', B.v6 ? diag6(b, S.genere) : {diag: dossierDiag(b)}), () => { BV = null; A.integres.vaches_voir.rendre(el, ctx, true); });
       if (a === 'ctl') return ctx.aller('sante', {onglet: 'revoir', soin: b.controle.soin});
+      if (B.v6) return ctx.aller('sante', diag6(b, S.genere));
       if (b.cat === 'veau') return ctx.aller('sante', {nouveau: 1, numero: b.numero});
       return ctx.aller('sante', {diag: dossierDiag(b)});
     }));
   }
 };
+/* v0.6.0 : « 🤖 Le robot dit : … » (ce que montre Horizon) et « Piste : … » (l'arbre de l'encyclopédie que les données désignent) */
+function robotPiste(b, esc) {
+  const pi = b.piste, dit = pi && (pi.dit || []).length ? pi.dit : (b.pourquoi || []).slice(0, 2);
+  return `${dit.length ? `<div class="bv-robot">🤖 Le robot dit : ${esc(dit.join(' · '))}</div>` : ''}
+    <div class="bv-piste">Piste : <b>${pi ? esc(pi.titre || pi.arbre) + ' (' + esc(pi.arbre) + ')' : 'diagnostic complet'}</b></div>`;
+}
+/* v0.6.0 : en haut de « Bovins à consulter » : Santé du troupeau (orange ou rouge), À continuer aujourd'hui, Lait jeté.
+   Rien n'attend : la liste est déjà là, ces blocs arrivent derrière (lectures gardées sur le téléphone). */
+function hautV6(z, ctx) {
+  if (!z || !S6E()) return;
+  const {esc} = ctx, E = S6E();
+  const dessiner = (ec, tr) => {
+    const auj = E.aujourdhui(ec.a_faire), al = ((tr && tr.alertes) || []).filter(a => a && /rouge|orange/.test(String(a.niveau || '')));
+    const rouges = al.filter(a => /rouge/.test(a.niveau)).length, oranges = al.length - rouges;
+    z.innerHTML = (al.length ? `<button type="button" class="bv6-troupeau${rouges ? '' : ' orange'}" data-v6="troupeau">⚠ Santé du troupeau : ${[rouges ? rouges + ' rouge' + (rouges > 1 ? 's' : '') : '', oranges ? oranges + ' orange' + (oranges > 1 ? 's' : '') : ''].filter(Boolean).join(', ')}<span style="margin-left:auto">›</span></button>` : '') +
+      (auj.length ? `<div class="bv6-sec"><h3>À continuer aujourd'hui</h3>${auj.map(x => `<button type="button" class="bv6-l${new Date(x.prevu) < new Date() ? ' du' : ''}" data-v6="soin" data-c="${esc(x.soin)}"><span><b>${esc(x.animal)}</b> · ${esc(x.produit_nom || '')} · ${esc(x.n + (x.nb ? 'e sur ' + x.nb : 'e'))}<small>${esc(E.quand(x.prevu))}${x.dose_texte ? ' · ' + esc(x.dose_texte) : ''}</small></span><span aria-hidden="true" style="flex:none">›</span></button>`).join('')}</div>` : '') +
+      ((ec.lait_jete || []).length ? `<div class="bv6-sec"><h3>Lait jeté</h3>${ec.lait_jete.map(x => `<div class="bv6-l"><span><b>${esc(x.animal)}</b> jusqu'à ${esc(x.fin_texte || E.quand(x.fin, false))}</span></div>`).join('')}</div>` : '');
+  };
+  let ec = E.enCoursGarde(ctx), tr = null;
+  dessiner(ec, tr);
+  z.addEventListener('click', e => {
+    const b = e.target.closest('[data-v6]'); if (!b) return;
+    if (b.dataset.v6 === 'troupeau') return ctx.aller('troupeau', {});
+    if (b.dataset.v6 === 'soin') return ctx.aller('sante', {soin6: b.dataset.c});
+  });
+  E.enCours(ctx).then(r => { ec = r; dessiner(ec, tr); }).catch(() => {});
+  if (ctx.voit && ctx.voit('troupeau')) Promise.resolve().then(() => ctx.api('troupeau.etat', {})).then(r => { tr = r; dessiner(ec, tr); }).catch(() => {});
+}
 /* v0.5.5 : contrôle court d'une vache vue ce matin (passage de 13 h ou 17 h). On ne refait pas le matin : seulement ce qui
    n'a pas été fait, puis les points importants (marche, température, appétit). Si ça ne va pas : on creuse (diagnostic complet).
    Ensuite : « Penses-tu que c'était nécessaire de la revoir ? » ; si non, pourquoi (écrit ou dicté). */
@@ -240,6 +289,7 @@ function formSignaler(z, ctx, apres) {
     if (!n) { msg.innerHTML = '<div class="alert b">Écris le numéro.</div>'; return; }
     const motifsTxt = st.motifs.map(id => (M.find(m => m.id === id) || {}).texte).filter(Boolean).join(', ');
     if (b.dataset.f === 'diag') {
+      if (v6Ouverte(ctx)) return ctx.aller('sante', {diag6: {numero: n, cat: st.cat === 'génisse' ? 'genisse' : st.cat, source: 'signale', extra: null}});
       if (st.cat === 'veau') return ctx.aller('sante', {nouveau: 1, numero: n});
       const cand = ARB ? ARB.candidatsDe(st.motifs, st.cat, null) : [];
       return ctx.aller('sante', {diag: {numero: n, cat: st.cat, dim: null, source: 'signale', candidats: cand, titre: cand.length ? 'À vérifier : ' + cand.map(c => c.nom).join(', ') : '', stat: '', raisons: [], pourquoi: [motifsTxt, rq].filter(Boolean), signes: {}}});
@@ -282,11 +332,15 @@ const DEMO_JOUR = {
   sante: {genere: new Date(Date.now() - 2 * 3600e3).toISOString(), passage: '13h', vaches: [
     {numero: '3602', nom: 'Démo', categorie: 'vache en lactation', lactation: 2, jours: 2, robot: '103', niveau: 82, changement: 'Nouvelle', criteres: ['Inactif', "Temps d'absence"],
       pourquoi: ['Inactive depuis 18 h', 'Pas venue au robot depuis 30 h', 'Ingestion presque nulle depuis hier (courbe Horizon)', 'Vêlage il y a 2 jours'],
-      mesures: {jours: ['j-5', 'j-4', 'j-3', 'j-2', 'j-1'], rumination: [520, 540, 500, 390, 90], ingestion: [260, 110, 120, 150, 10], lait: [null, null, null, 5, null], temp_lait_max: [null, null, null, 36, null], dernieres_24h: {rumination: 150, ingestion: 5, lait: null, temp_lait_max: null}}},
+      mesures: {jours: ['j-5', 'j-4', 'j-3', 'j-2', 'j-1'], rumination: [520, 540, 500, 390, 90], ingestion: [260, 110, 120, 150, 10], lait: [null, null, null, 5, null], temp_lait_max: [null, null, null, 36, null], dernieres_24h: {rumination: 150, ingestion: 5, lait: null, temp_lait_max: null}},
+      /* v0.6.0 : bloc « v6 » de la liste santé (B.6), inventé pour la démo */
+      v6: {poids_kg: 680, poids_date: null, gestante: false, gestation_j: null, tarie: false, lot: 'VL', au_robot: true, propylene_robot: null, cellules: null, quartiers: {}, activite: null, alertes_robot: ['Inactive', "Temps d'absence"], mammites_lactation: 0, derniere_mammite: null}},
     {numero: '4521', nom: 'Praline', categorie: 'vache en lactation', lactation: 3, jours: 12, robot: '102', niveau: 45, changement: 'Nouvelle', criteres: ['Chute de lait'], pourquoi: ['Rumination en baisse de 30 %', 'Lait −14 % en 24 h (28 kg)'],
-      vueMatin: true, revoir: {heure: '13:05', raisons: ['lait de la dernière traite à 62 % de sa normale', 'rumination encore en baisse sur 4 h'], aFaire: ['écouter la panse']}},
+      vueMatin: true, revoir: {heure: '13:05', raisons: ['lait de la dernière traite à 62 % de sa normale', 'rumination encore en baisse sur 4 h'], aFaire: ['écouter la panse']},
+      v6: {poids_kg: 700, poids_date: null, gestante: true, gestation_j: 143, tarie: false, lot: 'VL', au_robot: true, propylene_robot: null, cellules: null, quartiers: {}, activite: null, alertes_robot: ['Chute de lait'], mammites_lactation: 0, derniere_mammite: null}},
     {numero: '3987', categorie: 'vache en lactation', lactation: 2, jours: 140, robot: '104', niveau: 18, criteres: ['Conductivité AvG', 'Chute de lait'], pourquoi: ['Conductivité avant gauche en alerte', 'Lait −12 % en 24 h (31 kg)'],
-      revoir: {heure: '13:05', raisons: ['conductivité avant gauche en hausse depuis ce matin']}}],
+      revoir: {heure: '13:05', raisons: ['conductivité avant gauche en hausse depuis ce matin']},
+      v6: {poids_kg: 650, poids_date: null, gestante: false, gestation_j: null, tarie: false, lot: 'VL', au_robot: true, propylene_robot: null, cellules: null, quartiers: {AVG: {conductivite: null, temperature: null, alerte: true}}, activite: null, alertes_robot: ['Conductivité AvG'], mammites_lactation: 0, derniere_mammite: null}}],
     suivi: [{numero: '3375', normale: {lait: 34, rumination: 560, temp_lait_max: 38.6}, mesures: {jours: ['j-5', 'j-4', 'j-3', 'j-2', 'j-1'], rumination: [480, 500, 540, 560, 570], ingestion: [200, 210, 230, 240, 250], lait: [27, 29, 31, 32, 33], temp_lait_max: [39.4, 38.9, 38.7, 38.6, 38.6], dernieres_24h: {rumination: 575, ingestion: 252, lait: 33.5, temp_lait_max: 38.6}}}],
     laitSepare: [], rappels: []}
 };
