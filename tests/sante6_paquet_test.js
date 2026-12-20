@@ -196,7 +196,69 @@ function testsReels() {
   ok(!T.MOTS_PRIX.test(brut) && !T.chercherNoms(brut, T.listeNoms({donnees: path.join(DIR, 'donnees')}, null)).length, 'vrai paquet : aucun mot de prix, aucun nom de vétérinaire');
   ok(reel.reglages.length === 10 && reel.reglages.every(q => q.options.every(o => { const r = {}; r[q.cle] = o.code; const p = P.preparer(reel, r); return !p._prepare.ignores.length; })), 'vrai paquet : chaque option des 10 QK se prépare sans casser une référence');
   ok(['M-07', 'M-08', 'M-09', 'M-10', 'M-11', 'PI-06', 'VE-08'].every(c => reel.cartes[c].lignes.every(l => l.a_completer)), 'mission : M-07 à M-11, PI-06, VE-08 sans dose');
-  ok(reel.cartes['D-02'].lignes.filter(l => (l.condition.si || []).some(f => f.fait === 'animal.gestation_j')).every(l => l.a_completer), 'mission : D-02 chez la vache gestante sans dose');
+  /* D-02 chez la vache gestante : sans dose (mission), sauf décision écrite de Kevin (20/12, 15 h 39 : « voir notice ») */
+  ok(reel.cartes['D-02'].lignes.filter(l => (l.condition.si || []).some(f => f.fait === 'animal.gestation_j' && /^>/.test(f.op))).every(l => l.a_completer || (/d[ée]cision de Kevin/.test(l.source || '') && l.decision_kevin && l.source_dose === 'fiche produit')),
+    'mission : D-02 chez la vache gestante sans dose, sauf décision écrite de Kevin (dose de la fiche produit)');
+  /* décisions écrites de Kevin (fichiers de données hors dépôt : corrections_paquet_*.json, déclencheurs_T.json) : le paquet porte
+     exactement ce qu'elles disent. Aucune dose ni aucun seuil de la ferme n'est écrit ici : tout est relu dans ARVORIK_V6_DIR. */
+  const don = path.join(DIR, 'donnees');
+  const corr = fs.readdirSync(don).filter(n => /^corrections_paquet_.*\.json$/.test(n)).map(n => JSON.parse(fs.readFileSync(path.join(don, n), 'utf8')));
+  const lk = id => ligneDe(reel, id), kev = x => /d[ée]cision de Kevin/.test(String(x.source || '')) && x.decision_kevin;
+  const T2P = {dose_fixe: 'dose_fixe', dose_ml_par_kg: 'ml_par_kg', max_par_point_ml: 'max_par_point_ml', nb_administrations: 'nb', intervalle_h: 'intervalle_h', choix: 'choix'};
+  const ecarts = [];
+  let nK = 0;
+  corr.forEach(f => (f.lignes || []).filter(x => kev(x) && (x.ligne || x.nouvelle) && (x.table || x.champs)).forEach(x => {
+    const id = x.nouvelle || x.ligne, l = lk(id); nK++;
+    if (!l) { ecarts.push(id + ' absente'); return; }
+    if (!/d[ée]cision de Kevin/.test(l.source || '')) ecarts.push(id + ' sans trace de la décision');
+    const t = x.table || {}, c = x.champs || {};
+    if (t.a_completer === false && l.a_completer) ecarts.push(id + ' encore à compléter');
+    if (l.a_completer) return;                                     // ligne à compléter : aucun chiffre servi (vérifié plus haut)
+    Object.keys(T2P).forEach(k => { if (k in t && t[k] !== (l[T2P[k]] === undefined ? null : l[T2P[k]])) ecarts.push(`${id} ${k} ${t[k]} ≠ ${l[T2P[k]]}`); });
+    if (t.categorie && S6.outils.norm(t.categorie) !== l.categorie) ecarts.push(`${id} catégorie`);
+    if (t.mode_dose && t.mode_dose !== l.mode) ecarts.push(`${id} mode`);
+    ['lait', 'viande'].forEach(s => { const j = t['delai_' + s + '_j']; if (typeof j === 'number' && l.delai[s].h !== j * 24) ecarts.push(`${id} délai ${s}`); });
+    ['poids_notice_min_kg', 'dose_texte', 'nb_max', 'ml_par_kg_max', 'duree_j_max', 'source_dose', 'plan_h'].forEach(k => { if (k in c && JSON.stringify(c[k]) !== JSON.stringify(l[k])) ecarts.push(`${id} ${k}`); });
+    if ('poids_notice_min_kg' in c && !(l.mode === 'fixe' && l.dose_fixe > 0)) ecarts.push(`${id} poids_notice_min_kg sans dose fixe`);
+  }));
+  if (nK) ok(!ecarts.length, `décisions de Kevin : ${nK} lignes changées ou ajoutées, le paquet porte exactement la décision écrite` + (ecarts.length ? ' (' + ecarts.slice(0, 4).join(' ; ') + ')' : ''));
+  else { nSkip++; console.log('SAUTE décisions de Kevin sur les lignes (aucune dans les fichiers de corrections)'); }
+  /* délais : jamais sous la notice ; hors notice : au moins 1,5 fois la notice (notice 0 → au moins 1 j) ; toute ligne hors notice garde
+     la notice du produit (le noyau en a besoin pour allonger les délais d'une dose fixe donnée à une vache plus légère) */
+  const sous = [];
+  Object.values(reel.cartes).forEach(c => c.lignes.forEach(l => ['lait', 'viande'].forEach(s => {
+    const d = l.delai[s];
+    if (d.type === 'notice' && d.notice_h !== null && d.h < d.notice_h) sous.push(l.id + ' ' + s);
+    if (d.type === 'hors_notice' && (d.notice_h === null || d.h < (d.notice_h === 0 ? 24 : Math.ceil(1.5 * d.notice_h / 24 - 1e-9) * 24))) sous.push(l.id + ' ' + s + ' (hors notice)');
+  })));
+  ok(!sous.length, 'délais : jamais sous la notice, hors notice au moins 1,5 fois la notice (notice gardée sur la ligne)' + (sous.length ? ' : ' + sous.slice(0, 6).join(', ') : ''));
+  /* règles en attente tranchées par Kevin (reglages_qk) : règle en vigueur, trace, hors des questions ouvertes ; les autres restent en attente */
+  const dq = []; corr.forEach(f => (f.reglages_qk || []).filter(kev).forEach(x => dq.push(x)));
+  if (dq.length) {
+    const qk = id => reel.reglages.filter(q => q.id === id)[0];
+    ok(dq.every(x => qk(x.id) && qk(x.id).en_vigueur === String(x.en_vigueur) && qk(x.id).decide && qk(x.id).options.some(o => o.code === qk(x.id).en_vigueur && o.effet === 'en_vigueur') && !reel.direction.questions.some(q => q.id === x.id)) &&
+      reel.reglages.filter(q => !dq.some(x => x.id === q.id)).every(q => !q.decide && reel.direction.questions.some(y => y.id === q.id)),
+      `${dq.length} QK tranchées par Kevin : règle en vigueur, trace, retirées des questions ouvertes ; les autres restent en attente`);
+    /* une option « calculée » (ancienne règle gardée en réglage) se prépare et revient sur la règle en vigueur */
+    const calc = []; reel.reglages.filter(q => q.decide).forEach(q => q.options.filter(o => o.effet === 'calcule').forEach(o => calc.push([q, o])));
+    ok(calc.every(([q, o]) => { const r = {}; r[q.cle] = o.code; const a = P.preparer(reel, r), e = o.effets[0], cible = ligneDe(a, e.id), base = ligneDe(P.preparer(reel, {}), e.id);
+      return Object.keys(e.champs).every(k => JSON.stringify(cible[k]) === JSON.stringify(e.champs[k])) && JSON.stringify(base) === JSON.stringify(ligneDe(P.preparer(a, {}), e.id)); }),
+      `règles tranchées : l'ancienne règle reste un réglage possible (${calc.length} option(s) calculée(s))`);
+  } else { nSkip++; console.log('SAUTE règles en attente tranchées (aucune décision dans les fichiers de corrections)'); }
+  /* seuils des fiches T choisis par Kevin (declencheurs_T.json, seuil_kevin) */
+  const fd = path.join(don, 'declencheurs_T.json'), sk = [], rep = [];
+  if (fs.existsSync(fd)) JSON.parse(fs.readFileSync(fd, 'utf8')).fiches.forEach(f => {
+    (f.declencheurs || []).forEach(x => { if (x.seuil_kevin) sk.push(x); });
+    (f.seuils_manquants || []).forEach(x => { if (x.repondu) rep.push(x.question); });
+  });
+  if (sk.length) {
+    const dk = id => reel.declencheurs.filter(d => d.id === id)[0], num = v => (typeof v === 'number' ? v : null);
+    ok(sk.every(x => { const d = dk(x.id), k = x.seuil_kevin; if (!d || !/choix de Kevin/.test(d.origine_seuil || '')) return false;
+      if (k.manuel) return d.etat === 'manuel' && d.orange === null && d.rouge === null;
+      return d.orange === num(k.orange) && d.rouge === num(k.rouge) && d.fenetre_j === num(k.fenetre_j) && d.op === '>=' && d.etat === (x.donnee_disponible ? 'actif' : 'sans_donnee'); }) &&
+      !reel.direction.questions.some(q => q.type === 'seuil_T' && rep.indexOf(q.question) >= 0),
+      `${sk.length} seuils des fiches T choisis par Kevin : orange, rouge, fenêtre en jours (manuel : pas d'alerte automatique), retirés des questions`);
+  } else { nSkip++; console.log('SAUTE seuils des fiches T de Kevin (aucun dans declencheurs_T.json)'); }
   /* décisions de Kevin du 20/12 (fichier de données qui_kevin_*.json) */
   const q = id => ligneDe(reel, id);
   if (q('M-02A#2') && q('M-02A#2').qui_source) {

@@ -257,6 +257,12 @@ ok(IJ[J(-14)].livre_l === 15000 && proche(IJ[J(-14)].tb, 42) && proche(IJ[J(-14)
 ok(IJ[J(-12)].livre_l === 15400 && proche(IJ[J(-12)].tb, 41) && IJ[J(-12)].cellules === 230, 'Infolabo : volume et résultats d\'une même collecte sur 2 lignes réunis');
 const IJk = G.kpiInfolaboJours_(G.veauxLaitTable_('Date de collecte,Litres,TB (g/kg),TP (g/kg)\n' + J(-14) + ',15000,42,34\n'), 1.03);
 ok(IJk[J(-14)].tb === 42, 'Infolabo : TB déjà en g/kg gardé tel quel');
+const IJu = G.kpiInfolaboJours_(G.veauxLaitTable_('Date de collecte,Litres,TB (g/kg),TP (g/kg),Urée (mg/L)\n' + J(-14) + ',15000,42,34,"215"\n' + J(-13) + ',15000,42,34,abc\n' + J(-12) + ',15000,42,34,\n'), 1.03);
+ok(IJu[J(-14)].uree === 215 && IJu[J(-14)].tb === 42, 'Infolabo : urée du tank (mg/L) rangée dans uree, TB inchangé');
+ok(IJu[J(-13)].uree === undefined && IJu[J(-12)].uree === undefined && IJu[J(-13)].livre_l === 15000, 'Infolabo : urée illisible ou vide → pas de valeur (jamais 0), le reste est gardé');
+ok(IJk[J(-14)].uree === undefined, 'Infolabo : pas de colonne urée → pas d\'urée');
+const IJd = G.kpiInfolaboJours_(G.veauxLaitTable_('Date de collecte,Litres,Urée (mg/dL)\n' + J(-14) + ',15000,22\n'), 1.03);
+ok(IJd[J(-14)].uree === 220, 'Infolabo : urée en mg/dL convertie en mg/L');
 infolabo.push(fichier(J(0) + ' – Infolabo lait et qualité – v1.csv', csvI));
 e = G.kpiVeille_(false);
 ok(!e.rien && e.etat.changes.some(c => /Infolabo/.test(c)), 'relevé : fichier Infolabo lu');

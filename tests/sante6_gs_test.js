@@ -300,7 +300,7 @@ let ec = appel('M', 'sante.v6_en_cours', {});
 const itM = ec.a_faire.find(i => i.soin === f6.id && i.ligne === 'X-02#1');
 ok(itM && itM.reserve && itM.quantite === null && /réservé/.test(itM.dose_texte) && !/72/.test(itM.dose_texte), 'à continuer (salarié) : la ligne réservée sans dose');
 const itK = appel('K', 'sante.v6_en_cours', {}).a_faire.find(i => i.soin === f6.id && i.ligne === 'X-02#1');
-ok(itK && itK.dose_texte === '72 mL' && itK.quantite === 72 && /3 points/.test(itK.points_texte), 'à continuer (Kevin) : dose, points d\'injection');
+ok(itK && itK.dose_texte === '72 mL' && itK.quantite === 72 && /3 piqûres/.test(itK.points_texte), 'à continuer (Kevin) : dose, piqûres (« 3 piqûres de 24 mL », mots de Kevin du 20/12)');
 ok(ec.a_faire.every(i => i.soin && i.animal && i.ligne && i.n && i.prevu && 'en_retard' in i && 'carte_nom' in i && Array.isArray(i.voies)), 'forme des administrations prévues');
 ok(ec.lait_jete.some(l => l.soin === f5.id && l.fin && l.fin_texte), 'lait jeté : 9904 jusqu\'à la fin prévue');
 

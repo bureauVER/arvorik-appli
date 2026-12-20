@@ -247,6 +247,105 @@ if (noms.length) ok(!noms.some(n => new RegExp('\\b' + n.replace(/[.*+?^${}()|[\
 const corps = lireF('apps-script/Sante6Troupeau.gs').replace(/\/\*[\s\S]*?\*\//g, '');
 ok(!/s6tCompare_\([^)]*\d/.test(corps) && !/\b(orange|rouge)\s*[:=]\s*\d/.test(corps), 'aucun seuil écrit en dur dans Sante6Troupeau.gs');
 
+/* ========== 9 bis. T-5/D2 (urée du tank), T-6/D2 (troubles en série), T-10a/D1 (compteur d'eau) ==========
+   Seuils FAUX recopiés des choix de Kevin dans le paquet de test (jamais dans le code) : urée orange 50 / rouge 80 mg/L sur 7 jours ;
+   troubles en série rouge à 3 fiches sur 21 jours. */
+{
+  const P11 = JSON.parse(JSON.stringify(FAUX));
+  ['T-4a', 'T-5', 'T-6', 'T-8a', 'T-10a'].forEach(id => { P11.arbres[id] = {id, type: 'T', titre: 'FAUX ' + id, cases: {}}; });
+  P11.declencheurs.push(
+    {id: 'T-5/D2', fiche: 'T-5', titre: 'FAUX · Urée du tank qui varie', mesure: '', fenetre_j: 7, op: '>=', orange: 50, rouge: 80, unite: 'mg/L', passages: ['05:00'], texte_source: 'FAUX', page_pdf: 0, etat: 'actif'},
+    {id: 'T-6/D2', fiche: 'T-6', titre: 'FAUX · Troubles en série', mesure: '', fenetre_j: 21, op: '>=', orange: null, rouge: 3, unite: '', passages: ['05:00'], texte_source: 'FAUX', page_pdf: 0, etat: 'actif'},
+    {id: 'T-10a/D1', fiche: 'T-10a', titre: 'FAUX · Compteur d\'eau', mesure: '', fenetre_j: null, op: null, orange: null, rouge: null, unite: 'L', passages: ['05:00'], texte_source: 'FAUX', page_pdf: 0, etat: 'sans_seuil'});
+  const g11 = serveur(P11);
+  regler(g11, 'sante.v6.ouvert_pour', 'tous');
+  horizon(g11, []);
+  const urees = l => g11.executer('K_TEST = {jours: {' + l.map(([j, u]) => '"' + ilYa(j) + '": {v: {uree: ' + u + '}}').join(',') + '}}');
+  const lire = () => { oublier(g11); return g11.appel(K, 'troupeau.etat', {}); };
+  const alerte = (e, id) => (e.alertes || []).find(a => a.declencheur === id);
+  /* T-5/D2 : écart plus haut − plus bas */
+  urees([[0, 200], [3, 151]]);
+  let e11 = lire(); let a = alerte(e11, 'T-5/D2');
+  ok(!a && !e11.sans_donnee.some(x => x.id === 'T-5/D2'), 'urée : écart de 49 mg/L (juste sous 50) → pas d\'alerte');
+  urees([[0, 200], [3, 150]]);
+  e11 = lire(); a = alerte(e11, 'T-5/D2');
+  ok(a && a.niveau === 'orange' && a.fiche === 'T-5' && /écart de 50 mg\/L/.test(a.detail) && /50/.test(a.seuil), 'urée : écart de 50 mg/L → orange, fiche T-5 (« ' + (a && a.detail) + ' »)');
+  urees([[0, 200], [2, 121], [5, 160]]);
+  e11 = lire(); a = alerte(e11, 'T-5/D2');
+  ok(a && a.niveau === 'orange', 'urée : écart de 79 mg/L (plus haut − plus bas, pas dernier − premier) → orange');
+  urees([[0, 200], [6, 120]]);
+  e11 = lire(); a = alerte(e11, 'T-5/D2');
+  ok(a && a.niveau === 'rouge' && a.valeur === 80, 'urée : écart de 80 mg/L → rouge (jour 7 de la fenêtre compris)');
+  urees([[0, 200], [7, 100]]);
+  e11 = lire();
+  ok(!alerte(e11, 'T-5/D2') && e11.sans_donnee.some(x => x.id === 'T-5/D2'), 'urée : valeur vieille de 8 jours hors fenêtre → une seule valeur → sans donnée, jamais d\'alerte');
+  urees([[0, 300]]);
+  e11 = lire();
+  ok(!alerte(e11, 'T-5/D2') && e11.sans_donnee.some(x => x.id === 'T-5/D2'), 'urée : moins de 2 valeurs sur 7 jours → sans donnée');
+  g11.executer('K_TEST = {jours: {"' + ilYa(0) + '": {v: {tb: 40}}, "' + ilYa(2) + '": {v: {tb: 41}}}}');
+  e11 = lire();
+  ok(!alerte(e11, 'T-5/D2') && e11.sans_donnee.some(x => x.id === 'T-5/D2'), 'urée absente des KPI (Infolabo sans urée lue) : sans donnée, jamais d\'alerte');
+  g11.executer('K_TEST = null;');
+  e11 = lire();
+  ok(!alerte(e11, 'T-5/D2') && e11.sans_donnee.some(x => x.id === 'T-5/D2'), 'KPI illisibles : sans donnée');
+  regler(g11, 'troupeau.seuils', JSON.stringify({'T-5/D2': {orange: 30}}));
+  urees([[0, 200], [1, 165]]);
+  e11 = lire(); a = alerte(e11, 'T-5/D2');
+  ok(a && a.niveau === 'orange' && /Kevin/.test(a.seuil), 'urée : Kevin peut changer le seuil (réglage troupeau.seuils)');
+  regler(g11, 'troupeau.seuils', '');
+  g11.executer('K_TEST = null;');
+
+  /* T-6/D2 : 3 fiches orange ou plus sur 21 jours (historique de l'onglet Sante6_troupeau) */
+  const gT = serveur(P11); regler(gT, 'sante.v6.ouvert_pour', 'tous'); horizon(gT, []);
+  const lireT = () => { oublier(gT); return gT.appel(K, 'troupeau.etat', {}); };
+  const hist = (j, decl, fiche, niveau) => gT.executer('s6tOnglet_().appendRow([new Date(), "\'' + ilYa(j) + '", "\'05:00", "' + decl + '|' + ilYa(j) + '", "' + decl + '", "' + fiche + '", "' + niveau + '", 1, "FAUX", "", "", ""])');
+  e11 = lireT();
+  ok(!alerte(e11, 'T-6/D2') && !e11.sans_donnee.some(x => x.id === 'T-6/D2'), 'troubles en série : pas d\'historique → pas d\'alerte, pas de « sans donnée » (zéro fiche)');
+  hist(20, 'T-4a/D3', 'T-4a', 'orange'); hist(10, 'T-8a/D2', 'T-8a', 'orange');
+  hist(9, 'T-8a/D2', 'T-8a', 'orange'); hist(8, 'T-8a/D3', 'T-8a', 'rouge');                     // même fiche, plusieurs jours : une seule fois
+  e11 = lireT();
+  ok(!alerte(e11, 'T-6/D2'), 'troubles en série : 2 fiches différentes sur 21 jours → pas d\'alerte (la même fiche plusieurs jours ne compte qu\'une fois)');
+  hist(22, 'T-1/D1', 'T-1', 'orange');
+  e11 = lireT();
+  ok(!alerte(e11, 'T-6/D2'), 'troubles en série : une 3e fiche il y a 22 jours (hors des 21 jours) → pas d\'alerte');
+  gT.executer('s6tOnglet_().appendRow([new Date(), "\'' + ilYa(3) + '", "\'05:00", "T-9a/D1|x", "T-9a/D1", "T-9a", "", 1, "FAUX", "Kevin", "", ""])');
+  e11 = lireT();
+  ok(!alerte(e11, 'T-6/D2'), 'troubles en série : une ligne sans niveau (fiche ouverte à la main) ne compte pas');
+  hist(21, 'T-7.1/D2', 'T-7.1', 'orange');
+  e11 = lireT(); a = alerte(e11, 'T-6/D2');
+  ok(!a, 'troubles en série : une fiche d\'il y a 21 jours est hors de la fenêtre (jour courant + 20 jours avant) → toujours pas d\'alerte');
+  hist(20, 'T-7.1/D2', 'T-7.1', 'orange');
+  e11 = lireT(); a = alerte(e11, 'T-6/D2');
+  ok(a && a.niveau === 'rouge' && a.fiche === 'T-6' && a.valeur === 3 && /T-4a, T-7\.1, T-8a/.test(a.detail) && /3/.test(a.seuil), '3 fiches (T-4a, T-7.1, T-8a) orange ou rouge en 21 jours → rouge T-6 (« ' + (a && a.detail) + ' »)');
+  const nMsg6 = messages(gT).filter(m => /Troubles en série/.test(m[4])).length;
+  ok(nMsg6 >= 2, 'troubles en série rouge : message aux responsables et à Kevin (' + nMsg6 + ')');
+  e11 = lireT(); lireT(); gT.executer('sante6TroupeauCalculer_(new Date())');
+  ok(messages(gT).filter(m => /Troubles en série/.test(m[4])).length === nMsg6 && gT.feuilles.Sante6_troupeau.d.filter(l => l[3] === 'T-6/D2|' + AUJ).length === 1, 'troubles en série : un seul message rouge et une seule ligne d\'historique le même jour (4 calculs)');
+  /* sa propre alerte ne compte pas pour les jours suivants */
+  const hCount = () => gT.feuilles.Sante6_troupeau.d.length;
+  const avant = hCount(); lireT();
+  ok(hCount() === avant, 'historique : pas de doublon à chaque calcul (une ligne par jour et par déclencheur)');
+  /* alertes du jour comptées sans historique */
+  const g12 = serveur(P11); regler(g12, 'sante.v6.ouvert_pour', 'tous'); horizon(g12, CINQ);
+  const h12 = (j, decl, fiche) => g12.executer('s6tOnglet_().appendRow([new Date(), "\'' + ilYa(j) + '", "\'05:00", "' + decl + '|' + ilYa(j) + '", "' + decl + '", "' + fiche + '", "orange", 1, "FAUX", "", "", ""])');
+  h12(5, 'T-4a/D3', 'T-4a'); h12(4, 'T-8a/D2', 'T-8a');
+  oublier(g12); let e12 = g12.appel(K, 'troupeau.etat', {});
+  ok(alerte(e12, 'T-7.1/d1') && alerte(e12, 'T-6/D2') && alerte(e12, 'T-6/D2').valeur === 3, 'troubles en série : l\'alerte du jour (mammites, T-7.1) + 2 fiches de l\'historique = 3 → rouge');
+  const g13 = serveur(P11); regler(g13, 'sante.v6.ouvert_pour', 'tous'); horizon(g13, CINQ);
+  oublier(g13); const e13 = g13.appel(K, 'troupeau.etat', {});
+  ok(alerte(e13, 'T-7.1/d1') && !alerte(e13, 'T-6/D2'), 'troubles en série : onglet d\'historique pas encore créé → seulement les alertes du jour, jamais d\'alerte inventée');
+  const g14 = serveur(P11); regler(g14, 'sante.v6.ouvert_pour', 'tous'); horizon(g14, []);
+  oublier(g14); const e14 = g14.appel(K, 'troupeau.etat', {});
+  ok(!alerte(e14, 'T-6/D2') && !(e14.sans_seuil || []).some(x => x.id === 'T-6/D2'), 'troubles en série : rien du tout → pas d\'alerte');
+
+  /* T-10a/D1 : jamais d'alerte automatique, même avec un seuil de Kevin */
+  regler(g11, 'troupeau.seuils', JSON.stringify({'T-10a/D1': {orange: 1, rouge: 2}}));
+  e11 = lire();
+  ok(!alerte(e11, 'T-10a/D1') && !e11.sans_seuil.some(x => x.id === 'T-10a/D1') && !e11.sans_donnee.some(x => x.id === 'T-10a/D1'), 'compteur d\'eau : manuel, jamais d\'alerte automatique (ni question de seuil), même si Kevin écrit un seuil');
+  regler(g11, 'troupeau.seuils', '');
+  ok(g11.executer('s6tEvaluer_(s6tDecl_({id: "T-10a/D1", fiche: "T-10a", orange: 1, rouge: 2, etat: "actif"}), s6tDonnees_(new Date(), null), {}, null).etat') === 'manuel', 'compteur d\'eau : état « manuel » même avec un seuil dans le paquet');
+}
+
 /* ========== 10. vraies données (hors dépôt) ========== */
 const DIR = process.env.ARVORIK_V6_DIR;
 if (!DIR || !fs.existsSync(path.join(DIR, 'donnees/declencheurs_T.json'))) saute('vraies données (ARVORIK_V6_DIR absent)');
@@ -286,7 +385,17 @@ else {
   /* « 5 cas en 7 jours » n'est pas écrit dans la v6 : sans choix de Kevin, 5 mammites en 7 jours n'allument PAS T-7.1/D2 */
   horizon(gR, CINQ);
   oublier(gR); eR = gR.appel(K, 'troupeau.etat', {});
-  ok(!eR.alertes.some(a => a.declencheur === 'T-7.1/D2') && eR.sans_seuil.some(x => x.id === 'T-7.1/D2'), 'réel : sans choix de Kevin, T-7.1/D2 reste « sans seuil » (liste à cocher), même avec 5 mammites en 7 jours');
+  /* depuis le 20/12 (16 h), Kevin a choisi ce seuil : il est dans le paquet avec son origine. Sans cette origine, la règle d'avant reste. */
+  const d72 = P.declencheurs.find(d => d.id === 'T-7.1/D2') || {};
+  if (/Kevin/.test(String(d72.origine_seuil || '')) && d72.decision_kevin) {
+    const aK = eR.alertes.find(a => a.declencheur === 'T-7.1/D2');
+    ok(Number(d72.fenetre_j) > 0 && (d72.orange !== null || d72.rouge !== null), 'réel : T-7.1/D2 porte le choix de Kevin (seuils et nombre de jours) et son origine');
+    ok(aK && aK.niveau === (5 >= Number(d72.rouge) ? 'rouge' : 'orange') && !eR.sans_seuil.some(x => x.id === 'T-7.1/D2'), 'réel : choix de Kevin dans le paquet + 5 mammites en 7 jours → alerte ' + (aK ? aK.niveau : 'absente') + ', plus dans la liste « sans seuil »');
+    /* le même déclencheur SANS le choix de Kevin : toujours « sans seuil », jamais d'alerte (aucun seuil inventé par le code) */
+    const sans = gR.executer('(function(){ var d = ' + JSON.stringify(Object.assign({}, d72, {orange: null, rouge: null, fenetre_j: null, etat: 'sans_seuil', origine_seuil: '', decision_kevin: ''})) + '; var x = s6tDecl_(d); return {orange: x.orange, rouge: x.rouge, etat: x.etat}; })()');
+    ok(sans && (sans.orange === null || sans.orange === undefined) && (sans.rouge === null || sans.rouge === undefined), 'réel : sans le choix de Kevin, T-7.1/D2 n\'a aucun seuil (rien d\'inventé par le code)');
+  } else
+    ok(!eR.alertes.some(a => a.declencheur === 'T-7.1/D2') && eR.sans_seuil.some(x => x.id === 'T-7.1/D2'), 'réel : sans choix de Kevin, T-7.1/D2 reste « sans seuil » (liste à cocher), même avec 5 mammites en 7 jours');
   const b8 = P.declencheurs.find(d => d.id === 'T-8a/D1');
   ok(!b8 || Number(b8.page_pdf) === 108, 'réel : T-8a/D1, repère « 4 % ou plus de vaches boiteuses » page 108 (fiche T-7.4)');
   regler(gR, 'troupeau.seuils', JSON.stringify({'T-7.1/D2': {rouge: 5, jours: 7}}));

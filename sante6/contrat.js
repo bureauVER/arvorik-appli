@@ -18,7 +18,8 @@
     TYPES_CASE: ['observation', 'question', 'action', 'urgence', 'protocole', 'renvoi', 'fin'],
     /* source d'une réponse dans la trace (Etape.src) */
     SRC: {SALARIE: 'salarie', HORIZON_CONFIRME: 'horizon_confirme', HORIZON_CORRIGE: 'horizon_corrige', MESURE: 'mesure', AUTO: 'auto',
-      ROBOT: 'robot'},   // robot : case sautée, répondue par une donnée du robot de moins de 24 h (décision G1 de Kevin, 20/12)
+      ROBOT: 'robot',    // robot : case sautée, répondue par une donnée du robot de moins de 24 h (décision G1 de Kevin, 20/12)
+      REGLE: 'regle'},   // regle : case répondue d'office par une règle de Kevin selon la personne (ex. Mastigram+ : seulement Xavier, 20/12)
     /* valeurs à saisir sur une case (Case.mesures) : clé → {unite, min, max} (bornes de saisie seulement, pas des seuils médicaux) */
     MESURES: {
       temperature_rectale: {titre: 'Température rectale', unite: '°C', min: 30, max: 44},
@@ -71,6 +72,7 @@
       'sante.v6.reprise_h': 24,
       'sante.v6.prerempli': 'sauter',                 // décision de Kevin du 20/12 (G1) : sauter | confirmer | calendrier
       'sante.v6.securite_robot': 'confirmer',         // questions de SÉCURITÉ : le robot bloque seul, ne débloque jamais seul (Kevin, 20/12) ; « sauter » possible
+      'sante.v6.mastigram_pour': 'Xavier',             // décision de Kevin du 20/12 (QK-09) : seul Xavier fait le Mastigram+ ; les autres : arbre « sans test »
       'troupeau.passages': '05:00 ; 13:00 ; 17:00',
       'troupeau.seuils': ''
     },
@@ -133,8 +135,16 @@
   O.fait = function (contexte, chemin) {
     var rs = (contexte && contexte.reponses_securite) || {};
     if (Object.prototype.hasOwnProperty.call(rs, chemin) && rs[chemin] !== null && rs[chemin] !== undefined) return rs[chemin];
+    /* « reglage_pour.<clé d'un réglage de prénoms> » : la personne est-elle dans la liste de ce réglage ? (true, false, ou null si le
+       prénom est inconnu) ; ex. reglage_pour.sante.v6.mastigram_pour (décision de Kevin du 20/12 : le test seulement par Xavier) */
+    if (String(chemin).indexOf('reglage_pour.') === 0) {
+      var cle = String(chemin).slice(13), regl = (contexte && contexte.reglages) || {}, u = (contexte && contexte.utilisateur) || {};
+      return C.pour(Object.prototype.hasOwnProperty.call(regl, cle) ? regl[cle] : undefined, u.prenom, cle);
+    }
     var o = contexte, parts = String(chemin).split('.');
-    for (var i = 0; i < parts.length; i++) { if (o === null || o === undefined || typeof o !== 'object') return null; o = o[parts[i]]; }
+    for (var i = 0; i < parts.length; i++) { if (o === null || o === undefined || typeof o !== 'object') { o = null; break; } o = o[parts[i]]; }
+    /* une vache dont on sait qu'elle n'est pas pleine a 0 jour de gestation (sert aux lignes « non gestante ou moins de n jours ») */
+    if ((o === undefined || o === null) && chemin === 'animal.gestation_j' && O.fait(contexte, 'animal.gestante') === false) return 0;
     return o === undefined ? null : o;
   };
   /* évalue une condition {fait, op, valeur} : true, false, ou null si le fait est inconnu */
@@ -172,6 +182,18 @@
     if (role === 'kevin' || role === 'admin') return true;
     var v = valeur === undefined || valeur === null || valeur === '' ? C.REGLAGES['sante.v6.direction'] : valeur;
     return O.liste(v).map(O.norm).indexOf(O.norm(prenom)) >= 0;
+  };
+
+  /* la personne est-elle dans la liste d'un réglage « prénoms » (ex. sante.v6.mastigram_pour) ? valeur vide → défaut du contrat
+     (S6.C.REGLAGES[cle]) ; « tous » : tout le monde ; « non » ou « personne » : personne ; sinon liste de prénoms. Pas de place
+     d'office pour Kevin (à la différence de C.ouvert) : la liste dit exactement qui. Prénom inconnu → null (on ne sait pas). */
+  C.pour = function (valeur, prenom, cle) {
+    var v = valeur === undefined || valeur === null || String(valeur).trim() === '' ? (cle ? C.REGLAGES[cle] : '') : valeur;
+    var l = O.liste(v).map(O.norm);
+    if (l.length === 1 && (l[0] === 'tous' || l[0] === 'oui')) return true;
+    if (!l.length || (l.length === 1 && (l[0] === 'non' || l[0] === 'personne'))) return false;
+    if (prenom === undefined || prenom === null || String(prenom).trim() === '') return null;
+    return l.indexOf(O.norm(prenom)) >= 0;
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = S6;

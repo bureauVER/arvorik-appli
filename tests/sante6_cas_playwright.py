@@ -29,6 +29,45 @@ SEULS = [a for a in args if a.startswith('cas')]
 CAPT.mkdir(parents=True, exist_ok=True)
 FORMULE = "appeler Kevin ou Xavier ; s'ils sont absents, demander conseil au vétérinaire par téléphone"
 ORACLE = json.loads(F_CAS.read_text(encoding='utf8'))
+
+
+def surcouche_kevin(oracle):
+    """L'oracle garde le PDF. Les valeurs changées par Kevin viennent de donnees/cas_decisions_kevin_*.json (hors dépôt) : chaque
+    changement cite la décision et la valeur du PDF qu'il remplace (vérifiée ici) ; même règle que outils/sante6_oracle.js."""
+    faits, erreurs = 0, []
+    for f in sorted((pathlib.Path(DIR) / 'donnees').glob('cas_decisions_kevin_*.json')):
+        for i, ch in enumerate(json.loads(f.read_text(encoding='utf8')).get('changements', [])):
+            quoi = f"{f.name} n° {i + 1} ({ch.get('cas')} {ch.get('chemin')})"
+            if not re.search(r'd[ée]cision de Kevin|choix de Kevin|r[ée]ponse de Kevin', str(ch.get('source', '')), re.I) or len(str(ch.get('decision', '')).strip()) < 8:
+                erreurs.append(quoi + ' : sans décision de Kevin citée'); continue
+            o = next((c for c in oracle['cas'] if c['id'] == ch.get('cas')), None)
+            segs = str(ch['chemin']).split('.')
+            try:
+                for seg in segs[:-1]:
+                    m = re.match(r'^([^\[\]]+)(?:\[([^=\]]+)=([^\]]*)\])?$', seg)
+                    o = o[m.group(1)]
+                    if m.group(2) is not None:
+                        l = [x for x in o if str(x.get(m.group(2))) == m.group(3)]
+                        assert len(l) == 1
+                        o = l[0]
+                if o.get(segs[-1]) != ch.get('pdf'):
+                    erreurs.append(f"{quoi} : la valeur « pdf » ({ch.get('pdf')!r}) n'est pas celle de l'oracle ({o.get(segs[-1])!r})"); continue
+                o[segs[-1]] = ch.get('kevin'); faits += 1
+            except Exception:
+                erreurs.append(quoi + ' : chemin absent de l\'oracle')
+    return faits, erreurs
+
+
+SURCOUCHE = surcouche_kevin(ORACLE)
+_PAQ = json.loads(F_PAQUET.read_text(encoding='utf8'))
+# cases répondues d'office selon la personne (pré-remplissage « usage: regle », ex. test réservé) et prénom par défaut du réglage
+CASES_REGLE = {k: v for k, v in (_PAQ.get('preremplissage') or {}).items() if isinstance(v, dict) and v.get('usage') == 'regle'}
+_CONTRAT = (pathlib.Path(__file__).resolve().parent.parent / 'sante6' / 'contrat.js').read_text(encoding='utf8')
+
+
+def personne_du_reglage(cle):
+    m = re.search(re.escape("'" + cle + "'") + r":\s*'([^';]+)", _CONTRAT)
+    return m.group(1).strip() if m else ''
 PAQUET_JS = ("(function (racine) { 'use strict'; var S6 = racine.S6 = racine.S6 || {}; if (racine.ARVORIK) racine.ARVORIK.sante6 = S6; "
              "S6.DEMO_PAQUET = " + F_PAQUET.read_text(encoding='utf8') + "; })(typeof globalThis !== 'undefined' ? globalThis : this);")
 ok, ko, notes = [], [], []
@@ -212,7 +251,8 @@ def main():
                 if not m or 'mL' not in (str(x.get('unite')) + str(x.get('dose_valeur'))):
                     continue
                 dose = fr(float(m.group(1).replace(',', '.'))) + ' mL'
-                note(re.search(r'(?<![\d,])' + re.escape(dose), t) is not None, f"{nom} : dose à l'écran {x['nom']} = {dose}")
+                bas = 'de ' + dose[:-3] + ' à '          # fourchette de la notice : « de 35 à 70 mL »
+                note(re.search(r'(?<![\d,])' + re.escape(dose), t) is not None or bas in t, f"{nom} : dose à l'écran {x['nom']} = {dose}")
             # produit à compléter : jamais de chiffre, le mot « à compléter » ou la consigne d'appel
             if any(x.get('dose_valeur') is None and not x.get('bloque') for x in cas['produits'] if x.get('produit_id') in sur_carte or (not x.get('produit_id') and not cas.get('autres_cartes'))):
                 note('compléter' in t.lower() or FORMULE in t.replace('’', "'"), f"{nom} : produit à compléter montré comme tel, avec la consigne d'appel")
@@ -228,9 +268,11 @@ def main():
                 tn = t.replace('’', "'")
                 mot = x['nom'].split(' ')[0]
                 lignes = pg.locator('.s6-carte .s6-ligne, .s6-carte [class*=s6-l]').all_inner_texts() if not bloc else []
-                propose = any(mot in l and re.search(r'\d+(,\d+)? ?(mL|kg)', l) for l in lignes)
+                # proposé = une ligne de la carte dont le TITRE porte le produit et qui montre une dose (une mention « PAS de … » dans une condition ne compte pas)
+                propose = bool(re.search(r'(^|\n)\s*[①-⑳\d]*\s*' + re.escape(mot) + r'[^\n]*\n[^\n]*\n?\s*(de )?\d+(,\d+)? ?(mL|kg)', t)) and not bloc
                 note(not propose, f"{nom} : {x['nom']} interdit pour cet animal : pas proposé avec une dose")
-                note(FORMULE in tn or bloc, f"{nom} : la consigne d'appel exacte est à l'écran")
+                a_completer = any(y.get('dose_valeur') is None and not y.get('bloque') for y in cas['produits'])
+                note(FORMULE in tn or bloc or not a_completer, f"{nom} : la consigne d'appel exacte est à l'écran (blocage ou produit à compléter)")
             # blocage : le 2e choix « sur avis du vétérinaire » n'a pas de bouton (la consigne d'appel à la place) ; un autre 2e choix garde son bouton
             if bloc:
                 l2 = pg.evaluate("code => (ARVORIK.sante6.paquet.courant.cartes[code].lignes || []).filter(l => l.choix === 2).map(l => (l.condition && l.condition.texte) || '')", code)
@@ -246,7 +288,15 @@ def main():
                 continue
             print(f"--- {cas['id']} – {cas['titre']}")
             an = animal_de(cas)
-            ctx, pg = nouvelle('Elise', cas)
+            # un chemin qui passe par la réponse « Oui » d'une case réservée (ex. « test possible ? ») est celui de la personne du réglage
+            qui = 'Elise'
+            for i, e in enumerate(cas['chemin'][:-1]):
+                r = CASES_REGLE.get(e['case'])
+                if r and not str(e.get('reponse', '')).lower().startswith(str(r.get('non', 'Non')).lower()):
+                    qui = personne_du_reglage(r.get('reglage', '')) or qui
+            if qui != 'Elise':
+                print(f"   (chemin de {qui} : case réservée par un réglage, décision de Kevin du 20/12)")
+            ctx, pg = nouvelle(qui, cas)
             depart = cas['chemin'][0]['case'].split('/')[0]
             if depart.startswith('T-'):
                 pg.evaluate("f => ARVORIK.socle.aller('sante', {fiche: f})", depart)
@@ -286,6 +336,34 @@ def main():
                 verifier_carte(pg, cas, code, 'salarie')
             note(not pg.erreurs, f"{cas['id']} : aucune erreur dans la console ({pg.erreurs[:2]})")
             ctx.close()
+        note(not SURCOUCHE[1], f"surcouche des décisions de Kevin : {SURCOUCHE[0]} changement(s), chacun avec sa décision et la valeur du PDF ({SURCOUCHE[1][:2]})")
+        # ---------- carte réservée à la personne d'un réglage (test de lait : décision de Kevin du 20/12) ----------
+        if not SEULS:
+            reserve = None
+            for code, c in _PAQ['cartes'].items():
+                ls = c.get('lignes', [])
+                pour = [l for l in ls if any(str(f.get('fait', '')).startswith('reglage_pour.') and f.get('op') == 'vrai' for f in (l.get('condition') or {}).get('si', []))]
+                autres = [l for l in ls if any(str(f.get('fait', '')).startswith('reglage_pour.') and f.get('op') == 'faux' for f in (l.get('condition') or {}).get('si', []))]
+                if pour and autres:
+                    reserve = (code, pour, autres); break
+            if reserve:
+                code, pour, autres = reserve
+                cle = next(str(f['fait'])[13:] for f in pour[0]['condition']['si'] if str(f.get('fait', '')).startswith('reglage_pour.'))
+                la_personne = personne_du_reglage(cle)
+                faux = dict(ORACLE['cas'][0]); faux = {'id': 'cas99', 'animal': {'categorie': 'vache adulte', 'poids_kg': 700, 'gestante': False, 'jours_gestation': 0}, 'chemin': []}
+                for qui in ('Elise', la_personne):
+                    ctx, pg = nouvelle(qui, faux)
+                    pg.evaluate("c => ARVORIK.socle.aller('sante', {carte: c, numero: '9991', cat: 'vache'})", code)
+                    pg.wait_for_timeout(700); repondre_securite(pg, faux); pg.wait_for_timeout(300)
+                    t = pg.inner_text('.s6')
+                    doses = [l.get('produit_nom', '').split(' ')[0] for l in pour if l.get('mode') not in (None, 'texte')]
+                    if qui == la_personne:
+                        note(all(d in t for d in doses) and autres[0].get('dose_texte', '~') not in t, f"{code}, {qui} (fait le test) : le test et le traitement de la carte ({doses})")
+                    else:
+                        note(autres[0].get('dose_texte', '~') in t and not any(re.search(re.escape(d) + r'[^\n]*\n[^\n]*\d', t) for d in doses), f"{code}, {qui} (ne fait pas le test) : « {autres[0].get('dose_texte')} », aucun traitement proposé")
+                    cap(pg, f'reserve_{code}_{qui}')
+                    note(not pg.erreurs, f'{code}, {qui} : aucune erreur dans la console ({pg.erreurs[:2]})')
+                    ctx.close()
         # ---------- Kevin : « Voir la carte » sans animal (relecture des doses) : une carte de veau montre bien ses lignes ----------
         if not SEULS:
             cas7 = next((c for c in ORACLE['cas'] if str(c.get('animal', {}).get('categorie', '')).startswith('veau') and c.get('carte')), None)

@@ -43,12 +43,17 @@
       qu'elles ne sont pas notées) ; un avertissement le dit. Lignes « au choix » (même condition « A ou B », sans ordre) :
       avertissement, l'écran fait choisir (options.lignes).
    8. Jamais NaN, jamais un nombre négatif : une valeur illisible ne donne aucun nombre (texte du PDF ou « à compléter »).
+   9. Dose fixe pour toute vache (ligne en mode « fixe » avec poids_notice_min_kg ; décision de Kevin du 20/12 : « aucune vache
+      n'est plus légère, dose fixe ») : la dose reste celle écrite. Si le poids connu (règle 3) est SOUS poids_notice_min_kg, la
+      dose dépasse la notice : délais « hors notice » (au moins 1,5 fois la notice, notice 0 → 1 j ; règle 5), sans alerte ni
+      question pour le salarié (lignePrescrite.hors_notice_poids le garde pour Kevin). Poids inconnu ou au moins égal : la notice.
+   Piqûres (règle 2) : texte « 4 piqûres de 5 mL » (mots de Kevin, QK-02), une ligne discrète sur la carte.
 
    Champs de ligne facultatifs lus ici (contrat § 6) : dose_max_ml (plafond écrit ; dose_max accepté en repli), debut_h (décalage
    du début de la ligne, ex. « J2 et J3 » = 24), plan_h (heures de chaque administration depuis le début de la ligne),
    delai.lait.depart / delai.viande.depart = « velage » (+ options.velage), arrondi: "bas", voies / voies_salarie / voie_texte.
    En plus du contrat (demandé au chef, rapport du lot 2) : delai.<sorte>.non_autorise (plancher S-03), kevin_seul, masquee
-   (écrits par l'outil ou le filtre du paquet). */
+   (écrits par l'outil ou le filtre du paquet) ; poids_notice_min_kg (règle 9, contrat § 15). */
 (function (racine) {
   'use strict';
   var S6 = racine.S6 = racine.S6 || {};
@@ -146,7 +151,8 @@
     }
     var vol = propre(v / 100), volumes = [];
     for (var k = 0; k < n; k++) volumes.push(vol);
-    var texte = n === 1 ? '1 point' : n + ' points de ' + fr(vol) + ' mL (' + fr(m) + ' mL au plus par point)';
+    /* mots de Kevin (20/12) : « 4 piqûres de 5 mL » ; le maximum n'est rappelé que si les piqûres sont plus petites que lui */
+    var texte = n === 1 ? '1 piqûre' : n + ' piqûres de ' + fr(vol) + ' mL' + (v === cm ? '' : ' (' + fr(m) + ' mL au plus par piqûre)');
     return {n: n, ml_par_point: vol, max_ml: m, volumes: volumes, texte: texte};
   }
 
@@ -198,8 +204,10 @@
   function finInstant(derniere, h) { return heurePleine(ajouterDelai(derniere, h)); }
 
   /* ---------- 5. délai retenu d'une ligne (lait ou viande) ---------- */
-  /* → {h, type, notice_h, minimum_h, ordonnance_h, texte, cite, depart, ecart} ; h = null si sans objet, interdit ou à compléter */
-  function delaiRetenu(d, departDefaut, sorte) {
+  /* → {h, type, notice_h, minimum_h, ordonnance_h, texte, cite, depart, ecart} ; h = null si sans objet, interdit ou à compléter
+     horsNotice = true : la dose donnée dépasse la notice pour cet animal (dose fixe, poids sous poids_notice_min_kg, règle 9) :
+     au moins 1,5 fois la notice (notice 0 → 24 h), quel que soit le type écrit dans le paquet ; notice inconnue → à compléter. */
+  function delaiRetenu(d, departDefaut, sorte, horsNotice) {
     var r = {h: null, type: 'a_completer', notice_h: null, minimum_h: null, ordonnance_h: null, texte: '', cite: '',
       depart: departDefaut || 'derniere_administration', ecart: ''};
     if (!d || typeof d !== 'object') { r.ecart = 'aucun délai écrit'; return r; }      // jamais « 0 » par défaut
@@ -211,16 +219,28 @@
       return r;
     }
     var h = heures(d.h, DELAI_MAX_H), notice = heures(d.notice_h, DELAI_MAX_H), mini = heures(d.minimum_h, DELAI_MAX_H), ord = heures(d.ordonnance_h, DELAI_MAX_H);
+    if (horsNotice === true && notice === null && r.type === 'notice') notice = h;     // délai de type « notice » : h est la notice
     r.notice_h = notice; r.ordonnance_h = ord;
     if (h === null && notice === null && mini === null && ord === null) { r.type = 'a_completer'; r.ecart = 'délai sans nombre lisible'; return r; }
+    /* 1,5 × la notice impossible à calculer : rien d'inventé ; un délai déjà « hors notice » dans le paquet (calculé par l'outil
+       avec la règle de la mission) reste tel quel */
+    if (horsNotice === true && notice === null && !(r.type === 'hors_notice' && h !== null)) {
+      r.type = 'a_completer'; r.ecart = 'dose au-dessus de la notice pour ce poids, délai de la notice absent'; return r;
+    }
     // minimum légal recalculé (S-03) : jamais moins que la notice ; hors notice 1,5 × notice au jour supérieur ; notice 0 → 24 h
-    var plancher = 0;
-    if (notice !== null) plancher = r.type === 'hors_notice' ? (notice === 0 ? PLANCHER_NOTICE_0 : Math.ceil(1.5 * notice / 24 - 1e-9) * 24) : notice;
+    var plancher = 0, hn = r.type === 'hors_notice' || horsNotice === true;
+    if (notice !== null) plancher = hn ? (notice === 0 ? PLANCHER_NOTICE_0 : Math.ceil(1.5 * notice / 24 - 1e-9) * 24) : notice;
     if (d.non_autorise === true && PLANCHER_NON_AUTORISE[sorte]) plancher = Math.max(plancher, PLANCHER_NON_AUTORISE[sorte]);
     if (mini !== null && mini > plancher) plancher = mini;
     r.minimum_h = plancher;
     var retenu = Math.max(h === null ? 0 : h, plancher, ord === null ? 0 : ord);
-    if (h === null || h < retenu) r.ecart = 'délai du paquet ' + (h === null ? 'absent' : duree(h)) + ' : retenu ' + duree(retenu) + ' (notice, minimum légal ou ordonnance)';
+    if (horsNotice === true) {
+      /* pas un écart du paquet : le paquet donne la notice, la règle 9 l'allonge pour cet animal (sans bruit pour le salarié) */
+      if (r.type === 'notice') r.type = 'hors_notice';
+      r.hors_notice_poids = true;
+      if (r.type === 'hors_notice' && notice !== null)
+        r.texte = duree(retenu) + ' (dose au-dessus de la notice pour ce poids : ' + (notice === 0 ? 'notice 0 j, au moins 1 j' : 'au moins 1,5 fois la notice de ' + duree(notice)) + ')';
+    } else if (h === null || h < retenu) r.ecart = 'délai du paquet ' + (h === null ? 'absent' : duree(h)) + ' : retenu ' + duree(retenu) + ' (notice, minimum légal ou ordonnance)';
     r.h = retenu;
     if (ord !== null && ord < retenu && !r.cite) r.cite = "L'ordonnance dit " + duree(ord) + ' ; le minimum légal est ' + duree(retenu) + ' : on garde ' + duree(retenu) + '.';
     return r;
@@ -386,7 +406,9 @@
       points: points(null, null), points_max: null, attend: [], anomalie: '', avert: '', par: null, quantite_par_unite: null, nb_unites: null};
     var mode = MODES.indexOf(l.mode) >= 0 ? l.mode : 'texte';
     function texte(anomalie) {
-      r.etat = 'texte'; r.anomalie = anomalie || ''; r.dose_texte = chaine(l.texte_source); r.unite = uniteDe(l.unite);
+      /* dose_texte de la ligne (ex. « spray sur la plaie », décision de Kevin du 20/12) : montré tel quel, sans chiffre calculé ;
+         le texte du PDF reste dans texte_source (« Voir le texte de la carte ») ; en cas d'anomalie, toujours le texte du PDF */
+      r.etat = 'texte'; r.anomalie = anomalie || ''; r.dose_texte = !anomalie && chaine(l.dose_texte) ? chaine(l.dose_texte) : chaine(l.texte_source); r.unite = uniteDe(l.unite);
       r.dose_ml = null; r.dose_ml_max = null; r.quantite = null; r.points = points(null, null); r.points_max = null; r.detail = '';
       return r;
     }
@@ -474,6 +496,19 @@
     return 'Réservé à Kevin ou Xavier';
   }
 
+  /* règle 9 : une dose fixe (mode « fixe ») écrite pour toute vache (« aucune vache n'est plus légère », Kevin, 20/12) dépasse la
+     notice chez un animal plus léger que poids_notice_min_kg (dose de la notice au kg × ce poids = la dose fixe). Poids connu
+     (règle 3) et strictement sous le minimum → hors notice ; poids inconnu ou au moins égal → délais de la notice. La dose ne
+     change jamais. Minimum écrit mais illisible → hors notice par prudence (et une anomalie pour Kevin). → {hors, min, illisible} */
+  function horsNoticePoids(l, poids) {
+    var brut = l.poids_notice_min_kg, r = {hors: false, min: null, illisible: false};
+    if (brut === null || brut === undefined || brut === '' || l.mode !== 'fixe') return r;
+    r.min = pos(brut);
+    if (r.min === null) { r.illisible = true; r.hors = true; return r; }
+    r.hors = poids !== null && poids < r.min;
+    return r;
+  }
+
   /* options rendues avec la prescription : le serveur refait le même calcul avec les mêmes options (choix, lignes, début) */
   function copieOptions(opts) {
     var c = {}, ch = {};
@@ -517,12 +552,12 @@
     var rs = ctx.reponses_securite || {}, brutPoids = o.fait(ctx, 'animal.poids_kg'), pk = num(brutPoids);
     var repondu = rs['animal.poids_kg'] !== undefined && rs['animal.poids_kg'] !== null;
     var src = repondu && !rs['animal.poids_source'] ? 'estime' : (o.fait(ctx, 'animal.poids_source') || null);
-    var pd = repondu ? null : lireDate(o.fait(ctx, 'animal.poids_date')), poids = null;
+    var pd = repondu ? null : lireDate(o.fait(ctx, 'animal.poids_date')), poids = null, avertPoids = null;
     if (pk !== null && pk >= bornes.min && pk <= bornes.max) {
       if (src === 'horizon' && pd && maintenant && maintenant.getTime() - pd.getTime() > ageMax * 24 * H)
-        P.avertissements.push({type: 'poids', texte: 'poids Horizon du ' + dateTexte(pd, maintenant) + ' : plus de ' + fr(ageMax) + ' jours, à peser ou estimer'});
+        avertPoids = {type: 'poids', texte: 'poids Horizon du ' + dateTexte(pd, maintenant) + ' : plus de ' + fr(ageMax) + ' jours, à peser ou estimer'};
       else poids = pk;
-    } else if (brutPoids !== null) P.avertissements.push({type: 'poids', texte: 'poids illisible ou hors des bornes (' + bornes.min + ' à ' + bornes.max + ' kg)'});
+    } else if (brutPoids !== null) avertPoids = {type: 'poids', texte: 'poids illisible ou hors des bornes (' + bornes.min + ' à ' + bornes.max + ' kg)'};
     P.poids_kg = poids; P.poids_source = poids !== null ? (src || 'inconnue') : null;
 
     // 2e choix demandé ? (clé = produit ou id de ligne du 1er choix impossible, ou groupe)
@@ -547,7 +582,10 @@
         qui: qui, qui_texte: chaine(l.qui_texte), detail: '', texte_source: chaine(l.texte_source), page_pdf: posOuZero(l.page_pdf),
         mode: MODES.indexOf(l.mode) >= 0 ? l.mode : 'texte', delai: null};
       var dl = l.delai && typeof l.delai === 'object' ? l.delai : {}, dep = dl.depart || 'derniere_administration';
-      lp.delai = {lait: delaiRetenu(dl.lait, dep, 'lait'), viande: delaiRetenu(dl.viande, dep, 'viande')};
+      // 9. dose fixe au-dessus de la notice pour un animal léger : délais hors notice, sans alerte (décision de Kevin du 20/12)
+      var hn = horsNoticePoids(l, poids);
+      if (hn.hors) lp.hors_notice_poids = {poids_kg: poids, poids_notice_min_kg: hn.min};
+      lp.delai = {lait: delaiRetenu(dl.lait, dep, 'lait', hn.hors), viande: delaiRetenu(dl.viande, dep, 'viande', hn.hors)};
       P.lignes.push(lp);
       sources[id] = l;
 
@@ -568,6 +606,7 @@
       if (lp.attend.length) { hors('à demander : ' + lp.attend.join(', ')); lp.attend.forEach(function (f) { if (P.manque.indexOf(f) < 0) P.manque.push(f); }); return; }
 
       ['lait', 'viande'].forEach(function (s) { if (lp.delai[s].ecart && !l.a_completer) P.anomalies.push({ligne: id, texte: s + ' : ' + lp.delai[s].ecart}); });
+      if (hn.illisible) P.anomalies.push({ligne: id, texte: 'poids minimum de la notice illisible : délais hors notice par prudence'});
 
       // qui le fait ? (salarié formé pour ce geste et cette voie ; Kevin ou Xavier ; vétérinaire seulement ; personne d'écrit : direction)
       var vx = voiesDe(l, direction);
@@ -602,8 +641,11 @@
         }
       }
     });
-    // un « poids » demandé seulement par des lignes cachées au salarié ne se demande pas
+    // un « poids » demandé seulement par des lignes cachées au salarié ne se demande pas ; l'avertissement « poids » (trop vieux,
+    // illisible) n'est dit que si une ligne a besoin du poids (une carte à dose fixe reste sans bruit : règle 9)
     if (P.manque.indexOf('poids') >= 0 && !P.lignes.some(function (lp) { return lp.attend.indexOf('poids') >= 0; })) P.manque.splice(P.manque.indexOf('poids'), 1);
+    if (avertPoids && P.manque.indexOf('poids') >= 0)                          // même place qu'avant : après « date » et « reglage »
+      P.avertissements.splice(P.avertissements.filter(function (a) { return a.type === 'date' || a.type === 'reglage'; }).length, 0, avertPoids);
     P.manque.sort(function (a, b) { return (a === 'poids' ? 0 : 1) - (b === 'poids' ? 0 : 1); });
 
     // 7. même produit sur plusieurs lignes retenues sans ordre écrit : heures des suivantes non devinées

@@ -5,6 +5,7 @@
                                              veau, ou Animal déjà fait ; extra = {categorie, source, maintenant, genere|donnees_le, age_j…}
      propose(paquet, idCase, contexte) → {r, dit, + origine, genre, frais, donnee_le, valeur, confirmer, robot_seul} | null
      indice(paquet, idCase, contexte) → {dit, origine, frais, donnee_le} | null   ce que le robot sait, sans répondre à la place
+     regle(paquet, idCase, contexte) → {r, dit, origine: 'regle', reglage, liste, prenom} | null   réponse d'office selon la personne
      piste(paquet, animal, {maintenant}?) → {arbre, titre, dit: [..], case, depuis} | null
      evaluer(expression, contexte) → true | false | null           (null = inconnu)
 
@@ -16,7 +17,8 @@
      Le moteur s'en sert pour sauter la question (décision de Kevin du 20/12, réglage sante.v6.prerempli).
    - Exceptions écrites dans les DONNÉES (pas dans ce code) : « usage: jamais » (le robot ne répond jamais : urgence, températures),
      « confirmer: true » (proposé, jamais sauté), « robot_seul: [réponses] » (le robot ne répond seul que dans le sens qui bloque,
-     ex. « pleine » ; l'autre sens est seulement proposé), « usage: piste » (sert à la piste et à l'indice, jamais de réponse).
+     ex. « pleine » ; l'autre sens est seulement proposé), « usage: piste » (sert à la piste et à l'indice, jamais de réponse),
+     « usage: regle » (pas une donnée : réponse d'office selon la personne et un réglage, voir H.regle ; jamais proposée ici).
    Forme d'une entrée (paquet.preremplissage["A-0.1/03"]) :
      {donnee, op, valeur} ou {si: Expr}, {si_non: Expr}?, oui, non?, cas?: [{si: Expr, r, dit?, confirmer?}], dit, dit_oui?, dit_non?,
      origine: horizon|mesure|fiche, genre: calendrier|etat|categorie|historique|mesure, confirmer?, robot_seul?, usage?, texte_case,
@@ -126,7 +128,7 @@
 
   /* ---------- la réponse d'une entrée ---------- */
   function reponseDe(e, ctx) {
-    if (!e || typeof e !== 'object' || e.usage === 'jamais') return null;
+    if (!e || typeof e !== 'object' || e.usage === 'jamais' || e.usage === 'regle') return null;
     var faits = faitsDe(e), r = null, dit = null, confirmer = !!e.confirmer;
     if (Array.isArray(e.cas)) {
       var bons = e.cas.filter(function (k) { return k && H.evaluer(k.si !== undefined ? k.si : exprDe(k), ctx) === true; });
@@ -156,12 +158,33 @@
 
   H.propose = function (P, id, ctx) {
     var e = P && P.preremplissage && P.preremplissage[id];
-    if (!e || e.usage === 'piste' || e.usage === 'jamais') return null;
+    if (!e || e.usage === 'piste' || e.usage === 'jamais' || e.usage === 'regle') return null;
     var p = reponseDe(e, ctx || {});
     if (!p) return null;
     var c = casePaquet(P, id);
     if (c && liste(c.sorties).map(function (s) { return s.r; }).indexOf(p.r) < 0) return null;
     return p;
+  };
+  /* réponse donnée d'office par une règle de Kevin selon la PERSONNE (pas une donnée du robot) : entrée « usage: regle »
+       {usage: 'regle', reglage: <clé d'un réglage « prénoms »>, non: <réponse d'office>, dit: '… {liste} …', source}
+     La personne (ctx.utilisateur.prenom) n'est pas dans la liste du réglage (ctx.reglages[reglage], vide → défaut du contrat,
+     S6.C.pour) → {r, dit, origine: 'regle', reglage, liste, prenom}. Dans la liste, ou personne inconnue → null : la question
+     est posée. Ex. Mastigram+ : seulement Xavier (décision de Kevin du 20/12, QK-09) → « Test possible ? » = « Non » (sans test). */
+  H.regle = function (P, id, ctx) {
+    var e = P && P.preremplissage && P.preremplissage[id], c = ctx || {};
+    if (!e || e.usage !== 'regle' || typeof e.reglage !== 'string' || !e.reglage || e.non === undefined || e.non === null) return null;
+    var regl = c.reglages && typeof c.reglages === 'object' ? c.reglages : {};
+    var v = Object.prototype.hasOwnProperty.call(regl, e.reglage) ? regl[e.reglage] : undefined;
+    var prenom = c.utilisateur && c.utilisateur.prenom ? String(c.utilisateur.prenom) : null;
+    var dans = C().pour ? C().pour(v, prenom, e.reglage) : null;
+    if (dans !== false) return null;
+    var cs = casePaquet(P, id);
+    if (cs && liste(cs.sorties).map(function (s) { return s.r; }).indexOf(e.non) < 0) return null;
+    var brut = v === undefined || v === null || String(v).trim() === '' ? ((C().REGLAGES || {})[e.reglage] || '') : v;
+    var noms = O().liste ? O().liste(brut) : String(brut).split(/\s*;\s*/);
+    if (noms.length === 1 && /^(non|personne)$/i.test(noms[0])) noms = [];
+    var lib = noms.length ? noms.join(' ou ') : 'personne';
+    return {r: e.non, dit: String(e.dit || '').replace(/\{liste\}/g, lib), origine: 'regle', reglage: e.reglage, liste: lib, prenom: prenom};
   };
   H.indice = function (P, id, ctx) {
     var e = P && P.preremplissage && P.preremplissage[id];
@@ -236,9 +259,16 @@
     if (a === null || b === null || !(b > 0)) return null;
     return Math.round((1 - a / b) * 100);
   }
+  /* dernières 24 h en % de la normale (médiane J-14 à J-7 écrite chaque matin par le PC des robots) ; pas arrondie à l'entier
+     (74,6 % reste sous 75 %) : seulement débarrassée du bruit des flottants */
+  function pctNormale(d24, normale) {
+    var a = num(d24), b = num(normale);
+    if (a === null || b === null || !(b > 0) || a < 0) return null;
+    return Math.round(a / b * 100 * 1e4) / 1e4;
+  }
   var CHAMPS = ['numero', 'nom', 'sexe', 'age_j', 'lactation', 'jours_lactation', 'tarie', 'gestante', 'gestation_j', 'inseminee', 'poids_kg',
     'poids_source', 'poids_date', 'au_robot', 'propylene_robot', 'lot', 'cellules', 'quartier_alerte', 'quartiers', 'alertes_robot', 'mesures',
-    'normale', 'source', 'donnees_le', 'mammites_lactation', 'derniere_mammite', 'activite'];
+    'normale', 'source', 'donnees_le', 'mammites_lactation', 'derniere_mammite', 'activite', 'rumination_pct_normale', 'ingestion_pct_normale'];
   H.animal = function (ligne, extra) {
     var L = ligne || {}, X = extra || {}, v6 = (L.v6 && typeof L.v6 === 'object') ? L.v6 : {};
     var g = function (k) { return v6[k] !== undefined && v6[k] !== null ? v6[k] : (L[k] !== undefined ? L[k] : null); };
@@ -273,6 +303,7 @@
       mesures: m, normale: nm, activite: g('activite'), mammites_lactation: num(g('mammites_lactation')), derniere_mammite: g('derniere_mammite'),
       rumination_baisse_pct: baisse(d24.rumination, nm && nm.rumination), lait_baisse_pct: baisse(d24.lait, nm && nm.lait),
       ingestion_baisse_pct: baisse(d24.ingestion, nm && nm.ingestion),
+      rumination_pct_normale: pctNormale(d24.rumination, nm && nm.rumination), ingestion_pct_normale: pctNormale(d24.ingestion, nm && nm.ingestion),
       traitement: L.traitement || null, reproduction: L.reproduction || '',
       source: X.source || L.source || (L.signale || L.motifs ? 'signale' : (L.v6 || L.mesures || L.criteres ? 'horizon' : 'manuel')),
       donnees_le: X.donnees_le || X.genere || L.donnees_le || L.genere || null

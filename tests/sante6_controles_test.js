@@ -88,6 +88,7 @@ const PF = copie(FAUX);
 PF.produits['P-907'] = Object.assign(copie(PF.produits['P-902']), {id: 'P-907', nom: 'Produit G (démo, corticoïde)', classes: ['corticoide']});
 PF.produits['P-908'] = Object.assign(copie(PF.produits['P-902']), {id: 'P-908', nom: 'Produit H (démo, vaccin)', classes: ['vaccin']});
 PF.produits['P-909'] = Object.assign(copie(PF.produits['P-902']), {id: 'P-909', nom: 'Produit I (démo, bolus)', classes: ['bolus']});
+PF.produits['P-910'] = Object.assign(copie(PF.produits['P-902']), {id: 'P-910', nom: 'Produit J (démo, matériel par la bouche)', classes: []});
 const F = (fait, op, valeur) => valeur === undefined ? {fait, op} : {fait, op, valeur};
 const Q = (fait, question, type, extra) => Object.assign({fait, question, type: type || 'oui_non'}, extra || {});
 PF.regles = [
@@ -99,11 +100,16 @@ PF.regles = [
     demander: [Q('etat.debout_avale', 'FAUX : debout et avale ?'), Q('etat.sur_sternum', 'FAUX : sternum ?'), Q('etat.avale', 'FAUX : avale ?')],
     levee: 'direction', si_levee: [F('etat.sur_sternum', '=', true), F('etat.avale', '=', true)],
     message: 'FAUX : réservé à Kevin ou Xavier.', message_direction: 'FAUX : sternum et avale.', message_refus: 'FAUX : pas sur une vache à plat.', appel: 'formule'},
+  {id: 'S-04b', groupe: 'S-04', texte: 'FAUX · matériel par la bouche : même règle que le bolus', type: 'reserve', niveau: 'bloquant', quand: {produits: ['P-910']},
+    si: [F('etat.debout_avale', '=', false)], reponse_obligatoire: true,
+    demander: [Q('etat.debout_avale', 'FAUX : debout et avale ?'), Q('etat.sur_sternum', 'FAUX : sternum ?'), Q('etat.avale', 'FAUX : avale ?')],
+    levee: 'direction', si_levee: [F('etat.sur_sternum', '=', true), F('etat.avale', '=', true)],
+    message: 'FAUX : pas sur une vache couchée par un salarié.', message_direction: 'FAUX : sternum et avale.', message_refus: 'FAUX : pas sur une vache à plat.', appel: 'formule'},
   {id: 'S-05', texte: 'FAUX · un seul AINS', type: 'association', niveau: 'bloquant', quand: {classes: ['ains']}, si: [],
     demander: [Q('etat.ains_aujourdhui', 'FAUX : AINS aujourd\'hui ?')],
-    avec: {classes: ['ains'], fenetre_h: 24, meme_jour: true, faits: ['etat.ains_aujourdhui'], faits_quand: ['etat.ains_aujourdhui']}, message: 'FAUX : un seul AINS.', appel: 'formule', levee: null},
+    avec: {classes: ['ains'], fenetre_h: 24, faits: ['etat.ains_aujourdhui'], faits_quand: ['etat.ains_aujourdhui']}, message: 'FAUX : un seul AINS.', appel: 'formule', levee: null},
   {id: 'S-05b', groupe: 'S-05', texte: 'FAUX · D jamais avec un corticoïde', type: 'association', niveau: 'bloquant', quand: {produits: ['P-904']}, si: [],
-    demander: [Q('etat.corticoide_aujourdhui', 'FAUX : corticoïde ?')], avec: {classes: ['corticoide'], fenetre_h: 24, meme_jour: true, faits: ['etat.corticoide_aujourdhui']},
+    demander: [Q('etat.corticoide_aujourdhui', 'FAUX : corticoïde ?')], avec: {classes: ['corticoide'], fenetre_h: 24, faits: ['etat.corticoide_aujourdhui']},
     message: 'FAUX : D jamais avec un corticoïde.', appel: 'formule', levee: null},
   {id: 'S-05d', groupe: 'S-05', texte: 'FAUX · ulcère', type: 'interdit', niveau: 'avertissement', quand: {classes: ['ains']}, si: [], demander: [], message: 'FAUX : à lire.', appel: 'formule', levee: null},
   {id: 'S-06c', groupe: 'S-06', texte: 'FAUX · pas le jour d\'un vaccin', type: 'association', niveau: 'bloquant', quand: {produits: ['P-907']}, si: [],
@@ -238,6 +244,15 @@ v = evaluer(PF, prescription([ligne('L1', AINS1)]), contexte({en_cours: enCours(
 ok(bloq(v, 'S-05', AINS1).length === 1, 'FAUX S-05 : autre AINS donné il y a 22 h 30 → bloqué (dans les 24 h)');
 v = evaluer(PF, prescription([ligne('L1', AINS1)]), contexte({en_cours: enCours(AINS2, '2026-12-19T07:00:00+01:00')}), 'FAUX S-05 25 h avant');
 ok(!bloq(v, 'S-05').length && v.ok, 'FAUX S-05 : autre AINS donné il y a 25 h, la veille → passe', v);
+/* décision de Kevin du 20/12 : « un seul anti-inflammatoire à la fois » compté sur 24 h glissantes (pas le jour du calendrier) */
+v = evaluer(PF, prescription([ligne('L1', AINS1)]), contexte({en_cours: enCours(AINS2, '2026-12-19T08:01:00+01:00')}), 'FAUX S-05 23 h 59 avant');
+ok(bloq(v, 'S-05', AINS1).length === 1, 'FAUX S-05 : autre AINS donné il y a 23 h 59 (la veille) → bloqué (24 h glissantes)');
+v = evaluer(PF, prescription([ligne('L1', AINS1)]), contexte({en_cours: enCours(AINS2, '2026-12-19T07:59:00+01:00')}), 'FAUX S-05 24 h 01 avant');
+ok(!bloq(v, 'S-05').length && v.ok, 'FAUX S-05 : autre AINS donné il y a 24 h 01 → passe', v);
+v = evaluer(PF, prescription([ligne('L1', AINS1)]), contexte({maintenant: '2026-12-20T23:59:00+01:00', en_cours: enCours(AINS2, '2026-12-20T00:01:00+01:00')}), 'FAUX S-05 même jour 23 h 58');
+ok(bloq(v, 'S-05', AINS1).length === 1, 'FAUX S-05 : le même jour, 23 h 58 avant → bloqué');
+v = evaluer(PF, prescription([ligne('L1', AINS1)]), contexte({maintenant: '2026-12-20T00:30:00+01:00', en_cours: enCours(AINS2, '2026-12-19T23:00:00+01:00')}), 'FAUX S-05 veille 23 h');
+ok(bloq(v, 'S-05', AINS1).length === 1, 'FAUX S-05 : donné la veille à 23 h, il est 0 h 30 → bloqué (pas « un autre jour »)');
 v = evaluer(PF, prescription([ligne('L1', AINS1)], {soin: 's_autre'}), contexte({en_cours: enCours(AINS2, MAINTENANT)}), 'FAUX S-05 même soin');
 ok(v.ok, 'FAUX S-05 : les administrations du même soin ne comptent pas contre lui');
 v = evaluer(PF, prescription([ligne('L1', AINS1)]), contexte({en_cours: undefined}), 'FAUX S-05 hors réseau');
@@ -291,6 +306,21 @@ v = evaluer(PF, prop(300, {nb: 2, intervalle_h: 12, administrations: [{n: 1, pre
 ok(!bloq(v, 'S-10').length, 'FAUX S-10 : 2 × 300 mL le même jour (plan daté) → 600 → passe', v);
 v = evaluer(PF, prop(301, {nb: 2, intervalle_h: 12, administrations: [{n: 1, prevu: MAINTENANT}, {n: 2, prevu: '2026-12-20T20:00:00+01:00'}]}), contexte({animal: {propylene_robot: false}, reponses: rep}), 'FAUX S-10 2 × 301');
 ok(bloq(v, 'S-10').length === 1 && v.ajuste[0].dose_ml === 300, 'FAUX S-10 : 2 × 301 mL le même jour → bloqué, 300 mL par prise', v);
+
+/* S-04b (décision de Kevin du 20/12) : un produit visé par son id (matériel par la bouche, sans classe) suit la même règle que le bolus */
+const PJ = prescription([ligne('L1', 'P-910', {voie: 'orale', unite: 'aimant', dose_ml: null, quantite: 1})]);
+v = evaluer(PF, PJ, contexte({etat: {debout_avale: true}}), 'FAUX S-04b question');
+ok(!v.ok && v.a_demander.indexOf('etat.debout_avale') >= 0, 'FAUX S-04b : « debout et avale ? » toujours demandé à l\'écran (jamais repris de l\'état)', v);
+v = evaluer(PF, PJ, contexte({reponses: {'etat.debout_avale': false}}), 'FAUX S-04b salarié couchée');
+ok(bloq(v, 'S-04b').length === 1 && bloq(v, 'S-04b')[0].levee === 'direction' && bloq(v, 'S-04b')[0].regle === 'S-04', 'FAUX S-04b : salarié, vache couchée → bloqué, affiché « S-04 », levable par Kevin ou Xavier');
+v = evaluer(PF, PJ, contexte({reponses: {'etat.debout_avale': true}}), 'FAUX S-04b salarié debout');
+ok(v.ok, 'FAUX S-04b : salarié, vache debout qui avale → passe', v);
+v = evaluer(PF, PJ, contexte({direction: true, reponses: {'etat.debout_avale': false, 'etat.sur_sternum': true, 'etat.avale': true}}), 'FAUX S-04b direction sternum');
+ok(v.ok, 'FAUX S-04b : Kevin ou Xavier, couchée calée sur le sternum et qui avale → passe', v);
+v = evaluer(PF, PJ, contexte({direction: true, reponses: {'etat.debout_avale': false, 'etat.sur_sternum': false, 'etat.avale': true}}), 'FAUX S-04b direction à plat');
+ok(bloq(v, 'S-04b').length === 1 && bloq(v, 'S-04b')[0].levee === null, 'FAUX S-04b : vache à plat → bloqué pour tous');
+v = evaluer(PF, prescription([ligne('L1', AINS1, {voie: 'orale'})]), contexte({reponses: {'etat.debout_avale': false}}), 'FAUX S-04b autre produit');
+ok(!bloq(v, 'S-04b').length, 'FAUX S-04b : un autre produit par la bouche (sans classe bolus ni drench) n\'est pas visé');
 
 /* S-04 réservé : salarié / direction, réponse obligatoire (jamais déduite) */
 const PB = prescription([ligne('L1', BOLUS, {voie: 'bolus', unite: 'bolus', dose_ml: null, quantite: 1})]);
@@ -485,6 +515,16 @@ if (!DIR || !fs.existsSync(fR) || !fs.existsSync(fC)) {
   ok(bloq(v, 'S-05', AINS_B).length === 1, 'réel S-05 : Ketink, corticoïde donné il y a 23 h (ni dans les 24 h) → bloqué');
   v = evaluer(paquet, prescription([L('a', AINS_B)]), ctxR({en_cours: ec(CORT, '2026-12-19T07:00:00+01:00')}), 'réel S-05 Ketink corticoïde 25 h');
   ok(!bloq(v, 'S-05').length && v.ok, 'réel S-05 : Ketink, corticoïde donné il y a 25 h (la veille) → passe', v);
+  /* décision de Kevin du 20/12 : compté sur 24 h glissantes */
+  ['S-05', 'S-05b', 'S-05c'].forEach(id => ok(R_(id) && R_(id).avec.fenetre_h === 24 && !R_(id).avec.meme_jour && /24 h/.test(R_(id).decision_kevin || ''), 'réel ' + id + ' : fenêtre de 24 h glissantes, pas le jour du calendrier (décision de Kevin)', R_(id) && R_(id).avec));
+  v = evaluer(paquet, prescription([L('a', AINS_A)]), ctxR({en_cours: ec(AINS_B, '2026-12-19T08:01:00+01:00')}), 'réel S-05 23 h 59');
+  ok(bloq(v, 'S-05', AINS_A).length >= 1, 'réel S-05 : autre anti-inflammatoire donné il y a 23 h 59 → bloqué');
+  v = evaluer(paquet, prescription([L('a', AINS_A)]), ctxR({en_cours: ec(AINS_B, '2026-12-19T07:59:00+01:00')}), 'réel S-05 24 h 01');
+  ok(!bloq(v, 'S-05').length && v.ok, 'réel S-05 : autre anti-inflammatoire donné il y a 24 h 01 → passe', v);
+  v = evaluer(paquet, prescription([L('a', AINS_B)]), ctxR({en_cours: ec(AINS_A, '2026-12-19T08:01:00+01:00')}), 'réel S-05 sens inverse 23 h 59');
+  ok(bloq(v, 'S-05', AINS_B).length >= 1, 'réel S-05 : dans l\'autre sens, 23 h 59 → bloqué');
+  v = evaluer(paquet, prescription([L('a', AINS_B)]), ctxR({en_cours: ec(AINS_A, '2026-12-19T07:59:00+01:00')}), 'réel S-05 sens inverse 24 h 01');
+  ok(!bloq(v, 'S-05').length && v.ok, 'réel S-05 : dans l\'autre sens, 24 h 01 → passe', v);
   v = evaluer(paquet, prescription([L('a', AINS_A)]), ctxR({en_cours: undefined}), 'réel S-05 hors réseau');
   ok(!v.ok && v.a_demander.indexOf('etat.ains_aujourdhui') >= 0 && v.a_demander.indexOf('etat.corticoide_aujourdhui') >= 0, 'réel S-05 : hors réseau → « anti-inflammatoire ? corticoïde ? aujourd\'hui »', v.a_demander);
   v = evaluer(paquet, prescription([L('a', DIU, {voie: 'IM'})]), ctxR({animal: {gestante: false}, en_cours: ec(AINS_B, '2026-12-20T06:00:00+01:00'), reponses: neutre}), 'réel S-06 Diurizone + AINS');
@@ -561,6 +601,21 @@ if (!DIR || !fs.existsSync(fR) || !fs.existsSync(fC)) {
     v = evaluer(paquet, Px, ctxR({direction: true, reponses: {'etat.debout_avale': false, 'etat.sur_sternum': true, 'etat.avale': false}}), 'réel S-04 ' + nom + " n'avale pas");
     ok(bloq(v, 'S-04').length === 1 && bloq(v, 'S-04')[0].levee === null, 'réel S-04 : ' + nom + ", qui n'avale pas → bloqué même pour Kevin ou Xavier");
   });
+  // aimant (décision de Kevin du 20/12) : même règle que le bolus ; produit retrouvé par la règle S-04b (aucun nom ici)
+  ok(!!R_('S-04b') && R_('S-04b').groupe === 'S-04' && /Kevin du 20\/12/.test(R_('S-04b').source) && R_('S-04b').reponse_obligatoire === true, 'réel S-04b : règle « même règle que le bolus », source = décision de Kevin du 20/12');
+  const AIM = R_('S-04b') && R_('S-04b').quand.produits[0];
+  ok(!!AIM && P_[AIM] && P_[AIM].statut === 'garde' && (P_[AIM].classes || []).indexOf('bolus') < 0 && /S-04b/.test((classes[AIM] || {}).pourquoi_aucune || ''), 'réel S-04b : produit gardé, sans classe bolus, la classe dit qu\'il est visé par S-04b');
+  const PAi = prescription([L('a', AIM, {voie: 'orale', unite: 'aimant', dose_ml: null, quantite: 1})]);
+  v = evaluer(paquet, PAi, ctxR(), 'réel S-04b question');
+  ok(!v.ok && v.a_demander.indexOf('etat.debout_avale') >= 0, 'réel S-04b : aimant → « Elle est debout et elle avale ? » toujours posée');
+  v = evaluer(paquet, PAi, ctxR({reponses: {'etat.debout_avale': false}}), 'réel S-04b salarié couchée');
+  ok(bloq(v, 'S-04b').length === 1 && bloq(v, 'S-04b')[0].levee === 'direction', 'réel S-04b : aimant, vache couchée, salarié → bloqué (Kevin ou Xavier)');
+  v = evaluer(paquet, PAi, ctxR({reponses: {'etat.debout_avale': true}}), 'réel S-04b debout');
+  ok(!bloq(v, 'S-04b').length && v.ok, 'réel S-04b : aimant, vache debout qui avale → passe', v);
+  v = evaluer(paquet, PAi, ctxR({direction: true, reponses: {'etat.debout_avale': false, 'etat.sur_sternum': true, 'etat.avale': true}}), 'réel S-04b direction');
+  ok(!bloq(v, 'S-04b').length && v.ok, 'réel S-04b : Kevin ou Xavier, couchée calée sur le sternum et qui avale → passe', v);
+  v = evaluer(paquet, PAi, ctxR({direction: true, reponses: {'etat.debout_avale': false, 'etat.sur_sternum': true, 'etat.avale': false}}), 'réel S-04b n\'avale pas');
+  ok(bloq(v, 'S-04b').length === 1 && bloq(v, 'S-04b')[0].levee === null, 'réel S-04b : qui n\'avale pas → bloqué même pour Kevin ou Xavier');
   // ordonnance
   const AB = deClasse('antibiotique').filter(id => (P_[id].ordonnance || {}).statut)[0];
   const sansOrd = copie(paquet); sansOrd.produits[AB].ordonnance = {statut: 'a_photographier', texte: ''};

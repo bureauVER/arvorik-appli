@@ -230,6 +230,9 @@ var S6T_SOURCES = {
   signales: function () { return s6tLignes_("Sante_signales", 600); },
   revisites: function () { return s6tLignes_("Sante_revisites", 600); },
   traces6: function () { return s6tLignes_("Sante6_traces", 1500); },
+  /* historique des alertes déjà gardé par le serveur (onglet Sante6_troupeau : une ligne par jour et par déclencheur allumé) ;
+     les 1500 dernières lignes couvrent largement 21 jours. null = onglet pas encore créé. Même classeur : aucune lecture Drive. */
+  historique_alertes: function () { return s6tLignes_(S6T_ONGLET, 1500); },
   veaux: function () { return typeof veauxFicheLire_ === "function" ? veauxFicheLire_() : null; },
   naissances: function () { return s6tLignes_("Veaux – naissances", 300); },
   refus: function () { return typeof refus_duJour_ === "function" ? refus_duJour_() : null; },
@@ -444,6 +447,41 @@ var S6T_MESURES = {
     l = s6tAnimaux_(l);
     return { valeur: l.length, defaut_op: ">=", animaux: l, detail: l.length + " vache(s) à " + s6tFr_(t, 1) + " °C ou plus en " + j + " jour(s)" + (l.length ? " (" + s6tQuelques_(l) + ")" : "") };
   },
+  /* T-5/D2 : écart (plus haut − plus bas) de l'urée du tank sur la fenêtre (fenêtre = paquet ou Kevin), en mg/L.
+     Donnée : KPI « KPI – jours », clé « uree » (Infolabo) ; moins de 2 valeurs sur la fenêtre = donnée absente. */
+  uree_tank: function (D, P) {
+    var j = s6tFenetre_(P); if (!(j > 0)) return { sans_seuil: true, raison: "nombre de jours à fixer" };
+    var K = D.lire("kpi_jours"); if (!K) return null;
+    var depuis = s6tDecale_(D.jour, -(j - 1)), bas = null, haut = null, n = 0;
+    K.dates.forEach(function (d) {
+      if (d < depuis || d > D.jour) return;
+      var v = K.jours[d] && K.jours[d].v, u = v ? s6tNum_(v.uree) : null;
+      if (u === null || u < 0) return;
+      n++; if (bas === null || u < bas.u) bas = { u: u, d: d }; if (haut === null || u > haut.u) haut = { u: u, d: d };
+    });
+    if (n < 2) return null;
+    var ecart = Math.round((haut.u - bas.u) * 1e6) / 1e6, jm = function (x) { return x.d.slice(8, 10) + "/" + x.d.slice(5, 7); };
+    return { valeur: ecart, unite: "mg/L", defaut_op: ">=", detail: "urée du tank : écart de " + s6tFr_(ecart, 0) + " mg/L en " + j + " jour(s) (de " + s6tFr_(bas.u, 0) + " le " + jm(bas) + " à " + s6tFr_(haut.u, 0) + " le " + jm(haut) + ")" };
+  },
+  /* T-6/D2 : nombre de FICHES T différentes en alerte orange ou rouge sur la fenêtre (21 jours : paquet ou Kevin), d'après
+     l'historique gardé (onglet Sante6_troupeau) et les alertes du calcul en cours (D.alertesJour). Sa propre alerte ne compte pas. */
+  troubles_en_serie: function (D, P) {
+    var j = s6tFenetre_(P); if (!(j > 0)) return { sans_seuil: true, raison: "nombre de jours à fixer" };
+    var H = D.lire("historique_alertes"), A = D.alertesJour;
+    if (H === null && !A) return null;
+    var depuis = s6tDecale_(D.jour, -(j - 1)), moi = s6tNorm_(P.decl.id), fiches = {};
+    var ajoute = function (decl, fiche, niveau, jour) {
+      niveau = s6tNorm_(niveau);
+      if ((niveau !== "orange" && niveau !== "rouge") || !fiche || !jour || jour < depuis || jour > D.jour || s6tNorm_(decl) === moi) return;
+      fiches[String(fiche)] = true;
+    };
+    (H || []).forEach(function (l) { ajoute(l["Déclencheur"], l["Fiche"], l["Niveau"], s6tJourCellule_(l["Jour"])); });
+    (A || []).forEach(function (a) { ajoute(a.declencheur, a.fiche, a.niveau, D.jour); });
+    var l = Object.keys(fiches).sort();
+    return { valeur: l.length, defaut_op: ">=", detail: l.length + " fiche(s) en alerte orange ou rouge en " + j + " jours" + (l.length ? " (" + l.join(", ") + ")" : "") };
+  },
+  /* T-10a/D1 : compteur d'eau = relevé à la main, jamais d'alerte automatique (choix de Kevin) */
+  eau_compteur: function () { return { manuel: true }; },
   /* T-11a : veaux notés malades avec une toux ou une gêne respiratoire (pneumonie soignée), en ce moment */
   veaux_pneumonie: function (D) {
     var l = s6tVeauxMalades_(D, S6T_RE_RESPI); if (!l) return null;
@@ -537,8 +575,8 @@ var S6T_MESURES = {
   }
 };
 /* Mesures dont la donnée n'existe pas encore dans la base : toujours « sans_donnee » (ce qu'il faut construire : rapport du lot 7) */
-["refus_pct_distribue", "mineral_rupture", "rumens_creux_pct", "bouses_liquides_pct", "fraiches_lentes", "bhb_fraiches_pct", "lait_sous_permis", "uree_tank",
-  "troubles_en_serie", "notation_locomotion", "dermatite_pareur", "dermatite_hausse", "pediluve_hauteur", "pediluve_ph", "pediluve_passages", "eau_compteur",
+["refus_pct_distribue", "mineral_rupture", "rumens_creux_pct", "bouses_liquides_pct", "fraiches_lentes", "bhb_fraiches_pct", "lait_sous_permis",
+  "notation_locomotion", "dermatite_pareur", "dermatite_hausse", "pediluve_hauteur", "pediluve_ph", "pediluve_passages",
   "analyse_eau_age", "analyse_eau_resultat", "veaux_temp_lot_pct", "dal_alerte", "tarissement_m05", "notation_trayons_age", "notation_trayons_resultat"]
   .forEach(function (k) { S6T_MESURES[k] = function () { return null; }; });
 /* noms de départ du contrat (docs/sante_v6.md § 10) */
@@ -635,6 +673,8 @@ function s6tEvaluer_(d, D, seuilsK, paquet) {
   var m = null;
   try { m = f(D, P); } catch (e) { m = null; r.raison = "lecture impossible : " + String((e && e.message) || e).slice(0, 120); }
   if (m && m.sans_seuil) { r.etat = "sans_seuil"; r.raison = m.raison || "seuil à fixer"; return r; }
+  /* déclencheur toujours manuel (compteur d'eau) : jamais d'alerte automatique, même si un seuil traîne quelque part */
+  if (m && m.manuel) { r.etat = "manuel"; r.raison = "pas d'alerte automatique (relevé à la main)"; return r; }
   /* un rappel de routine (tarissement, profil d'automne) n'a pas de seuil : la mesure dit elle-même s'il faut rappeler */
   if (m && m.rappel !== undefined && !aSeuil) {
     r.valeur = m.valeur; r.detail = m.detail || ""; r.animaux = m.animaux || [];
@@ -670,6 +710,10 @@ function s6tCalculer_(maintenant) {
   var decls = s6tDeclencheurs_(paquet), D = s6tDonnees_(maintenant, paquet), K = s6tSeuilsKevin_();
   var titreFiche = function (id) { var a = paquet.arbres && paquet.arbres[id]; return a ? String(a.titre || "") : ""; };
   var vuesMesure = {};
+  /* les déclencheurs qui comptent les autres alertes (T-6/D2) passent en dernier, avec les alertes du calcul en cours */
+  D.alertesJour = out.alertes;
+  var estSerie = function (d) { var m = s6tParId_(d.id) || {}; return (S6T_MESURES[d.mesure] ? d.mesure : m.mesure) === "troubles_en_serie"; };
+  decls = decls.filter(function (d) { return !estSerie(d); }).concat(decls.filter(estSerie));
   decls.forEach(function (d) {
     var r = s6tEvaluer_(d, D, K, paquet);
     var base = { declencheur: d.id, fiche: d.fiche, fiche_titre: titreFiche(d.fiche), titre: d.titre };

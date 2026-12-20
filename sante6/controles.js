@@ -34,6 +34,8 @@
      sinon bloqué pour eux aussi (+ message_refus). Pour eux, une règle levée devient un avertissement (+ message_direction).
    - association : la ligne d'un côté (quand) avec un produit de l'autre côté (avec {produits+, classes}) dans la même prescription,
      ou dans les traitements en cours (contexte.en_cours) donnés dans + avec.fenetre_h heures ou le même jour (avec.meme_jour).
+     fenetre_h = heures GLISSANTES avant ou après « maintenant » (23 h 59 → compte, 24 h 01 → ne compte plus), quel que soit le jour
+     du calendrier : « un seul anti-inflammatoire à la fois » est compté ainsi (décision de Kevin du 20/12 : sur 24 h).
      Les deux sens sont regardés. Sans en_cours (hors réseau), on demande + avec.faits (l'autre côté a-t-il été donné ?) et
      + avec.faits_quand (pour le sens inverse). Une réponse « oui » compte toujours, même en ligne.
    - ordonnance : produit de la ligne dont ordonnance.statut n'est pas dans + statuts_ok (défaut : recue, protocole_de_soins).
@@ -65,7 +67,7 @@
   /* textes des questions de sécurité quand la règle n'en donne pas (faits du contrat D.3) : de l'écran, pas des données de la ferme */
   var QUESTIONS = {
     'animal.gestante': {question: 'Elle est pleine ?', type: 'oui_non'},
-    'animal.gestation_j': {question: 'Combien de jours de gestation ?', type: 'nombre', unite: 'j'},
+    'animal.gestation_j': {question: 'Combien de jours de gestation ? (0 si elle n\'est pas pleine)', type: 'nombre', unite: 'j'},
     'animal.age_j': {question: 'Quel âge a-t-il (en jours) ?', type: 'nombre', unite: 'j'},
     'animal.poids_kg': {question: 'Quel poids (kg) ?', type: 'nombre', unite: 'kg'},
     'animal.poids_source': {question: 'Le poids a été pesé ?', type: 'choix', options: [{v: 'pese', texte: 'Oui, pesé'}, {v: 'estime', texte: 'Non, estimé'}]},

@@ -107,7 +107,9 @@ function s6d_etat_() {
     var cle = s6d_cleQk_(r.id), choisi = String(reglageApi_(cle, "") || "");
     return { id: r.id, cle: cle, titre: String(r.titre || q.question || r.id), question: String(q.question || ""), en_vigueur: String(r.en_vigueur || ""),
       texte_en_vigueur: String(r.texte_en_vigueur || ""), en_attendant: String(q.en_attendant || ""),
-      options: (r.options || []).map(function (o) { return { code: String(o.code), libelle: String(o.libelle || o.texte || "") }; }), choisi: choisi };
+      options: (r.options || []).map(function (o) { return { code: String(o.code), libelle: String(o.libelle || o.texte || "") }; }), choisi: choisi,
+      /* règle déjà décidée par Kevin dans le paquet (trace « decide ») : montrée avec sa décision, plus comptée « à choisir » */
+      decide: r.decide ? { le: String(r.decide.le || ""), texte: String(r.decide.texte || "") } : null };
   });
   /* questions de Kevin sans réglage (ex. QK-05 : ordonnance) : montrées pour mémoire, la réponse passe par l'ordonnance */
   var sans_reglage = (dir.questions || []).filter(function (q) {
@@ -133,7 +135,7 @@ function s6d_etat_() {
     a_completer: a_completer, ordonnances: ordonnances, annexe_e: annexe_e, reglages_qk: reglages_qk, questions: sans_reglage, seuils_manquants: seuils_manquants, relecture: relecture,
     resume: { a_completer: a_completer.length, ordonnances_sans_photo: ordonnances.filter(function (x) { return !x.photos; }).length,
       annexe_e_a_faire: annexe_e.filter(function (x) { return !x.corrige; }).length,
-      regles_a_choisir: reglages_qk.filter(function (r) { return !r.choisi; }).length + seuils_manquants.filter(function (s) { return !s.choisi; }).length,
+      regles_a_choisir: reglages_qk.filter(function (r) { return !r.choisi && !r.decide; }).length + seuils_manquants.filter(function (s) { return !s.choisi; }).length,
       relues: n_relues, a_relire: relecture.length - n_relues },
     ouverture_salaries_possible: relecture.length > 0 && n_relues === relecture.length,
     version_paquet: String(paquet.version || ""), depot_ordonnances: "Drive › Logiciel santé troupeau › Echanges_logiciel_ferme › 6_Reponse_veterinaire › Ordonnances"

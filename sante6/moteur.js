@@ -3,7 +3,7 @@
    Contrat : docs/sante_v6.md § 5 (PLAN § D.4). Aucune donnée de la ferme ici : les arbres viennent du paquet santé v6.
 
    Fonctions (noms du contrat) :
-     demarrer(paquet, {arbre, animal, mode: 'A'|'T', alerte?, maintenant?, prerempli?, id?}) → Session
+     demarrer(paquet, {arbre, animal, mode: 'A'|'T', alerte?, maintenant?, prerempli?, id?, utilisateur?, reglages?}) → Session
      courant(paquet, session, contexte?) → {arbre, case, propose, peutRevenir, profondeur, + options, fin, indice, rang, mesures}
      repondre(paquet, session, {r, src?, v?, t?}) → session      r = libellé de la sortie ('' = « Continuer »)
      choisir(paquet, session, cible, {src?, t?}?) → session        cible = id de case ou d'arbre proposé par la case
@@ -36,6 +36,11 @@
       la trace (src « robot », valeur, heure de la donnée, phrase « dit »). Donnée plus vieille ou absente : la question est
       posée. Après un retour arrière, la case sautée est montrée (elle n'est pas resautée tant qu'on ne repart pas en avant).
    7. Le moteur ne lit aucun réglage lui-même : le mode « prerempli » est donné à demarrer (sinon S6.C.REGLAGES).
+  10. Règle selon la personne (entrée « usage: regle » du pré-remplissage, S6.horizon.regle ; ex. Mastigram+ : seulement Xavier,
+      décision de Kevin du 20/12) : demarrer reçoit {utilisateur: {prenom}, reglages} ; la session garde le prénom (personne) et la
+      valeur des réglages lus par ces entrées (regles). Une personne hors de la liste ne voit jamais la question : elle est répondue
+      d'office (trace src « regle », phrase « dit », réglage), quel que soit le mode « prerempli » ; après un retour arrière la case
+      ne propose que cette réponse et repondre() refuse l'autre. Dans la liste, ou personne inconnue : la question est posée.
    8. Heure : donnée par l'appelant (maintenant, t). Sans heure donnée, l'heure de l'appareil sert seulement à dater la trace.
    9. Les mesures (températures…) sont notées dans session.mesures ; une valeur hors des bornes de saisie (S6.C.MESURES) est
       refusée ; une mesure attendue mais absente est notée dans l'étape (« mesures_manquantes ») : l'écran les demande. */
@@ -207,7 +212,7 @@
   function cartesALArrivee(P, s, id) {
     var c = caseDe(P, id), out = [];
     if (!c) return out;
-    if (c.t === 'protocole') liste(c.cartes).forEach(function (k) { ajouterUnique(out, k); });
+    if (c.t === 'protocole' || c.t === 'action') liste(c.cartes).forEach(function (k) { ajouterUnique(out, k); });
     plan(P, s, c).feuilles.forEach(function (f) { var fc = caseDe(P, f.cas); if (fc && fc.t === 'protocole') liste(fc.cartes).forEach(function (k) { ajouterUnique(out, k); }); });
     return out;
   }
@@ -264,7 +269,7 @@
     if (reprises.length) e.reprises = reprises;
     if (info.mesures) e.mesures = info.mesures;
     if (info.manquantes && info.manquantes.length) e.mesures_manquantes = info.manquantes;
-    ['dit', 'donnee_le', 'origine'].forEach(function (k) { if (info[k] !== undefined && info[k] !== null) e[k] = info[k]; });
+    ['dit', 'donnee_le', 'origine', 'reglage'].forEach(function (k) { if (info[k] !== undefined && info[k] !== null) e[k] = info[k]; });
     /* cartes vues en arrivant (calculées avec les suites en attente de l'après) */
     if (e.vers !== c.id) {
       var apres = {mode: s.mode, reprises: reprises};
@@ -351,6 +356,25 @@
     }
     return out;
   }
+  /* ---------- règles selon la personne (règle 10) ---------- */
+  function clesRegles(P) {
+    var ix = index(P);
+    if (ix.clesRegles) return ix.clesRegles;
+    var out = [], pr = (P && P.preremplissage) || {};
+    Object.keys(pr).forEach(function (k) { var e = pr[k]; if (e && e.usage === 'regle' && typeof e.reglage === 'string') ajouterUnique(out, e.reglage); });
+    ix.clesRegles = out;
+    return out;
+  }
+  /* réponse d'office de la case c pour la personne de la session (seulement d'après la session : même résultat sur le
+     téléphone, à la reprise et sur le serveur) → {r, dit, reglage, liste, prenom} | null */
+  function regleDe(P, s, c) {
+    var H = S6.horizon;
+    if (!c || !H || typeof H.regle !== 'function' || !aReponses(c)) return null;
+    var g = null;
+    try { g = H.regle(P, c.id, {utilisateur: s.personne ? {prenom: s.personne} : null, reglages: s.regles || {}}); } catch (e) { g = null; }
+    if (!g || !g.r) return null;
+    return liste(c.sorties).some(function (x) { return x.r === g.r; }) ? g : null;
+  }
   function proposer(P, s, c, t, ctx) {
     var H = S6.horizon;
     if (!H || typeof H.propose !== 'function' || !aReponses(c)) return null;
@@ -375,6 +399,13 @@
       deja[c.id] = 1;
       var pl = plan(P, s, c);
       if (!pl.rep.length) return;
+      var g = regleDe(P, s, c);
+      if (g) {                                               // règle 10 : réponse d'office, la personne ne voit pas la question
+        var og = pl.rep.filter(function (x) { return x.r === g.r; })[0];
+        if (!og) return;
+        avancer(P, s, c, og, pl, {r: g.r, src: SRC('REGLE', 'regle'), v: null, t: t, dit: g.dit, origine: 'regle', reglage: g.reglage});
+        continue;
+      }
       var p = proposer(P, s, c, t);
       if (!p || !p.sauter) return;
       var o = pl.rep.filter(function (x) { return x.r === p.r; })[0];
@@ -400,6 +431,13 @@
       pile: [aid], case: ar.depart, depart: ar.depart, etapes: [], mesures: {}, mesures_le: {}, cartes: [], statut: 'en_cours',
       reprises: [], fiches_T: [], prerempli: modePrerempli(o.prerempli), donnees: instantane(P, an), donnees_le: (an && an.donnees_le) || null};
     if (o.alerte) s.alerte = o.alerte;
+    var pers = o.utilisateur && o.utilisateur.prenom ? String(o.utilisateur.prenom) : null, cles = clesRegles(P);
+    if (pers) s.personne = pers;
+    if (cles.length) {
+      var rg = {}, src = o.reglages && typeof o.reglages === 'object' ? o.reglages : {};
+      cles.forEach(function (k) { if (Object.prototype.hasOwnProperty.call(src, k) && src[k] !== undefined) rg[k] = src[k]; });
+      s.regles = rg;                                         // valeur vide ou absente → défaut du contrat (S6.C.pour)
+    }
     cartesALArrivee(P, s, ar.depart).forEach(function (k) { ajouterUnique(s.cartes, k); });
     majStatut(P, s);
     sauterRobot(P, s, t);
@@ -410,7 +448,7 @@
     var c = caseCourante(P, s);
     if (!c) return null;
     var aid = arbreIdDe(P, c.id), pl = plan(P, s, c), t = (ctx && ctx.maintenant) || s.maj;
-    var p = proposer(P, s, c, t, ctx), indice = null;
+    var g = regleDe(P, s, c), p = g ? null : proposer(P, s, c, t, ctx), indice = null;
     if (S6.horizon && typeof S6.horizon.indice === 'function') { try { indice = S6.horizon.indice(P, c.id, contexteDe(s, t, ctx)); } catch (e) { indice = null; } }
     var defs = C().MESURES || {};
     var nonAnnulees = liste(s.etapes).filter(function (e) { return !e.annule; }).length;
@@ -418,7 +456,8 @@
       arbre: P.arbres[aid] || null, case: c,
       propose: p ? {r: p.r, dit: p.dit, origine: p.origine || 'horizon', frais: !!p.frais, donnee_le: p.donnee_le || null, valeur: p.valeur === undefined ? null : p.valeur} : null,
       peutRevenir: nonAnnulees > 0, profondeur: nonAnnulees,
-      options: pl.options, fin: M.fin(P, s), indice: indice,
+      options: g ? pl.options.filter(function (o) { return o.genre !== 'reponse' || o.r === g.r; }) : pl.options, fin: M.fin(P, s), indice: indice,
+      regle: g ? {r: g.r, dit: g.dit, reglage: g.reglage} : null,
       rang: {n: c.n === undefined ? null : c.n, sur: index(P).numerotees[aid] || 0},
       mesures: liste(c.mesures).map(function (k) { var d = defs[k] || {}; return {cle: k, titre: d.titre || k, unite: d.unite || '', min: d.min, max: d.max, valeur: s.mesures && s.mesures[k] !== undefined ? s.mesures[k] : null}; }),
       derniere: (s.dernieres && s.dernieres[c.id]) || null
@@ -445,8 +484,10 @@
       else if (pl.mobiles.length > 1) throw new Error('Case ' + c.id + ' : choisir une des suites proposées.');
       else throw new Error('Case ' + c.id + ' : le diagnostic est fini ici, il n\'y a pas de suite.');
     }
+    var g = regleDe(P, s, c);
+    if (g && o.genre === 'reponse' && o.r !== g.r) throw new Error((g.dit || 'Règle de Kevin') + ' : réponse « ' + g.r + ' » seulement.');
     var t = horloge(rep.t), lu = lireMesures(c, rep.v);
-    var src = rep.src || (lu.mesures ? SRC('MESURE', 'mesure') : SRC('SALARIE', 'salarie'));
+    var src = rep.src || (g ? SRC('REGLE', 'regle') : lu.mesures ? SRC('MESURE', 'mesure') : SRC('SALARIE', 'salarie'));
     avancer(P, s, c, o, pl, {r: o.r, src: src, v: rep.v === undefined ? null : rep.v, t: t, mesures: lu.mesures, manquantes: lu.manquantes});
     sauterRobot(P, s, t);
     return s;
@@ -460,6 +501,8 @@
     for (var i = 0; i < toutes.length && !o; i++) if (toutes[i].vers === cible) o = toutes[i];
     for (var j = 0; j < toutes.length && !o; j++) if (toutes[j].cas === cible && toutes[j].action !== 'ouvrir') o = toutes[j];
     if (!o) throw new Error('Case ' + c.id + ' : « ' + cible + ' » n\'est pas une des suites proposées.');
+    var g = regleDe(P, s, c);
+    if (g && o.genre === 'reponse' && o.r !== g.r) throw new Error((g.dit || 'Règle de Kevin') + ' : réponse « ' + g.r + ' » seulement.');
     var t = horloge(opt.t);
     avancer(P, s, c, o, pl, {r: o.genre === 'reponse' ? o.r : (o.r || ''), src: opt.src || SRC('SALARIE', 'salarie'), v: null, t: t});
     if (o.action !== 'ouvrir') sauterRobot(P, s, t);
@@ -483,7 +526,9 @@
     var c = caseCourante(P, s);
     if (!c) return null;
     var pl = plan(P, s, c), cartes = [], arbres = [], feuilles = [];
-    if (c.t === 'protocole') liste(c.cartes).forEach(function (k) { ajouterUnique(cartes, k); });
+    /* une case « action » peut citer une carte par son code (ex. « traitement si positif (carte M-04) ») : la carte est montrée
+       sur la case, avec « Continuer » (correction du paquet {case, champs: {cartes}}, 20/12) */
+    if (c.t === 'protocole' || c.t === 'action') liste(c.cartes).forEach(function (k) { ajouterUnique(cartes, k); });
     pl.feuilles.forEach(function (f) {
       var fc = caseDe(P, f.cas); feuilles.push(f.cas);
       if (fc.t === 'protocole') liste(fc.cartes).forEach(function (k) { ajouterUnique(cartes, k); });
@@ -569,6 +614,12 @@
       if (!c) { E.push('pré-remplissage : case ' + id + ' inexistante.'); return; }
       var labs = liste(c.sorties).map(function (y) { return y.r; });
       if (x.usage === 'jamais') return;                     // le robot ne répond jamais à cette case : rien d'autre à vérifier
+      if (x.usage === 'regle') {                              // règle selon la personne : un réglage du contrat et une réponse d'office
+        if (typeof x.reglage !== 'string' || !Object.prototype.hasOwnProperty.call(C().REGLAGES || {}, x.reglage)) E.push('pré-remplissage ' + id + ' : réglage « ' + x.reglage + ' » hors contrat.');
+        if (labs.indexOf(x.non) < 0) E.push('pré-remplissage ' + id + ' : réponse d\'office « ' + x.non + ' » absente des sorties (' + labs.join(' / ') + ').');
+        if (c.t !== 'question') E.push('pré-remplissage ' + id + ' : règle sur une case qui n\'est pas une question.');
+        return;
+      }
       var rs = [x.oui, x.non].concat(liste(x.cas).map(function (k) { return k && k.r; })).filter(function (y) { return y !== undefined && y !== null; });
       if (!rs.length) E.push('pré-remplissage ' + id + ' : aucune réponse (oui, non ou cas).');
       rs.forEach(function (r) { if (labs.indexOf(r) < 0) E.push('pré-remplissage ' + id + ' : réponse « ' + r + ' » absente des sorties (' + labs.join(' / ') + ').'); });

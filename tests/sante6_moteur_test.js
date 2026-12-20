@@ -385,6 +385,97 @@ ok(pi && pi.arbre === 'A-3.2' && pi.dit[0] === 'vêlée il y a 12 jours', 'piste
 ok(H.piste(PX, Object.assign({}, an, {quartier_alerte: null, jours_lactation: 200})) === null, 'piste : rien de connu → null (« Diagnostic complet »)');
 ok(H.piste(PX, {numero: 'x', categorie: null}) === null, 'piste : catégorie inconnue → null');
 
+console.log('--- 6b. décisions de Kevin du 20/12 après-midi (FAUX) : Mastigram+ selon la personne, « sous 75 % de sa normale »');
+/* arbre de forme FAUX : 01 « test possible ? » (Oui : test ; Non : carte sans test) puis 03 « mange moins ? » */
+function paquetKevin() {
+  const P = paquetForme();
+  P.arbres['A-0'].cases['A-0/S3'].arbres = ['A-9.7'];
+  const a97 = {id: 'A-9.7', type: 'A', titre: 'FAUX · test et appétit', pour: 'FAUX', quand: 'FAUX', encadre: '', depart: 'A-9.7/01', cases: {}};
+  [cs('A-9.7/01', 'question', 'FAUX : test possible ?', {sorties: [{r: 'Oui', vers: 'A-9.7/02'}, {r: 'Non', vers: 'A-9.7/S1'}]}),
+    cs('A-9.7/02', 'action', 'FAUX : faire le test.', {sorties: [{r: '', vers: 'A-9.7/03'}]}),
+    cs('A-9.7/S1', 'protocole', 'FAUX : sans test', {cartes: ['X-01'], sorties: [{r: '', vers: 'A-9.7/03'}]}),
+    cs('A-9.7/03', 'question', 'FAUX : mange moins, rumine moins ?', {sorties: [{r: 'Oui', vers: 'A-9.7/S2'}, {r: 'Non', vers: 'A-9.7/04'}]}),
+    cs('A-9.7/S2', 'protocole', 'FAUX : appétit', {cartes: ['X-03']}),
+    cs('A-9.7/04', 'fin', 'FAUX : rien.')].forEach(c => { a97.cases[c.id] = c; });
+  P.arbres['A-9.7'] = a97;
+  P.preremplissage['A-9.7/01'] = {usage: 'regle', reglage: 'sante.v6.mastigram_pour', non: 'Non', dit: 'Mastigram+ : seulement {liste} (décision de Kevin du 20/12)', origine: 'regle', texte_case: 'FAUX'};
+  P.preremplissage['A-9.7/03'] = {cas: [{si: {fait: 'animal.rumination_pct_normale', op: '<', valeur: 75}, r: 'Oui', dit: 'rumination à {animal.rumination_pct_normale} % de sa normale'},
+    {si: {fait: 'animal.ingestion_pct_normale', op: '<', valeur: 75}, r: 'Oui', dit: 'ingestion à {animal.ingestion_pct_normale} % de sa normale'}], origine: 'horizon', genre: 'etat', texte_case: 'FAUX'};
+  return P;
+}
+const PK = paquetKevin();
+ok(M.verifier(PK).length === 0, 'verifier : arbre FAUX avec une règle selon la personne, sans erreur', M.verifier(PK).join(' ; '));
+const vacheK = (rum, ing) => H.animal({numero: '9907', categorie: 'vache en lactation', lactation: 2, jours: 80,
+  mesures: {dernieres_24h: {rumination: rum, ingestion: ing}}, normale: {rumination: 500, ingestion: 60}}, {genere: heure(-90)});
+/* jusqu'à A-9.7 : urgence non, plusieurs non, « vêlage en cours » (renvoi FAUX vers A-9.7) */
+function versK(o) {
+  const x = M.demarrer(PK, Object.assign({animal: vacheK(450, 60), maintenant: T0, prerempli: 'sauter'}, o || {}));
+  M.repondre(PK, x, {r: '', t: heure(1)}); M.repondre(PK, x, {r: 'Non', t: heure(2)}); M.repondre(PK, x, {r: 'Non', t: heure(3)});
+  M.repondre(PK, x, {r: 'Vêlage en cours', t: heure(4)}); M.choisir(PK, x, 'A-9.7', {t: heure(5)});
+  return x;
+}
+const PHRASE = 'Mastigram+ : seulement Xavier (décision de Kevin du 20/12)';
+ok(S6.C.REGLAGES['sante.v6.mastigram_pour'] === 'Xavier' && S6.C.SRC.REGLE === 'regle', 'contrat : réglage sante.v6.mastigram_pour = Xavier par défaut ; src « regle »');
+let k1 = versK({utilisateur: {prenom: 'Matteo'}});
+let eK = k1.etapes.filter(e => e.case === 'A-9.7/01' && !e.annule)[0];
+ok(k1.case === 'A-9.7/S1' && eK && eK.r === 'Non' && eK.src === 'regle' && eK.dit === PHRASE && eK.reglage === 'sante.v6.mastigram_pour' && eK.origine === 'regle',
+  'salarié (Matteo) : « test possible ? » répondu d\'office « Non » (sans test), trace src « regle » + « ' + PHRASE + ' »', JSON.stringify(eK));
+ok(JSON.stringify(k1.cartes).indexOf('X-01') >= 0 && M.robot(k1).every(e => e.case !== 'A-9.7/01'), 'salarié : carte « sans test » montrée ; la règle n\'est pas une réponse du robot');
+ok(versK({utilisateur: {prenom: 'Matteo'}, prerempli: 'confirmer'}).case === 'A-9.7/S1', 'la règle s\'applique quel que soit sante.v6.prerempli (ici « confirmer »)');
+ok(versK({utilisateur: {prenom: 'Kevin'}}).case === 'A-9.7/S1', 'Kevin (pas dans la liste « Xavier ») : sans test aussi (décision de Kevin : seulement Xavier)');
+let k2 = versK({utilisateur: {prenom: 'Xavier'}});
+let cK = M.courant(PK, k2);
+ok(k2.case === 'A-9.7/01' && cK.regle === null && cK.options.filter(o => o.genre === 'reponse').map(o => o.r).join('/') === 'Oui/Non', 'Xavier : la question est posée (Oui / Non)');
+ok(versK({utilisateur: {prenom: 'xavier'}}).case === 'A-9.7/01', 'prénom sans majuscule : reconnu');
+ok(versK({utilisateur: {prenom: 'Kevin'}, reglages: {'sante.v6.mastigram_pour': 'Xavier ; Kevin'}}).case === 'A-9.7/01', 'réglage « Xavier ; Kevin » : Kevin a la question');
+ok(versK({utilisateur: {prenom: 'Matteo'}, reglages: {'sante.v6.mastigram_pour': 'tous'}}).case === 'A-9.7/01', 'réglage « tous » : tout le monde a la question');
+let k3 = versK({utilisateur: {prenom: 'Xavier'}, reglages: {'sante.v6.mastigram_pour': 'non'}});
+ok(k3.case === 'A-9.7/S1' && /seulement personne/.test(k3.etapes.filter(e => e.case === 'A-9.7/01')[0].dit), 'réglage « non » : personne, sans test pour tous');
+ok(versK({utilisateur: {prenom: 'Matteo'}, reglages: {'sante.v6.mastigram_pour': ''}}).case === 'A-9.7/S1', 'réglage vide : défaut du contrat (Xavier)');
+ok(versK({}).case === 'A-9.7/01', 'personne inconnue (pas d\'utilisateur donné) : la question est posée');
+/* retour arrière : la case revient, mais seule la réponse de la règle est permise */
+let k4 = versK({utilisateur: {prenom: 'Alexis'}});
+M.revenir(PK, k4, {t: heure(6)});
+cK = M.courant(PK, k4);
+ok(k4.case === 'A-9.7/01' && cK.regle && cK.regle.r === 'Non' && cK.regle.dit === PHRASE && cK.options.filter(o => o.genre === 'reponse').map(o => o.r).join('/') === 'Non' && cK.propose === null,
+  'retour arrière sur la case : seule « Non » est proposée, avec la phrase de la règle');
+ok(/seulement Xavier/.test(jette(() => M.repondre(PK, k4, {r: 'Oui', t: heure(7)})) || '') && /seulement Xavier/.test(jette(() => M.choisir(PK, k4, 'A-9.7/02', {t: heure(7)})) || ''),
+  'retour arrière : « Oui » refusé (repondre et choisir) pour un salarié');
+M.repondre(PK, k4, {r: 'Non', t: heure(8)});
+ok(k4.case === 'A-9.7/S1' && k4.etapes[k4.etapes.length - 1].src === 'regle', 'puis « Non » : on repart, noté src « regle »');
+const k5 = JSON.parse(JSON.stringify(k4));
+ok(k5.personne === 'Alexis' && JSON.stringify(k5.regles) === '{}' && ecran(PK, k5) === ecran(PK, k4) && etat(M.recalculer(PK, copie(k4))) === etat(k4), 'session sérialisée : personne et réglages gardés, même écran, recalcul identique');
+ok(traceContinue(k1) === null && traceContinue(k4) === null, 'trace continue avec les cases répondues par la règle');
+ok(/hors contrat/.test((() => { const P = paquetKevin(); P.preremplissage['A-9.7/01'].reglage = 'sante.v6.inconnu'; return M.verifier(P).join(' '); })())
+  && /absente des sorties/.test((() => { const P = paquetKevin(); P.preremplissage['A-9.7/01'].non = 'Peut-être'; return M.verifier(P).join(' '); })()), 'verifier : règle avec un réglage hors contrat ou une réponse absente → erreur');
+ok(H.propose(PK, 'A-9.7/01', {animal: {}, utilisateur: {prenom: 'Matteo'}, maintenant: T0}) === null && H.indice(PK, 'A-9.7/01', {}) === null, 'une entrée « regle » n\'est jamais une proposition du robot');
+const rg = H.regle(PK, 'A-9.7/01', {utilisateur: {prenom: 'Elise'}, reglages: {}});
+ok(rg && rg.r === 'Non' && rg.dit === PHRASE && H.regle(PK, 'A-9.7/01', {utilisateur: {prenom: 'Xavier'}}) === null && H.regle(PK, 'A-9.7/03', {utilisateur: {prenom: 'Elise'}}) === null, 'S6.horizon.regle : Elise → « Non » + phrase ; Xavier → rien ; case sans règle → rien');
+/* « mange moins, rumine moins » : rumination OU ingestion des dernières 24 h sous 75 % de la normale (médiane J-14 à J-7) */
+const pct = (rum, ing) => vacheK(rum, ing);
+ok(pct(370, 60).rumination_pct_normale === 74 && pct(380, 60).rumination_pct_normale === 76 && pct(374.5, 60).rumination_pct_normale === 74.9 && pct(450, 44.4).ingestion_pct_normale === 74,
+  'S6.horizon.animal : dernières 24 h en % de la normale (74 ; 76 ; 74,9 sans arrondi à l\'entier ; ingestion 74)');
+ok(H.animal({numero: 'x', mesures: {dernieres_24h: {rumination: 300}}, normale: {rumination: 0}}).rumination_pct_normale === null && H.animal({numero: 'x'}).ingestion_pct_normale === null, 'normale nulle ou absente : inconnu (null)');
+const propK = (rum, ing) => H.propose(PK, 'A-9.7/03', {animal: pct(rum, ing), etat: {}, maintenant: T0});
+let pK = propK(370, 60);
+ok(pK && pK.r === 'Oui' && pK.frais && /rumination à 74 % de sa normale/.test(pK.dit), 'rumination à 74 % → « Oui »', JSON.stringify(pK));
+ok(propK(380, 60) === null, 'rumination à 76 %, ingestion à 100 % → rien (la question est posée ; jamais « Non » d\'office)');
+ok(propK(375, 60) === null && propK(374.5, 60).r === 'Oui', '75 % pile → rien ; 74,9 % → « Oui » (« sous 75 % »)');
+pK = propK(450, 44.4);
+ok(pK && pK.r === 'Oui' && /ingestion à 74 %/.test(pK.dit), 'ingestion à 74 % (rumination 90 %) → « Oui »');
+ok(propK(450, 45.6) === null, 'ingestion à 76 % (rumination 90 %) → rien');
+ok(H.propose(PK, 'A-9.7/03', {animal: H.animal({numero: 'x', categorie: 'vache'}, {genere: heure(-90)}), etat: {}, maintenant: T0}) === null, 'pas de mesures → rien');
+let k6 = versK({utilisateur: {prenom: 'Matteo'}, animal: pct(370, 60)});
+M.repondre(PK, k6, {r: '', t: heure(6)});
+eK = k6.etapes[k6.etapes.length - 1];
+ok(k6.case === 'A-9.7/S2' && eK.case === 'A-9.7/03' && eK.src === 'robot' && eK.v['animal.rumination_pct_normale'] === 74 && eK.v['animal.ingestion_pct_normale'] === 100 && /74 %/.test(eK.dit), 'moteur : rumination à 74 % (donnée de moins de 24 h) → case sautée, « Oui » noté src robot', JSON.stringify(eK));
+let k7 = versK({utilisateur: {prenom: 'Matteo'}, animal: pct(380, 60)});
+M.repondre(PK, k7, {r: '', t: heure(6)});
+ok(k7.case === 'A-9.7/03' && M.courant(PK, k7).propose === null, 'moteur : rumination à 76 % → la question est posée');
+let k8 = versK({utilisateur: {prenom: 'Matteo'}, animal: Object.assign(pct(370, 60), {donnees_le: heure(-26 * 60)})});
+M.repondre(PK, k8, {r: '', t: heure(6)});
+ok(k8.case === 'A-9.7/03' && M.courant(PK, k8).propose.r === 'Oui', 'moteur : donnée de plus de 24 h → proposée, pas sautée');
+
 console.log('--- 7. vitesse (FAUX)');
 function vitesse(P, animal, graine) {
   let meilleur = Infinity;
@@ -494,6 +585,34 @@ else {
       ok(ecran(P, JSON.parse(JSON.stringify(x))) === ecran(P, x), k.id + ' : session sérialisée puis reprise = même écran');
     }));
   }
+  /* Mastigram+ seulement pour Xavier, sur un chemin réel de l'oracle qui passe par la question « test possible ? » */
+  essai('Mastigram+ réel', () => {
+    const fc = path.join(DIR, 'donnees', 'cas_attendus.json');
+    const regleIds = Object.keys(P.preremplissage || {}).filter(id => P.preremplissage[id].usage === 'regle');
+    const k = fs.existsSync(fc) ? (JSON.parse(fs.readFileSync(fc, 'utf8')).cas || []).filter(kk => (kk.chemin || []).some(e => regleIds.indexOf(e.case) >= 0))[0] : null;
+    if (!k) { nSaut++; console.log('SAUTE Mastigram+ réel : aucun chemin de l\'oracle par ' + regleIds.join(', ')); return; }
+    const idR = k.chemin.filter(e => regleIds.indexOf(e.case) >= 0)[0].case, ent = P.preremplissage[idR];
+    const jouer = prenom => {
+      let x = M.demarrer(P, {arbre: 'A-0', mode: 'A', animal: {numero: 'TEST', categorie: 'vache'}, maintenant: T0, utilisateur: prenom ? {prenom} : undefined, reglages: {}});
+      for (let i = 0; i < k.chemin.length - 1 && x.case === k.chemin[i].case && x.case !== idR; i++) {
+        const suiv = k.chemin[i + 1].case, cur = M.courant(P, x), o = cur.options.filter(y => y.action !== 'ouvrir' && (y.cas === suiv || y.vers === suiv))[0];
+        if (!o) break;
+        const v = (cur.case.mesures || []).length ? {temperature_rectale: 38.8, temperature_vaginale: 38.9} : undefined;
+        if (o.genre === 'reponse') M.repondre(P, x, {r: o.r, v, t: heure(i + 1)});
+        else if (o.genre === 'suite' && M._plan(P, x).suites[0] === o) M.repondre(P, x, {r: '', v, t: heure(i + 1)});
+        else M.choisir(P, x, o.vers, {t: heure(i + 1)});
+      }
+      return x;
+    };
+    const xX = jouer('Xavier'), xS = jouer('Alexis'), xI = jouer(null);
+    const cible = ix.cases[idR].sorties.filter(so => so.r === ent.non)[0].vers, eS = xS.etapes.filter(e => e.case === idR && !e.annule)[0];
+    ok(xX.case === idR && M.courant(P, xX).regle === null, k.id + ' : Xavier arrive à ' + idR + ', la question est posée');
+    ok(xI.case === idR, k.id + ' : personne inconnue → la question est posée');
+    ok(xS.case === cible && eS && eS.src === 'regle' && eS.r === ent.non && eS.dit === 'Mastigram+ : seulement Xavier (décision de Kevin du 20/12)',
+      k.id + ' : salarié (Alexis) → ' + idR + ' répondu d\'office « ' + ent.non + ' », mène à ' + cible + ' (sans test), trace src « regle »', JSON.stringify(eS));
+    ok(xS.cartes.some(c2 => (ix.cases[cible].cartes || []).indexOf(c2) >= 0), k.id + ' : salarié → la carte « sans test » est montrée');
+  });
+
   /* retour arrière et reprise sur les vraies données */
   essai('parcours au hasard réel', () => {
     const r = alea(2026); let pb = null, nPas = 0, nRet = 0, nSer = 0, nRobot = 0;
@@ -558,8 +677,17 @@ else {
       if (!c2) { pb.push(id + ' : case absente du paquet'); return; }
       if (e.texte_case !== c2.texte) pb.push(id + ' : texte_case différent du texte de la case');
       if (e.usage === 'jamais') return;
-      if (!e.seuil_ecrit || nTexte(c2.texte).indexOf(nTexte(e.seuil_ecrit)) < 0) pb.push(id + ' : seuil_ecrit absent du texte de la case');
-      const ns = nombresDe([e.seuil_ecrit || '', e.definition || ''].concat(c2.sorties.map(so => so.r)).join(' ; '));
+      /* règle selon la personne (décision de Kevin) : un réglage du contrat, une réponse d'office qui existe, la source */
+      if (e.usage === 'regle') {
+        if (!Object.prototype.hasOwnProperty.call(S6.C.REGLAGES, e.reglage)) pb.push(id + ' : réglage ' + e.reglage + ' hors contrat');
+        if (!c2.sorties.some(so => so.r === e.non)) pb.push(id + ' : réponse d\'office « ' + e.non + ' » absente');
+        if (!/décision de Kevin du 20\/12/.test(e.source || '') || !e.dit) pb.push(id + ' : règle sans source (décision de Kevin) ou sans phrase');
+        return;
+      }
+      /* seuil choisi par Kevin quand la case n'en écrit pas : la source le dit, la valeur est écrite dans seuil_kevin */
+      if (e.seuil_kevin) { if (!/décision de Kevin du 20\/12/.test(e.source || '')) pb.push(id + ' : seuil de Kevin sans source'); }
+      else if (!e.seuil_ecrit || nTexte(c2.texte).indexOf(nTexte(e.seuil_ecrit)) < 0) pb.push(id + ' : seuil_ecrit absent du texte de la case');
+      const ns = nombresDe([e.seuil_ecrit || '', e.seuil_kevin || '', e.definition || ''].concat(c2.sorties.map(so => so.r)).join(' ; '));
       valeursDe(e, []).forEach(vv => { if (ns.indexOf(vv) < 0) pb.push(id + ' : valeur ' + vv + ' non écrite dans « ' + e.seuil_ecrit + ' »'); });
       [e.oui, e.non].concat((e.cas || []).map(kk => kk.r)).filter(Boolean).forEach(r2 => { if (!c2.sorties.some(so => so.r === r2)) pb.push(id + ' : réponse « ' + r2 + ' » absente'); });
       if (!e.texte_case || !e.dit && !e.dit_oui && !(e.cas || []).some(kk => kk.dit)) pb.push(id + ' : texte_case ou dit manquant');
@@ -578,6 +706,24 @@ else {
     ok(pbG.length === 0, 'inséminée ou insémination inconnue : jamais « Non » proposé à une question de gestation', pbG.join(' ; '));
     const iA = H.propose(PP, 'A-8.1/04', {animal: {categorie: 'vache', gestante: false, inseminee: true, donnees_le: heure(-30)}, etat: {}, maintenant: T0});
     ok(!!iA && iA.r === 'Oui' && /inséminée/.test(iA.dit), 'A-8.1/04 : une vache inséminée → « Oui » (gestante possible)', JSON.stringify(iA));
+    /* décisions de Kevin du 20/12 après-midi */
+    const mm = t['A-0.1/06'];
+    ok(!!mm && /75 %/.test(mm.seuil_kevin || '') && /J-14 à J-7/.test(mm.seuil_kevin || '') && !mm.non && JSON.stringify(mm).indexOf('"valeur":75') >= 0,
+      'A-0.1/06 « mange moins, rumine moins » : seuil de Kevin « sous 75 % de sa normale » (médiane J-14 à J-7), jamais « Non » d\'office');
+    const vMM = (rum, ing) => H.animal({numero: 'MM', categorie: 'vache en lactation', lactation: 2, jours: 80, mesures: {dernieres_24h: {rumination: rum, ingestion: ing}},
+      normale: {rumination: 500, ingestion: 60}}, {genere: heure(-30)});
+    const pMM = (rum, ing) => H.propose(PP, 'A-0.1/06', {animal: vMM(rum, ing), etat: {}, maintenant: T0});
+    ok(pMM(370, 60) && pMM(370, 60).r === 'Oui' && pMM(380, 60) === null && pMM(450, 44.4) && pMM(450, 44.4).r === 'Oui' && pMM(450, 45.6) === null && pMM(375, 45) === null,
+      'A-0.1/06 réel : rumination 74 % → « Oui » ; 76 % → question ; ingestion 74 % → « Oui » ; 76 % → question ; 75 % pile → question');
+    const regles = Object.keys(t).filter(id => t[id].usage === 'regle');
+    ok(regles.length >= 1 && regles.every(id => t[id].reglage === 'sante.v6.mastigram_pour' && /Mastigram\+/.test(ix.cases[id].texte) && /sans test/i.test((ix.cases[(ix.cases[id].sorties.filter(so => so.r === t[id].non)[0] || {}).vers] || {}).texte || '')),
+      'Mastigram+ (QK-09) : ' + regles.join(', ') + ' → réglage sante.v6.mastigram_pour, réponse d\'office vers la branche « sans test »');
+    ok(Object.keys(ix.cases).filter(id => ix.cases[id].t === 'question' && /test mastigram\+? possible/i.test(ix.cases[id].texte)).every(id => regles.indexOf(id) >= 0),
+      'Mastigram+ : chaque question « test possible ? » de l\'arbre est marquée');
+    regles.forEach(id => {
+      const rS = H.regle(PP, id, {utilisateur: {prenom: 'Matteo'}, reglages: {}}), rX = H.regle(PP, id, {utilisateur: {prenom: 'Xavier'}, reglages: {}});
+      ok(rS && rS.dit === 'Mastigram+ : seulement Xavier (décision de Kevin du 20/12)' && rX === null, id + ' : salarié → « ' + (rS && rS.r) + ' » d\'office avec la phrase ; Xavier → question posée');
+    });
   });
   /* piste sur les vrais arbres */
   essai('piste réelle', () => {

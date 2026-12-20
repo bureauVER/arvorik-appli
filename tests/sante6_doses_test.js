@@ -85,12 +85,14 @@ function paquetAvec(lignes, carte) {
 /* ===================================================================== 2. points d'injection */
 {
   let p = D.points(15, 15);
-  ok(p.n === 1 && p.ml_par_point === 15 && p.texte === '1 point', 'dose = maximum par point : 1 point de 15 mL');
+  ok(p.n === 1 && p.ml_par_point === 15 && p.texte === '1 piqûre', 'dose = maximum par point : 1 piqûre de 15 mL');
   p = D.points(15.1, 15);
-  ok(p.n === 2 && p.ml_par_point === 7.6 && p.volumes.every(v => v <= 15) && /2 points de 7,6 mL \(15 mL au plus par point\)/.test(p.texte), 'maximum + 0,1 mL : 2 points de 7,6 mL');
-  p = D.points(30, 15); ok(p.n === 2 && p.ml_par_point === 15, '2 × maximum : 2 points de 15 mL');
+  ok(p.n === 2 && p.ml_par_point === 7.6 && p.volumes.every(v => v <= 15) && p.texte === '2 piqûres de 7,6 mL (15 mL au plus par piqûre)', 'maximum + 0,1 mL : 2 piqûres de 7,6 mL (le maximum est rappelé)');
+  p = D.points(30, 15); ok(p.n === 2 && p.ml_par_point === 15 && p.texte === '2 piqûres de 15 mL', '2 × maximum : « 2 piqûres de 15 mL » (piqûres pleines : maximum pas répété)');
+  p = D.points(20, 5); ok(p.n === 4 && p.ml_par_point === 5 && p.texte === '4 piqûres de 5 mL', 'QK-02 (Kevin, 20/12) : 20 mL, 5 mL au plus par point → « 4 piqûres de 5 mL »');
+  p = D.points(19.5, 5); ok(p.n === 4 && p.ml_par_point === 4.9 && p.texte === '4 piqûres de 4,9 mL (5 mL au plus par piqûre)', '19,5 mL, 5 mL au plus : 4 piqûres de 4,9 mL');
   p = D.points(30.1, 15); ok(p.n === 3 && p.ml_par_point === 10, '2 × maximum + 0,1 : 3 points de 10 mL');
-  p = D.points(70, 30); ok(p.n === 3 && p.ml_par_point === 23.3 && p.texte === '3 points de 23,3 mL (30 mL au plus par point)', '70 mL, 30 mL au plus : 3 points de 23,3 mL');
+  p = D.points(70, 30); ok(p.n === 3 && p.ml_par_point === 23.3 && p.texte === '3 piqûres de 23,3 mL (30 mL au plus par piqûre)', '70 mL, 30 mL au plus : 3 piqûres de 23,3 mL');
   p = D.points(35, 15); ok(p.n === 3 && p.ml_par_point === 11.7, '35 mL, 15 mL au plus : 3 points de 11,7 mL');
   p = D.points(1.25, 7.5); ok(p.n === 1 && p.ml_par_point === 1.25, 'petite dose : 1 point, la dose telle quelle (1,25 mL)');
   p = D.points(7.6, 7.5); ok(p.n === 2 && p.ml_par_point === 3.8, '7,6 mL, 7,5 mL au plus : 2 points de 3,8 mL');
@@ -485,6 +487,78 @@ function paquetAvec(lignes, carte) {
   ok(D.quantiteStock(null, flacon) === null && D.quantiteStock({etat: 'ok', quantite: 10, unite: 'mL'}, null) === null, 'entrées absentes : null');
 }
 
+/* ===================================================================== 10b. dose fixe pour toute vache (décision de Kevin du 20/12) */
+/* « Ketink 20 mL, Metacam 17 mL pour toute vache : aucune vache n'est plus légère, dose fixe ». Lignes FAUX de la même forme :
+   mode « fixe » + poids_notice_min_kg (poids où la dose de la notice au kg donne la dose fixe). Sous ce poids, la dose dépasse la
+   notice → délais hors notice (au moins 1,5 × la notice ; notice 0 → 1 j), sans alerte ni question ; sans poids → la notice. */
+{
+  const fixeA = o => ligneFaux('Z-01#1', Object.assign({produit: 'P-902', produit_nom: 'FAUX AINS A', mode: 'fixe', ml_par_kg: null, dose_fixe: 20, unite: 'mL',
+    max_par_point_ml: 5, poids_notice_min_kg: 667, nb: 1,
+    delai: {lait: {h: 0, type: 'notice', notice_h: 0, minimum_h: 0, ordonnance_h: null, texte: 'FAUX 0 j (notice)', cite: ''},
+      viande: {h: 96, type: 'notice', notice_h: 96, minimum_h: 96, ordonnance_h: null, texte: 'FAUX 4 j (notice)', cite: ''}, depart: 'derniere_administration'}}, o || {}));
+  const fixeB = o => ligneFaux('Z-01#1', Object.assign({produit: 'P-904', produit_nom: 'FAUX AINS B', voie: 'SC', mode: 'fixe', ml_par_kg: null, dose_fixe: 17, unite: 'mL',
+    poids_notice_min_kg: 680, nb: 1,
+    delai: {lait: {h: 120, type: 'notice', notice_h: 120, minimum_h: 120, ordonnance_h: null, texte: 'FAUX 5 j (notice)', cite: ''},
+      viande: {h: 360, type: 'notice', notice_h: 360, minimum_h: 360, ordonnance_h: null, texte: 'FAUX 15 j (notice)', cite: ''}, depart: 'derniere_administration'}}, o || {}));
+  const pr = (l, animal, o) => D.prescrire(paquetAvec([l]), 'Z-01', ctx(animal, o), {debut: DEBUT});
+  const sansBruit = P => !P.avertissements.length && !P.anomalies.length && !P.manque.length && P.complet === true;
+  const heureDe = s => { const d = D.lireDate(s); return d ? d.getTime() : null; };
+
+  // A : 20 mL, 5 mL au plus par point, notice 0 j de lait et 4 j de viande, poids minimum 667 kg
+  let P = pr(fixeA(), {poids_kg: 667}), l = P.lignes[0];
+  ok(l.etat === 'ok' && l.dose_ml === 20 && l.quantite === 20 && l.dose_texte === '20 mL', 'dose fixe 20 mL à 667 kg');
+  ok(l.points.n === 4 && l.points.texte === '4 piqûres de 5 mL', 'QK-02 : « 4 piqûres de 5 mL » (une ligne discrète sur la carte)');
+  ok(l.delai.lait.type === 'notice' && l.delai.lait.h === 0 && l.delai.viande.type === 'notice' && l.delai.viande.h === 96 && !l.hors_notice_poids,
+    '667 kg (= le poids minimum) : délais de la notice (lait 0 j, viande 4 j)');
+  ok(P.fin.lait && P.fin.lait.texte === 'aucun délai' && heureDe(P.fin.viande.prevue) === t('2026-12-24T08:00:00+01:00'), '667 kg : lait sans délai, viande jusqu\'au 24/12 à 8 h');
+  ok(sansBruit(P), '667 kg : ni avertissement, ni anomalie, rien à demander');
+  P = pr(fixeA(), {poids_kg: 666}); l = P.lignes[0];
+  ok(l.dose_ml === 20 && l.points.texte === '4 piqûres de 5 mL', '666 kg : la dose reste 20 mL (dose fixe), toujours 4 piqûres de 5 mL');
+  ok(l.delai.lait.type === 'hors_notice' && l.delai.lait.h === 24 && l.delai.viande.type === 'hors_notice' && l.delai.viande.h === 144,
+    '666 kg : dose au-dessus de la notice → hors notice : lait au moins 1 j (notice 0, S-03), viande 6 j (1,5 × 4 j)');
+  ok(heureDe(P.fin.lait.prevue) === t('2026-12-21T08:00:00+01:00') && heureDe(P.fin.viande.prevue) === t('2026-12-26T08:00:00+01:00'), '666 kg : lait jusqu\'au 21/12 à 8 h, viande jusqu\'au 26/12 à 8 h');
+  ok(sansBruit(P) && !P.fin.lait.cite && !P.fin.viande.cite, '666 kg : sans alerte ni bruit (aucun avertissement, aucune phrase en plus sur la carte)');
+  ok(l.hors_notice_poids && l.hors_notice_poids.poids_kg === 666 && l.hors_notice_poids.poids_notice_min_kg === 667 && /1,5 fois la notice|notice 0 j/.test(l.delai.viande.texte + l.delai.lait.texte),
+    '666 kg : gardé pour Kevin dans la ligne (hors_notice_poids) et le texte du délai');
+  P = pr(fixeA(), {poids_kg: null, poids_source: null}); l = P.lignes[0];
+  ok(l.dose_ml === 20 && l.delai.lait.h === 0 && l.delai.viande.h === 96 && l.delai.viande.type === 'notice' && sansBruit(P) && P.poids_kg === null,
+    'poids inconnu : dose fixe, délais de la notice, pas de poids demandé');
+  P = pr(fixeA(), {poids_kg: 600, poids_date: '2026-09-01'}); l = P.lignes[0];
+  ok(P.poids_kg === null && l.delai.viande.h === 96 && sansBruit(P), 'poids Horizon de plus de 60 jours : ne compte pas → notice, et pas d\'avertissement « poids » sur une carte à dose fixe');
+  P = pr(fixeA(), {poids_kg: 700}, {reponses_securite: {'animal.poids_kg': 640}}); l = P.lignes[0];
+  ok(P.poids_kg === 640 && l.delai.viande.h === 144, 'poids donné à l\'écran (640 kg) : il compte → hors notice');
+  P = pr(fixeA(), {poids_kg: 650}, {utilisateur: SALARIE}); l = P.lignes[0];
+  ok(l.etat === 'ok' && l.dose_ml === 20 && l.delai.viande.h === 144 && sansBruit(P), 'salarié, 650 kg : même dose, mêmes délais hors notice, sans bruit');
+
+  // B : 17 mL, notice 5 j de lait et 15 j de viande, poids minimum 680 kg
+  P = pr(fixeB(), {poids_kg: 680}); l = P.lignes[0];
+  ok(l.dose_ml === 17 && l.points.n === null && l.points.texte === '' && l.delai.lait.h === 120 && l.delai.viande.h === 360 && sansBruit(P),
+    '680 kg : 17 mL, délais de la notice (5 j, 15 j) ; pas de maximum par point écrit → pas de nombre de piqûres');
+  P = pr(fixeB(), {poids_kg: 679}); l = P.lignes[0];
+  ok(l.dose_ml === 17 && l.delai.lait.h === 192 && l.delai.viande.h === 552 && l.delai.lait.type === 'hors_notice' && sansBruit(P),
+    '679 kg : 17 mL ; hors notice : lait 8 j (1,5 × 5 j au jour supérieur), viande 23 j (1,5 × 15 j)');
+  ok(heureDe(P.fin.lait.prevue) === t('2026-12-28T08:00:00+01:00') && heureDe(P.fin.viande.prevue) === t('2027-01-12T08:00:00+01:00'), '679 kg : lait jusqu\'au 28/12, viande jusqu\'au 12/01');
+  P = pr(fixeB(), {poids_kg: null, poids_source: null});
+  ok(P.lignes[0].delai.lait.h === 120 && P.lignes[0].delai.viande.h === 360, 'poids inconnu : notice (5 j, 15 j)');
+  // formes rares (rien d'inventé)
+  P = pr(fixeB({delai: {lait: {h: 200, type: 'ordonnance', notice_h: 120, minimum_h: 120, ordonnance_h: 200, texte: 'FAUX 200 h (ordonnance)', cite: ''},
+    viande: {h: 360, type: 'notice', notice_h: 360, minimum_h: 360, texte: 'FAUX', cite: ''}}}), {poids_kg: 600}); l = P.lignes[0];
+  ok(l.delai.lait.h === 200 && l.delai.lait.type === 'ordonnance' && l.delai.lait.texte === 'FAUX 200 h (ordonnance)', 'ordonnance plus longue que 1,5 × la notice : l\'ordonnance reste');
+  P = pr(fixeB({delai: {lait: {h: 100, type: 'ordonnance', ordonnance_h: 100, texte: 'FAUX', cite: ''}, viande: {h: 48, type: 'notice', texte: 'FAUX', cite: ''}}}), {poids_kg: 600}); l = P.lignes[0];
+  ok(l.delai.lait.type === 'a_completer' && l.delai.lait.h === null && P.fin.lait.type === 'a_completer', 'hors notice, notice inconnue (ordonnance seule) : « à compléter », rien d\'inventé');
+  ok(l.delai.viande.h === 72 && l.delai.viande.type === 'hors_notice', 'délai « notice » sans notice_h : h du paquet = la notice (48 h → 72 h)');
+  P = pr(fixeA({delai: {lait: {h: 24, type: 'hors_notice', minimum_h: 24, texte: 'FAUX au moins 1 j', cite: ''}, viande: {h: 144, type: 'hors_notice', notice_h: 96, minimum_h: 144, texte: 'FAUX', cite: ''}}}), {poids_kg: 600}); l = P.lignes[0];
+  ok(l.delai.lait.h === 24 && l.delai.lait.type === 'hors_notice' && l.delai.lait.texte === 'FAUX au moins 1 j' && l.delai.viande.h === 144,
+    'délai déjà « hors notice » dans le paquet, notice inconnue : gardé tel quel (jamais plus court, rien d\'inventé)');
+  P = pr(fixeA({poids_notice_min_kg: 'abc'}), {poids_kg: 700}); l = P.lignes[0];
+  ok(l.delai.viande.h === 144 && P.anomalies.some(a => /poids minimum de la notice illisible/.test(a.texte)), 'poids minimum illisible : hors notice par prudence + anomalie pour Kevin');
+  P = pr(fixeA({mode: 'par_poids', ml_par_kg: 0.03, dose_fixe: null}), {poids_kg: 600}); l = P.lignes[0];
+  ok(l.dose_ml === 18 && l.delai.viande.h === 96 && !l.hors_notice_poids, 'ligne au poids : poids_notice_min_kg ignoré (la dose suit le poids, reste dans la notice)');
+  P = pr(fixeA({nb: 3, intervalle_h: 24}), {poids_kg: 640}); l = P.lignes[0];
+  ok(heureDe(P.fin.viande.prevue) === t('2026-12-28T08:00:00+01:00') && heureDe(P.fin.lait.prevue) === t('2026-12-23T08:00:00+01:00'),
+    '3 jours de suite à 640 kg : fins comptées depuis la 3e injection (lait 23/12, viande 28/12)');
+}
+
 /* ===================================================================== 11. rapidité */
 {
   const t0 = process.hrtime.bigint();
@@ -536,7 +610,9 @@ else {
       const a = Object.assign(animalPour(cat), ex ? {poids_kg: ex.poids_kg} : {});
       /* une ligne écrite pour le salarié seul (ex. 1re injection en IM quand Kevin et Xavier sont absents) se calcule avec un salarié */
       const pourSalarie = ((l.condition && l.condition.si) || []).some(f => f.fait === 'utilisateur.direction' && f.op === 'faux');
-      const P = D.prescrire(PR, code, ctx(a, {utilisateur: pourSalarie ? SALARIE : KEVIN}), {lignes: [l.id]});
+      const fr = ((l.condition && l.condition.si) || []).filter(f => String(f.fait).indexOf('reglage_pour.') === 0 && f.op === 'vrai')[0];
+      const duReglage = fr ? {prenom: S6.outils.liste(S6.C.REGLAGES[String(fr.fait).slice(13)])[0], role: 'salarie', direction: true} : null;   // ex. la personne du Mastigram+
+      const P = D.prescrire(PR, code, ctx(a, {utilisateur: duReglage || (pourSalarie ? SALARIE : KEVIN)}), {lignes: [l.id]});
       const lp = ligneDe(P, l.id), js = JSON.stringify(P);
       if (/NaN|Infinity|undefined|Invalid Date/.test(js)) mauvais.push(l.id);
       if (ex) { exR++; const att = S6.outils.num(ex.dose_ml !== undefined ? ex.dose_ml : String(ex.dose).match(/[\d.,]+/)[0]); if (lp.etat === 'ok' && lp.dose_ml === att) exROk++; else mauvais.push(l.id + ' exemple ' + att + ' ≠ ' + lp.dose_texte); }
@@ -547,11 +623,40 @@ else {
     ok(!sousNotice.length, 'paquet réel : aucun délai retenu sous la notice ni sous 1,5 × la notice hors notice' + (sousNotice.length ? ' : ' + sousNotice.join(', ') : ''));
     console.log('INFO lignes servies en texte du PDF (aucun chiffre calculé) : ' + texte.length + (texte.length ? ' : ' + texte.join(' ; ') : ''));
 
+    /* 12.2b dose fixe pour toute vache (décision de Kevin du 20/12) : poids minimum − 1 kg → hors notice ; minimum → notice ; inconnu → notice */
+    const fixes = [];
+    codes.forEach(code => (PR.cartes[code].lignes || []).forEach(l => { if (l.poids_notice_min_kg !== undefined && l.poids_notice_min_kg !== null) fixes.push([code, l]); }));
+    if (!fixes.length) saute('paquet réel : aucune ligne avec poids_notice_min_kg (paquet pas encore reconstruit avec la dose fixe)');
+    else {
+      const pbF = [];
+      fixes.forEach(([code, l]) => {
+        if (l.a_completer || l.verifie_pdf !== true) return;
+        const min = S6.outils.num(l.poids_notice_min_kg);
+        const de = pk => ligneDe(D.prescrire(PR, code, ctx({categorie: l.categorie === 'tous' || !l.categorie ? 'vache' : l.categorie, poids_kg: pk, poids_source: pk === null ? null : 'horizon'}), {lignes: [l.id], debut: DEBUT}), l.id);
+        const sous = de(min - 1), pile = de(min), sans = de(null);
+        if (l.mode !== 'fixe' || min === null) { pbF.push(l.id + ' : mode ' + l.mode + ', minimum ' + l.poids_notice_min_kg); return; }
+        [sous, pile, sans].forEach(x => { if (x.dose_ml !== S6.outils.num(l.dose_fixe) && x.quantite !== S6.outils.num(l.dose_fixe)) pbF.push(l.id + ' : dose ' + x.dose_texte); });
+        ['lait', 'viande'].forEach(sorte => {
+          const n = sous.delai[sorte].notice_h;
+          if (['sans_objet', 'interdit', 'a_completer'].indexOf(pile.delai[sorte].type) >= 0) return;
+          if (pile.delai[sorte].h !== sans.delai[sorte].h || pile.hors_notice_poids) pbF.push(l.id + ' ' + sorte + ' : au poids minimum, pas la notice');
+          /* notice inconnue : seulement un délai déjà « hors notice » dans le paquet (gardé tel quel, jamais plus court) */
+          const att = n === null ? (pile.delai[sorte].type === 'hors_notice' ? pile.delai[sorte].h : Infinity) : Math.max(pile.delai[sorte].h, n === 0 ? 24 : 1.5 * n);
+          if (sous.delai[sorte].h === null || sous.delai[sorte].h < att || !sous.hors_notice_poids) pbF.push(l.id + ' ' + sorte + ' : sous le minimum, ' + sous.delai[sorte].h + ' h (notice ' + n + ' h)');
+        });
+        if (l.max_par_point_ml && !(pile.points.n >= 1 && /piqûre/.test(pile.points.texte))) pbF.push(l.id + ' : piqûres « ' + pile.points.texte + ' »');
+      });
+      ok(!pbF.length, 'paquet réel : ' + fixes.length + ' lignes à dose fixe (' + fixes.map(x => x[1].id).join(', ') + ') : dose fixe, notice au poids minimum, hors notice 1 kg en dessous' + (pbF.length ? ' : ' + pbF.slice(0, 6).join(' ; ') : ''));
+    }
+
     /* 12.3 les 10 cas de la mission : mêmes doses et mêmes délais que l'oracle (valeurs lues dans cas_attendus.json) */
     const fcas = path.join(DIR, 'donnees/cas_attendus.json');
     if (!fs.existsSync(fcas)) saute('cas attendus absents');
     else {
-      const ORACLE = lire('donnees/cas_attendus.json');
+      /* l'oracle garde le PDF ; les valeurs changées par Kevin viennent de la surcouche hors dépôt (donnees/cas_decisions_kevin_*.json,
+         outils/sante6_oracle.js) : chaque changement cite sa décision et la valeur du PDF qu'il remplace ; tout le reste = PDF */
+      const OR = require(path.join(RACINE, 'outils', 'sante6_oracle.js')).charger(DIR), ORACLE = OR.oracle;
+      ok(OR.erreurs.length === 0, 'surcouche des décisions de Kevin : ' + OR.changements.length + ' changement(s), chacun avec sa décision et la valeur du PDF' + (OR.erreurs.length ? ' : ' + OR.erreurs.slice(0, 3).join(' ; ') : ''));
       const instant = s => { const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/.exec(String(s || '')); return m ? D.lireDate(m[1]) : null; };
       (ORACLE.cas || []).forEach(c => {
         const code = c.carte;
@@ -573,7 +678,8 @@ else {
           if (p.bloque || !p.produit_id || typeof p.dose_valeur !== 'number') return;
           const ls = PT.lignes.filter(l => l.produit === p.produit_id && (l.etat === 'ok' || l.etat === 'reserve'));
           if (!ls.length) return;
-          const bon = ls.some(l => l.quantite === p.dose_valeur || l.dose_ml === p.dose_valeur);
+          const attendu = p.dose_valeur;
+          const bon = ls.some(l => l.quantite === attendu || l.dose_ml === attendu);
           const pts = p.nb_points === null || p.nb_points === undefined || ls.some(l => l.points.n === p.nb_points);
           doses.push((bon && pts ? '' : '≠ ') + p.produit_id + ' ' + p.dose_valeur + (bon && pts ? '' : ' (appli : ' + ls.map(l => l.dose_texte + ' ' + l.points.texte).join(' / ') + ')'));
         });

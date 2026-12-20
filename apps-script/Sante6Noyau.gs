@@ -6,11 +6,11 @@
    Pour le mettre à jour après un changement de sante6/*.js : node outils/sante6_noyau_gs.js, puis recopier ce fichier dans
    l'éditeur Apps Script (fichier « Sante6Noyau »).
    Sources :
-     sante6/contrat.js  sha256 0430abc1d4586466
-     sante6/moteur.js  sha256 bca7d6090da4cda1
-     sante6/horizon.js  sha256 9e70fd91e5dec588
-     sante6/doses.js  sha256 24084c0ad0bf5912
-     sante6/controles.js  sha256 e66662b5bc4dbe5f
+     sante6/contrat.js  sha256 8c6df62ebd08577a
+     sante6/moteur.js  sha256 bcabff4e4ff12e33
+     sante6/horizon.js  sha256 46a38a74dac85c84
+     sante6/doses.js  sha256 e652b348d19a21ff
+     sante6/controles.js  sha256 e5865b21a1a26c9b
      sante6/paquet.js  sha256 9357a08e30577033
    ===================================================================== */
 /* ======================= sante6/contrat.js (recopié tel quel) ======================= */
@@ -34,7 +34,8 @@
     TYPES_CASE: ['observation', 'question', 'action', 'urgence', 'protocole', 'renvoi', 'fin'],
     /* source d'une réponse dans la trace (Etape.src) */
     SRC: {SALARIE: 'salarie', HORIZON_CONFIRME: 'horizon_confirme', HORIZON_CORRIGE: 'horizon_corrige', MESURE: 'mesure', AUTO: 'auto',
-      ROBOT: 'robot'},   // robot : case sautée, répondue par une donnée du robot de moins de 24 h (décision G1 de Kevin, 20/12)
+      ROBOT: 'robot',    // robot : case sautée, répondue par une donnée du robot de moins de 24 h (décision G1 de Kevin, 20/12)
+      REGLE: 'regle'},   // regle : case répondue d'office par une règle de Kevin selon la personne (ex. Mastigram+ : seulement Xavier, 20/12)
     /* valeurs à saisir sur une case (Case.mesures) : clé → {unite, min, max} (bornes de saisie seulement, pas des seuils médicaux) */
     MESURES: {
       temperature_rectale: {titre: 'Température rectale', unite: '°C', min: 30, max: 44},
@@ -87,6 +88,7 @@
       'sante.v6.reprise_h': 24,
       'sante.v6.prerempli': 'sauter',                 // décision de Kevin du 20/12 (G1) : sauter | confirmer | calendrier
       'sante.v6.securite_robot': 'confirmer',         // questions de SÉCURITÉ : le robot bloque seul, ne débloque jamais seul (Kevin, 20/12) ; « sauter » possible
+      'sante.v6.mastigram_pour': 'Xavier',             // décision de Kevin du 20/12 (QK-09) : seul Xavier fait le Mastigram+ ; les autres : arbre « sans test »
       'troupeau.passages': '05:00 ; 13:00 ; 17:00',
       'troupeau.seuils': ''
     },
@@ -149,8 +151,16 @@
   O.fait = function (contexte, chemin) {
     var rs = (contexte && contexte.reponses_securite) || {};
     if (Object.prototype.hasOwnProperty.call(rs, chemin) && rs[chemin] !== null && rs[chemin] !== undefined) return rs[chemin];
+    /* « reglage_pour.<clé d'un réglage de prénoms> » : la personne est-elle dans la liste de ce réglage ? (true, false, ou null si le
+       prénom est inconnu) ; ex. reglage_pour.sante.v6.mastigram_pour (décision de Kevin du 20/12 : le test seulement par Xavier) */
+    if (String(chemin).indexOf('reglage_pour.') === 0) {
+      var cle = String(chemin).slice(13), regl = (contexte && contexte.reglages) || {}, u = (contexte && contexte.utilisateur) || {};
+      return C.pour(Object.prototype.hasOwnProperty.call(regl, cle) ? regl[cle] : undefined, u.prenom, cle);
+    }
     var o = contexte, parts = String(chemin).split('.');
-    for (var i = 0; i < parts.length; i++) { if (o === null || o === undefined || typeof o !== 'object') return null; o = o[parts[i]]; }
+    for (var i = 0; i < parts.length; i++) { if (o === null || o === undefined || typeof o !== 'object') { o = null; break; } o = o[parts[i]]; }
+    /* une vache dont on sait qu'elle n'est pas pleine a 0 jour de gestation (sert aux lignes « non gestante ou moins de n jours ») */
+    if ((o === undefined || o === null) && chemin === 'animal.gestation_j' && O.fait(contexte, 'animal.gestante') === false) return 0;
     return o === undefined ? null : o;
   };
   /* évalue une condition {fait, op, valeur} : true, false, ou null si le fait est inconnu */
@@ -190,6 +200,18 @@
     return O.liste(v).map(O.norm).indexOf(O.norm(prenom)) >= 0;
   };
 
+  /* la personne est-elle dans la liste d'un réglage « prénoms » (ex. sante.v6.mastigram_pour) ? valeur vide → défaut du contrat
+     (S6.C.REGLAGES[cle]) ; « tous » : tout le monde ; « non » ou « personne » : personne ; sinon liste de prénoms. Pas de place
+     d'office pour Kevin (à la différence de C.ouvert) : la liste dit exactement qui. Prénom inconnu → null (on ne sait pas). */
+  C.pour = function (valeur, prenom, cle) {
+    var v = valeur === undefined || valeur === null || String(valeur).trim() === '' ? (cle ? C.REGLAGES[cle] : '') : valeur;
+    var l = O.liste(v).map(O.norm);
+    if (l.length === 1 && (l[0] === 'tous' || l[0] === 'oui')) return true;
+    if (!l.length || (l.length === 1 && (l[0] === 'non' || l[0] === 'personne'))) return false;
+    if (prenom === undefined || prenom === null || String(prenom).trim() === '') return null;
+    return l.indexOf(O.norm(prenom)) >= 0;
+  };
+
   if (typeof module !== 'undefined' && module.exports) module.exports = S6;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
@@ -199,7 +221,7 @@
    Contrat : docs/sante_v6.md § 5 (PLAN § D.4). Aucune donnée de la ferme ici : les arbres viennent du paquet santé v6.
 
    Fonctions (noms du contrat) :
-     demarrer(paquet, {arbre, animal, mode: 'A'|'T', alerte?, maintenant?, prerempli?, id?}) → Session
+     demarrer(paquet, {arbre, animal, mode: 'A'|'T', alerte?, maintenant?, prerempli?, id?, utilisateur?, reglages?}) → Session
      courant(paquet, session, contexte?) → {arbre, case, propose, peutRevenir, profondeur, + options, fin, indice, rang, mesures}
      repondre(paquet, session, {r, src?, v?, t?}) → session      r = libellé de la sortie ('' = « Continuer »)
      choisir(paquet, session, cible, {src?, t?}?) → session        cible = id de case ou d'arbre proposé par la case
@@ -232,6 +254,11 @@
       la trace (src « robot », valeur, heure de la donnée, phrase « dit »). Donnée plus vieille ou absente : la question est
       posée. Après un retour arrière, la case sautée est montrée (elle n'est pas resautée tant qu'on ne repart pas en avant).
    7. Le moteur ne lit aucun réglage lui-même : le mode « prerempli » est donné à demarrer (sinon S6.C.REGLAGES).
+  10. Règle selon la personne (entrée « usage: regle » du pré-remplissage, S6.horizon.regle ; ex. Mastigram+ : seulement Xavier,
+      décision de Kevin du 20/12) : demarrer reçoit {utilisateur: {prenom}, reglages} ; la session garde le prénom (personne) et la
+      valeur des réglages lus par ces entrées (regles). Une personne hors de la liste ne voit jamais la question : elle est répondue
+      d'office (trace src « regle », phrase « dit », réglage), quel que soit le mode « prerempli » ; après un retour arrière la case
+      ne propose que cette réponse et repondre() refuse l'autre. Dans la liste, ou personne inconnue : la question est posée.
    8. Heure : donnée par l'appelant (maintenant, t). Sans heure donnée, l'heure de l'appareil sert seulement à dater la trace.
    9. Les mesures (températures…) sont notées dans session.mesures ; une valeur hors des bornes de saisie (S6.C.MESURES) est
       refusée ; une mesure attendue mais absente est notée dans l'étape (« mesures_manquantes ») : l'écran les demande. */
@@ -403,7 +430,7 @@
   function cartesALArrivee(P, s, id) {
     var c = caseDe(P, id), out = [];
     if (!c) return out;
-    if (c.t === 'protocole') liste(c.cartes).forEach(function (k) { ajouterUnique(out, k); });
+    if (c.t === 'protocole' || c.t === 'action') liste(c.cartes).forEach(function (k) { ajouterUnique(out, k); });
     plan(P, s, c).feuilles.forEach(function (f) { var fc = caseDe(P, f.cas); if (fc && fc.t === 'protocole') liste(fc.cartes).forEach(function (k) { ajouterUnique(out, k); }); });
     return out;
   }
@@ -460,7 +487,7 @@
     if (reprises.length) e.reprises = reprises;
     if (info.mesures) e.mesures = info.mesures;
     if (info.manquantes && info.manquantes.length) e.mesures_manquantes = info.manquantes;
-    ['dit', 'donnee_le', 'origine'].forEach(function (k) { if (info[k] !== undefined && info[k] !== null) e[k] = info[k]; });
+    ['dit', 'donnee_le', 'origine', 'reglage'].forEach(function (k) { if (info[k] !== undefined && info[k] !== null) e[k] = info[k]; });
     /* cartes vues en arrivant (calculées avec les suites en attente de l'après) */
     if (e.vers !== c.id) {
       var apres = {mode: s.mode, reprises: reprises};
@@ -547,6 +574,25 @@
     }
     return out;
   }
+  /* ---------- règles selon la personne (règle 10) ---------- */
+  function clesRegles(P) {
+    var ix = index(P);
+    if (ix.clesRegles) return ix.clesRegles;
+    var out = [], pr = (P && P.preremplissage) || {};
+    Object.keys(pr).forEach(function (k) { var e = pr[k]; if (e && e.usage === 'regle' && typeof e.reglage === 'string') ajouterUnique(out, e.reglage); });
+    ix.clesRegles = out;
+    return out;
+  }
+  /* réponse d'office de la case c pour la personne de la session (seulement d'après la session : même résultat sur le
+     téléphone, à la reprise et sur le serveur) → {r, dit, reglage, liste, prenom} | null */
+  function regleDe(P, s, c) {
+    var H = S6.horizon;
+    if (!c || !H || typeof H.regle !== 'function' || !aReponses(c)) return null;
+    var g = null;
+    try { g = H.regle(P, c.id, {utilisateur: s.personne ? {prenom: s.personne} : null, reglages: s.regles || {}}); } catch (e) { g = null; }
+    if (!g || !g.r) return null;
+    return liste(c.sorties).some(function (x) { return x.r === g.r; }) ? g : null;
+  }
   function proposer(P, s, c, t, ctx) {
     var H = S6.horizon;
     if (!H || typeof H.propose !== 'function' || !aReponses(c)) return null;
@@ -571,6 +617,13 @@
       deja[c.id] = 1;
       var pl = plan(P, s, c);
       if (!pl.rep.length) return;
+      var g = regleDe(P, s, c);
+      if (g) {                                               // règle 10 : réponse d'office, la personne ne voit pas la question
+        var og = pl.rep.filter(function (x) { return x.r === g.r; })[0];
+        if (!og) return;
+        avancer(P, s, c, og, pl, {r: g.r, src: SRC('REGLE', 'regle'), v: null, t: t, dit: g.dit, origine: 'regle', reglage: g.reglage});
+        continue;
+      }
       var p = proposer(P, s, c, t);
       if (!p || !p.sauter) return;
       var o = pl.rep.filter(function (x) { return x.r === p.r; })[0];
@@ -596,6 +649,13 @@
       pile: [aid], case: ar.depart, depart: ar.depart, etapes: [], mesures: {}, mesures_le: {}, cartes: [], statut: 'en_cours',
       reprises: [], fiches_T: [], prerempli: modePrerempli(o.prerempli), donnees: instantane(P, an), donnees_le: (an && an.donnees_le) || null};
     if (o.alerte) s.alerte = o.alerte;
+    var pers = o.utilisateur && o.utilisateur.prenom ? String(o.utilisateur.prenom) : null, cles = clesRegles(P);
+    if (pers) s.personne = pers;
+    if (cles.length) {
+      var rg = {}, src = o.reglages && typeof o.reglages === 'object' ? o.reglages : {};
+      cles.forEach(function (k) { if (Object.prototype.hasOwnProperty.call(src, k) && src[k] !== undefined) rg[k] = src[k]; });
+      s.regles = rg;                                         // valeur vide ou absente → défaut du contrat (S6.C.pour)
+    }
     cartesALArrivee(P, s, ar.depart).forEach(function (k) { ajouterUnique(s.cartes, k); });
     majStatut(P, s);
     sauterRobot(P, s, t);
@@ -606,7 +666,7 @@
     var c = caseCourante(P, s);
     if (!c) return null;
     var aid = arbreIdDe(P, c.id), pl = plan(P, s, c), t = (ctx && ctx.maintenant) || s.maj;
-    var p = proposer(P, s, c, t, ctx), indice = null;
+    var g = regleDe(P, s, c), p = g ? null : proposer(P, s, c, t, ctx), indice = null;
     if (S6.horizon && typeof S6.horizon.indice === 'function') { try { indice = S6.horizon.indice(P, c.id, contexteDe(s, t, ctx)); } catch (e) { indice = null; } }
     var defs = C().MESURES || {};
     var nonAnnulees = liste(s.etapes).filter(function (e) { return !e.annule; }).length;
@@ -614,7 +674,8 @@
       arbre: P.arbres[aid] || null, case: c,
       propose: p ? {r: p.r, dit: p.dit, origine: p.origine || 'horizon', frais: !!p.frais, donnee_le: p.donnee_le || null, valeur: p.valeur === undefined ? null : p.valeur} : null,
       peutRevenir: nonAnnulees > 0, profondeur: nonAnnulees,
-      options: pl.options, fin: M.fin(P, s), indice: indice,
+      options: g ? pl.options.filter(function (o) { return o.genre !== 'reponse' || o.r === g.r; }) : pl.options, fin: M.fin(P, s), indice: indice,
+      regle: g ? {r: g.r, dit: g.dit, reglage: g.reglage} : null,
       rang: {n: c.n === undefined ? null : c.n, sur: index(P).numerotees[aid] || 0},
       mesures: liste(c.mesures).map(function (k) { var d = defs[k] || {}; return {cle: k, titre: d.titre || k, unite: d.unite || '', min: d.min, max: d.max, valeur: s.mesures && s.mesures[k] !== undefined ? s.mesures[k] : null}; }),
       derniere: (s.dernieres && s.dernieres[c.id]) || null
@@ -641,8 +702,10 @@
       else if (pl.mobiles.length > 1) throw new Error('Case ' + c.id + ' : choisir une des suites proposées.');
       else throw new Error('Case ' + c.id + ' : le diagnostic est fini ici, il n\'y a pas de suite.');
     }
+    var g = regleDe(P, s, c);
+    if (g && o.genre === 'reponse' && o.r !== g.r) throw new Error((g.dit || 'Règle de Kevin') + ' : réponse « ' + g.r + ' » seulement.');
     var t = horloge(rep.t), lu = lireMesures(c, rep.v);
-    var src = rep.src || (lu.mesures ? SRC('MESURE', 'mesure') : SRC('SALARIE', 'salarie'));
+    var src = rep.src || (g ? SRC('REGLE', 'regle') : lu.mesures ? SRC('MESURE', 'mesure') : SRC('SALARIE', 'salarie'));
     avancer(P, s, c, o, pl, {r: o.r, src: src, v: rep.v === undefined ? null : rep.v, t: t, mesures: lu.mesures, manquantes: lu.manquantes});
     sauterRobot(P, s, t);
     return s;
@@ -656,6 +719,8 @@
     for (var i = 0; i < toutes.length && !o; i++) if (toutes[i].vers === cible) o = toutes[i];
     for (var j = 0; j < toutes.length && !o; j++) if (toutes[j].cas === cible && toutes[j].action !== 'ouvrir') o = toutes[j];
     if (!o) throw new Error('Case ' + c.id + ' : « ' + cible + ' » n\'est pas une des suites proposées.');
+    var g = regleDe(P, s, c);
+    if (g && o.genre === 'reponse' && o.r !== g.r) throw new Error((g.dit || 'Règle de Kevin') + ' : réponse « ' + g.r + ' » seulement.');
     var t = horloge(opt.t);
     avancer(P, s, c, o, pl, {r: o.genre === 'reponse' ? o.r : (o.r || ''), src: opt.src || SRC('SALARIE', 'salarie'), v: null, t: t});
     if (o.action !== 'ouvrir') sauterRobot(P, s, t);
@@ -679,7 +744,9 @@
     var c = caseCourante(P, s);
     if (!c) return null;
     var pl = plan(P, s, c), cartes = [], arbres = [], feuilles = [];
-    if (c.t === 'protocole') liste(c.cartes).forEach(function (k) { ajouterUnique(cartes, k); });
+    /* une case « action » peut citer une carte par son code (ex. « traitement si positif (carte M-04) ») : la carte est montrée
+       sur la case, avec « Continuer » (correction du paquet {case, champs: {cartes}}, 20/12) */
+    if (c.t === 'protocole' || c.t === 'action') liste(c.cartes).forEach(function (k) { ajouterUnique(cartes, k); });
     pl.feuilles.forEach(function (f) {
       var fc = caseDe(P, f.cas); feuilles.push(f.cas);
       if (fc.t === 'protocole') liste(fc.cartes).forEach(function (k) { ajouterUnique(cartes, k); });
@@ -765,6 +832,12 @@
       if (!c) { E.push('pré-remplissage : case ' + id + ' inexistante.'); return; }
       var labs = liste(c.sorties).map(function (y) { return y.r; });
       if (x.usage === 'jamais') return;                     // le robot ne répond jamais à cette case : rien d'autre à vérifier
+      if (x.usage === 'regle') {                              // règle selon la personne : un réglage du contrat et une réponse d'office
+        if (typeof x.reglage !== 'string' || !Object.prototype.hasOwnProperty.call(C().REGLAGES || {}, x.reglage)) E.push('pré-remplissage ' + id + ' : réglage « ' + x.reglage + ' » hors contrat.');
+        if (labs.indexOf(x.non) < 0) E.push('pré-remplissage ' + id + ' : réponse d\'office « ' + x.non + ' » absente des sorties (' + labs.join(' / ') + ').');
+        if (c.t !== 'question') E.push('pré-remplissage ' + id + ' : règle sur une case qui n\'est pas une question.');
+        return;
+      }
       var rs = [x.oui, x.non].concat(liste(x.cas).map(function (k) { return k && k.r; })).filter(function (y) { return y !== undefined && y !== null; });
       if (!rs.length) E.push('pré-remplissage ' + id + ' : aucune réponse (oui, non ou cas).');
       rs.forEach(function (r) { if (labs.indexOf(r) < 0) E.push('pré-remplissage ' + id + ' : réponse « ' + r + ' » absente des sorties (' + labs.join(' / ') + ').'); });
@@ -797,6 +870,7 @@
                                              veau, ou Animal déjà fait ; extra = {categorie, source, maintenant, genere|donnees_le, age_j…}
      propose(paquet, idCase, contexte) → {r, dit, + origine, genre, frais, donnee_le, valeur, confirmer, robot_seul} | null
      indice(paquet, idCase, contexte) → {dit, origine, frais, donnee_le} | null   ce que le robot sait, sans répondre à la place
+     regle(paquet, idCase, contexte) → {r, dit, origine: 'regle', reglage, liste, prenom} | null   réponse d'office selon la personne
      piste(paquet, animal, {maintenant}?) → {arbre, titre, dit: [..], case, depuis} | null
      evaluer(expression, contexte) → true | false | null           (null = inconnu)
 
@@ -808,7 +882,8 @@
      Le moteur s'en sert pour sauter la question (décision de Kevin du 20/12, réglage sante.v6.prerempli).
    - Exceptions écrites dans les DONNÉES (pas dans ce code) : « usage: jamais » (le robot ne répond jamais : urgence, températures),
      « confirmer: true » (proposé, jamais sauté), « robot_seul: [réponses] » (le robot ne répond seul que dans le sens qui bloque,
-     ex. « pleine » ; l'autre sens est seulement proposé), « usage: piste » (sert à la piste et à l'indice, jamais de réponse).
+     ex. « pleine » ; l'autre sens est seulement proposé), « usage: piste » (sert à la piste et à l'indice, jamais de réponse),
+     « usage: regle » (pas une donnée : réponse d'office selon la personne et un réglage, voir H.regle ; jamais proposée ici).
    Forme d'une entrée (paquet.preremplissage["A-0.1/03"]) :
      {donnee, op, valeur} ou {si: Expr}, {si_non: Expr}?, oui, non?, cas?: [{si: Expr, r, dit?, confirmer?}], dit, dit_oui?, dit_non?,
      origine: horizon|mesure|fiche, genre: calendrier|etat|categorie|historique|mesure, confirmer?, robot_seul?, usage?, texte_case,
@@ -918,7 +993,7 @@
 
   /* ---------- la réponse d'une entrée ---------- */
   function reponseDe(e, ctx) {
-    if (!e || typeof e !== 'object' || e.usage === 'jamais') return null;
+    if (!e || typeof e !== 'object' || e.usage === 'jamais' || e.usage === 'regle') return null;
     var faits = faitsDe(e), r = null, dit = null, confirmer = !!e.confirmer;
     if (Array.isArray(e.cas)) {
       var bons = e.cas.filter(function (k) { return k && H.evaluer(k.si !== undefined ? k.si : exprDe(k), ctx) === true; });
@@ -948,12 +1023,33 @@
 
   H.propose = function (P, id, ctx) {
     var e = P && P.preremplissage && P.preremplissage[id];
-    if (!e || e.usage === 'piste' || e.usage === 'jamais') return null;
+    if (!e || e.usage === 'piste' || e.usage === 'jamais' || e.usage === 'regle') return null;
     var p = reponseDe(e, ctx || {});
     if (!p) return null;
     var c = casePaquet(P, id);
     if (c && liste(c.sorties).map(function (s) { return s.r; }).indexOf(p.r) < 0) return null;
     return p;
+  };
+  /* réponse donnée d'office par une règle de Kevin selon la PERSONNE (pas une donnée du robot) : entrée « usage: regle »
+       {usage: 'regle', reglage: <clé d'un réglage « prénoms »>, non: <réponse d'office>, dit: '… {liste} …', source}
+     La personne (ctx.utilisateur.prenom) n'est pas dans la liste du réglage (ctx.reglages[reglage], vide → défaut du contrat,
+     S6.C.pour) → {r, dit, origine: 'regle', reglage, liste, prenom}. Dans la liste, ou personne inconnue → null : la question
+     est posée. Ex. Mastigram+ : seulement Xavier (décision de Kevin du 20/12, QK-09) → « Test possible ? » = « Non » (sans test). */
+  H.regle = function (P, id, ctx) {
+    var e = P && P.preremplissage && P.preremplissage[id], c = ctx || {};
+    if (!e || e.usage !== 'regle' || typeof e.reglage !== 'string' || !e.reglage || e.non === undefined || e.non === null) return null;
+    var regl = c.reglages && typeof c.reglages === 'object' ? c.reglages : {};
+    var v = Object.prototype.hasOwnProperty.call(regl, e.reglage) ? regl[e.reglage] : undefined;
+    var prenom = c.utilisateur && c.utilisateur.prenom ? String(c.utilisateur.prenom) : null;
+    var dans = C().pour ? C().pour(v, prenom, e.reglage) : null;
+    if (dans !== false) return null;
+    var cs = casePaquet(P, id);
+    if (cs && liste(cs.sorties).map(function (s) { return s.r; }).indexOf(e.non) < 0) return null;
+    var brut = v === undefined || v === null || String(v).trim() === '' ? ((C().REGLAGES || {})[e.reglage] || '') : v;
+    var noms = O().liste ? O().liste(brut) : String(brut).split(/\s*;\s*/);
+    if (noms.length === 1 && /^(non|personne)$/i.test(noms[0])) noms = [];
+    var lib = noms.length ? noms.join(' ou ') : 'personne';
+    return {r: e.non, dit: String(e.dit || '').replace(/\{liste\}/g, lib), origine: 'regle', reglage: e.reglage, liste: lib, prenom: prenom};
   };
   H.indice = function (P, id, ctx) {
     var e = P && P.preremplissage && P.preremplissage[id];
@@ -1028,9 +1124,16 @@
     if (a === null || b === null || !(b > 0)) return null;
     return Math.round((1 - a / b) * 100);
   }
+  /* dernières 24 h en % de la normale (médiane J-14 à J-7 écrite chaque matin par le PC des robots) ; pas arrondie à l'entier
+     (74,6 % reste sous 75 %) : seulement débarrassée du bruit des flottants */
+  function pctNormale(d24, normale) {
+    var a = num(d24), b = num(normale);
+    if (a === null || b === null || !(b > 0) || a < 0) return null;
+    return Math.round(a / b * 100 * 1e4) / 1e4;
+  }
   var CHAMPS = ['numero', 'nom', 'sexe', 'age_j', 'lactation', 'jours_lactation', 'tarie', 'gestante', 'gestation_j', 'inseminee', 'poids_kg',
     'poids_source', 'poids_date', 'au_robot', 'propylene_robot', 'lot', 'cellules', 'quartier_alerte', 'quartiers', 'alertes_robot', 'mesures',
-    'normale', 'source', 'donnees_le', 'mammites_lactation', 'derniere_mammite', 'activite'];
+    'normale', 'source', 'donnees_le', 'mammites_lactation', 'derniere_mammite', 'activite', 'rumination_pct_normale', 'ingestion_pct_normale'];
   H.animal = function (ligne, extra) {
     var L = ligne || {}, X = extra || {}, v6 = (L.v6 && typeof L.v6 === 'object') ? L.v6 : {};
     var g = function (k) { return v6[k] !== undefined && v6[k] !== null ? v6[k] : (L[k] !== undefined ? L[k] : null); };
@@ -1065,6 +1168,7 @@
       mesures: m, normale: nm, activite: g('activite'), mammites_lactation: num(g('mammites_lactation')), derniere_mammite: g('derniere_mammite'),
       rumination_baisse_pct: baisse(d24.rumination, nm && nm.rumination), lait_baisse_pct: baisse(d24.lait, nm && nm.lait),
       ingestion_baisse_pct: baisse(d24.ingestion, nm && nm.ingestion),
+      rumination_pct_normale: pctNormale(d24.rumination, nm && nm.rumination), ingestion_pct_normale: pctNormale(d24.ingestion, nm && nm.ingestion),
       traitement: L.traitement || null, reproduction: L.reproduction || '',
       source: X.source || L.source || (L.signale || L.motifs ? 'signale' : (L.v6 || L.mesures || L.criteres ? 'horizon' : 'manuel')),
       donnees_le: X.donnees_le || X.genere || L.donnees_le || L.genere || null
@@ -1130,12 +1234,17 @@
       qu'elles ne sont pas notées) ; un avertissement le dit. Lignes « au choix » (même condition « A ou B », sans ordre) :
       avertissement, l'écran fait choisir (options.lignes).
    8. Jamais NaN, jamais un nombre négatif : une valeur illisible ne donne aucun nombre (texte du PDF ou « à compléter »).
+   9. Dose fixe pour toute vache (ligne en mode « fixe » avec poids_notice_min_kg ; décision de Kevin du 20/12 : « aucune vache
+      n'est plus légère, dose fixe ») : la dose reste celle écrite. Si le poids connu (règle 3) est SOUS poids_notice_min_kg, la
+      dose dépasse la notice : délais « hors notice » (au moins 1,5 fois la notice, notice 0 → 1 j ; règle 5), sans alerte ni
+      question pour le salarié (lignePrescrite.hors_notice_poids le garde pour Kevin). Poids inconnu ou au moins égal : la notice.
+   Piqûres (règle 2) : texte « 4 piqûres de 5 mL » (mots de Kevin, QK-02), une ligne discrète sur la carte.
 
    Champs de ligne facultatifs lus ici (contrat § 6) : dose_max_ml (plafond écrit ; dose_max accepté en repli), debut_h (décalage
    du début de la ligne, ex. « J2 et J3 » = 24), plan_h (heures de chaque administration depuis le début de la ligne),
    delai.lait.depart / delai.viande.depart = « velage » (+ options.velage), arrondi: "bas", voies / voies_salarie / voie_texte.
    En plus du contrat (demandé au chef, rapport du lot 2) : delai.<sorte>.non_autorise (plancher S-03), kevin_seul, masquee
-   (écrits par l'outil ou le filtre du paquet). */
+   (écrits par l'outil ou le filtre du paquet) ; poids_notice_min_kg (règle 9, contrat § 15). */
 (function (racine) {
   'use strict';
   var S6 = racine.S6 = racine.S6 || {};
@@ -1233,7 +1342,8 @@
     }
     var vol = propre(v / 100), volumes = [];
     for (var k = 0; k < n; k++) volumes.push(vol);
-    var texte = n === 1 ? '1 point' : n + ' points de ' + fr(vol) + ' mL (' + fr(m) + ' mL au plus par point)';
+    /* mots de Kevin (20/12) : « 4 piqûres de 5 mL » ; le maximum n'est rappelé que si les piqûres sont plus petites que lui */
+    var texte = n === 1 ? '1 piqûre' : n + ' piqûres de ' + fr(vol) + ' mL' + (v === cm ? '' : ' (' + fr(m) + ' mL au plus par piqûre)');
     return {n: n, ml_par_point: vol, max_ml: m, volumes: volumes, texte: texte};
   }
 
@@ -1285,8 +1395,10 @@
   function finInstant(derniere, h) { return heurePleine(ajouterDelai(derniere, h)); }
 
   /* ---------- 5. délai retenu d'une ligne (lait ou viande) ---------- */
-  /* → {h, type, notice_h, minimum_h, ordonnance_h, texte, cite, depart, ecart} ; h = null si sans objet, interdit ou à compléter */
-  function delaiRetenu(d, departDefaut, sorte) {
+  /* → {h, type, notice_h, minimum_h, ordonnance_h, texte, cite, depart, ecart} ; h = null si sans objet, interdit ou à compléter
+     horsNotice = true : la dose donnée dépasse la notice pour cet animal (dose fixe, poids sous poids_notice_min_kg, règle 9) :
+     au moins 1,5 fois la notice (notice 0 → 24 h), quel que soit le type écrit dans le paquet ; notice inconnue → à compléter. */
+  function delaiRetenu(d, departDefaut, sorte, horsNotice) {
     var r = {h: null, type: 'a_completer', notice_h: null, minimum_h: null, ordonnance_h: null, texte: '', cite: '',
       depart: departDefaut || 'derniere_administration', ecart: ''};
     if (!d || typeof d !== 'object') { r.ecart = 'aucun délai écrit'; return r; }      // jamais « 0 » par défaut
@@ -1298,16 +1410,28 @@
       return r;
     }
     var h = heures(d.h, DELAI_MAX_H), notice = heures(d.notice_h, DELAI_MAX_H), mini = heures(d.minimum_h, DELAI_MAX_H), ord = heures(d.ordonnance_h, DELAI_MAX_H);
+    if (horsNotice === true && notice === null && r.type === 'notice') notice = h;     // délai de type « notice » : h est la notice
     r.notice_h = notice; r.ordonnance_h = ord;
     if (h === null && notice === null && mini === null && ord === null) { r.type = 'a_completer'; r.ecart = 'délai sans nombre lisible'; return r; }
+    /* 1,5 × la notice impossible à calculer : rien d'inventé ; un délai déjà « hors notice » dans le paquet (calculé par l'outil
+       avec la règle de la mission) reste tel quel */
+    if (horsNotice === true && notice === null && !(r.type === 'hors_notice' && h !== null)) {
+      r.type = 'a_completer'; r.ecart = 'dose au-dessus de la notice pour ce poids, délai de la notice absent'; return r;
+    }
     // minimum légal recalculé (S-03) : jamais moins que la notice ; hors notice 1,5 × notice au jour supérieur ; notice 0 → 24 h
-    var plancher = 0;
-    if (notice !== null) plancher = r.type === 'hors_notice' ? (notice === 0 ? PLANCHER_NOTICE_0 : Math.ceil(1.5 * notice / 24 - 1e-9) * 24) : notice;
+    var plancher = 0, hn = r.type === 'hors_notice' || horsNotice === true;
+    if (notice !== null) plancher = hn ? (notice === 0 ? PLANCHER_NOTICE_0 : Math.ceil(1.5 * notice / 24 - 1e-9) * 24) : notice;
     if (d.non_autorise === true && PLANCHER_NON_AUTORISE[sorte]) plancher = Math.max(plancher, PLANCHER_NON_AUTORISE[sorte]);
     if (mini !== null && mini > plancher) plancher = mini;
     r.minimum_h = plancher;
     var retenu = Math.max(h === null ? 0 : h, plancher, ord === null ? 0 : ord);
-    if (h === null || h < retenu) r.ecart = 'délai du paquet ' + (h === null ? 'absent' : duree(h)) + ' : retenu ' + duree(retenu) + ' (notice, minimum légal ou ordonnance)';
+    if (horsNotice === true) {
+      /* pas un écart du paquet : le paquet donne la notice, la règle 9 l'allonge pour cet animal (sans bruit pour le salarié) */
+      if (r.type === 'notice') r.type = 'hors_notice';
+      r.hors_notice_poids = true;
+      if (r.type === 'hors_notice' && notice !== null)
+        r.texte = duree(retenu) + ' (dose au-dessus de la notice pour ce poids : ' + (notice === 0 ? 'notice 0 j, au moins 1 j' : 'au moins 1,5 fois la notice de ' + duree(notice)) + ')';
+    } else if (h === null || h < retenu) r.ecart = 'délai du paquet ' + (h === null ? 'absent' : duree(h)) + ' : retenu ' + duree(retenu) + ' (notice, minimum légal ou ordonnance)';
     r.h = retenu;
     if (ord !== null && ord < retenu && !r.cite) r.cite = "L'ordonnance dit " + duree(ord) + ' ; le minimum légal est ' + duree(retenu) + ' : on garde ' + duree(retenu) + '.';
     return r;
@@ -1473,7 +1597,9 @@
       points: points(null, null), points_max: null, attend: [], anomalie: '', avert: '', par: null, quantite_par_unite: null, nb_unites: null};
     var mode = MODES.indexOf(l.mode) >= 0 ? l.mode : 'texte';
     function texte(anomalie) {
-      r.etat = 'texte'; r.anomalie = anomalie || ''; r.dose_texte = chaine(l.texte_source); r.unite = uniteDe(l.unite);
+      /* dose_texte de la ligne (ex. « spray sur la plaie », décision de Kevin du 20/12) : montré tel quel, sans chiffre calculé ;
+         le texte du PDF reste dans texte_source (« Voir le texte de la carte ») ; en cas d'anomalie, toujours le texte du PDF */
+      r.etat = 'texte'; r.anomalie = anomalie || ''; r.dose_texte = !anomalie && chaine(l.dose_texte) ? chaine(l.dose_texte) : chaine(l.texte_source); r.unite = uniteDe(l.unite);
       r.dose_ml = null; r.dose_ml_max = null; r.quantite = null; r.points = points(null, null); r.points_max = null; r.detail = '';
       return r;
     }
@@ -1561,6 +1687,19 @@
     return 'Réservé à Kevin ou Xavier';
   }
 
+  /* règle 9 : une dose fixe (mode « fixe ») écrite pour toute vache (« aucune vache n'est plus légère », Kevin, 20/12) dépasse la
+     notice chez un animal plus léger que poids_notice_min_kg (dose de la notice au kg × ce poids = la dose fixe). Poids connu
+     (règle 3) et strictement sous le minimum → hors notice ; poids inconnu ou au moins égal → délais de la notice. La dose ne
+     change jamais. Minimum écrit mais illisible → hors notice par prudence (et une anomalie pour Kevin). → {hors, min, illisible} */
+  function horsNoticePoids(l, poids) {
+    var brut = l.poids_notice_min_kg, r = {hors: false, min: null, illisible: false};
+    if (brut === null || brut === undefined || brut === '' || l.mode !== 'fixe') return r;
+    r.min = pos(brut);
+    if (r.min === null) { r.illisible = true; r.hors = true; return r; }
+    r.hors = poids !== null && poids < r.min;
+    return r;
+  }
+
   /* options rendues avec la prescription : le serveur refait le même calcul avec les mêmes options (choix, lignes, début) */
   function copieOptions(opts) {
     var c = {}, ch = {};
@@ -1604,12 +1743,12 @@
     var rs = ctx.reponses_securite || {}, brutPoids = o.fait(ctx, 'animal.poids_kg'), pk = num(brutPoids);
     var repondu = rs['animal.poids_kg'] !== undefined && rs['animal.poids_kg'] !== null;
     var src = repondu && !rs['animal.poids_source'] ? 'estime' : (o.fait(ctx, 'animal.poids_source') || null);
-    var pd = repondu ? null : lireDate(o.fait(ctx, 'animal.poids_date')), poids = null;
+    var pd = repondu ? null : lireDate(o.fait(ctx, 'animal.poids_date')), poids = null, avertPoids = null;
     if (pk !== null && pk >= bornes.min && pk <= bornes.max) {
       if (src === 'horizon' && pd && maintenant && maintenant.getTime() - pd.getTime() > ageMax * 24 * H)
-        P.avertissements.push({type: 'poids', texte: 'poids Horizon du ' + dateTexte(pd, maintenant) + ' : plus de ' + fr(ageMax) + ' jours, à peser ou estimer'});
+        avertPoids = {type: 'poids', texte: 'poids Horizon du ' + dateTexte(pd, maintenant) + ' : plus de ' + fr(ageMax) + ' jours, à peser ou estimer'};
       else poids = pk;
-    } else if (brutPoids !== null) P.avertissements.push({type: 'poids', texte: 'poids illisible ou hors des bornes (' + bornes.min + ' à ' + bornes.max + ' kg)'});
+    } else if (brutPoids !== null) avertPoids = {type: 'poids', texte: 'poids illisible ou hors des bornes (' + bornes.min + ' à ' + bornes.max + ' kg)'};
     P.poids_kg = poids; P.poids_source = poids !== null ? (src || 'inconnue') : null;
 
     // 2e choix demandé ? (clé = produit ou id de ligne du 1er choix impossible, ou groupe)
@@ -1634,7 +1773,10 @@
         qui: qui, qui_texte: chaine(l.qui_texte), detail: '', texte_source: chaine(l.texte_source), page_pdf: posOuZero(l.page_pdf),
         mode: MODES.indexOf(l.mode) >= 0 ? l.mode : 'texte', delai: null};
       var dl = l.delai && typeof l.delai === 'object' ? l.delai : {}, dep = dl.depart || 'derniere_administration';
-      lp.delai = {lait: delaiRetenu(dl.lait, dep, 'lait'), viande: delaiRetenu(dl.viande, dep, 'viande')};
+      // 9. dose fixe au-dessus de la notice pour un animal léger : délais hors notice, sans alerte (décision de Kevin du 20/12)
+      var hn = horsNoticePoids(l, poids);
+      if (hn.hors) lp.hors_notice_poids = {poids_kg: poids, poids_notice_min_kg: hn.min};
+      lp.delai = {lait: delaiRetenu(dl.lait, dep, 'lait', hn.hors), viande: delaiRetenu(dl.viande, dep, 'viande', hn.hors)};
       P.lignes.push(lp);
       sources[id] = l;
 
@@ -1655,6 +1797,7 @@
       if (lp.attend.length) { hors('à demander : ' + lp.attend.join(', ')); lp.attend.forEach(function (f) { if (P.manque.indexOf(f) < 0) P.manque.push(f); }); return; }
 
       ['lait', 'viande'].forEach(function (s) { if (lp.delai[s].ecart && !l.a_completer) P.anomalies.push({ligne: id, texte: s + ' : ' + lp.delai[s].ecart}); });
+      if (hn.illisible) P.anomalies.push({ligne: id, texte: 'poids minimum de la notice illisible : délais hors notice par prudence'});
 
       // qui le fait ? (salarié formé pour ce geste et cette voie ; Kevin ou Xavier ; vétérinaire seulement ; personne d'écrit : direction)
       var vx = voiesDe(l, direction);
@@ -1689,8 +1832,11 @@
         }
       }
     });
-    // un « poids » demandé seulement par des lignes cachées au salarié ne se demande pas
+    // un « poids » demandé seulement par des lignes cachées au salarié ne se demande pas ; l'avertissement « poids » (trop vieux,
+    // illisible) n'est dit que si une ligne a besoin du poids (une carte à dose fixe reste sans bruit : règle 9)
     if (P.manque.indexOf('poids') >= 0 && !P.lignes.some(function (lp) { return lp.attend.indexOf('poids') >= 0; })) P.manque.splice(P.manque.indexOf('poids'), 1);
+    if (avertPoids && P.manque.indexOf('poids') >= 0)                          // même place qu'avant : après « date » et « reglage »
+      P.avertissements.splice(P.avertissements.filter(function (a) { return a.type === 'date' || a.type === 'reglage'; }).length, 0, avertPoids);
     P.manque.sort(function (a, b) { return (a === 'poids' ? 0 : 1) - (b === 'poids' ? 0 : 1); });
 
     // 7. même produit sur plusieurs lignes retenues sans ordre écrit : heures des suivantes non devinées
@@ -1810,6 +1956,8 @@
      sinon bloqué pour eux aussi (+ message_refus). Pour eux, une règle levée devient un avertissement (+ message_direction).
    - association : la ligne d'un côté (quand) avec un produit de l'autre côté (avec {produits+, classes}) dans la même prescription,
      ou dans les traitements en cours (contexte.en_cours) donnés dans + avec.fenetre_h heures ou le même jour (avec.meme_jour).
+     fenetre_h = heures GLISSANTES avant ou après « maintenant » (23 h 59 → compte, 24 h 01 → ne compte plus), quel que soit le jour
+     du calendrier : « un seul anti-inflammatoire à la fois » est compté ainsi (décision de Kevin du 20/12 : sur 24 h).
      Les deux sens sont regardés. Sans en_cours (hors réseau), on demande + avec.faits (l'autre côté a-t-il été donné ?) et
      + avec.faits_quand (pour le sens inverse). Une réponse « oui » compte toujours, même en ligne.
    - ordonnance : produit de la ligne dont ordonnance.statut n'est pas dans + statuts_ok (défaut : recue, protocole_de_soins).
@@ -1841,7 +1989,7 @@
   /* textes des questions de sécurité quand la règle n'en donne pas (faits du contrat D.3) : de l'écran, pas des données de la ferme */
   var QUESTIONS = {
     'animal.gestante': {question: 'Elle est pleine ?', type: 'oui_non'},
-    'animal.gestation_j': {question: 'Combien de jours de gestation ?', type: 'nombre', unite: 'j'},
+    'animal.gestation_j': {question: 'Combien de jours de gestation ? (0 si elle n\'est pas pleine)', type: 'nombre', unite: 'j'},
     'animal.age_j': {question: 'Quel âge a-t-il (en jours) ?', type: 'nombre', unite: 'j'},
     'animal.poids_kg': {question: 'Quel poids (kg) ?', type: 'nombre', unite: 'kg'},
     'animal.poids_source': {question: 'Le poids a été pesé ?', type: 'choix', options: [{v: 'pese', texte: 'Oui, pesé'}, {v: 'estime', texte: 'Non, estimé'}]},

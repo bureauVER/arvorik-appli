@@ -192,6 +192,7 @@ L'écran ne montre que l'orange et le rouge, avec la fiche à suivre.
 | `sante.v6.alerte_stock_pour` | Xavier | destinataires de l'alerte sous le stock minimum (décision de Kevin du 20/12 : Xavier seulement) |
 | `sante.v6.reprise_h` | 24 | durée de vie d'un diagnostic interrompu |
 | `sante.v6.prerempli` | sauter | `sauter` (décision de Kevin du 20/12 : donnée du robot de moins de 24 h → case sautée et notée dans la trace), `confirmer` (une touche) ou `calendrier` |
+| `sante.v6.mastigram_pour` | Xavier | prénoms qui font le test Mastigram+ (`tous`, `non`) ; les autres ont la question « test possible ? » répondue d'office « Non » (arbre sans test). Décision de Kevin du 20/12 (QK-09) ; Kevin n'est pas ajouté d'office |
 | `sante.v6.securite_robot` | confirmer | questions de sécurité (`S6.controles`) : `confirmer` = une donnée du robot peut **bloquer** seule, jamais **débloquer** seule (réponse proposée, une touche) ; `sauter` = la donnée du robot compte dans les deux sens. Réponse de Kevin du 20/12 : inséminée = gestante possible, donc `confirmer`. |
 | `troupeau.passages` | 05:00 ; 13:00 ; 17:00 | heures des passages |
 | `troupeau.seuils` | vide | seuils cochés par Kevin pour les déclencheurs sans seuil écrit (JSON) |
@@ -296,6 +297,14 @@ n'a pas répondu). Un déclencheur qui a un seuil écrit reste `actif` (`op_oran
 Le cache de la liste santé garde la clé `sante_v03` avec `format: "v06"` (une réponse ancienne n'est pas reprise) ; passer à
 `sante_v06` demande de changer `Api.gs` et `tests/sante_gs_test.js` ensemble.
 
+**Décisions de Kevin du 20/12 après-midi (noyau)** – **Ligne** `poids_notice_min_kg` (dose fixe pour toute vache, mode `fixe`) : la
+dose ne change pas ; poids connu **sous** ce poids → délais hors notice (1,5 × la notice, notice 0 → 1 j), sans alerte (`LignePrescrite.hors_notice_poids`,
+`Delai.hors_notice_poids`) ; poids inconnu → la notice. Piqûres : `points.texte` = « 4 piqûres de 5 mL ». **Prerempli** `usage: "regle"`
+`{reglage, non, dit}` : réponse d'office selon la personne (`S6.horizon.regle`, `S6.C.pour`), `demarrer(…, {utilisateur, reglages})`, Session
+`personne`, `regles`, Etape `src: "regle"` (`S6.C.SRC.REGLE`) + `reglage`, `courant().regle` (seule cette réponse est permise) ; seuil choisi par Kevin :
+`seuil_kevin` + `source`. **Animal** `rumination_pct_normale`, `ingestion_pct_normale` (24 h en % de la normale J-14 à J-7). **Règles** `S-04b`
+(aimant : même règle que le bolus), champ `decision_kevin` ; S-05 compté sur `fenetre_h: 24` glissantes (sans `meme_jour`).
+
 **Écran v0.5 gardé** – `modules/sante.js` expose `alertesV05(ctx)` et `rendreV05(el, ctx)` : `modules/sante6.js` les appelle quand
 la v6 est fermée pour la personne (même écran qu'en v0.5.12). À la déconnexion, `app.js` appelle `ARVORIK.sante6.paquet.effacer()`.
 
@@ -307,3 +316,27 @@ dans `RAISONS_ARRET` (à valider par Kevin) + « Autre » en texte ou dictée. U
 « Continuer le diagnostic de <n°> » et, en dessous, le renvoi de groupe avec son titre (jamais deux boutons au même texte).
 Carte ouverte sans animal (`{carte}` seul, relecture de Kevin) : la catégorie est celle des lignes de la carte quand elle est unique.
 Tests à l'écran avec le paquet réel : `tests/sante6_cas_playwright.py` (les 10 cas de la mission, `ARVORIK_V6_DIR`).
+
+**Décisions de Kevin du 20/12 après-midi (relecture des doses, QK, seuils)** – toutes sont des DONNÉES du paquet (fichiers hors dépôt
+`corrections_paquet_*.json`, `declencheurs_T.json`), jamais du code. Champs et réglages ajoutés :
+- **Ligne** : `poids_notice_min_kg` (dose fixe pour toute vache : sous ce poids connu, la dose dépasse la notice et `S6.doses`
+  applique de lui-même les délais hors notice, sans question ; la prescription le note dans `hors_notice_poids`) ; `dose_texte`
+  (mode `texte` : ce texte est montré à la place du texte du PDF, qui reste dans `texte_source`) ; `source_dose` vaut aussi
+  « décision de Kevin du 20/12 » ; `nb_max`, `duree_j_max` (2e administration possible).
+- **Condition d'une ligne** : fait `reglage_pour.<clé d'un réglage de prénoms>` (`S6.outils.fait` → `S6.C.pour`) : vrai si la personne
+  est dans la liste du réglage, faux sinon, inconnu sans prénom. Ex. les lignes d'une carte qui demandent un test réservé.
+- **Case** : `cartes` peut être porté par une case `action` qui cite une carte par son code (le moteur la montre sur la case, avec
+  « Continuer ») ; correction du paquet `{case, champs: {cartes}, preuve}`.
+- **Prerempli** : `usage: "regle"` + `reglage` + `non` + `dit` : réponse d'office selon la PERSONNE (`S6.horizon.regle`) ; l'étape de
+  trace porte `src: "regle"` (`S6.C.SRC.REGLE`). `seuil_kevin` + `source` : seuil choisi par Kevin pour une case sans seuil écrit.
+- **Animal** : `rumination_pct_normale`, `ingestion_pct_normale` (pour cent de la normale, médiane J-14 à J-7).
+- **Regle** : `decision_kevin` ; `S-04b` (même groupe que S-04) ; les associations d'anti-inflammatoires comptent sur 24 h glissantes.
+- **ReglageQK** : `decide: {le, source, texte}` (règle tranchée par Kevin : montrée « décidé », plus comptée « à choisir » par
+  `sante_direction.etat`) ; **Bandeau** : `texte_avant` ; **Declencheur** : `decision_kevin`, `origine_seuil`, `fenetre_j`
+  (« en combien de jours »), `op_orange`, `op_rouge` ; état `manuel` = jamais d'alerte automatique.
+- **Réglage** `sante.v6.mastigram_pour` (défaut `Xavier`) : qui fait le test de lait ; les autres suivent l'arbre sans test.
+- **Mesures du troupeau** ajoutées : `uree_tank` (écart sur `fenetre_j` jours, lue dans les KPI jours), `troubles_en_serie` (nombre de
+  fiches T différentes en alerte sur `fenetre_j` jours, d'après l'onglet `Sante6_troupeau`), `eau_compteur` (manuel).
+- **Tests** : l'oracle des 10 cas garde le PDF ; `outils/sante6_oracle.js` applique la surcouche hors dépôt
+  `cas_decisions_kevin_*.json` (chaque changement cite la décision et la valeur du PDF remplacée, vérifiée) ; tout le reste reste
+  comparé au PDF.

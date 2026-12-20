@@ -374,7 +374,8 @@ function voieDe(t, produit) {
 }
 function heures(j) { const x = O.num(j); return x === null ? null : Math.round(x * 24); }
 function heuresNotice(t) {
-  const m = /^\s*(\d+(?:[.,]\d+)?)\s*(j|h|jours?|heures?)\s*$/i.exec(String(t || ''));
+  /* « 4 j », « 0 h » ; « 0 h (condition) » : la parenthèse est la condition écrite par la notice (fiche produit du PDF) */
+  const m = /^\s*(\d+(?:[.,]\d+)?)\s*(j|h|jours?|heures?)\s*(?:\([^()]*\))?\s*$/i.exec(String(t || ''));
   if (!m) return null;
   const x = O.num(m[1]); return /^h/i.test(m[2]) ? x : Math.round(x * 24);
 }
@@ -403,7 +404,9 @@ function delaiDe(j, regle, texte, aCompleter, cote, carte, ligneId, produit, J) 
   if (notice !== null) {
     if (d.h < notice) J.erreurs.push(`${ligneId} : délai ${cote} ${d.h} h sous la notice du produit (${notice} h).`);
     else if (d.type === 'hors_notice' && notice > 0 && d.h < Math.ceil(notice * 1.5)) J.avertissements.push(`${ligneId} : délai ${cote} hors notice ${d.h} h < 1,5 × notice (${notice} h) : à relire.`);
-    if (d.notice_h === null && d.type === 'notice') d.notice_h = notice;
+    /* délai hors notice : la notice du produit est gardée aussi (S6.doses en a besoin pour allonger le délai d'une dose fixe donnée à
+       une vache plus légère que poids_notice_min_kg ; sinon il ne peut pas calculer 1,5 fois la notice) */
+    if (d.notice_h === null && (d.type === 'notice' || d.type === 'hors_notice')) d.notice_h = notice;
   }
   return d;
 }
@@ -432,11 +435,13 @@ function formatDose(l) {
   if (l.a_completer) return '[À COMPLÉTER]';
   const u = l.unite || '';
   let s;
-  if (l.mode === 'par_poids' && l.ml_par_kg !== null) s = `${frCourt(l.ml_par_kg * 100)} ${u}/100 kg`;
+  if (l.mode === 'par_poids' && l.ml_par_kg !== null) s = `${frCourt(l.ml_par_kg * 100)}${l.ml_par_kg_max ? ' à ' + frCourt(l.ml_par_kg_max * 100) : ''} ${u}/100 kg`;
   else if (l.mode === 'fixe' && l.dose_fixe !== null) s = `${frCourt(l.dose_fixe)} ${u}`;
   else if (l.mode === 'par_quartier' && l.dose_fixe !== null) s = `${frCourt(l.dose_fixe)} ${u} par quartier`;
   else if (l.mode === 'par_onglon' && l.dose_fixe !== null) s = `${frCourt(l.dose_fixe)} ${u} par onglon`;
+  else if (l.dose_texte) return `${l.dose_texte} (texte, pas de chiffre calculé)`;
   else return 'pas de chiffre calculé : texte du PDF montré';
+  if (l.mode === 'fixe' && l.poids_notice_min_kg) s += ` pour toute vache (sous ${frCourt(l.poids_notice_min_kg)} kg : plus que la notice, délais allongés)`;
   if (l.max_par_point_ml) s += `, ${frCourt(l.max_par_point_ml)} mL au plus par point`;
   if (l.dose_max_ml && !(l.mode === 'fixe' && l.dose_max_ml === l.dose_fixe)) s += `, ${frCourt(l.dose_max_ml)} mL au plus`;
   if (l.exemple) s += ` (exemple : ${l.exemple.dose} pour ${O.fr(l.exemple.poids_kg)} kg)`;
@@ -634,13 +639,18 @@ function planDe(l, t, J) {
 }
 
 /* ---------------------------------------------------------------- corrections de la table (données) ----------------------------------------------------------------
-   Fichiers <donnees>/corrections_paquet_<date>.json : {lignes: [{ligne, champs, pourquoi, source, preuve?: {texte, page}}]}.
+   Fichiers <donnees>/corrections_paquet_<date>.json : {lignes: [{ligne, champs, pourquoi, source, preuve?: {texte, page}}],
+   reglages_qk?: [réponses de Kevin aux QK, voir decisionsQK]}. Autres formes d'entrée (décision écrite de Kevin obligatoire) :
+   {nouvelle, copie_de, table} (ligne ajoutée), {carte, champs: {nom|controles|consignes}, bandeaux: [{id|type, texte}]},
+   {case, remplace: {avant, apres}} (morceau du texte d'une case), {case, champs: {mesures, cartes}, preuve}.
    Un chiffre ou une voie n'est appliqué que si la preuve (phrase du PDF) est retrouvée mot pour mot à sa page. Sur une ligne à
    compléter, aucun chiffre n'est servi (noté seulement). Chaque correction est listée dans le rapport et dans la table à relire. */
 const CHAMPS_CHIFFRES = ['ml_par_kg', 'ml_par_kg_max', 'dose_fixe', 'dose_max_ml', 'max_par_point_ml', 'exemple'];
 const CHIFFRES_TABLE = ['dose_ml_par_kg', 'dose_fixe', 'dose_max', 'max_par_point_ml', 'poids_exemple_kg', 'dose_exemple', 'nb_administrations', 'intervalle_h', 'duree_j',
   'delai_lait_j', 'delai_viande_j', 'a_completer'];
 const estDecisionKevin = x => /d[ée]cision de Kevin/i.test(String(x.source || ''));
+/* champs d'une carte qu'une décision de Kevin peut changer (fichier de corrections, entrée {carte, champs, bandeaux}) */
+const CHAMPS_CARTE = ['nom', 'controles', 'consignes'];
 /* une correction qui change un chiffre doit avoir sa preuve : phrase du PDF retrouvée à sa page, ou décision écrite de Kevin */
 function preuveOk(x, sensibles, pdf, J, quoi) {
   if (!sensibles.length) return true;
@@ -684,13 +694,46 @@ function appliquerCorrections(cartes, corrections, pdf, J, arbres) {
   Object.keys(cartes).forEach(code => cartes[code].lignes.forEach(l => { ix[l.id] = l; }));
   Object.keys(arbres || {}).forEach(a => Object.keys(arbres[a].cases).forEach(id => { cases[id] = arbres[a].cases[id]; }));
   corrections.forEach(f => (f.lignes || []).forEach(x => {
+    if (x.case && x.remplace) {                     // case d'un arbre : morceau de texte remplacé par une décision écrite de Kevin
+      const cs = cases[x.case], r = x.remplace;
+      if (!cs) { J.erreurs.push(`Correction ${x.case} : case inconnue.`); return; }
+      if (!estDecisionKevin(x) || !x.decision_kevin) { J.erreurs.push(`Correction ${x.case} : texte d'une case changé sans décision écrite de Kevin : non appliquée.`); return; }
+      if (!r.avant || !r.apres || String(cs.texte).indexOf(r.avant) < 0) { J.erreurs.push(`Correction ${x.case} : le texte de la case ne contient pas « ${String(r.avant || '').slice(0, 60)} » : non appliquée.`); return; }
+      cs.texte = String(cs.texte).replace(r.avant, r.apres);
+      J.corrections.push({id: x.case, source: x.source || f.source, quoi: `texte : « ${r.avant} » → « ${r.apres} » — « ${x.decision_kevin} » ${x.pourquoi || ''}`});
+      return;
+    }
     if (x.case) {                                   // case d'un arbre : seulement des mesures connues, la case doit en parler
       const cs = cases[x.case], m = (x.champs || {}).mesures || [];
       if (!cs) { J.erreurs.push(`Correction ${x.case} : case inconnue.`); return; }
       if (m.some(k => !C.MESURES[k])) { J.erreurs.push(`Correction ${x.case} : mesure inconnue.`); return; }
       if (!x.preuve || nPdf(cs.texte).indexOf(nPdf(x.preuve.texte)) < 0) { J.erreurs.push(`Correction ${x.case} : le texte de la case ne dit pas « ${(x.preuve || {}).texte} ».`); return; }
-      cs.mesures = Array.from(new Set((cs.mesures || []).concat(m)));
-      J.corrections.push({id: x.case, source: x.source || f.source, quoi: `mesures = ${JSON.stringify(cs.mesures)} — ${x.pourquoi || ''}`});
+      /* cartes : une case qui cite une carte par son code sans l'ouvrir (le code doit être écrit dans la case, la carte doit exister) */
+      const ct = (x.champs || {}).cartes || [];
+      if (ct.some(k => !cartes[k] || nPdf(cs.texte).indexOf(nPdf(k)) < 0)) { J.erreurs.push(`Correction ${x.case} : carte inconnue ou non citée dans le texte de la case.`); return; }
+      if (m.length) cs.mesures = Array.from(new Set((cs.mesures || []).concat(m)));
+      if (ct.length) cs.cartes = Array.from(new Set((cs.cartes || []).concat(ct)));
+      J.corrections.push({id: x.case, source: x.source || f.source, quoi: `${m.length ? 'mesures = ' + JSON.stringify(cs.mesures) + ' ' : ''}${ct.length ? 'cartes = ' + JSON.stringify(cs.cartes) + ' ' : ''}— ${x.pourquoi || ''}`});
+      return;
+    }
+    if (x.carte) {                                  // carte : nom, contrôles, consignes, bandeaux (direction) changés par une décision de Kevin
+      const c = cartes[x.carte];
+      if (!c) { J.erreurs.push(`Correction carte ${x.carte} : carte inconnue.`); return; }
+      if (!estDecisionKevin(x) || !x.decision_kevin) { J.erreurs.push(`Correction carte ${x.carte} : sans décision écrite de Kevin : non appliquée.`); return; }
+      const ch = x.champs || {}, quoi = [];
+      Object.keys(ch).forEach(k => {
+        if (CHAMPS_CARTE.indexOf(k) < 0) { J.erreurs.push(`Correction carte ${x.carte} : champ « ${k} » non permis.`); return; }
+        c[k] = copie(ch[k]); quoi.push(`${k} = ${JSON.stringify(ch[k])}`);
+      });
+      /* bandeau de la direction : la règle en attente devient la décision de Kevin ; l'ancien texte reste dans texte_avant
+         (déclaration du 20/12 toujours vérifiable) */
+      (x.bandeaux || []).forEach(b => {
+        const vise = (c.bandeaux || []).filter(y => (b.id ? y.id === b.id : y.type === b.type) && !y.texte_avant)[0];
+        if (vise) { vise.texte_avant = vise.texte; vise.texte = b.texte; if (b.type_nouveau) vise.type = b.type_nouveau; }
+        else (c.bandeaux = c.bandeaux || []).push({type: b.type || 'note', id: b.id || '', texte: b.texte});
+        quoi.push(`bandeau ${b.id || b.type} : « ${b.texte} »`);
+      });
+      J.corrections.push({id: x.carte, source: x.source || f.source, quoi: quoi.join(' ; ') + ' — « ' + x.decision_kevin + ' » ' + (x.pourquoi || '')});
       return;
     }
     const id = x.nouvelle || x.ligne, l = ix[id];
@@ -834,6 +877,27 @@ function construireDeclencheurs(decl, arbres, J) {
       const mo = /^\s*(>=|<=|>|<)\s*\/\s*(>=|<=|>|<)\s*$/.exec(String(def.comparaison || ''));
       if (mo) { x.op_orange = mo[1]; x.op_rouge = mo[2]; x.op = mo[1]; }
       if (Object.keys(params).length) x.params = params;
+      /* seuil choisi par Kevin (déclencheur sans seuil écrit dans la fiche) : donnée du fichier des déclencheurs, jamais en dur.
+         {orange, rouge, fenetre_j, op, source, phrase} ; {manuel: true} = pas d'alerte automatique. Donnée absente : sans_donnee. */
+      const k = d.seuil_kevin;
+      if (k) {
+        if (!/choix de Kevin|d[ée]cision de Kevin/i.test(String(k.source || ''))) J.erreurs.push(`${d.id} : seuil sans source « choix de Kevin ».`);
+        x.origine_seuil = k.source;
+        if (k.phrase) x.decision_kevin = k.phrase;
+        if (k.manuel) { x.etat = 'manuel'; x.orange = null; x.rouge = null; }
+        else {
+          const ko = num(k.orange), kr = num(k.rouge), op = OPS_SIMPLES[k.op] ? k.op : '>=';
+          if (ko === null && kr === null) J.erreurs.push(`${d.id} : seuil de Kevin sans chiffre.`);
+          x.orange = ko; x.rouge = kr; x.op = op;
+          if (ko !== null) x.op_orange = op; else delete x.op_orange;
+          if (kr !== null) x.op_rouge = op; else delete x.op_rouge;
+          if (num(k.fenetre_j) !== null) x.fenetre_j = num(k.fenetre_j);
+          if (k.unite) x.unite = k.unite;
+          x.etat = d.donnee_disponible ? 'actif' : 'sans_donnee';
+          if (k.repere_pdf) { x.texte_source = k.repere_pdf.texte; x.page_pdf = (k.repere_pdf.pages || [])[0] || x.page_pdf; }
+        }
+        J.infos.push(`${d.id} : seuil de Kevin (${k.source}) : ${k.manuel ? 'manuel' : `orange ${x.orange === null ? '—' : x.orange}, rouge ${x.rouge === null ? '—' : x.rouge}${x.fenetre_j ? ', ' + x.fenetre_j + ' j' : ''}`} → état ${x.etat}.`);
+      }
       out.push(x);
     });
   });
@@ -869,7 +933,7 @@ function construirePreremplissage(prer, arbres, J) {
 }
 
 /* ---------------------------------------------------------------- règles en attente (QK) ---------------------------------------------------------------- */
-function construireReglagesQK(statuts, cartes, J) {
+function construireReglagesQK(statuts, cartes, J, corrections) {
   const out = [];
   const qs = ((statuts && statuts.questions) || []).filter(q => q.type === 'QK' || /^QK-/.test(q.id));
   if (!qs.length) J.erreurs.push('statuts_v6_maj.json absent ou sans questions QK : réglages QK-01 à QK-10 manquants.');
@@ -892,6 +956,7 @@ function construireReglagesQK(statuts, cartes, J) {
     out.push(r);
   });
   effetsQK02(out, cartes, J);
+  decisionsQK(out, cartes, corrections || [], J);
   completerEffets(out, cartes, J);
   /* ce que fait chaque option dans l'appli : en_vigueur | calcule (doses ou délais changés par preparer) | a_venir (choix noté,
      l'appli garde la règle en vigueur jusqu'à la v7 : l'effet n'est pas écrit sans ambiguïté dans la v6) */
@@ -926,6 +991,47 @@ function effetsQK02(regs, cartes, J) {
   }));
   J.infos.push(`QK-02 : ${opt.effets.length} lignes du Ketink touchées par l'option « ${opt.code} » (délais de la notice sur ${cartesNotice.join(', ')}).`);
 }
+/* Réponses de Kevin aux QK (fichiers de corrections, tableau reglages_qk : {id, en_vigueur, option?: {libelle}, texte_en_vigueur,
+   decision_kevin, source, lies?}) : l'option choisie devient la règle EN VIGUEUR (une option nouvelle est ajoutée quand Kevin a
+   écrit une règle qui n'était pas proposée). Si l'option choisie change des chiffres (effets calculés, ex. QK-02), ses effets sont
+   écrits dans les lignes elles-mêmes et l'ancienne règle garde les valeurs d'avant dans ses propres effets : le réglage
+   sante.v6.qkNN peut toujours revenir en arrière. La règle porte `decide` (date, source, phrase de Kevin). */
+function decisionsQK(regs, cartes, corrections, J) {
+  const ix = {};
+  Object.keys(cartes).forEach(code => cartes[code].lignes.forEach(l => { ix['ligne|' + l.id] = l; }));
+  Object.keys(cartes).forEach(code => { ix['carte|' + code] = cartes[code]; });
+  corrections.forEach(f => (f.reglages_qk || []).forEach(x => {
+    const q = regs.filter(r => r.id === x.id)[0];
+    if (!q) { J.erreurs.push(`Décision ${x.id} : règle en attente inconnue.`); return; }
+    if (!estDecisionKevin(x) || !x.decision_kevin) { J.erreurs.push(`Décision ${x.id} : sans décision écrite de Kevin : non appliquée.`); return; }
+    const code = String(x.en_vigueur === undefined || x.en_vigueur === null ? '' : x.en_vigueur);
+    let opt = q.options.filter(o => o.code === code)[0];
+    if (!opt) {
+      if (!x.option || !x.option.libelle) { J.erreurs.push(`Décision ${x.id} : option « ${code} » inconnue et sans libellé.`); return; }
+      opt = {code, libelle: x.option.libelle, recommande: false, en_vigueur: false, effets: []};
+      q.options.push(opt);
+    }
+    const ancien = q.options.filter(o => o.code === q.en_vigueur)[0];
+    if (ancien && ancien !== opt) opt.effets.forEach(e => {
+      const obj = ix[e.cible + '|' + e.id];
+      if (!obj) { J.erreurs.push(`Décision ${x.id} : cible ${e.cible} ${e.id} absente.`); return; }
+      let ea = ancien.effets.filter(y => y.cible === e.cible && y.id === e.id)[0];
+      if (!ea) ancien.effets.push(ea = {cible: e.cible, id: e.id, champs: {}});
+      Object.keys(e.champs).forEach(k => { if (!(k in ea.champs)) ea.champs[k] = copie(obj[k]); obj[k] = copie(e.champs[k]); });
+    });
+    q.options.forEach(o => { o.en_vigueur = o === opt; });
+    const avant = q.en_vigueur;
+    q.en_vigueur = opt.code;
+    q.texte_en_vigueur = x.texte_en_vigueur || opt.libelle;
+    q.decide = {le: x.le || '2026-12-20', source: x.source, texte: x.decision_kevin};
+    (x.lies || []).forEach(li => {
+      const y = (q.lies || []).filter(z => z.cle === li.cle)[0];
+      if (!y) { J.erreurs.push(`Décision ${x.id} : réglage lié ${li.cle} inconnu.`); return; }
+      Object.keys(li).forEach(k => { y[k] = copie(li[k]); });
+    });
+    J.corrections.push({id: x.id, source: x.source, quoi: `règle en vigueur : « ${avant} » → « ${opt.code} »${opt.effets.length ? ` (${opt.effets.length} ligne(s) changée(s))` : ''} — « ${x.decision_kevin} »`});
+  }));
+}
 /* chaque option fixe TOUS les champs touchés par une option de la même question (valeur d'origine sinon) :
    le résultat de preparer ne dépend que du réglage, même sur un paquet déjà préparé */
 function completerEffets(regs, cartes, J) {
@@ -949,8 +1055,12 @@ function completerEffets(regs, cartes, J) {
 }
 
 /* ---------------------------------------------------------------- bloc direction ---------------------------------------------------------------- */
-function construireDirection(statuts, annexe, decl, cartes, produits, J) {
+function construireDirection(statuts, annexe, decl, cartes, produits, J, reglages) {
   const d = {a_completer: [], annexe_e: [], questions: [], ordonnances: [], relecture: []};
+  /* questions déjà tranchées par Kevin : QK décidées (règle `decide`), seuils des fiches T choisis (seuil_kevin, repondu) */
+  const decidees = new Set((reglages || []).filter(q => q.decide).map(q => q.id));
+  const seuilKevin = new Set();
+  ((decl && decl.fiches) || []).forEach(f => (f.declencheurs || []).forEach(x => { if (x.seuil_kevin) seuilKevin.add(x.id); }));
   const nomsProduits = Object.keys(produits).map(id => [id, O.norm(produits[id].nom)]);
   const produitParNom = nom => { const n = O.norm(nom); const x = nomsProduits.filter(p => p[1].indexOf(n) === 0 || n.indexOf(p[1].split(' ')[0]) === 0)[0]; return x ? x[0] : ''; };
   ((statuts && statuts.a_completer) || []).forEach(x => String(x.carte).split(/\s*,\s*/).forEach(code => {
@@ -975,13 +1085,18 @@ function construireDirection(statuts, annexe, decl, cartes, produits, J) {
     J.infos.push(`Annexe E : ${d.annexe_e.length} lignes (E.1 seulement ; E.2 = prix, exclue) dans le bloc direction.`);
   } else J.erreurs.push('annexe_E.json absent : saisies Horizon à corriger manquantes.');
   ((statuts && statuts.questions) || []).forEach(q => {
+    if (decidees.has(q.id)) { J.infos.push(`Question ${q.id} retirée des questions ouvertes : tranchée par Kevin (règle en vigueur du paquet).`); return; }
     d.questions.push({id: q.id, type: q.type, etat: q.etat || '', question: q.texte || '', proposition: q.proposition || '', regle_en_vigueur: q.regle_en_vigueur || '',
       en_attendant: q.regle_en_vigueur || '', cartes: q.cartes_touchees || [], pages_pdf: q.pages_pdf || [], etat_detail: q.etat_detail || ''});
   });
   if (decl) {
-    (decl.questions_communes || []).forEach(q => d.questions.push({id: q.id, type: 'QG', question: q.question, quoi: q.quoi || '', declencheurs: q.fiches || [],
-      options: (q.options || []).map((o, i) => ({code: String(i + 1), libelle: o.valeur, d_ou: o.d_ou || '', orange: null, rouge: null}))}));
+    (decl.questions_communes || []).forEach(q => {
+      if ((q.fiches || []).length && q.fiches.every(id => seuilKevin.has(id))) { J.infos.push(`Question commune ${q.id} retirée : Kevin a choisi un seuil pour chacun de ses déclencheurs.`); return; }
+      d.questions.push({id: q.id, type: 'QG', question: q.question, quoi: q.quoi || '', declencheurs: q.fiches || [],
+        options: (q.options || []).map((o, i) => ({code: String(i + 1), libelle: o.valeur, d_ou: o.d_ou || '', orange: null, rouge: null}))});
+    });
     (decl.fiches || []).forEach(f => (f.seuils_manquants || []).forEach(s => {
+      if (s.repondu) { J.infos.push(`Seuil ${s.reglage_cle || f.id} : retiré des questions (${s.repondu}).`); return; }
       const m = /^sante\.t\.(.+)\.(D\d+)$/.exec(String(s.reglage_cle || ''));
       const did = m ? m[1].replace(/_/g, '.') + '/' + m[2] : '';
       d.questions.push({id: 'SEUIL-' + (did || f.id), type: 'seuil_T', fiche: f.id, declencheur: did, quoi: s.quoi || '', question: s.question || '', page_pdf: s.page_pdf || f.page_pdf || null,
@@ -1022,7 +1137,9 @@ function construire(opts) {
   const prer = siExiste(don, 'preremplissage.json', J, 'pré-remplissage (lot 1)');
   const regS = siExiste(don, 'regles_S.json', J, 'règles S (lot 3)');
   const cls = siExiste(don, 'classes_produits.json', J, 'classes (lot 3)');
-  const cas = siExiste(don, 'cas_attendus.json', J, 'cas attendus');
+  let cas = siExiste(don, 'cas_attendus.json', J, 'cas attendus');
+  /* l'oracle garde le PDF ; les valeurs décidées par Kevin viennent de la surcouche cas_decisions_kevin_*.json (outils/sante6_oracle.js) */
+  if (cas) { try { const SUR = require('./sante6_oracle.js').charger(path.dirname(don)); cas = SUR.oracle; SUR.erreurs.forEach(e => J.erreurs.push('Surcouche des cas : ' + e)); if (SUR.changements.length) J.infos.push(`Cas attendus : ${SUR.changements.length} valeur(s) changée(s) par une décision de Kevin (surcouche).`); } catch (e) { J.avertissements.push('Surcouche des cas illisible : ' + e.message); } }
   if (!ecA) J.avertissements.push('ecarts_pdf_json_arbres.json absent : écarts des arbres non appliqués.');
   if (!ecC) J.avertissements.push('ecarts_pdf_json_cartes.json absent : écarts des cartes non appliqués.');
   const pdf = lirePdf(src, J);
@@ -1038,8 +1155,8 @@ function construire(opts) {
   const regles = construireRegles(enc, regS, ecC, J);
   const declencheurs = construireDeclencheurs(decl, arbres, J);
   const preremplissage = construirePreremplissage(prer, arbres, J);
-  const reglages = construireReglagesQK(statuts, cartes, J);
-  const direction = construireDirection(statuts, annexe, decl, cartes, produits, J);
+  const reglages = construireReglagesQK(statuts, cartes, J, corrections);
+  const direction = construireDirection(statuts, annexe, decl, cartes, produits, J, reglages);
   /* QK-08 : la question parle de prix (mot seul) : texte de l'appli sans ce mot (statuts_v6_maj : « À fournir : noms exacts et photos d'ordonnances ») */
   const paquet = {format: C.FORMAT_PAQUET, version: '', source: {encyclopedie: enc.version || 'v6', date: enc.date || '', declaration: (statuts && statuts.date) || '',
     construit_le: new Date().toISOString(), entrees: {}},
@@ -1138,7 +1255,13 @@ function controler(paquet, J, opts) {
     });
     /* mission : M-07 à M-11, PI-06, VE-08 sans dose ; D-02 chez la vache gestante (120 j et plus) sans dose */
     if (opts.reel && CARTES_SANS_DOSE.indexOf(code) >= 0 && (c.lignes || []).some(l => !l.a_completer)) E.push(`${code} : carte sans dose (mission) avec une ligne donnable.`);
-    if (opts.reel && code === 'D-02') (c.lignes || []).filter(l => (l.condition.si || []).some(f => f.fait === 'animal.gestation_j' && f.op === '>=')).forEach(l => { if (!l.a_completer) E.push(`${l.id} : D-02 vache gestante avec une dose (la mission la range sans dose).`); });
+    /* … sauf décision écrite de Kevin (20/12, 15 h 39 : « voir notice ») : la ligne porte alors source et decision_kevin */
+    if (opts.reel && code === 'D-02') (c.lignes || []).filter(l => (l.condition.si || []).some(f => f.fait === 'animal.gestation_j' && f.op === '>=')).forEach(l => { if (!l.a_completer && !(/d[ée]cision de Kevin/.test(l.source || '') && l.decision_kevin)) E.push(`${l.id} : D-02 vache gestante avec une dose (la mission la range sans dose).`); });
+    /* dose fixe décidée par Kevin : poids sous lequel la dose fixe dépasse la notice ; texte de dose sans chiffre */
+    (c.lignes || []).forEach(l => {
+      if (l.poids_notice_min_kg !== undefined && !(l.mode === 'fixe' && l.dose_fixe > 0 && l.poids_notice_min_kg > 0)) E.push(`${l.id} : poids_notice_min_kg sur une ligne qui n'a pas de dose fixe.`);
+      if (l.dose_texte !== undefined && (l.mode !== 'texte' || /\d/.test(String(l.dose_texte)))) E.push(`${l.id} : dose_texte seulement en mode texte et sans chiffre.`);
+    });
   });
   comptes.lignes = nl; comptes.lignes_a_completer = nac; comptes.lignes_non_verifiees = nnv; comptes.lignes_verifiees = nver;
   /* catégories : chaque animal qui arrive sur une carte par un arbre (champ « pour » de l'arbre) doit y trouver une ligne
@@ -1326,7 +1449,8 @@ function controlerStatuts(paquet, statuts, J) {
         if (!n) R.non_portes++; else if (egal(n.decision, apres)) R.verifies++; else ecart(p.code, ch, apres, n.decision);
       }
       else if (ch === 'en_attente') {
-        const vus = (c.bandeaux || []).map(b => nPdf(b.texte));
+        /* un bandeau remplacé depuis par une décision de Kevin garde son ancien texte (texte_avant) */
+        const vus = (c.bandeaux || []).map(b => nPdf(b.texte)).concat((c.bandeaux || []).filter(b => b.texte_avant).map(b => nPdf(b.texte_avant)));
         const manque = bandeauxDe(apres).filter(b => b.texte && vus.indexOf(nPdf(b.texte)) < 0 && !(b.id === 'QK-08'));
         if (!manque.length) R.verifies++; else ecart(p.code, ch, manque.map(b => (b.id ? b.id + ' : ' : '') + b.texte).join(' | '), (c.bandeaux || []).map(b => b.texte).join(' | '));
       } else if (ch === 'produits') {

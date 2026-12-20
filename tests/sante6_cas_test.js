@@ -35,7 +35,28 @@ const O = S6.outils;
 const FORMULE = "appeler Kevin ou Xavier ; s'ils sont absents, demander conseil au vétérinaire par téléphone";
 const brut = JSON.parse(fs.readFileSync(F_PAQUET, 'utf8'));
 const paquet = S6.paquet && typeof S6.paquet.preparer === 'function' ? (S6.paquet.preparer(brut, {}) || brut) : brut;
-const oracle = JSON.parse(fs.readFileSync(F_CAS, 'utf8'));
+/* L'oracle garde le PDF. Ce que Kevin a décidé d'autre vient d'une surcouche hors dépôt (donnees/cas_decisions_kevin_*.json) :
+   chaque changement cite la décision et la valeur du PDF qu'il remplace (vérifiée) ; tout le reste reste comparé au PDF. */
+const SUR = require(path.join(RACINE, 'outils', 'sante6_oracle.js')).charger(DIR);
+const oracle = SUR.oracle;
+/* corrections de la table écrites par une décision de Kevin (donnees/corrections_paquet_*.json) : {« M-01C#1 »: {champ: valeur}} */
+const TABLE_KEVIN = {}, LIGNES_KEVIN = {};
+fs.readdirSync(path.join(DIR, 'donnees')).filter(function (f) { return /^corrections_paquet_.*\.json$/.test(f); }).forEach(function (f) {
+  (JSON.parse(fs.readFileSync(path.join(DIR, 'donnees', f), 'utf8')).lignes || []).forEach(function (x) {
+    if (!x.ligne || !/d[ée]cision de Kevin/i.test(String(x.source || '')) || !x.decision_kevin) return;
+    LIGNES_KEVIN[x.ligne] = x.decision_kevin;
+    Object.keys(x.table || {}).forEach(function (k) { (TABLE_KEVIN[x.ligne] = TABLE_KEVIN[x.ligne] || {})[k] = x.table[k]; });
+  });
+});
+/* valeur attendue d'un champ de la table : la décision de Kevin si elle existe, sinon le PDF */
+function attenduTable(t, champ) { const k = TABLE_KEVIN[t.carte + '#' + t.ligne]; return k && Object.prototype.hasOwnProperty.call(k, champ) ? k[champ] : t[champ]; }
+/* maximum par point changé par une règle QK décidée par Kevin (trace « decide » ou « en_vigueur » dans le paquet) */
+function maxPointQK(id) {
+  let v;
+  (brut.reglages || []).forEach(function (q) { (q.options || []).forEach(function (o) { if (!(o.en_vigueur || o.code === q.en_vigueur) || !/Kevin/.test(String(q.texte_en_vigueur || '') + JSON.stringify(q.decide || ''))) return;
+    (o.effets || []).forEach(function (e) { if (e.cible === 'ligne' && e.id === id && e.champs && e.champs.max_par_point_ml !== undefined) v = e.champs.max_par_point_ml; }); }); });
+  return v;
+}
 const seulement = process.argv.slice(2);
 
 /* ---------- petit banc ---------- */
@@ -57,6 +78,7 @@ const copie = function (o) { return JSON.parse(JSON.stringify(o)); };
 
 /* ---------- contrôles généraux du paquet réel ---------- */
 casCourant = 'paquet';
+ok(SUR.erreurs.length === 0, 'surcouche des décisions de Kevin : chaque changement cite sa décision et la valeur du PDF (' + SUR.changements.length + ' changement(s))', SUR.erreurs.slice(0, 4).join(' ; '));
 ok(paquet.format === S6.C.FORMAT_PAQUET, 'format du paquet', String(paquet.format));
 ok(paquet.formule_appel === FORMULE, "formule d'appel exacte", String(paquet.formule_appel));
 ok(Object.keys(paquet.arbres || {}).length === 80, '56 arbres A + 24 fiches T', String(Object.keys(paquet.arbres || {}).length));
@@ -85,14 +107,22 @@ if (fs.existsSync(F_TABLE)) essai('exemples de la table', function () {
   JSON.parse(fs.readFileSync(F_TABLE, 'utf8')).lignes.forEach(function (t) {
     if (t.a_completer || t.dose_ml_par_kg === null || t.poids_exemple_kg === null || t.dose_exemple === null) return;
     n++;
+    const mlkg = attenduTable(t, 'dose_ml_par_kg');   // null = dose fixe décidée par Kevin (l'exemple du PDF reste recalculé ci-dessous)
     const calc = S6.doses.arrondir(t.dose_ml_par_kg * t.poids_exemple_kg, 0.5, t.dose_max);
     ok(calc === t.dose_exemple, 'exemple du PDF retrouvé ' + t.carte + '/' + t.ligne, t.dose_ml_par_kg + ' × ' + t.poids_exemple_kg + ' = ' + calc + ' ; PDF ' + t.dose_exemple);
     ok(t.dose_max !== null || O.arrondi(t.dose_ml_par_kg * t.poids_exemple_kg, 0.5) === calc, 'S6.outils.arrondi = S6.doses.arrondir ' + t.carte + '/' + t.ligne);
     /* la même ligne dans le paquet : même mL/kg, même maximum par point, même exemple */
     const carte = paquet.cartes[t.carte], l = carte && (carte.lignes || []).filter(function (x) { return x.id === t.carte + '#' + t.ligne; })[0];
     if (!ok(!!l, 'ligne présente dans le paquet ' + t.carte + '#' + t.ligne)) return;
-    ok(O.num(l.ml_par_kg) === t.dose_ml_par_kg, 'mL/kg du paquet = table ' + l.id, l.ml_par_kg + ' / ' + t.dose_ml_par_kg);
-    ok((O.num(l.max_par_point_ml) || null) === (t.max_par_point_ml || null), 'maximum par point du paquet = table ' + l.id, l.max_par_point_ml + ' / ' + t.max_par_point_ml);
+    ok(O.num(l.ml_par_kg) === (mlkg === undefined ? null : mlkg), 'mL/kg du paquet = PDF, ou décision de Kevin notée ' + l.id, l.ml_par_kg + ' / ' + mlkg);
+    if (mlkg === null) {
+      ok(l.mode === 'fixe' && O.num(l.dose_fixe) === attenduTable(t, 'dose_fixe') && /Kevin/.test(String(l.source_dose || '')) && O.num(l.poids_notice_min_kg) > 0,
+        'dose fixe de Kevin : valeur de la décision, source notée, poids sous lequel les délais s\'allongent ' + l.id, JSON.stringify([l.mode, l.dose_fixe, l.source_dose, l.poids_notice_min_kg]));
+      /* garde-fou : au poids limite, la dose fixe ne dépasse pas la dose de la notice (PDF) */
+      ok(O.num(l.dose_fixe) <= t.dose_ml_par_kg * O.num(l.poids_notice_min_kg) + 0.011, 'dose fixe ≤ dose du PDF au poids limite ' + l.id, l.dose_fixe + ' / ' + t.dose_ml_par_kg * l.poids_notice_min_kg);
+    }
+    const mp = maxPointQK(l.id) !== undefined ? maxPointQK(l.id) : attenduTable(t, 'max_par_point_ml');
+    ok((O.num(l.max_par_point_ml) || null) === (mp || null), 'maximum par point du paquet = PDF, ou règle QK décidée par Kevin ' + l.id, l.max_par_point_ml + ' / ' + mp);
     ok(l.verifie_pdf === true && !l.a_completer, 'ligne prête et vérifiée dans le paquet ' + l.id);
   });
   ok(n >= 30, 'au moins 30 exemples du PDF recalculés (la table en a 36)', String(n));
@@ -102,6 +132,7 @@ const completeesParKevin = [];
 if (fs.existsSync(F_TABLE)) essai('lignes à compléter', function () {
   JSON.parse(fs.readFileSync(F_TABLE, 'utf8')).lignes.forEach(function (t) {
     if (!t.a_completer) return;
+    if (attenduTable(t, 'a_completer') === false) { completeesParKevin.push(t.carte + '#' + t.ligne); return; }   // complétée par une décision écrite de Kevin (corrections)
     const carte = paquet.cartes[t.carte], l = carte && (carte.lignes || []).filter(function (x) { return x.id === t.carte + '#' + t.ligne; })[0];
     if (!l) return;   // une carte sans médicament peut ne garder que ses consignes
     /* une ligne « à compléter » de la table ne devient prête que par une réponse écrite de Kevin (source notée sur la ligne) */
@@ -119,7 +150,12 @@ if (fs.existsSync(F_DECL)) essai('déclencheurs', function () {
     const src = ecrits[O.norm(d.id)];
     if (d.etat === 'actif') ok(O.num(d.orange) !== null || O.num(d.rouge) !== null || (d.orange && typeof d.orange === 'object'), 'déclencheur actif avec un seuil ' + d.id);
     if (d.etat === 'sans_seuil') ok(O.num(d.orange) === null && O.num(d.rouge) === null, 'déclencheur sans seuil : aucun chiffre ' + d.id, d.orange + ' / ' + d.rouge);
-    if (src && src.seuil_ecrit === false) ok(d.etat !== 'actif', 'seuil non écrit dans la fiche : pas actif ' + d.id, String(d.etat));
+    if (src && src.seuil_ecrit === false) {
+      const k = src.seuil_kevin;   // seuil choisi par Kevin (données) : les mêmes chiffres dans le paquet, avec l'origine notée
+      if (k && d.etat === 'actif') ok((O.num(d.orange) === (k.orange === undefined ? null : O.num(k.orange))) && (O.num(d.rouge) === (k.rouge === undefined ? null : O.num(k.rouge))) && (k.fenetre_j === undefined || O.num(d.fenetre_j) === O.num(k.fenetre_j)) && /Kevin/.test(String(d.origine_seuil || '')),
+        'seuil non écrit dans la fiche : actif seulement avec le choix de Kevin, mêmes chiffres ' + d.id, JSON.stringify([d.orange, d.rouge, d.fenetre_j, d.origine_seuil]) + ' / ' + JSON.stringify(k));
+      else ok(d.etat !== 'actif', 'seuil non écrit dans la fiche : pas actif ' + d.id, String(d.etat));
+    }
     if (!src) note('déclencheur du paquet absent de declencheurs_T.json : ' + d.id);
   });
 });

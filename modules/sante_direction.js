@@ -32,7 +32,7 @@ let panneau = null;           // photo en cours d'envoi : {cle, genre, carte, qu
 function compteurs(e) {
   if (!e) return {cartes: 0, horizon: 0, regles: 0, doses: 0};
   const sansPhoto = (e.ordonnances || []).filter(x => !x.photos).length;
-  const regles = (e.reglages_qk || []).filter(r => !r.choisi).length + (e.seuils_manquants || []).filter(s => !s.choisi).length;
+  const regles = (e.reglages_qk || []).filter(r => !r.choisi && !r.decide).length + (e.seuils_manquants || []).filter(s => !s.choisi).length;
   return {cartes: (e.a_completer || []).length + sansPhoto, horizon: (e.annexe_e || []).filter(x => !x.corrige).length,
     regles, doses: (e.relecture || []).filter(x => !x.relu).length};
 }
@@ -91,8 +91,9 @@ function vueRegles(e, esc, kevin) {
   h += qk.map(r => `<div class="card sd-qk" data-qk="${esc(r.id)}"><h4>${esc(r.id)} · ${esc(r.titre)}</h4>
       ${r.question && r.question !== r.titre ? `<p>${esc(r.question)}</p>` : ''}
       <p class="sd-vigueur"><b>Règle en vigueur :</b> ${esc(r.texte_en_vigueur || r.en_vigueur || '—')}</p>
+      ${r.decide ? `<p class="sd-recue">✓ Décidé par Kevin${r.decide.le ? ' le ' + esc(String(r.decide.le).split('-').reverse().join('/')) : ''}. Tu peux encore changer :</p>` : ''}
       <div class="sd-choix">${[{code: '', libelle: 'Garder la règle en vigueur'}].concat(r.options || []).map(o => `<button type="button" class="chip" data-qk-choix="${esc(r.id)}" data-code="${esc(o.code)}" aria-pressed="${String(r.choisi || '') === String(o.code)}"${kevin ? '' : ' disabled'}>${o.code ? '<b>' + esc(o.code) + '</b> · ' : ''}${esc(o.libelle)}</button>`).join('')}</div>
-      ${r.en_attendant ? `<p class="mut">En attendant : ${esc(r.en_attendant)}</p>` : ''}</div>`).join('');
+      ${r.en_attendant && !r.decide ? `<p class="mut">En attendant : ${esc(r.en_attendant)}</p>` : ''}</div>`).join('');
   h += sr.map(q => `<div class="card sd-qk"><h4>${esc(q.id)}</h4><p>${esc(q.question)}</p>${q.regle_en_vigueur ? `<p class="sd-vigueur"><b>Règle en vigueur :</b> ${esc(q.regle_en_vigueur)}</p>` : ''}
       ${q.proposition ? `<p><b>Proposition :</b> ${esc(q.proposition)}</p>` : ''}${q.en_attendant ? `<p class="mut">En attendant : ${esc(q.en_attendant)}</p>` : ''}
       <p class="mut">La réponse passe par l'ordonnance ou par la carte, pas par un réglage.</p></div>`).join('');

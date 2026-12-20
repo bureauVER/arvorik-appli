@@ -403,27 +403,29 @@ function kpiInfolaboFichiers_() {
   if (typeof DriveApp.getFilesByName === "function") { var u = DriveApp.getFilesByName(KPI_INFOLABO_FICHIER_NOM); while (u.hasNext()) prendre(u.next()); }
   return d || l.length ? l : null;
 }
-/* fonction pure : tableau → {iso de la collecte: {livre_l, tb, tp, cellules}} (g/kg) */
+/* fonction pure : tableau → {iso de la collecte: {livre_l, tb, tp, cellules, uree}} (g/kg ; urée en mg/L) */
 function kpiInfolaboJours_(table, densite) {
   var N = function (x) { return typeof veauxLaitNorm_ === "function" ? veauxLaitNorm_(x) : String(x).toLowerCase(); };
   var dens = densite || 1.03, c = null, out = {};
   for (var i = 0; i < Math.min(table.length, 15) && !c; i++) {
     var h = (table[i] || []).map(N), k = function (re) { for (var j = 0; j < h.length; j++) if (re.test(h[j])) return j; return -1; };
-    var o = { ligne: i, date: k(/date de collecte|^collecte|^date$/), litres: k(/^litres?|volume|quantite/), tb: k(/^tb\b|taux butyreux/), tp: k(/^tp\b|taux proteique/), cell: k(/cellules/) };
+    var o = { ligne: i, date: k(/date de collecte|^collecte|^date$/), litres: k(/^litres?|volume|quantite/), tb: k(/^tb\b|taux butyreux/), tp: k(/^tp\b|taux proteique/), cell: k(/cellules/), uree: k(/^uree|\buree\b/) };
     if (o.date >= 0 && (o.litres >= 0 || o.tb >= 0 || o.cell >= 0)) { o.entetes = table[i]; c = o; }
   }
   if (!c) return out;
   var parL = function (col) { return col >= 0 && /g\s*\/\s*l\b|g\/l$/i.test(String(c.entetes[col])) && !/kg/i.test(String(c.entetes[col])); };
   var tbL = parL(c.tb), tpL = parL(c.tp);
+  var ureeDl = c.uree >= 0 && /mg\s*\/\s*dl/i.test(String(c.entetes[c.uree]));   // urée en mg/dL : ×10 = mg/L
   var nb = function (v) { return typeof veauxLaitNombre_ === "function" ? veauxLaitNombre_(v) : kpiNombre_(v); };
   for (var r = c.ligne + 1; r < table.length; r++) {
     var L = table[r] || [], d = kpiJourCellule_(L[c.date]); if (!d) continue;
     var j = out[d] = out[d] || {};
-    var li = c.litres >= 0 ? nb(L[c.litres]) : null, tb = c.tb >= 0 ? nb(L[c.tb]) : null, tp = c.tp >= 0 ? nb(L[c.tp]) : null, ce = c.cell >= 0 ? nb(L[c.cell]) : null;
+    var li = c.litres >= 0 ? nb(L[c.litres]) : null, tb = c.tb >= 0 ? nb(L[c.tb]) : null, tp = c.tp >= 0 ? nb(L[c.tp]) : null, ce = c.cell >= 0 ? nb(L[c.cell]) : null, ur = c.uree >= 0 ? nb(L[c.uree]) : null;
     if (li !== null && li > 0) j.livre_l = li;
     if (tb !== null && tb > 0) j.tb = tbL ? tb / dens : tb;
     if (tp !== null && tp > 0) j.tp = tpL ? tp / dens : tp;
     if (ce !== null && ce >= 0) j.cellules = ce;
+    if (ur !== null && ur > 0) j.uree = ureeDl ? ur * 10 : ur;   // urée du tank, mg/L ; illisible ou absente : rien
     if (!Object.keys(j).length) delete out[d];
   }
   return out;

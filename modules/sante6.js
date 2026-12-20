@@ -122,7 +122,7 @@ function utilisateurV6(ctx) {
 /* réglages passés au noyau (contexte.reglages) : jamais de donnée réservée dans un réglage */
 function reglagesV6(ctx) {
   const o = {};
-  ['sante.v6.dose_reservee_visible', 'sante.v6.arrondi_ml', 'sante.v6.poids_age_max_j', 'sante.v6.propylene_max_ml', 'sante.v6.prerempli', 'sante.v6.securite_robot', 'sante.v6.poids_defaut', 'sante.suivi.jours_defaut']
+  ['sante.v6.dose_reservee_visible', 'sante.v6.arrondi_ml', 'sante.v6.poids_age_max_j', 'sante.v6.propylene_max_ml', 'sante.v6.prerempli', 'sante.v6.securite_robot', 'sante.v6.mastigram_pour', 'sante.v6.poids_defaut', 'sante.suivi.jours_defaut']
     .forEach(k => { o[k] = reg(ctx, k, defV6(k) === undefined ? '' : defV6(k)); });
   for (let n = 1; n <= 10; n++) { const k = S6.C && S6.C.CLE_QK ? S6.C.CLE_QK(n) : 'sante.v6.qk' + p2(n); o[k] = reg(ctx, k, ''); }
   return o;
@@ -404,7 +404,7 @@ S6.rendre = async function (el, ctx) {
    ===================================================================== */
 /* questions des faits qu'une ligne de dose demande, quand le noyau ne donne pas le texte (mots simples) */
 const QUESTIONS_FAITS = {
-  'animal.gestante': {q: 'Elle est pleine ?', type: 'oui_non'}, 'animal.gestation_j': {q: 'Combien de jours de gestation ?', type: 'nombre', unite: 'jours'},
+  'animal.gestante': {q: 'Elle est pleine ?', type: 'oui_non'}, 'animal.gestation_j': {q: 'Combien de jours de gestation ? (0 si elle n\'est pas pleine)', type: 'nombre', unite: 'jours'},
   'animal.age_j': {q: 'Quel âge a-t-il, en jours ?', type: 'nombre', unite: 'jours'}, 'animal.jours_lactation': {q: 'Vêlée depuis combien de jours ?', type: 'nombre', unite: 'jours'},
   'animal.tarie': {q: 'Elle est tarie ?', type: 'oui_non'}, 'animal.au_robot': {q: 'Elle est traite au robot ?', type: 'oui_non'},
   'animal.propylene_robot': {q: 'Elle reçoit du propylène au robot ?', type: 'oui_non'},
@@ -540,7 +540,7 @@ function vue(el, ctx, P0) {
       if (etapesActives().length >= n0) break;
       if (jusque) { if (D.session.case === jusque || !etapesActives().length) break; continue; }
       const d = (D.session.dernieres || {})[D.session.case];
-      if (!(d && d.src === SRC().AUTO) || !etapesActives().length) break;
+      if (!(d && (d.src === SRC().AUTO || d.src === (SRC().REGLE || 'regle'))) || !etapesActives().length) break;
     }
     /* revenu au tout début (la case d'entrée passe toute seule) : on quitte vers la liste, le diagnostic reste gardé */
     if (!jusque && D.mode === 'A' && !etapesActives().length) return quitter();
@@ -568,14 +568,15 @@ function vue(el, ctx, P0) {
     an = Object.assign(animalVide(o.numero, cat, o.source), an || {}, {numero: String(o.numero)});
     if (!an.categorie && cat) an.categorie = cat;
     nouveauD({mode: 'A', numero: String(o.numero), cat: cat || catDe(an.categorie || ''), source: o.source || 'manuel', signaleId: o.signaleId || '', animal: an});
-    D.session = S6.moteur.demarrer(P, {arbre: S6.C.ARBRE_ENTREE, animal: an, mode: 'A', maintenant: isoLocal(), prerempli: reg(ctx, 'sante.v6.prerempli', defV6('sante.v6.prerempli') || 'confirmer')});
+    D.session = S6.moteur.demarrer(P, {arbre: S6.C.ARBRE_ENTREE, animal: an, mode: 'A', maintenant: isoLocal(), prerempli: reg(ctx, 'sante.v6.prerempli', defV6('sante.v6.prerempli') || 'confirmer'),
+      utilisateur: {prenom: U.prenom}, reglages: reglagesV6(ctx)});   // règles selon la personne (Mastigram+ : seulement Xavier, Kevin 20/12)
     chercherAnimal();
     avancer();
   }
   function demarrerT(fiche, alerte, retourA) {
     if (!P.arbres[fiche]) { MSG = 'Fiche ' + fiche + ' absente de l\'encyclopédie reçue.'; return accueil(); }
     nouveauD({mode: 'T', fiche, alerte: alerte || '', numero: '', retourA: retourA || null});
-    D.session = S6.moteur.demarrer(P, {arbre: fiche, mode: 'T', alerte: alerte || null, maintenant: isoLocal()});
+    D.session = S6.moteur.demarrer(P, {arbre: fiche, mode: 'T', alerte: alerte || null, maintenant: isoLocal(), utilisateur: {prenom: U.prenom}, reglages: reglagesV6(ctx)});
     avancer();
   }
   function reprendre(o) {
@@ -1484,7 +1485,8 @@ const REGLAGES_V6 = {
   'sante.v6.poids_defaut': {defaut: '', defautTexte: 'vide = aucun poids proposé', titre: 'Santé v6 : poids proposés à l\'écran « poids » (JSON {"vache": n, "genisse": n, "veau": n})'},
   'sante.v6.reprise_h': {defaut: 24, titre: 'Santé v6 : un diagnostic interrompu se reprend pendant ces heures'},
   'sante.v6.prerempli': {defaut: 'sauter', titre: 'Santé v6 : questions de l\'arbre que le robot connaît (donnée de moins de 24 h) : « sauter », « confirmer » (une touche) ou « calendrier » (seulement jours de lait, lactation, gestation, âge)'},
-  'sante.v6.securite_robot': {defaut: 'confirmer', titre: 'Santé v6 : questions de sécurité : « confirmer » (le robot ne débloque jamais seul, il peut bloquer) ou « sauter » (la donnée du robot compte dans les deux sens)'}
+  'sante.v6.securite_robot': {defaut: 'confirmer', titre: 'Santé v6 : questions de sécurité : « confirmer » (le robot ne débloque jamais seul, il peut bloquer) ou « sauter » (la donnée du robot compte dans les deux sens)'},
+  'sante.v6.mastigram_pour': {defaut: 'Xavier', titre: 'Santé v6 : qui fait le test Mastigram+ (prénoms séparés par ; ; « tous » ; « non »). Les autres suivent l\'arbre sans test (décision de Kevin du 20/12)'}
 };
 function declarerReglages() {
   const m = A.modules.sante; if (!m) return;
