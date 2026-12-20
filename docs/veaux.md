@@ -18,7 +18,7 @@ Fichiers : `modules/veaux.js` (+ `.css`), `apps-script/Veaux.gs`, tests `tests/v
      cases à plusieurs veaux (box, appentis) avec leurs litres, « à placer » à la fin. Par veau : n° de niche, n° du veau, **J** (jours de vie),
      sexe · race · **couleur de robe**, lait du jour, étiquettes (malade, à revoir, traitement, réhydratant x/3, vaccin à faire…).
      Niche libre : toucher pour mettre un veau. **Vue tableau** (par défaut sur ordinateur ≥ 900 px) : toutes les colonnes de l'Excel.
-  5. Kevin et Xavier : **Consignes de soins écrites dans l'Excel**, « À VALIDER PAR YANNICK ».
+  5. Kevin et Xavier : **Consignes de soins écrites dans l'Excel**, « À VALIDER PAR LE VÉTÉRINAIRE ».
 - **Fiche d'un veau** (toucher la ligne) : place, sexe, race, robe, naissance, mère, lait du jour ; gros boutons : **Veau malade**,
   Revoir (mieux / pareil / pire), Réhydratant, Fin du traitement, Vaccin / écornage / sevrage, 1re buvée, Modifier la fiche / changer de niche,
   Sortir le veau ; cartes Malade, Vaccins et soins (avec « Fait »), 1re buvée, **Historique complet** (photos : qui, quand).
@@ -51,11 +51,11 @@ Fichiers : `modules/veaux.js` (+ `.css`), `apps-script/Veaux.gs`, tests `tests/v
   + lait entier + PLE. Colostrum, sevrés, sortis : pas au taxi. Vérifié (hors dépôt) sur l'onglet Niches du 06/12 : avec le plan de l'Excel,
   mêmes totaux matin et soir que l'Excel ; avec le plan de la demande, les veaux à J3 passent au colostrum (totaux un peu plus bas).
 - **Réhydratant** : 3 jours au plus (refusé au-delà, côté téléphone et côté serveur). Dans l'Excel, « X » dans Réhydratant met le lait à 0 :
-  c'est une consigne de soin, donc rangée « à valider par Yannick » (`rehydratant_sans_lait`) ; tant qu'elle n'est pas validée, le lait compte.
+  c'est une consigne de soin, donc rangée « à valider par le vétérinaire » (`rehydratant_sans_lait`) ; tant qu'elle n'est pas validée, le lait compte.
 
 ## Vaccins, écornage, sevrage (calendrier du plan, réglable par Kevin)
 
-Repères écrits dans l'Excel « Niches » (**à confirmer par Yannick**), en jours de vie réels :
+Repères écrits dans l'Excel « Niches » (**à confirmer par le vétérinaire**), en jours de vie réels :
 Rispoval dès la naissance (à faire J1–J3, en retard après), écornage J10–J20 (« sans corne » = pas d'écornage), Bovigrip J15–J30,
 rappel Bovigrip 1 mois après le 1er (prévenu 3 j avant, en retard 3 j après), sevrage au début de la ligne « sevré » du plan (J100),
 Baycox 2 jours après le sevrage. La dose écrite dans l'en-tête de l'Excel n'est pas reprise.
@@ -68,6 +68,8 @@ Une cellule « fait » sans date compte comme faite (le rappel ne peut alors pas
 - Signes, observations, **fiche suivie** : liste des fiches **validées** de la base santé (`sante.base`, population veau) avec leurs étapes et produits
   (moteur du module Santé, choix validés par le vétérinaire) ; sans fiche validée : « appelle Kevin », jamais de médicament inventé.
   Bouton « Consigne guidée (module Santé) » (`ctx.aller('sante', {numero, nouveau: 1})`).
+  **v0.6.0** : bouton « Diagnostic v6 » à côté, **seulement si la santé v6 est ouverte pour la personne** (`ARVORIK.sante6.ouvertPour(ctx)`,
+  réglage `sante.v6.ouvert_pour`) : `ctx.aller('sante', {diag6: {numero, cat: 'veau', source: 'veaux'}})`. Sinon le bouton n'existe pas.
 - **Traitement en cours** (début, fin ; fin obligatoire si une fiche est choisie), réhydratant 1 à 3 jours, « à revoir le » (demain par défaut).
 - Suivi : mieux / pareil / pire + photo presque obligatoire ; **« pire » = message à Xavier** (à Kevin si c'est Xavier) et alerte rouge.
 - Fin du traitement (guéri ou pas) : la fiche est remise à zéro, **tout reste dans l'historique** (onglet « Veaux – historique », ajouts seulement).
@@ -76,7 +78,7 @@ Une cellule « fait » sans date compte comme faite (le rappel ne peut alors pas
 
 L'import range les textes du haut de l'onglet qui parlent de diarrhée, Parofor, Parfor, propylène ou réhydratant dans le réglage
 `veaux.consignes_excel`, statut **« à valider »**. Le serveur ne les envoie **qu'à Kevin et aux responsables** (Xavier) tant qu'elles ne sont pas validées ;
-les salariés ne les voient pas du tout. Quand Yannick a validé, Kevin touche « Validée par Yannick » (date) → `veaux.consigne_valider` ;
+les salariés ne les voient pas du tout. Quand le vétérinaire a validé, Kevin touche « Validée par le vétérinaire » (date) → `veaux.consigne_valider` ;
 la consigne s'affiche alors dans le formulaire « Veau malade » et la carte Malade, avec la date de validation. Kevin peut aussi la marquer « pas une consigne ».
 
 ## Alertes pour « Ma journée »
@@ -92,7 +94,7 @@ triées rouge → bleu. `id` stable pour la journée (ex. `veaux-revoir-99143-20
 
 Salariés (rôle `salarie`) et Kevin, comme avant (`mod_veaux_roles_`). Salariés : tout noter (veaux, soins, malade, suivi).
 **Responsables** (réglage `veaux.responsables`, défaut « Xavier ») et Kevin : voient les consignes à valider, règlent le décalage du plan.
-**Kevin seul** : plan lacté, validation des consignes (pour Yannick), allée.
+**Kevin seul** : plan lacté, validation des consignes (pour le vétérinaire), allée.
 
 ## Base (onglets créés au premier enregistrement)
 
@@ -130,7 +132,7 @@ Le plan lacté n'est pas importé (valeurs de la demande). Rien n'est écrit dan
 - J3 : la demande dit colostrum > 15 Brix ; l'Excel ne donne plus de colostrum à J3 depuis le 22/12/2025. Plan de départ = demande ;
   Kevin supprime la ligne J3 colostrum s'il veut l'Excel.
 - « Vacciné ou pas » (1re buvée) : la mère ou le veau ? Champ neutre « vacciné : oui / non ».
-- Calendrier des vaccins et consignes de l'Excel : à faire valider par Yannick ; aucune fiche santé « veau » validée dans la base actuelle ?
+- Calendrier des vaccins et consignes de l'Excel : à faire valider par le vétérinaire ; aucune fiche santé « veau » validée dans la base actuelle ?
 - Photo obligatoire sans exception : téléphone en panne = appeler Kevin.
 
 ## Lait des veaux (v0.4, inchangé)

@@ -1,6 +1,6 @@
 /* Tests hors ligne du module Veaux v0.5 (modules/veaux.js) : jours de vie, plan lacté, totaux du taxi à lait, échéances,
    alertes de « Ma journée », règles des saisies (un veau par niche, photo obligatoire, réhydratant 3 jours au plus),
-   consignes « à valider par Yannick », mode démo. Données INVENTÉES (n° de veaux fictifs).
+   consignes « à valider par le vétérinaire », mode démo. Données INVENTÉES (n° de veaux fictifs).
    node tests/veaux_niches_test.js */
 'use strict';
 const assert = require('assert');
@@ -75,11 +75,11 @@ ok(tS.matin.total === 84.5 && tS.sansDate.join() === '99996', 'sevré, sorti, sa
 const pG = C.normaliserPlan(Object.assign(C.PLAN_DEFAUT, {additifs_g_par_litre: 125}));
 ok(C.totauxTaxi(lot, pG, AUJ).additifs.matin === Math.round(37.5 * 125), 'grammes d\'additifs = litres de PLE × g/L (réglage de Kevin)');
 egal(C.totauxTaxi(lot, P, AUJ).additifs, null, 'additifs pas réglés : pas affichés');
-/* réhydratant : le lait compte tant que la consigne de l'Excel n'est pas validée par Yannick */
+/* réhydratant : le lait compte tant que la consigne de l'Excel n'est pas validée par le vétérinaire */
 const rh = [{numero: '99100', naissance: nais(10), statut: 'présent', rehydDebut: AUJ, rehydFin: C.plusJours(AUJ, 2)}];
 ok(C.totauxTaxi(rh, P, AUJ).matin.total === 3, 'réhydratant, consigne pas validée : le lait compte');
 const tR = C.totauxTaxi(rh, P, AUJ, {rehydSansLait: true});
-ok(tR.matin.total === 0 && tR.sansLait.join() === '99100', 'réhydratant, consigne validée par Yannick : pas de lait au taxi');
+ok(tR.matin.total === 0 && tR.sansLait.join() === '99100', 'réhydratant, consigne validée par le vétérinaire : pas de lait au taxi');
 const parP = C.totauxTaxi([{numero: 'a', naissance: nais(30), statut: 'présent', emplacement: 'Box 1'}, {numero: 'b', naissance: nais(40), statut: 'présent', emplacement: 'Box 1'}], P, AUJ).parPlace['Box 1'];
 egal(parP, {matin: 9, soir: 9, veaux: 2}, 'litres par case (Box 1 : 4 + 5 L)');
 
@@ -153,8 +153,8 @@ ok(e.veaux[0].statut === 'sevré' && e.veaux[0].emplacement === '', 'sevrage : n
 C.appliquer(e, 'veau_ecrire', {numero: '97014', champs: {emplacement: '1', naissance: nais(1)}}, 'Kevin', AUJ);
 ok(e.veaux.find(v => v.numero === '97014').emplacement === '1', 'niche libérée : un autre veau peut y aller');
 assert.throws(() => C.appliquer(e, 'allee_ecrire', {allee: [{type: 'niche', nom: '2'}]}, 'Kevin', AUJ), /a encore le veau/); n++;
-C.appliquer(e, 'consigne_valider', {id: 'c1', statut: 'validée', par: 'Yannick', le: AUJ}, 'Kevin', AUJ);
-ok(C.consigneValidee(e.consignes, 'c1') && e.consignes[0].enregistrePar === 'Kevin', 'consigne validée par Yannick, enregistrée par Kevin');
+C.appliquer(e, 'consigne_valider', {id: 'c1', statut: 'validée', par: 'le vétérinaire', le: AUJ}, 'Kevin', AUJ);
+ok(C.consigneValidee(e.consignes, 'c1') && e.consignes[0].enregistrePar === 'Kevin', 'consigne validée par le vétérinaire, enregistrée par Kevin');
 assert.throws(() => C.appliquer(e, 'plan_ecrire', {plan: {paliers: [{de: 5, a: 2, type: 'ple', litres: 3, moment: 'matin'}]}}, 'Kevin', AUJ), /avant/); n++;
 
 /* ---------- 7. mode démo : salarié / Kevin, aucune donnée réelle ---------- */
@@ -164,7 +164,7 @@ ok(nS.consignes.length === 0 && nK.consignes.length === 4 && dm['veaux.niches'](
 ok(nK.veaux.length >= 25 && nK.veaux.every(v => /^991\d\d$/.test(v.numero)), 'démo : veaux inventés (991xx, 5 chiffres)');
 assert.throws(() => dm['veaux.plan_ecrire']({plan: C.PLAN_DEFAUT}, ctxS), /Réservé à Kevin/); n++;
 assert.throws(() => dm['veaux.consigne_valider']({id: 'excel_J19', statut: 'validée'}, ctxX), /Réservé à Kevin/); n++;
-dm['veaux.consigne_valider']({id: 'excel_J19', statut: 'validée', par: 'Yannick', le: '2026-12-06'}, ctxK);
+dm['veaux.consigne_valider']({id: 'excel_J19', statut: 'validée', par: 'le vétérinaire', le: '2026-12-06'}, ctxK);
 ok(dm['veaux.niches']({}, ctxS).consignes.map(c => c.id).join() === 'excel_J19', 'après validation : la consigne arrive aux salariés');
 const DD = dm['veaux.niches']({}, ctxK), PD = C.normaliserPlan(DD.plan), tDemo = C.totauxTaxi(DD.veaux, PD, DD.aujourdhui);
 ok(tDemo.matin.total > tDemo.soir.total && tDemo.colostrum.veaux >= 2, 'démo : taxi matin > soir, colostrum à part');

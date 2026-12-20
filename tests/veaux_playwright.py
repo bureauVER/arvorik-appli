@@ -2,7 +2,7 @@
    python3 tests/veaux_playwright.py [dossier_captures]
    Kerian (salarié) : niches, taxi à lait, fiche d'un veau, veau malade (photo OBLIGATOIRE : refus sans photo, puis photo),
    « Vaccin fait », pas de consignes « à valider » visibles. Kevin : plan lacté modifié en haut de l'écran (totaux recalculés),
-   consignes de l'Excel « à valider par Yannick » puis validée, vue tableau (ordinateur). Xavier : voit les consignes à valider.
+   consignes de l'Excel « à valider par le vétérinaire » puis validée, vue tableau (ordinateur). Xavier : voit les consignes à valider.
    Échoue s'il y a une erreur console, un écran « Cet écran a un problème » ou un « € »."""
 import os, pathlib, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -66,6 +66,7 @@ def main():
         t = p.inner_text('.veaux-zone')
         verif("Lait aujourd'hui" in t and 'réhydratant' in t and 'prise par Elise' in t, 'fiche du veau : lait du jour, réhydratant, photo prise par …')
         cap(p, 'kerian_fiche_veau')
+        verif(p.locator('[data-a="diag6"]').count() == 0, 'v0.6.0 : pas de « Diagnostic v6 » tant que la santé v6 n\'est pas ouverte')
         p.click('[data-a="malade"]'); p.wait_for_selector('.vx-form')
         p.click('[data-g="signes"] [data-c="Fièvre"]')
         p.wait_for_function("document.querySelector('#vxMf') && !/Chargement/.test(document.querySelector('#vxMf').textContent)")
@@ -96,7 +97,7 @@ def main():
         p.context.close()
         # ---------- Xavier : consignes à valider visibles, pas de bouton de validation ----------
         p = ouvrir(nav, 'Xavier', base, tel)
-        verif(p.locator('.vx-consignes').count() == 1 and 'À VALIDER PAR YANNICK' in p.inner_text('.vx-consignes'), 'Xavier voit les consignes à valider')
+        verif(p.locator('.vx-consignes').count() == 1 and 'À VALIDER PAR LE VÉTÉRINAIRE' in p.inner_text('.vx-consignes'), 'Xavier voit les consignes à valider')
         verif(p.locator('[data-valider]').count() == 0, 'Xavier : la validation est enregistrée par Kevin')
         p.context.close()
         # ---------- Kevin : plan lacté, consignes, tableau (ordinateur) ----------
@@ -111,7 +112,7 @@ def main():
         verif('réglé par Kevin' in p.inner_text('.vx-plan'), 'plan lacté réglé par Kevin')
         p.click('[data-valider="excel_J19"]'); p.click('[data-confval="excel_J19"]')
         p.wait_for_selector('.vx-consignes')
-        verif('validée par Yannick' in p.inner_text('.vx-consignes'), 'consigne validée par Yannick (enregistrée par Kevin)')
+        verif('validée par le vétérinaire' in p.inner_text('.vx-consignes'), 'consigne validée par le vétérinaire (enregistrée par Kevin)')
         cap(p, 'kevin_consignes')
         p.context.close()
         # ---------- Kevin au téléphone : le plan change les totaux ----------

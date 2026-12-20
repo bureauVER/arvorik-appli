@@ -182,6 +182,16 @@ ARVORIK.modules.gnr = {
 Côté Apps Script, le module peut déclarer `function mod_<nom>_roles_() { return ['salarie','kevin']; }` pour que l'API applique
 les mêmes rôles par défaut (sinon : salarie, chauffeur, kevin). Une case cochée/décochée par Kevin passe toujours avant.
 
+### Module ouvert seulement à certaines personnes : `ouvertPour(ctx)` (v0.6.0)
+Un module peut se fermer pour une personne, **Kevin compris**. Deux endroits, même règle :
+- **Téléphone** : propriété `ouvertPour(c)` du module. `c` donne `c.utilisateur` (`prenom`, `role`, `responsable`), `c.prenom`, `c.role`,
+  `c.reglage(cle, defaut)` et `c.demo`. Elle rend vrai ou faux. `voit()` la lit **avant** « Kevin voit tout » : si elle rend faux,
+  le module est caché (tuile, menu, lien). Une erreur dedans = fermé (prudence). Elle sert aussi pour la personne regardée dans Administration › Droits.
+- **Serveur** : fonction `mod_<nom>_ouvert_(u)` dans le `.gs`. Si elle rend `false`, l'API refuse les actions du module pour cette personne,
+  Kevin compris. Elle est lue **avant** les droits cochés et les rôles. Une erreur = fermé.
+- Les deux doivent donner la même réponse. Exemple : la santé v6 (`sante.v6.ouvert_pour` : `Kevin ; Xavier`, `tous` ou `non` pour revenir en arrière).
+- Un module qui ne déclare rien reste comme avant.
+
 ## 2. Le contexte `ctx`
 
 | Membre | Rôle |

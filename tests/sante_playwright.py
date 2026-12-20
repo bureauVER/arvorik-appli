@@ -98,7 +98,7 @@ with sync_playwright() as pw:
     p.screenshot(path=str(CAPT / "4_consigne_rouge.png"), full_page=True)
     j = journal(p)
     assert any("MESSAGE à kevin" in x and "URGENT" in x for x in j), j
-    assert "Clinique vétérinaire de l'Arguenon" in p.inner_text(".sante-appel")
+    assert "Clinique vétérinaire" in p.inner_text(".sante-appel")
     p.click('.sante-appel [data-act="appel"][data-i="0"]')
     assert "pas encore réglé" in p.inner_text(".sante-appel"), "sans numéro réglé : message clair"
 

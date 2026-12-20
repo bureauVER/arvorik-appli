@@ -164,10 +164,10 @@ ok(eff.lignes.find(l => l.protocole === 'Sans fiche · SG05').sans_controle === 
 ok(eff.lignes.filter(l => l.protocole === 'TS01' && l.detail).length === 2, 'détail par étape et produit');
 ok(G.santeEfficacite_(S, Cc, {du: '2026-11-01', au: '2026-11-30', rechute_jours: 15}).lignes.find(l => l.protocole === 'TS01' && !l.detail).rechutes === 0, 'délai de rechute réglable');
 const csv = G.santeRapportCsv_(eff, '2026-11', 1);
-ok(/^﻿/.test(csv) && /à valider par Yannick/.test(csv) && csv.split('\r\n').length === 4 + eff.lignes.length && !/€|prix|co[uû]t/i.test(csv), 'CSV pour Yannick : BOM, règle de rechute à valider, aucun prix');
+ok(/^﻿/.test(csv) && /à valider par le vétérinaire/.test(csv) && csv.split('\r\n').length === 4 + eff.lignes.length && !/€|prix|co[uû]t/i.test(csv), 'CSV pour le vétérinaire : BOM, règle de rechute à valider, aucun prix');
 const mois = J(0).slice(0, 7);
 x = ecr('X', 'sante.rapport', {mois});
-ok(x.ok && x.rapport_version === 1 && /Rapport santé pour Yannick – v1\.csv$/.test(x.fichier) && g.feuilles.Sante_rapport_mensuel.d.length > 1, 'rapport du mois : onglet + fichier v1');
+ok(x.ok && x.rapport_version === 1 && /Rapport santé pour le vétérinaire – v1\.csv$/.test(x.fichier) && g.feuilles.Sante_rapport_mensuel.d.length > 1, 'rapport du mois : onglet + fichier v1');
 x = ecr('X', 'sante.rapport', {mois});
 ok(x.ok && x.rapport_version === 2 && /v2\.csv$/.test(x.fichier), 'nouvelle version plutôt qu\'écraser');
 ok(!ecr('M', 'sante.rapport', {mois}).ok && !appel('M', 'sante.efficacite', {mois}).ok, 'efficacité et rapport : pas pour un salarié');

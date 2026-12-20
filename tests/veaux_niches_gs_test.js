@@ -134,7 +134,7 @@ assert.throws(() => ctx.veauxNichesLire_([['a', 'b']], [], AUJ, 120), /pas recon
 
 /* ---------- 3. import initial : Excel en lecture seule, refus si déjà fait, copie datée pour remplacer ---------- */
 const msg = ctx.veauxImporterNiches();
-ok(/7 niches, 2 cases, 12 veaux, 5 consigne\(s\) à valider par Yannick/.test(msg), 'import : ' + msg.split('\n')[0]);
+ok(/7 niches, 2 cases, 12 veaux, 5 consigne\(s\) à valider par le vétérinaire/.test(msg), 'import : ' + msg.split('\n')[0]);
 ok(source.ecritures === 0, 'l\'Excel n\'est jamais modifié (lecture seule)');
 const fiche = onglets['Veaux – fiche'], allee = onglets['Veaux – allée'], histo = onglets['Veaux – historique'];
 ok(allee.cells.length === 12 && allee.cells[1].join('|') === '1|niche|1|', 'onglet « Veaux – allée »');
@@ -184,9 +184,9 @@ assert.throws(() => ctx.mod_veaux_plan_ecrire_(K, {plan: {paliers: [{de: 5, a: 2
 r = G('mod_veaux_plan_ecrire_', K, {plan: {paliers: [{de: 1, a: 99, type: 'ple', litres: '3,5', moment: 'matin_soir'}, {de: 100, a: null, type: 'sevre', litres: 0, moment: 'aucun'}], additifs_g_par_litre: 125}});
 ok(r.plan.paliers[0].litres === 3.5 && JSON.parse(reglages['veaux.plan_lacte']).modifie_par === 'Kevin' && G('mod_veaux_niches_', S, {}).plan.additifs_g_par_litre === 125, 'plan lacté de Kevin enregistré (réglage veaux.plan_lacte) et renvoyé à tous');
 assert.throws(() => ctx.mod_veaux_consigne_valider_(X, {id: 'excel_J19', statut: 'validée'}), /Réservé à Kevin/); n++;
-G('mod_veaux_consigne_valider_', K, {id: 'excel_J19', statut: 'validée', par: 'Yannick', le: AUJ});
+G('mod_veaux_consigne_valider_', K, {id: 'excel_J19', statut: 'validée', par: 'le vétérinaire', le: AUJ});
 r = G('mod_veaux_niches_', S, {});
-ok(r.consignes.length === 1 && r.consignes[0].id === 'excel_J19' && r.consignes[0].par === 'Yannick', 'consigne validée par Yannick (enregistrée par Kevin) : visible des salariés');
+ok(r.consignes.length === 1 && r.consignes[0].id === 'excel_J19' && r.consignes[0].par === 'le vétérinaire', 'consigne validée par le vétérinaire (enregistrée par Kevin) : visible des salariés');
 assert.throws(() => ctx.mod_veaux_allee_ecrire_(K, {allee: [{type: 'niche', nom: '1'}]}), /a encore le veau/); n++;
 /* naissance (v0.4) avec boucle : la fiche du veau est créée « à placer » */
 ctx.mod_veaux_naissance_(S, {mere: '90000', sexe: 'Femelle', date: AUJ, boucle: 'oui', numeroVeau: '98200', brix: 25, colostrumL: 4, photos: {}});

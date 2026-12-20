@@ -10,7 +10,7 @@
      v0.5 :
      SANTE_HORIZON_TRAITEMENTS_DOSSIER  id du dossier Drive « Horizon – Traitements saisis » (export CSV quotidien de Horizon,
                              lecture seule) ; sans propriété, le dossier est cherché par son nom
-     SANTE_RAPPORTS_DOSSIER  (facultatif) id du dossier des rapports mensuels pour Yannick ; sinon « Arvorik – rapports santé » est créé
+     SANTE_RAPPORTS_DOSSIER  (facultatif) id du dossier des rapports mensuels pour le vétérinaire ; sinon « Arvorik – rapports santé » est créé
      PK_API_URL + PK_JETON_FERME (facultatif, posés pour la Partie Kevin) : Choix_traitements lu par l'API Partie Kevin
    De la Partie Kevin, on lit UNIQUEMENT l'onglet Choix_traitements, et seulement les colonnes connues
    (aucun montant n'en sort ; la raison n'est envoyée qu'à Kevin).
@@ -252,7 +252,7 @@ function mod_sante_roles_() { return ["salarie", "kevin"]; }
    - Horizon_traitements : lignes relues dans l'export Horizon « Traitements saisis » (CSV déposé chaque jour dans Drive,
      lecture seule, en-têtes lus de façon tolérante). Le lendemain : chaque soin avec médicament est cherché ; s'il manque,
      message aux valideurs. Ces lignes servent aussi au décompte de la pharmacie (Pharmacie.gs).
-   - Efficacité des protocoles (cas, « mieux » au 1er contrôle, pire, rechutes) et rapport mensuel pour Yannick (onglet + CSV).
+   - Efficacité des protocoles (cas, « mieux » au 1er contrôle, pire, rechutes) et rapport mensuel pour le vétérinaire (onglet + CSV).
    - Photos d'une même vache dans le temps ; photos proposées pour la galerie de référence, validées par les valideurs.
    - Alertes pour « Ma journée » (mod_sante_alertes_).
    Droits : salariés = soins guidés, contrôles, observations ; valideurs (réglage sante.valideurs, par défaut Xavier) =
@@ -522,8 +522,8 @@ function santeEfficacite_(soins, controles, opts) {
 }
 function santeRapportCsv_(eff, mois, version) {
   var q = function (v) { var s = String(v === null || v === undefined ? "" : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  var l = [["Rapport santé pour Yannick", mois, "v" + version].join(";"),
-    "Rechute = nouveau soin du même animal pour la même fiche dans les " + eff.rechute_jours + " jours (règle proposée, à valider par Yannick)",
+  var l = [["Rapport santé pour le vétérinaire", mois, "v" + version].join(";"),
+    "Rechute = nouveau soin du même animal pour la même fiche dans les " + eff.rechute_jours + " jours (règle proposée, à valider par le vétérinaire)",
     ["Protocole", "Titre", "Détail (étape, produit)", "Cas", "Contrôlés", "Mieux au 1er contrôle", "% mieux", "Pareil au 1er contrôle", "Pire (au moins une fois)", "Rechutes", "Sans contrôle"].join(";")];
   eff.lignes.forEach(function (g) { l.push([g.protocole, g.titre, g.detail, g.cas, g.controles, g.mieux, g.pct === null ? "" : g.pct, g.pareil, g.pire, g.rechutes, g.sans_controle].map(q).join(";")); });
   return "﻿" + l.join("\r\n") + "\r\n";
@@ -900,10 +900,10 @@ function santeInstallerDeclencheurs() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (noms[t.getHandlerFunction()]) ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger("santeHorizonQuotidien").timeBased().everyDays(1).atHour(7).create();
   ScriptApp.newTrigger("santeRapportMensuelAuto").timeBased().onMonthDay(1).atHour(6).create();
-  return "Déclencheurs santé posés : vérification Horizon chaque jour vers 7 h, rapport pour Yannick le 1er du mois vers 6 h.";
+  return "Déclencheurs santé posés : vérification Horizon chaque jour vers 7 h, rapport pour le vétérinaire le 1er du mois vers 6 h.";
 }
 
-/* ---------- efficacité, rapport mensuel pour Yannick ---------- */
+/* ---------- efficacité, rapport mensuel pour le vétérinaire ---------- */
 function santeMoisBornes_(mois) {
   var m = /^(\d{4})-(\d{2})$/.exec(String(mois || ""));
   if (!m) throw new Error("Mois attendu : AAAA-MM.");
@@ -935,10 +935,10 @@ function santeRapportMensuel_(mois, par) {
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getDisplayValues().forEach(function (r) { if (String(r[0]).replace(/^'/, "") === mois) version = Math.max(version, (Number(r[1]) || 0) + 1); });
   var now = new Date(), lignes = eff.lignes.map(function (g) {
     return ["'" + mois, version, now, par, g.protocole, g.titre, g.detail, g.cas, g.controles, g.mieux, g.pct === null ? "" : g.pct, g.pareil, g.pire, g.rechutes, g.sans_controle,
-      g.detail ? "" : "rechute ≤ " + eff.rechute_jours + " j (à valider par Yannick)"];
+      g.detail ? "" : "rechute ≤ " + eff.rechute_jours + " j (à valider par le vétérinaire)"];
   });
   if (!lignes.length) lignes = [["'" + mois, version, now, par, "", "Aucun soin noté ce mois-ci", "", 0, 0, 0, "", 0, 0, 0, 0, ""]];
-  var csv = santeRapportCsv_(eff, mois, version), nom = mois + " – Rapport santé pour Yannick – v" + version + ".csv";
+  var csv = santeRapportCsv_(eff, mois, version), nom = mois + " – Rapport santé pour le vétérinaire – v" + version + ".csv";
   var f = santeDossierRapports_().createFile(Utilities.newBlob(csv, "text/csv", nom));   // le fichier d'abord : pas de demi-rapport
   sh.getRange(sh.getLastRow() + 1, 1, lignes.length, SANTE_ENTETES_RAPPORT.length).setValues(lignes);
   return { mois: mois, rapport_version: version, fichier: nom, lien: santeUrl_(f), efficacite: eff, csv: csv };   // « version » est pris par l'API
@@ -952,7 +952,7 @@ function mod_sante_rapport_(u, p) {
 function santeRapportMensuelAuto() {
   var mois = santeAjouterJours_(santeAujourdhui_().slice(0, 8) + "01", -1).slice(0, 7);
   var r = santeRapportMensuel_(mois, "automatique");
-  var texte = "Rapport santé de " + mois + " prêt pour Yannick (onglet « " + SANTE_ONGLET_RAPPORT + " », fichier « " + r.fichier + " »). Aucun mail n'est envoyé : à transmettre par Kevin.";
+  var texte = "Rapport santé de " + mois + " prêt pour le vétérinaire (onglet « " + SANTE_ONGLET_RAPPORT + " », fichier « " + r.fichier + " »). Aucun mail n'est envoyé : à transmettre par Kevin.";
   santeMessageValideurs_(texte, "sante?onglet=efficacite");
   try { messageApi_("Appli santé", "kevin", texte, "sante?onglet=efficacite", "sante"); } catch (e) { /* rien */ }
   return r;

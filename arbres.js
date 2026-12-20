@@ -5,12 +5,12 @@
      (premiers jets, démarche, bouses, écoulements, test cétose…) seulement pour les maladies possibles, puis les questions
      de la maladie trouvée ;
    - conclure(dossier, reponses) : la branche de l'arbre, le traitement qui a le mieux réussi à la ferme (à valider par le
-     Dr Simon) et la fiche de soin de la base santé à ouvrir ;
+     vétérinaire) et la fiche de soin de la base santé à ouvrir ;
    - retablie(vache, soin) : un bovin soigné qu'Horizon montre rétabli n'a pas besoin de contrôle physique.
    CHIFFRES : tous viennent de l'historique Horizon 2023–2026 de la ferme (doc « Arbres de décision santé par maladie »,
    07/12/2026) : a/b = cas réussis / cas évaluables. Les vérifications sur la vache sont des repères généraux de terrain ;
    le seuil de fièvre (39,5 °C) est celui choisi par Kevin le 06/12/2026. Rien ici n'est une ordonnance : produits seulement,
-   jamais de dose, et tout traitement est à valider par le Dr Simon (clinique de l'Arguenon). Aucune donnée de la ferme
+   jamais de dose, et tout traitement est à valider par le vétérinaire. Aucune donnée de la ferme
    (numéro d'animal, prix) dans ce fichier. */
 (() => {
 'use strict';
@@ -19,7 +19,7 @@ const A = window.ARVORIK = window.ARVORIK || {};
 const FIEVRE = 39.5;          // °C, rectale ou vaginale (seuil choisi par Kevin le 06/12/2026)
 const TROP_BAS = 38;          // °C : température basse (repère général, fièvre de lait)
 const SOURCE = 'Historique Horizon de la ferme, 2023–2026';
-const A_VALIDER = 'À valider par le Dr Simon : ce n\'est pas une ordonnance.';
+const A_VALIDER = 'À valider par le vétérinaire : ce n\'est pas une ordonnance.';
 
 /* ---------- les branches des arbres (chiffres vérifiés dans l'historique) ---------- */
 const BRANCHES = {

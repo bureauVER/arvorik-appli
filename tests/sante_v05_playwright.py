@@ -1,11 +1,11 @@
 """Test navigateur v0.5 du module santé, mode démo (tests/sante.html + stub), téléphone 390 × 844 (et ordinateur pour l'efficacité).
    python3 tests/sante_v05_playwright.py [dossier_captures]
-   1. « Qu'est-ce qui ne va pas ? » : problèmes classés par gravité (rouge / orange / jaune), « à valider par Yannick »,
+   1. « Qu'est-ce qui ne va pas ? » : problèmes classés par gravité (rouge / orange / jaune), « à valider par le vétérinaire »,
       problème rouge = ordre d'appel tout de suite ; veau = problèmes du veau.
    2. Soin guidé pas à pas jusqu'à l'étape 5 : « Saisis le traitement dans Horizon », « C'est saisi dans Horizon »,
       contrôles prévus, photo proposée pour la galerie.
    3. Vaches à revoir : contrôle « Pire » + photo → message au valideur, « Refaire un passage ».
-   4. Valideur (Xavier) : photos proposées → validée ; Horizon ; efficacité (ordinateur) + rapport pour Yannick ; photos d'une vache.
+   4. Valideur (Xavier) : photos proposées → validée ; Horizon ; efficacité (ordinateur) + rapport pour le vétérinaire ; photos d'une vache.
    5. alertes(ctx) pour « Ma journée » ; un salarié ne voit pas les onglets du valideur.
    6. Pharmacie : stock (bords colorés), inventaire avec photo de l'armoire, commande préparée, produits, signaler ; coûts pour Kevin seul.
    Échoue s'il y a une erreur dans la console."""
@@ -49,7 +49,7 @@ with sync_playwright() as pw:
     # 1. écran « Qu'est-ce qui ne va pas ? »
     p = ouvrir(nav, "?role=salarie&prenom=Matteo&chiffre=38,7&tel=1")
     t = p.inner_text(".sante")
-    assert "Qu'est-ce qui ne va pas ?" in t and "à valider par Yannick" in t, t[:300]
+    assert "Qu'est-ce qui ne va pas ?" in t and "à valider par le vétérinaire" in t, t[:300]
     grav = p.eval_on_selector_all(".sante-grav", "l => l.map(g => g.className.split(' ')[1] + ':' + [...g.querySelectorAll('.sante-pb')].map(b => b.dataset.id).join(','))")
     assert grav == ["rouge:SG07", "orange:SG04,SG08,SG15", "jaune:SG05"], grav
     assert "Kevin → Xavier → Clinique" in p.inner_text(".sante-grav.rouge .sante-grav-t"), "rouge : ordre d'appel de la base"
@@ -140,9 +140,9 @@ with sync_playwright() as pw:
     onglet(p, "efficacite", ".sante-table table")
     t = p.inner_text(".sante-table")
     assert "TS01" in t and "Mieux au 1er contrôle" in t and "Rechutes" in t, t[:300]
-    assert "à valider par Yannick" in p.inner_text(".sante")
+    assert "à valider par le vétérinaire" in p.inner_text(".sante")
     p.click('[data-act="rapport"]'); p.wait_for_selector('[data-act="csv_rapport"]')
-    assert "Rapport santé pour Yannick – v1.csv" in p.inner_text("#sante-effr")
+    assert "Rapport santé pour le vétérinaire – v1.csv" in p.inner_text("#sante-effr")
     with p.expect_download() as dl:
         p.click('[data-act="csv_rapport"]')
     assert dl.value.suggested_filename.endswith("v1.csv")

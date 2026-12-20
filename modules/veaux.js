@@ -7,7 +7,7 @@
      avec la distinction PLE + additifs / lait entier + PLE / lait appentis, et les totaux du « taxi à lait » matin et soir ;
    - veau malade : photo OBLIGATOIRE (prénom et heure enregistrés), signes, fiche santé validée (base santé), traitement en cours
      (début, fin), réhydratant 3 jours au plus, suivi mieux / pareil / pire, historique complet ;
-   - consignes de soins écrites dans l'Excel : « à valider par Yannick », jamais affichées comme consignes avant (Kevin enregistre la validation) ;
+   - consignes de soins écrites dans l'Excel : « à valider par le vétérinaire », jamais affichées comme consignes avant (Kevin enregistre la validation) ;
    - alertes(ctx) pour « Ma journée » : veau malade à revoir, vaccin, écornage, sevrage ou Baycox dû.
    v0.4 gardé : naissance, buvée matin / soir, lait des veaux lu dans Horizon (tank 2 + M4Use = veaux, égout = jeté).
    Actions API (apps-script/Veaux.gs) : veaux.niches, veau, veau_ecrire, soin, malade, suivi, traitement_fin, rehydratant,
@@ -68,7 +68,7 @@ const PLAN_DEFAUT = {
     {de: 76, a: 99, type: 'appentis', litres: 2, moment: 'matin', texte: 'Appentis + 2 L le matin'},
     {de: 100, a: null, type: 'sevre', litres: 0, moment: 'aucun', texte: 'Sevrée'}
   ],
-  /* calendrier repris des repères écrits dans l'Excel « Niches » (à confirmer par Yannick) ; jours de vie, réglables par Kevin */
+  /* calendrier repris des repères écrits dans l'Excel « Niches » (à confirmer par le vétérinaire) ; jours de vie, réglables par Kevin */
   calendrier: {
     rispoval: {titre: 'Rispoval', de: 1, a: 3, texte: 'Dès la naissance'},
     ecornage: {titre: 'Écornage', de: 10, a: 20, texte: 'Entre 10 et 20 jours'},
@@ -133,7 +133,7 @@ function rehydJour(v, auj) { const e = ecartJours(v.rehydDebut, auj); return e =
 function traitementEnCours(v, auj) { return !!v.traitDebut && v.traitDebut <= auj && (!v.traitFin || v.traitFin >= auj); }
 const present = v => v && v.statut !== 'sorti' && v.statut !== 'sevré';
 
-/* lait du jour d'un veau. opts.rehydSansLait : consigne « réhydratant = pas de lait » VALIDÉE par Yannick (sinon le lait compte) */
+/* lait du jour d'un veau. opts.rehydSansLait : consigne « réhydratant = pas de lait » VALIDÉE par le vétérinaire (sinon le lait compte) */
 function laitDuVeau(v, plan, auj, opts) {
   opts = opts || {};
   const j = joursDeVie(v.naissance, auj);
@@ -223,7 +223,7 @@ function etatVeau(v, plan, auj, opts) {
   ech.forEach(e => { tags.push({t: e.titre + (e.etat === 'retard' ? ' en retard' : ' à faire'), c: e.etat === 'retard' ? 'orange' : 'jaune'}); monte(e.etat === 'retard' ? 'orange' : 'jaune'); });
   return {couleur: c, tags, echeances: ech, lait: laitDuVeau(v, plan, auj, opts)};
 }
-/* consignes : validée = statut « validée » (Yannick, enregistré par Kevin) */
+/* consignes : validée = statut « validée » (le vétérinaire, enregistré par Kevin) */
 function consigneValidee(consignes, id) { return (consignes || []).some(c => c.id === id && c.statut === 'validée'); }
 function lieuDe(allee, nom, v) {
   if (v && v.statut === 'sevré' && !nom) return 'sevré';
@@ -366,7 +366,7 @@ function appliquer(D, action, d, prenom, auj) {
     case 'plan_ecrire': { const p = normaliserPlan(d.plan); const c = verifierPlan(p); if (c.erreurs.length) throw new Error(c.erreurs[0]); D.plan = Object.assign(p, {modifie_par: prenom, modifie_le: auj}); return {plan: D.plan}; }
     case 'consigne_valider': {
       const c = (D.consignes || []).find(x => x.id === d.id); if (!c) throw new Error('Consigne inconnue.');
-      c.statut = d.statut; if (d.statut === 'validée') { c.par = d.par || 'Yannick'; c.le = d.le || auj; c.enregistrePar = prenom; } else { delete c.par; delete c.le; }
+      c.statut = d.statut; if (d.statut === 'validée') { c.par = 'le vétérinaire'; c.le = d.le || auj; c.enregistrePar = prenom; } else { delete c.par; delete c.le; }
       return {consignes: D.consignes};
     }
     case 'allee_ecrire': {
@@ -544,7 +544,7 @@ function vueNiches(zone, ctx, veauDirect) {
     if (t.dataset.veau) return ecranVeau(t.dataset.veau);
     if (t.dataset.libre !== undefined) return formFiche(null, t.dataset.libre);
     if (t.dataset.al !== undefined) return t.dataset.al ? ecranVeau(t.dataset.al) : null;
-    if (t.dataset.valider) { const z = t.closest('.vx-consigne').querySelector('.vx-val'); z.innerHTML = `<label>Date de la validation par Yannick</label><input type="date" class="vx-val-date" value="${auj()}"><div class="btns"><button type="button" class="btn p" data-confval="${escH(t.dataset.valider)}">Enregistrer : validée par Yannick</button></div>`; return; }
+    if (t.dataset.valider) { const z = t.closest('.vx-consigne').querySelector('.vx-val'); z.innerHTML = `<label>Date de la validation par le vétérinaire</label><input type="date" class="vx-val-date" value="${auj()}"><div class="btns"><button type="button" class="btn p" data-confval="${escH(t.dataset.valider)}">Enregistrer : validée par le vétérinaire</button></div>`; return; }
     if (t.dataset.confval) return consigne(t.dataset.confval, 'validée', t.closest('.vx-consigne').querySelector('.vx-val-date').value);
     if (t.dataset.avalider) return consigne(t.dataset.avalider, 'à valider');
     if (t.dataset.pasconsigne) return consigne(t.dataset.pasconsigne, 'pas une consigne');
@@ -565,12 +565,13 @@ function vueNiches(zone, ctx, veauDirect) {
       case 'colostrum': return formColostrum(v);
       case 'fiche': return formFiche(v, v.emplacement);
       case 'sortie': return formSortie(v);
+      case 'diag6': if (typeof ctx.aller === 'function') ctx.aller('sante', {diag6: {numero: v.numero, cat: 'veau', source: 'veaux'}}); return;
       case 'sante': if (typeof ctx.aller === 'function') ctx.aller('sante', {numero: v.numero, nouveau: 1}); return;
     }
   });
 
   async function consigne(id, statut, le) {
-    try { await ecrire('consigne_valider', {id, statut, par: 'Yannick', le: le || auj()}); bandeau(statut === 'validée' ? 'Validation de Yannick enregistrée.' : 'Consigne : ' + statut + '.', 'o'); }
+    try { await ecrire('consigne_valider', {id, statut, par: 'le vétérinaire', le: le || auj()}); bandeau(statut === 'validée' ? 'Validation du vétérinaire enregistrée.' : 'Consigne : ' + statut + '.', 'o'); }
     catch (e) { bandeau(e.message, 'b'); }
     liste();
   }
@@ -659,12 +660,12 @@ function vueNiches(zone, ctx, veauDirect) {
   function carteConsignes() {
     const C = D.consignes || [];
     if (!resp() || !C.length) return '';
-    const etat = c => c.statut === 'validée' ? `validée par ${escH(c.par || 'Yannick')} le ${escH(dateFr(c.le))}` : c.statut === 'pas une consigne' ? 'pas une consigne (pas affichée)' : '<b>À VALIDER PAR YANNICK</b> – pas affichée aux salariés';
+    const etat = c => c.statut === 'validée' ? `validée par ${escH('le vétérinaire')} le ${escH(dateFr(c.le))}` : c.statut === 'pas une consigne' ? 'pas une consigne (pas affichée)' : '<b>À VALIDER PAR LE VÉTÉRINAIRE</b> – pas affichée aux salariés';
     return `<div class="card vx-consignes"><h3>Consignes de soins écrites dans l'Excel</h3>
-      <p class="mut">Elles ne s'affichent comme consignes qu'après la validation de Yannick. ${kevin ? 'Quand il a validé, touche « Validée par Yannick ».' : 'Kevin enregistre la validation de Yannick.'}</p>
+      <p class="mut">Elles ne s'affichent comme consignes qu'après la validation du vétérinaire. ${kevin ? 'Quand il a validé, touche « Validée par le vétérinaire ».' : 'Kevin enregistre la validation du vétérinaire.'}</p>
       ${C.map(c => `<div class="vx-consigne vx-b-${c.statut === 'validée' ? 'vert' : c.statut === 'pas une consigne' ? 'aucun' : 'jaune'}">
         <div>${escH(c.texteValide || c.texte)}</div><small class="mut">${c.cellule ? 'Excel, ' + escH(c.cellule) + ' · ' : ''}${etat(c)}</small>
-        ${kevin ? `<div class="btns deux">${c.statut !== 'validée' ? `<button type="button" class="btn petit" data-valider="${escH(c.id)}">Validée par Yannick</button>` : `<button type="button" class="btn petit" data-avalider="${escH(c.id)}">Remettre « à valider »</button>`}${c.statut === 'à valider' ? `<button type="button" class="btn petit" data-pasconsigne="${escH(c.id)}">Pas une consigne</button>` : ''}</div><div class="vx-val"></div>` : ''}</div>`).join('')}</div>`;
+        ${kevin ? `<div class="btns deux">${c.statut !== 'validée' ? `<button type="button" class="btn petit" data-valider="${escH(c.id)}">Validée par le vétérinaire</button>` : `<button type="button" class="btn petit" data-avalider="${escH(c.id)}">Remettre « à valider »</button>`}${c.statut === 'à valider' ? `<button type="button" class="btn petit" data-pasconsigne="${escH(c.id)}">Pas une consigne</button>` : ''}</div><div class="vx-val"></div>` : ''}</div>`).join('')}</div>`;
   }
 
   /* ----- fiche d'un veau ----- */
@@ -693,7 +694,7 @@ function vueNiches(zone, ctx, veauDirect) {
       </div>
       ${v.maladeDepuis ? carteMalade(v) : ''}
       <div class="card"><h3>Vaccins et soins</h3><table class="vx-table vx-soins">${SOINS.map(ligneSoin).join('')}</table>
-        <p class="mut">Repères du calendrier (repris de l'Excel, à confirmer par Yannick) : ${escH(['rispoval', 'ecornage', 'bovigrip', 'rappel', 'baycox'].map(k => D.plan.calendrier[k].titre + ' : ' + D.plan.calendrier[k].texte).join(' ; '))}.</p></div>
+        <p class="mut">Repères du calendrier (repris de l'Excel, à confirmer par le vétérinaire) : ${escH(['rispoval', 'ecornage', 'bovigrip', 'rappel', 'baycox'].map(k => D.plan.calendrier[k].titre + ' : ' + D.plan.calendrier[k].texte).join(' ; '))}.</p></div>
       <div class="card"><h3>1re buvée</h3><p>${v.colBrix || v.colLitres || v.colInitiales ? `Initiales : <b>${escH(v.colInitiales || '—')}</b> · Brix : <b>${escH(v.colBrix || '—')}</b> · Litres : <b>${escH(v.colLitres || '—')}</b> · Vacciné : <b>${escH(v.colVaccine || '—')}</b>` : '<span class="mut">Pas notée.</span>'}</p></div>
       <div class="card vx-histo"><h3>Historique du veau</h3><div class="vx-histo-l"><p class="mut">Chargement…</p></div></div>`;
     const hz = zone.querySelector('.vx-histo-l');
@@ -707,7 +708,7 @@ function vueNiches(zone, ctx, veauDirect) {
   }
   function consignesValidees() {
     const C = (D.consignes || []).filter(c => c.statut === 'validée');
-    return C.length ? `<div class="vx-cons-ok"><b>Consignes de la ferme validées par Yannick</b>${C.map(c => `<div>• ${escH(c.texteValide || c.texte)} <span class="mut">(validée le ${escH(dateFr(c.le))})</span></div>`).join('')}</div>` : '';
+    return C.length ? `<div class="vx-cons-ok"><b>Consignes de la ferme validées par le vétérinaire</b>${C.map(c => `<div>• ${escH(c.texteValide || c.texte)} <span class="mut">(validée le ${escH(dateFr(c.le))})</span></div>`).join('')}</div>` : '';
   }
   function carteMalade(v) {
     const a = auj();
@@ -717,7 +718,7 @@ function vueNiches(zone, ctx, veauDirect) {
       ${v.rehydDebut ? `<p>Réhydratant : du ${escH(dateFr(v.rehydDebut))} au ${escH(dateFr(v.rehydFin))}${rehydActif(v, a) ? ` (jour ${rehydJour(v, a)}/3)` : ''}</p>` : ''}
       <p>À revoir le : <b>${escH(dateFr(v.revoirLe) || '—')}</b>${v.dernierSuivi ? ' · dernier contrôle : ' + escH(datesFr(v.dernierSuivi)) : ''}</p>
       ${consignesValidees()}
-      ${ctx.voit && ctx.voit('sante') ? '<div class="btns"><button type="button" class="btn" data-a="sante">Consigne guidée (module Santé)</button></div>' : ''}</div>`;
+      ${ctx.voit && ctx.voit('sante') ? '<div class="btns"><button type="button" class="btn" data-a="sante">Consigne guidée (module Santé)</button>' + boutonDiag6() + '</div>' : ''}</div>`;
   }
 
   /* ----- formulaires ----- */
@@ -815,6 +816,12 @@ function vueNiches(zone, ctx, veauDirect) {
       });
     }).catch(() => {});
   }
+  /* v0.6.0 : « Diagnostic v6 » seulement si la santé v6 est ouverte pour cette personne (réglage sante.v6.ouvert_pour) */
+  function boutonDiag6() {
+    let ouvert = false;
+    try { const S6 = (self.ARVORIK || {}).sante6; ouvert = !!(S6 && typeof S6.ouvertPour === 'function' && S6.ouvertPour(ctx)); } catch (e) { ouvert = false; }
+    return ouvert ? '<button type="button" class="btn p" data-a="diag6">Diagnostic v6</button>' : '';
+  }
   function formMalade(v) {
     const a = auj(), st = {photo: null, le: ''};
     formulaire(`Veau ${escH(v.numero)} malade`, `<label>Ce qui ne va pas</label>${chipsH('signes', SIGNES, (v.signes || '').split(/,\s*/).filter(Boolean), true)}
@@ -822,7 +829,7 @@ function vueNiches(zone, ctx, veauDirect) {
       <p class="mut">Photo obligatoire. Elle est enregistrée avec ton prénom (${escH(prenom)}) et l'heure de la photo.</p>
       <label for="vxMo">Ce que tu vois</label><textarea id="vxMo" rows="2" maxlength="500" placeholder="bouses, oreilles, boit le lait ou pas…"></textarea>
       <div class="vx-faire"><h4>Ce qu'il faut faire</h4>
-        ${ctx.voit && ctx.voit('sante') ? '<div class="btns"><button type="button" class="btn" data-a="sante">Consigne guidée (module Santé)</button></div>' : ''}
+        ${ctx.voit && ctx.voit('sante') ? '<div class="btns"><button type="button" class="btn" data-a="sante">Consigne guidée (module Santé)</button>' + boutonDiag6() + '</div>' : ''}
         ${consignesValidees()}
         <label for="vxMf">Fiche suivie (fiches validées de la base santé)</label><select id="vxMf"><option value="">Chargement des fiches…</option></select>
         <div class="vx-mf-detail"></div></div>
@@ -903,7 +910,7 @@ function vueNiches(zone, ctx, veauDirect) {
       <p class="mut">Litres par buvée. « De » et « à » = jours de vie (J1 = jour de la naissance ; « à » vide = et plus). La 1re ligne qui contient le jour compte.</p>
       <div class="vx-tableau"><table class="vx-table"><thead><tr><th>De J</th><th>À J</th><th>Lait</th><th>Litres</th><th>Quand</th><th>Texte</th><th></th></tr></thead><tbody>${p.paliers.map(ligne).join('')}</tbody></table></div>
       <div class="btns deux"><button type="button" class="btn" data-ajout>+ Ligne</button><button type="button" class="btn" data-defaut>Plan de la demande (06/12)</button></div>
-      <h4>Calendrier des soins (jours de vie)</h4><p class="mut">Repris des repères de l'Excel « Niches », à confirmer par Yannick.</p>
+      <h4>Calendrier des soins (jours de vie)</h4><p class="mut">Repris des repères de l'Excel « Niches », à confirmer par le vétérinaire.</p>
       <table class="vx-table"><tbody>
         <tr><td>Rispoval</td><td>de J ${ci('rispoval', 'de')}</td><td>à J ${ci('rispoval', 'a')}</td></tr>
         <tr><td>Écornage</td><td>de J ${ci('ecornage', 'de')}</td><td>à J ${ci('ecornage', 'a')}</td></tr>

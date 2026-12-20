@@ -31,7 +31,7 @@ Fichiers : `modules/assistant.js` (+ `.css`), `apps-script/Assistant.gs`, `tests
 | Consigne | « dis à Mathéo que la barrière case 3 est cassée », « préviens tout le monde que… », « rappelle à Xavier de… », « consigne pour Élise : … demain » | carte à confirmer → `consignes.creer` (sinon message) |
 | Stocks | « combien de jours de stock ? », « il reste combien de soja ? », « qu'est-ce qu'il faut commander ? », « stock du silo huit » | jours restants, date de rupture, « commander avant le » (rouge urgent, orange à commander) |
 | Planning | « qui fait la mélangeuse aujourd'hui ? », « qui est de traite ce soir ? », « je fais quoi demain ? », « que fait Élise ? », « qui fait quoi ? » | rôles du planning (`roles_planning.json`) |
-| Protocole | « quel protocole pour une mammite ? », « fiche pour la fièvre de lait », « que faire pour un veau qui a la diarrhée ? » | **nom** de la fiche validée (ex. « Fiche TS01 « Mammite clinique » ») + bouton Santé. Jamais de produit ni de dose. Fiche non validée : « à valider par Yannick ». Pas de fiche : soin guidé, appeler Kevin, sinon Xavier |
+| Protocole | « quel protocole pour une mammite ? », « fiche pour la fièvre de lait », « que faire pour un veau qui a la diarrhée ? » | **nom** de la fiche validée (ex. « Fiche TS01 « Mammite clinique » ») + bouton Santé. Jamais de produit ni de dose. Fiche non validée : « à valider par le vétérinaire ». Pas de fiche : soin guidé, appeler Kevin, sinon Xavier |
 | À revoir | « quelles vaches à revoir ? », « veaux à surveiller », « vaches malades » | animaux à revoir, rouge d'abord |
 | Prix, MCA | « prix du soja ? », « la MCA ? », « combien coûte… » | refus poli (« réservés à Kevin ») |
 | Aide | « aide », « qu'est-ce que tu sais faire ? » | exemples |

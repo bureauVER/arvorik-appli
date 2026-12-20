@@ -133,7 +133,7 @@ with sync_playwright() as pw:
     p.wait_for_timeout(300)
     assert any("MESSAGE à kevin" in x and "URGENT" in x for x in journal(p)), "message automatique pour le rouge"
     a = p.inner_text(".sante-appel")
-    assert a.index("Kevin") < a.index("Xavier") < a.index("Arguenon") and "10 min" in a, a
+    assert a.index("Kevin") < a.index("Xavier") < a.index("Clinique") and "10 min" in a, a
     assert "pas en service" not in p.inner_text(".sante"), "variante en attente jamais montrée au salarié"
     cap(p, "rouge_ordre_appel")
 

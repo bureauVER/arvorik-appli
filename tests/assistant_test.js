@@ -184,7 +184,7 @@ r = P.repFiches(S, A('quel protocole pour une boiterie ?').champs);
 ok(/Pas de fiche de traitement validée/.test(r.texte) && /Kevin/.test(r.texte), 'protocole : pas de fiche → soin guidé, appeler Kevin');
 ok(!/\b\d+ ?(ml|mL|g|mg|cc)\b/.test(JSON.stringify(P.repFiches(S, {cible: ''}))), 'protocole : aucun dosage dans la réponse');
 r = P.repFiches({fiches: [{id: 'TS99', titre: 'Diarrhée du veau', statut: 'en attente de validation véto'}], signes: []}, A('protocole diarrhée veau').champs);
-ok(/à valider par Yannick/.test(r.texte), 'protocole : fiche non validée marquée « à valider par Yannick »');
+ok(/à valider par le vétérinaire/.test(r.texte), 'protocole : fiche non validée marquée « à valider par le vétérinaire »');
 
 const RV = {source: 'démo', liste: [{animal: '9001', type: 'vache', motif: 'mammite', niveau: 'orange'}, {animal: '9017', type: 'vache', motif: 'boiterie', niveau: 'rouge'},
   {animal: '9102', type: 'veau', motif: 'diarrhée', niveau: 'jaune'}]};

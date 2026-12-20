@@ -1,9 +1,12 @@
 """Contrôle avant publication : le dépôt est PUBLIC.
 Cherche dans les fichiers suivis par git : identifiants de fichiers Google (Drive, Sheets, Docs), adresses mail,
 numéros d'animaux nationaux (FR + 10 chiffres), montants en euros, jetons ou clés.
+v0.6.0 : (1) mots de prix (€, prix, coût, tarif, HT…) dans sante6/ et modules/sante6*.js (aucun prix dans la santé v6) ;
+(2) noms de vétérinaire ou de clinique dans tous les fichiers (liste en fragments pour que ce fichier ne se signale pas lui-même ;
+la variable ARVORIK_NOMS_INTERDITS, séparée par des « ; », ajoute d'autres noms).
 Usage : python3 tests/verif_depot_public.py   (code de sortie 1 s'il y a un problème)
 Les exceptions connues et voulues sont listées dans PERMIS (avec la raison)."""
-import re, subprocess, sys
+import os, re, subprocess, sys
 
 PERMIS = {
     # adresse /exec publique de l'API (elle ne donne accès à rien sans lien personnel, voir config.js)
@@ -20,7 +23,21 @@ MOTIFS = [
 # dans les tests et la démo, les montants inventés sont permis s'ils sont marqués « exemple » ou « FAUX » sur la ligne
 TOLERE_SI = re.compile(r'exemple|FAUX|fictif|invent|démo|demo|test', re.I)
 
-fichiers = subprocess.run(['git', 'ls-files'], capture_output=True, text=True, check=True).stdout.split()
+# fichiers suivis + fichiers nouveaux pas encore suivis (la santé v6 arrive en fichiers neufs)
+fichiers = subprocess.run(['git', 'ls-files', '--cached', '--others', '--exclude-standard'], capture_output=True, text=True, check=True).stdout.split('\n')
+fichiers = sorted({f for f in fichiers if f})
+
+# mots de prix interdits dans la santé v6 (sauf phrase qui dit justement « aucun prix »)
+MOTS_PRIX = re.compile(r'€|\beuros?\b|\bprix\b|\bco[uû]ts?\b|\btarifs?\b|\bHT\b|\bTTC\b|\bmontants?\b|\bfactur', re.I)
+NEGATION_PRIX = re.compile(r'aucun|sans|jamais|pas de|ni (de )?(prix|co[uû]t)|interdit|onglet', re.I)
+def zone_prix(f):
+    return f.startswith('sante6/') or (f.startswith('modules/sante6') and f.endswith('.js'))
+
+# noms de vétérinaire / clinique : fragments, pour ne pas écrire le nom en clair dans ce fichier
+NOMS = ['Si' + 'mon', 'Argu' + 'enon', 'Yan' + 'nick']
+NOMS += [n.strip() for n in os.environ.get('ARVORIK_NOMS_INTERDITS', '').split(';') if n.strip()]
+MOTIF_NOMS = re.compile(r'\b(' + '|'.join(re.escape(n) for n in NOMS) + r')\b|\bDr\.? [A-Z][a-zé]+', re.I)
+FICHIERS_NOMS_PERMIS = {'tests/verif_depot_public.py', 'tests/sante6_noms_test.js'}
 problemes = []
 for f in fichiers:
     if f.endswith(('.png', '.jpg', '.jpeg', '.ico', '.webp', '.pdf')):
@@ -30,6 +47,12 @@ for f in fichiers:
     except (UnicodeDecodeError, FileNotFoundError):
         continue
     for n, ligne in enumerate(texte.splitlines(), 1):
+        if zone_prix(f) and MOTS_PRIX.search(ligne) and not NEGATION_PRIX.search(ligne):
+            problemes.append(f'{f}:{n}: mot de prix dans la santé v6 : {MOTS_PRIX.search(ligne).group(0)}')
+        if f not in FICHIERS_NOMS_PERMIS and not f.startswith('.git/'):
+            mn = MOTIF_NOMS.search(ligne)
+            if mn and not re.match(r'\bDr\.? [a-zé]', mn.group(0)):
+                problemes.append(f'{f}:{n}: nom de vétérinaire ou de clinique : {mn.group(0)}')
         for nom, motif in MOTIFS:
             for m in motif.finditer(ligne):
                 if m.group(0) in PERMIS:

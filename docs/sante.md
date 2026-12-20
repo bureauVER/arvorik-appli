@@ -1,5 +1,10 @@
 # Module Santé (v0.5.5)
 
+> **v0.6.0 : voir `docs/sante_v6.md`.** La santé v6 (arbres de l'encyclopédie v6, fiches « troupeau », dose au poids, contrôles de
+> sécurité, pharmacie, partie direction) se pose À CÔTÉ de tout ce qui suit. Elle s'ouvre par le réglage `sante.v6.ouvert_pour`
+> (Kevin ; Xavier d'abord, puis `tous`) ; `non` ramène l'écran décrit ci-dessous, inchangé. Le vétérinaire n'est jamais nommé :
+> « à valider par le vétérinaire », appel « Kevin ou Xavier ; s'ils sont absents, demander conseil au vétérinaire par téléphone ».
+
 ## Nouveau en v0.5.5 (décisions de Kevin du 07/12/2026) : passages de 13 h et 17 h, contrôle court
 - Le PC des robots fait **un seul passage à 5 h** (exports + santé), puis des **passages santé à 13 h et 17 h** (consignes sur le
   PC : `Consignes_passages_5h_13h_17h_v1.md`). Normale de chaque vache = **médiane de J-14 à J-7**, recalculée chaque matin.
@@ -36,7 +41,7 @@
   (premiers jets si mammite possible, « elle boite ? », bouses, écoulement / délivrance en début de lactation, « couchée ? » dans les
   3 jours après vêlage, test cétose) et les questions de la maladie trouvée (CMT, où elle boite, flancs creux, dos voûté, oreilles froides).
   Conclusion (`arbres.conclure`) : la branche des arbres, le traitement qui a le mieux réussi à la ferme (produits, jamais de dose,
-  « peu de cas » sous 5 cas évaluables), **« à valider par le Dr Simon »**, puis **« Suivre la fiche … »** : la fiche de soin validée
+  « peu de cas » sous 5 cas évaluables), **« à valider par le vétérinaire »**, puis **« Suivre la fiche … »** : la fiche de soin validée
   de la base santé s'ouvre avec les réponses reprises (température, appétit, bouses, debout, oreilles froides, jours de lactation).
   Le soin enregistré garde `diagnostic_claude`. Fièvre = 39,5 °C ou plus (seuil de Kevin du 06/12/2026).
 - Fiches ouvertes : mammite SG08, métrite SG13, fièvre SG04, corps étranger / indigestion SG02, diarrhée SG09, boiterie SG05,
@@ -50,8 +55,8 @@
 
 Principe tenu : l'appli **ne remplace pas Horizon** et ne fait rien ressaisir de ce qui y est. Elle guide le soin, puis
 demande de **saisir le traitement dans Horizon** ; le lendemain elle **relit l'export Horizon** (lecture seule) pour vérifier.
-Les choix de la base santé (v3) et les fiches TS validées par Yannick sont gardés tels quels (moteur, consignes,
-traitements, doses : rien n'a changé). Tout ce qui est nouveau et pas encore validé est marqué **« à valider par Yannick »**.
+Les choix de la base santé (v3) et les fiches TS validées par le vétérinaire sont gardés tels quels (moteur, consignes,
+traitements, doses : rien n'a changé). Tout ce qui est nouveau et pas encore validé est marqué **« à valider par le vétérinaire »**.
 
 ### Écran « Qu'est-ce qui ne va pas ? » (étape 1)
 - N° de l'animal (fiche lue comme en v0.4), **vache / génisse / veau** (vache par défaut, ou la catégorie trouvée).
@@ -59,8 +64,8 @@ traitements, doses : rien n'a changé). Tout ce qui est nouveau et pas encore va
   (notes 0 à 3), en trois groupes à bord coloré :
   **rouge = appelle tout de suite** (ordre d'appel de la base : Kevin → Xavier → clinique ; numéros = réglages `sante.tel.*`),
   **orange = à soigner aujourd'hui**, **jaune = à surveiller**. Un problème rouge affiche tout de suite le bloc d'appel.
-- L'ordre est une **proposition de Claude, « à valider par Yannick »** (table `GRAVITE_PROPOSEE` de `modules/sante.js`).
-  Une table `gravite` dans la base santé (`{"valide_par": "Yannick", "date": …, "problemes": {"SG04": {"u":2,"c":2,"m":2,"couleur":"orange"}}}`)
+- L'ordre est une **proposition de Claude, « à valider par le vétérinaire »** (table `GRAVITE_PROPOSEE` de `modules/sante.js`).
+  Une table `gravite` dans la base santé (`{"valide_par": "le vétérinaire", "date": …, "problemes": {"SG04": {"u":2,"c":2,"m":2,"couleur":"orange"}}}`)
   passe avant et enlève la mention ; un réglage de Kevin `sante.gravite` (JSON `{"SG05":"rouge"}`) passe avant tout.
 - La couleur de la liste ne remplace pas le niveau de la fiche : après les vérifications, la fiche peut monter au rouge
   (message automatique à Kevin comme en v0.4).
@@ -96,10 +101,10 @@ traitements, doses : rien n'a changé). Tout ce qui est nouveau et pas encore va
 - Lignes relues gardées dans l'onglet `Horizon_traitements` (pour la vérification et la pharmacie).
 
 ### Suivi après soin
-- **Jours de contrôle** : `suivi_jours` de la fiche TS (quand Yannick les aura validés) > `suivi_jours` du chemin > texte du recontrôle
+- **Jours de contrôle** : `suivi_jours` de la fiche TS (quand le vétérinaire les aura validés) > `suivi_jours` du chemin > texte du recontrôle
   de la fiche (« Dans 2 jours » → J2, « Demain » / « Dans 12 h » → J1, « Matin et soir pendant 3 jours » → J1 à J3, « Bilan de la
   semaine » → J7, « bilan 21 jours après la fin du traitement » → J21 + `sante.suivi.duree_traitement_j`) > réglage
-  `sante.suivi.jours_defaut` (« 1 ; 3 »). Les jours lus dans le texte ou par défaut sont affichés « à valider par Yannick ».
+  `sante.suivi.jours_defaut` (« 1 ; 3 »). Les jours lus dans le texte ou par défaut sont affichés « à valider par le vétérinaire ».
   Niveau vert sans recontrôle : pas de contrôle.
 - Onglet **À revoir** : contrôles dus (orange = en retard, jaune = aujourd'hui), puis les soins des 3 dernières semaines
   (rouge pire, orange pas mieux, bleu en cours, vert guéri). **« Mieux / Pareil / Pire » + photo** (presque obligatoire, galerie
@@ -109,12 +114,12 @@ traitements, doses : rien n'a changé). Tout ce qui est nouveau et pas encore va
 - Photos **proposées pour la galerie de référence** (étape 5 ou contrôle) → onglet **À valider** du valideur : il choisit la
   catégorie et valide (ligne ajoutée à l'onglet `Images`, source « Photo de la ferme, validée par … ») ou refuse.
 
-### Efficacité des protocoles (ordinateur) et rapport pour Yannick
+### Efficacité des protocoles (ordinateur) et rapport pour le vétérinaire
 - Onglet **Efficacité** (valideur, Kevin) : par fiche TS (ou « Sans fiche · problème »), puis par étape et produit donné :
   cas, contrôlés, **« mieux » au 1er contrôle** (et %), pareil, pire (au moins une fois), **rechutes** (nouveau soin du même animal
-  pour la même fiche dans `sante.rechute_jours` = 30 jours, règle **à valider par Yannick**), sans contrôle.
-- **Rapport mensuel pour Yannick** : bouton (ou déclencheur `santeRapportMensuelAuto`, le 1er du mois vers 6 h, pour le mois fini) →
-  lignes dans l'onglet `Sante_rapport_mensuel` + fichier CSV « AAAA-MM – Rapport santé pour Yannick – vN.csv » dans
+  pour la même fiche dans `sante.rechute_jours` = 30 jours, règle **à valider par le vétérinaire**), sans contrôle.
+- **Rapport mensuel pour le vétérinaire** : bouton (ou déclencheur `santeRapportMensuelAuto`, le 1er du mois vers 6 h, pour le mois fini) →
+  lignes dans l'onglet `Sante_rapport_mensuel` + fichier CSV « AAAA-MM – Rapport santé pour le vétérinaire – vN.csv » dans
   « Arvorik – rapports santé » (propriété `SANTE_RAPPORTS_DOSSIER`). Refaire = **nouvelle version** (v2…), rien n'est écrasé.
   **Aucun mail n'est envoyé** : message dans l'appli à Kevin et aux valideurs, Kevin transmet.
 
@@ -192,7 +197,7 @@ base santé **v3** (`base_sante_v3.json`, hors dépôt, bloc `reglages`) ; un r�
 | QK04-05 | seuils BHB : ceux des chemins de la base ; la question BHB n'apparaît que si « Elle mange ? » = moins ou rien | question `BHB` avec `si` |
 | QK06 | fiche « couchée après vêlage » inchangée ; variante « calcium par le salarié si personne ne répond en 15 min » **inactive**, montrée à Kevin seul (« pas en service ») | `chemins[].variantes` (`active: false`) |
 | QK07, QK14, QK15 | calcium au vêlage, produits de soin en stock, qui appelle le véto pour un avortement : textes de la base (aucun produit ni dose dans ce dépôt) | `soins_simples`, `stock_ferme`, chemins |
-| QK08 | ordre d'appel Kevin → Xavier → clinique de l'Arguenon après 10 min | `reglages.appel` |
+| QK08 | ordre d'appel Kevin → Xavier → clinique vétérinaire après 10 min | `reglages.appel` |
 | QK10 | pas de question Mastigram+ : elle vaut « pas de kit » → conduite sans test ; réactivable | question `SG08_MASTI` avec `actif_si` / `valeur_si_inactif`, `reglages.mastigram.disponible` |
 | QK13 | oblets retirés de TS06 (« à confirmer avec le véto ») | `protocoles_valides.TS06` |
 | I1 | images du « Bovin malade » montrées seulement si `images.bovin_malade_autorise` = oui (posé au déploiement) | réglage du socle |
@@ -238,7 +243,7 @@ Chaque étape d'observation affiche un bloc photo (`ctx.photoEtape`) avec la gal
 ## Urgence et appels
 
 - **Message automatique** : seulement pour les niveaux de `reglages.messages.auto_niveaux` (base v3 : le rouge, SA1). Dès qu'une fiche donne ce niveau, même au milieu d'un renvoi, un message part tout de suite à Kevin (`ctx.messages.envoyer({a:'kevin'})`). Pour l'orange, le salarié prévient lui-même (ordre d'appel affiché).
-- **Ordre d'appel** : celui de la base (`reglages.appel.ordre`, QK08 : Kevin, puis Xavier, puis la clinique vétérinaire de l'Arguenon si personne n'a répondu au bout de `delai_clinique_min` = 10 min). Les boutons « Kevin a répondu » et « Xavier a répondu » sont enregistrés. Les numéros sont des réglages : rien n'est écrit dans le code. Sans numéro réglé, l'appli dit d'appeler avec le téléphone.
+- **Ordre d'appel** : celui de la base (`reglages.appel.ordre`, QK08 : Kevin, puis Xavier, puis la clinique vétérinaire si personne n'a répondu au bout de `delai_clinique_min` = 10 min). Les boutons « Kevin a répondu » et « Xavier a répondu » sont enregistrés. Les numéros sont des réglages : rien n'est écrit dans le code. Sans numéro réglé, l'appli dit d'appeler avec le téléphone.
 
 ## Traitements (antibiotiques, anti-inflammatoires)
 
@@ -282,7 +287,7 @@ Vide = valeur de la base santé v3 (bloc `reglages`). Ces clés sont déclarées
 | `sante.lecture_chiffre` | `true` | lecture automatique du chiffre (température, BHB, CMT) |
 | `sante.raisons_sans_photo` | appareil en panne, animal dangereux, urgence, autre : … | raisons proposées pour passer sans photo |
 | `sante.etapes_photo` | toutes les clés du tableau ci-dessus | étapes où la photo est demandée |
-| `sante.appel.ordre` | base : Kevin ; Xavier ; Clinique vétérinaire de l'Arguenon | ordre d'appel |
+| `sante.appel.ordre` | base : Kevin ; Xavier ; Clinique vétérinaire | ordre d'appel |
 | `sante.appel.delai_clinique_min` | base : 10 | minutes avant d'appeler la clinique |
 | `sante.tel.kevin`, `sante.tel.xavier`, `sante.tel.clinique` | vide | numéros (le 1er mot du nom, en minuscules sans accent) |
 | `sante.messages.auto_niveaux` | base : rouge | niveaux qui envoient un message automatique à Kevin |
@@ -339,7 +344,7 @@ Un bandeau dit « Démo : extrait de 3 signes, pas une consigne réelle ». La v
 
 ## Reste à faire
 
-- v0.5 : **faire valider par Yannick** l'ordre de gravité (`GRAVITE_PROPOSEE`), les jours de contrôle par fiche (`suivi_jours` à ajouter
+- v0.5 : **faire valider par le vétérinaire** l'ordre de gravité (`GRAVITE_PROPOSEE`), les jours de contrôle par fiche (`suivi_jours` à ajouter
   aux fiches TS de la base), la règle de rechute (30 jours) ; puis mettre la table `gravite` validée dans la base santé.
 - v0.5 : vérifier la lecture sur le vrai export du jour (le format est connu, le test utilise un faux fichier au même format).
 - v0.5 : les catégories de la galerie pour les contrôles reprennent celles du problème (ex. mamelle) ; pas encore de catégorie « contrôle ».
@@ -347,7 +352,7 @@ Un bandeau dit « Démo : extrait de 3 signes, pas une consigne réelle ». La v
 - Rappel des recontrôles (« L'appli te le rappelle à 8 h ») : il faut une tâche du socle ou de l'API.
 - Fichier des animaux (`SANTE_ANIMAUX_FICHIER`) à produire depuis l'inventaire Horizon du matin : génisses, veaux, gestation. Pour l'instant seules les vaches de la liste de 5 h 30 sont trouvées.
 - Questions auto « 2e mammite de la lactation » et « facteur de prudence » : aujourd'hui elles sont demandées au salarié, faute de donnée Horizon.
-- QK06 : faire valider par Yannick la variante « calcium après 15 min » puis passer `active: true` dans la base. QK03 : schéma du propylène glycol. QK11, QK12 : propositions au véto.
+- QK06 : faire valider par le vétérinaire la variante « calcium après 15 min » puis passer `active: true` dans la base. QK03 : schéma du propylène glycol. QK11, QK12 : propositions au véto.
 - QK02 : Kevin donne les prénoms formés au drench (réglage `sante.drench.autorises`).
 - Base santé v3 encore **brouillon à valider par Kevin** (cahier des charges v2, § 6) : le module affiche un bandeau tant que `meta.statut` contient « brouillon ».
 - Accès de l'Apps Script de la base (compte villeesrenault) au dossier de la Partie Kevin (compte arvorik.bzh) : dépend du transfert de propriété (question A2 du formulaire).

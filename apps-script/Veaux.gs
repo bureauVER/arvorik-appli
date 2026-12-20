@@ -363,7 +363,7 @@ function mod_veaux_roles_() { return ["salarie", "kevin"]; }
    Actions : veaux.niches, veaux.veau, veaux.veau_ecrire, veaux.soin, veaux.malade, veaux.suivi, veaux.traitement_fin,
    veaux.rehydratant, veaux.plan_ecrire (Kevin), veaux.consigne_valider (Kevin), veaux.allee_ecrire (Kevin).
    Réglages (onglet Reglages) : veaux.plan_lacte (JSON, Kevin), veaux.consignes_excel (JSON : consignes de soins lues dans
-   l'Excel, « à valider » tant que Yannick ne les a pas validées ; jamais envoyées aux salariés avant), veaux.responsables (Xavier).
+   l'Excel, « à valider » tant que le vétérinaire ne les a pas validées ; jamais envoyées aux salariés avant), veaux.responsables (Xavier).
    Import initial (lancé par Kevin dans l'éditeur Apps Script) : veauxImporterNiches() ; l'Excel est lu en LECTURE SEULE.
    Propriétés de script : VEAUX_EXCEL_FICHIER (id du classeur « Veaux & cuve », jamais dans le code), VEAUX_EXCEL_ONGLET (« Niches »).
    ===================================================================== */
@@ -386,7 +386,7 @@ var VEAUX_DATES = { naissance: 1, rispoval: 1, ecornage: 1, bovigrip: 1, rappel:
 var VEAUX_SOINS = { rispoval: "Rispoval", ecornage: "Écornage", bovigrip: "Bovigrip", rappel: "Rappel Bovigrip", baycox: "Baycox", sevrage: "Sevrage", sortie: "Sortie" };
 var VEAUX_REHYD_MAX = 3;                        // réhydratant : 3 jours au plus (demande de Kevin du 06/12/2026)
 /* Consigne tirée d'une FORMULE de l'Excel (pas d'un texte) : la case « Réhydratant » à X met le lait du veau à 0.
-   C'est une consigne de soin : elle ne s'applique qu'une fois validée par Yannick (enregistrée par Kevin). */
+   C'est une consigne de soin : elle ne s'applique qu'une fois validée par le vétérinaire (enregistrée par Kevin). */
 var VEAUX_CONSIGNE_REHYD = { id: "rehydratant_sans_lait", texte: "Pendant le réhydratant, le veau n'a pas de lait au taxi (calcul de l'Excel : la case « Réhydratant » à X met le lait à 0).", cellule: "formules des colonnes de litrage" };
 
 function veauxAujourdhui_() { return Utilities.formatDate(new Date(), veauxTz_(), "yyyy-MM-dd"); }
@@ -492,7 +492,7 @@ function mod_veaux_niches_(u, p) {
     return v.statut !== "sevré" || !v.sevrage || v.sevrage >= lim;
   }).map(function (v) { delete v._ligne; return v; });
   var resp = veauxResponsable_(u);
-  /* consignes de l'Excel : les salariés ne reçoivent QUE celles validées par Yannick (texte jamais envoyé avant) */
+  /* consignes de l'Excel : les salariés ne reçoivent QUE celles validées par le vétérinaire (texte jamais envoyé avant) */
   var consignes = veauxConsignes_().filter(function (c) { return resp || c.statut === "validée"; });
   return { aujourdhui: auj, allee: veauxAlleeLire_(), veaux: veaux, plan: veauxPlan_(), consignes: consignes, responsable: resp, kevin: veauxEstKevin_(u) };
 }
@@ -668,7 +668,7 @@ function mod_veaux_rehydratant_(u, p) {
   return { veau: v };
 }
 
-/* ---------- Kevin : plan lacté, validation des consignes (par Yannick), allée ---------- */
+/* ---------- Kevin : plan lacté, validation des consignes (par le vétérinaire), allée ---------- */
 function mod_veaux_plan_ecrire_(u, p) {
   kevinSeulApi_(u);
   var pl = p.plan || {}, types = ["colostrum", "ple", "entier", "appentis", "sevre"], moments = ["matin_soir", "matin", "soir", "jour", "aucun"];
@@ -696,7 +696,7 @@ function mod_veaux_consigne_valider_(u, p) {
   var st = String(p.statut || "");
   if (["validée", "à valider", "pas une consigne"].indexOf(st) < 0) throw new Error("Statut : validée, à valider ou pas une consigne.");
   c.statut = st;
-  if (st === "validée") { c.par = veauxTexte_(p.par || "Yannick", 40); c.le = veauxDateOk_(p.le) ? p.le : veauxAujourdhui_(); c.enregistrePar = u.prenom; if (p.texteValide) c.texteValide = veauxTexte_(p.texteValide, 500); }
+  if (st === "validée") { c.par = "le vétérinaire"; c.le = veauxDateOk_(p.le) ? p.le : veauxAujourdhui_(); c.enregistrePar = u.prenom; if (p.texteValide) c.texteValide = veauxTexte_(p.texteValide, 500); }
   else { delete c.par; delete c.le; delete c.texteValide; c.enregistrePar = u.prenom; }
   reglageEcrireApi_("veaux.consignes_excel", l);
   if (typeof journalApi_ === "function") journalApi_(u, "consigne veaux", c.id + " : " + st + (c.par ? " par " + c.par + " le " + c.le : ""));
@@ -747,7 +747,7 @@ function veauxFicheDepuisNaissance_(u, p, date) {
      notes (historique maladie, traitements en cours, réhydratant, colonne sans titre) → historique « import Excel ».
    - Les veaux de plus de veaux.age_max_import jours (120) ou « sevrée » ne sont pas repris (comptés dans le rapport).
    - Consignes de soins écrites en haut de l'onglet (diarrhée, Parofor, Parfor, propylène, réhydratant) → réglage
-     veaux.consignes_excel, statut « à valider » : JAMAIS montrées aux salariés avant la validation de Yannick.
+     veaux.consignes_excel, statut « à valider » : JAMAIS montrées aux salariés avant la validation du vétérinaire.
    - Le plan lacté n'est pas importé : l'appli part des valeurs de la demande de Kevin (réglable par Kevin).
    Fonction pure testée : veauxNichesLire_(valeurs, formules, aujourdhui, ageMax).
    ===================================================================== */
@@ -789,7 +789,7 @@ function veauxImporterNiches_(remplacer) {
   });
   var msg = "Import des niches : " + L.allee.filter(function (x) { return x.type === "niche"; }).length + " niches, " +
     L.allee.filter(function (x) { return x.type === "case"; }).length + " cases, " + L.veaux.length + " veaux, " + L.consignes.length +
-    " consigne(s) à valider par Yannick.\n" + rapport.join("\n");
+    " consigne(s) à valider par le vétérinaire.\n" + rapport.join("\n");
   Logger.log(msg);
   if (typeof journalApi_ === "function") journalApi_(u, "import niches", msg.slice(0, 1500));
   return msg;

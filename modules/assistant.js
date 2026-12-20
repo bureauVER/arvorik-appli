@@ -627,7 +627,7 @@ const P = (function () {
     if (!S) return {texte: "Je n'ai pas la liste des fiches santé. Ouvre une fois l'écran Santé avec du réseau.", niveau: 'gris'};
     if (S.refuse) return {texte: S.refuse, niveau: 'gris'};
     const fiches = S.fiches || [], signes = S.signes || [], q = plat(ch.cible || '');
-    const nomFiche = f => `Fiche ${f.id} « ${f.titre} »` + (nonValide(f) ? ' (à valider par Yannick : pas encore une consigne)' : '');
+    const nomFiche = f => `Fiche ${f.id} « ${f.titre} »` + (nonValide(f) ? ' (à valider par le vétérinaire : pas encore une consigne)' : '');
     const action = [{titre: 'Ouvrir Santé', aller: 'sante'}];
     if (!q) return {texte: fiches.length ? 'Fiches santé validées :' : "Aucune fiche santé validée dans la base pour l'instant.", niveau: 'bleu',
       lignes: fiches.map(f => ({texte: nomFiche(f), niveau: nonValide(f) ? 'jaune' : 'bleu'})), actions: action};

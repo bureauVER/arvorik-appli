@@ -105,13 +105,13 @@ if (process.argv[2]) {
 }
 /* 7. v0.4 : les choix de la ferme viennent de la base (bloc « reglages »), pas du code */
 const code = src.replace(/\/\* DEMO_BASE:DEBUT \*\/[\s\S]*?\/\* DEMO_BASE:FIN \*\//, '').replace(/reglages: \{[\s\S]*?\n  \},/, '');
-const enDur = ['Alexis', 'Arguenon', 'Xavier', 'message_orange', '1.2', '2.0'];
+const enDur = ['Alexis', 'Clinique vétérinaire', 'Xavier', 'message_orange', '1.2', '2.0'];
 enDur.forEach(m => ok(!code.includes(m), 'pas de valeur en dur dans sante.js : ' + m));
 function verifierV3(b, nom) {
   const R = (ch, ctxR) => T.deBase(b, ch);
   ok(JSON.stringify(R('messages.auto_niveaux')) === '["rouge"]', nom + ' : message automatique seulement pour le rouge (SA1)');
   ok(R('acces.exclus').includes('Alexis'), nom + ' : Alexis sans santé (SA3)');
-  ok(R('appel.ordre')[0] === 'Kevin' && R('appel.ordre')[1] === 'Xavier' && /Arguenon/.test(R('appel.ordre')[2]) && R('appel.delai_clinique_min') === 10, nom + ' : ordre d\'appel (QK08)');
+  ok(R('appel.ordre')[0] === 'Kevin' && R('appel.ordre')[1] === 'Xavier' && /Clinique/.test(R('appel.ordre')[2]) && R('appel.delai_clinique_min') === 10, nom + ' : ordre d\'appel (QK08)');
   const E = T.etapesDe(b);
   ok(E.DEBOUT.toujours && E.DEBOUT.obligatoire === 'presque' && /enti/.test(E.DEBOUT.titre), nom + ' : photo vache entière presque obligatoire (SA4)');
   ok(E.TEMP && E.TEMP.lire, nom + ' : étapes du module gardées');
@@ -151,12 +151,12 @@ if (process.argv[2] && /v3/.test(process.argv[2])) {
   const G0 = T.graviteDe(base, ctxR({}));
   const vache = T.problemesTries(base, 'vache', G0).map(p => p.id), veau = T.problemesTries(base, 'veau', G0).map(p => p.id);
   ok(vache.join() === 'SG07,SG04,SG08,SG15,SG05' && veau.join() === 'SV01', 'vache : rouge (couchée après vêlage), orange (température, mammite, cétose), jaune (boite) ; veau : diarrhée');
-  ok(!G0._valide && G0.SG07.source === 'proposition' && G0.SG07.couleur === 'rouge', 'ordre proposé par Claude : pas validé (« à valider par Yannick »)');
+  ok(!G0._valide && G0.SG07.source === 'proposition' && G0.SG07.couleur === 'rouge', 'ordre proposé par Claude : pas validé (« à valider par le vétérinaire »)');
   ok(Object.values(T.GRAVITE_PROPOSEE).every(g => ['rouge', 'orange', 'jaune'].includes(g.couleur) && [g.u, g.c, g.m].every(x => x >= 0 && x <= 3)), 'table de gravité : 3 couleurs, notes 0 à 3');
   ok(Object.values(T.GRAVITE_PROPOSEE).every(g => (g.couleur === 'rouge') === (g.u === 3)), 'rouge = urgence 3 (appeler tout de suite)');
   const G1 = T.graviteDe(base, ctxR({'sante.gravite': '{"SG05":"rouge"}'}));
   ok(G1.SG05.couleur === 'rouge' && G1.SG05.source === 'reglage' && T.problemesTries(base, 'vache', G1)[1].id === 'SG05', 'réglage de Kevin (JSON) passe avant');
-  const bV = Object.assign({}, base, {gravite: {valide_par: 'Yannick', date: '2026-12-20', problemes: {SG04: {u: 3, c: 3, m: 3, couleur: 'rouge'}}}});
+  const bV = Object.assign({}, base, {gravite: {valide_par: 'le vétérinaire', date: '2026-12-20', problemes: {SG04: {u: 3, c: 3, m: 3, couleur: 'rouge'}}}});
   const G2 = T.graviteDe(bV, ctxR({}));
   ok(G2._valide && G2.SG04.source === 'base' && G2.SG04.couleur === 'rouge' && G2.SG08.source === 'proposition', 'table validée dans la base : utilisée, le reste reste la proposition');
   ok(T.problemesTries(base, '', G0).length === 6, 'sans catégorie : tous les problèmes');
@@ -198,8 +198,22 @@ if (process.argv[2] && /v3/.test(process.argv[2])) {
   refus = 0; try { M.demo['sante.efficacite']({}); } catch (e) { refus++; }
   ok(refus === 1, 'efficacité : pas pour Elise (dernier contexte de démo)');
   await M.alertes(cX);
-  ok(/Rapport santé pour Yannick/.test(M.demo['sante.rapport']({mois: '2026-11'}).csv), 'rapport démo : CSV');
+  ok(/Rapport santé pour le vétérinaire/.test(M.demo['sante.rapport']({mois: '2026-11'}).csv), 'rapport démo : CSV');
   refus = 0; try { M.demo['sante.efficacite']({}); } catch (e) { refus++; }
   ok(refus === 0, 'efficacité : Xavier la voit');
+  /* v0.6.0 : passage de main vers la santé v6 (seulement si ARVORIK.sante6.ouvertPour(ctx) est vrai ; sinon v0.5 inchangée) */
+  {
+    const appels = []; let ouvert = true;
+    self.ARVORIK.sante6 = {ouvertPour: () => ouvert, tuile: () => { appels.push('tuile'); return {titre: 'v6'}; }, alertes: async () => { appels.push('alertes'); return [{id: 'v6'}]; }, rendre: () => { appels.push('rendre'); }};
+    const cK = Object.assign({}, cX, {utilisateur: {prenom: 'Kevin', role: 'kevin'}});
+    ok(M.tuile(cK).titre === 'v6' && (await M.alertes(cK))[0].id === 'v6', 'v6 ouverte : tuile et alertes passent la main');
+    M.rendre({innerHTML: ''}, Object.assign({}, cK, {params: {}})); ok(appels.includes('rendre'), 'v6 ouverte : rendre passe la main');
+    ouvert = false; appels.length = 0;
+    ok(M.tuile(cK).titre !== 'v6', 'v6 fermée : tuile v0.5');
+    await M.alertes(cK);
+    ok(!appels.length, 'v6 fermée : sante6 jamais appelée (v0.5 inchangée)');
+    delete self.ARVORIK.sante6;
+    ok(M.tuile(cK).titre !== 'v6', 'sans sante6 chargée : v0.5');
+  }
   console.log('OK : ' + n + ' vérifications.');
 })().catch(e => { console.error(e); process.exit(1); });
