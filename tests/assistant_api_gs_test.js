@@ -1,0 +1,346 @@
+/* Test de l'assistant par l'API (v0.6.1, lot e) : apps-script/Assistant.gs (assistant.note, .notes, .relire, .decider, .cout)
+   avec le VRAI Api.gs, Sante.gs, Sante6Noyau.gs et Sante6.gs, dans les faux services Google (tests/faux_google.js) et un FAUX
+   UrlFetchApp qui joue le rôle de l'API d'Anthropic (aucun appel réseau). Données INVENTÉES (vaches 66xx, 99xx ; clé fausse).
+   Vérifie : la requête (adresse, en-têtes, modèle, max_tokens, rien d'autre que la note et la vache), la réponse correcte avec
+   réflexion avant le texte, JSON invalide, 401, 429, 529, pas de clé, pas de réseau → en_attente (note gardée, salarié pas bloqué),
+   « 6643 réforme elle part lundi » → réforme + lundi suivant + alertes coupées + diagnostic arrêté + Kevin et Xavier prévenus,
+   « couchée, ne mange plus » → grave (même si Claude dit autre chose, même sans Claude), délai viande bloquant ou pas,
+   réécriture qui ajoute un produit, une dose ou un diagnostic → refusée, date fausse → refusée, droits, renvoi de la file,
+   relecture (une fois, arrêt à la première panne), décision de Kevin, coût du mois, état des vaches dans la liste santé,
+   et la CLÉ dans aucune réponse, aucun onglet, aucun journal, aucun cache, aucune sortie console.
+   Usage : node tests/assistant_api_gs_test.js */
+'use strict';
+const F = require('./faux_google');
+let n = 0, ko = 0;
+const ok = (c, m) => { n++; if (!c) { ko++; console.log('ECHEC ' + m); } };
+
+const g = F.creer().charger(['apps-script/Api.gs', 'apps-script/Sante.gs', 'apps-script/Sante6Noyau.gs', 'apps-script/Sante6.gs', 'apps-script/Assistant.gs']);
+const G = g.G;
+const CLE = 'sk-ant-api03-FAUXFAUXFAUX' + 'x'.repeat(40) + '-test';   // fausse clé de test
+g.props.ANTHROPIC_API_KEY = CLE;
+g.props.API_CLES = JSON.stringify({
+  CLEKEVIN000000000001: {prenom: 'Kevin', role: 'kevin', actif: true},
+  CLELEA00000000000001: {prenom: 'Léa', role: 'salarie', actif: true},
+  CLEXAVIER00000000001: {prenom: 'Xavier', role: 'salarie', actif: true},
+  CLETOM00000000000001: {prenom: 'Tom', role: 'chauffeur', actif: true},
+  CLEVITA0000000000001: {prenom: 'Vita', role: 'nutritionniste', actif: true},
+  CLEZOE00000000000001: {prenom: 'Zoé', role: 'salarie', actif: true}
+});
+g.personnes([{prenom: 'Kevin', role: 'kevin'}, {prenom: 'Léa'}, {prenom: 'Xavier'}, {prenom: 'Tom', role: 'chauffeur'}, {prenom: 'Vita', role: 'nutritionniste'}, {prenom: 'Zoé'}]);
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces")');
+const K = 'CLEKEVIN000000000001', L = 'CLELEA00000000000001', X = 'CLEXAVIER00000000001', T = 'CLETOM00000000000001', V = 'CLEVITA0000000000001', Z = 'CLEZOE00000000000001';
+
+/* sorties console capturées (la clé ne doit jamais y passer) */
+const sorties = [];
+G.console = {log: (...a) => sorties.push(a.join(' ')), info: (...a) => sorties.push(a.join(' ')), warn: (...a) => sorties.push(a.join(' ')), error: (...a) => sorties.push(a.join(' '))};
+
+/* liste santé du matin (fichier Drive inventé) */
+const LISTE = {genere_le: new Date().toISOString(), passage: '05:00', vaches: [
+  {numero: '6643', nom: 'Nom-de-vache-test', lactation: 3, jours_lactation: 245, niveau_attention: 20, pourquoi: ['lait −15 % (démo)'],
+    v6: {lot: 'VL Bréhand', gestante: true, gestation_j: 120, alertes_robot: ['Conductivité ARG (démo)']}},
+  {numero: '6650', lactation: 2, jours_lactation: 300, niveau_attention: 10, pourquoi: [], v6: {lot: 'VL Bréhand'}},
+  {numero: '9017', lactation: 1, jours_lactation: 40, niveau_attention: 45, pourquoi: ['retard robot 19 h (démo)'], v6: {lot: 'VL Bréhand'}},
+  {numero: '6700', lactation: 4, jours_lactation: 90, niveau_attention: 15, pourquoi: [], v6: {}}
+]};
+g.props.SANTE_LISTE_FICHIER = 'LISTESANTEDEMO000000000001';
+g.drive.fichiers.LISTESANTEDEMO000000000001 = {getDataAsString: () => JSON.stringify(LISTE)};
+
+/* ---------- faux UrlFetchApp : l'API d'Anthropic ---------- */
+const appels = [];
+let scenario = null;
+const reponse = (code, corps) => ({getResponseCode: () => code, getContentText: () => typeof corps === 'string' ? corps : JSON.stringify(corps)});
+const claude = (obj, o = {}) => reponse(200, {id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn',
+  content: [].concat(o.reflexion === false ? [] : [{type: 'thinking', thinking: 'Je réfléchis : {"categorie": "deja_vue"} n\'est pas la réponse.', signature: 'sig'}],
+    [{type: 'text', text: typeof obj === 'string' ? obj : JSON.stringify(obj)}]),
+  usage: {input_tokens: o.entree || 800, output_tokens: o.sortie || 200}});
+G.UrlFetchApp = {fetch: (url, opts) => { appels.push({url, opts}); return scenario(url, opts); }};
+const pauseOff = () => { delete g.cache.assistant_pause; };
+
+/* dates (heure locale, comme le faux Utilities.formatDate) */
+const z = x => String(x).padStart(2, '0');
+const iso = d => d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+const plusJours = k => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + k); return d; };
+const AUJ = iso(new Date());
+let k = 1; while (plusJours(k).getDay() !== 1) k++;
+const LUNDI = iso(plusJours(k));                              // le prochain lundi APRÈS aujourd'hui
+const lundiD = plusJours(k);
+
+const CLES_CONTRAT = ['statut', 'note_id', 'texte_propre', 'categorie', 'date_depart', 'actions', 'prevenir', 'message', 'delai_viande'];
+const contrat = r => CLES_CONTRAT.every(c => c in r) && Object.keys(r).every(c => CLES_CONTRAT.includes(c) || c === 'ok' || c === 'version');
+let idn = 0;
+const note = (cle, animal, texte, plus = {}) => g.appel(cle, 'assistant.note', {_ecriture: true, _id: 'idtest' + (++idn), _cree: Date.now(), _envoi: Date.now(),
+  animal, motif: 'note', texte, source: 'vocal', ...plus});
+const reponses = [];
+const garder = r => { reponses.push(r); return r; };
+const ligneNote = id => (g.feuilles['Assistant notes'].d.find(l => l[0] === id) || []);
+const col = (l, nom) => l[g.executer('ASSISTANT_NOTES_ENT').indexOf(nom)];
+const msgs = () => (g.feuilles.Messages ? g.feuilles.Messages.d.slice(1) : []);
+
+/* ---------- 0. diagnostic v6 en cours pour 6643 (il doit être arrêté par la réforme) ---------- */
+g.executer(`sante6Onglet_(SANTE6_ONGLETS.TRACES, SANTE6_ENT_TRACES).appendRow([new Date(Date.now() - 3600000), "diagTEST6643", "Léa", "'6643", "vache", "A", "en_cours",
+  "A-0", "A-0/3", "", "", 2, "paquet-test", JSON.stringify([{c: "A-0/1", t: new Date().toISOString()}]), "{}"]);`);
+ok(g.executer('!!sante6SessionReprise_("6643")'), 'préparation : un diagnostic de 6643 est en cours');
+
+/* ---------- 1. réponse correcte : « 6643 réforme elle part lundi » (réflexion avant le texte) ---------- */
+scenario = () => claude({texte_propre: '6643 : réforme, elle part lundi.', categorie: 'reforme_depart', date_depart: LUNDI, actions: ['couper_alertes', 'arreter_diagnostic', 'prevenir']}, {entree: 812, sortie: 240});
+let r = garder(note(L, '6643', '6643 réforme elle part lundi', {motif: 'autre'}));
+ok(r.ok && r.statut === 'compris', 'réponse correcte → compris (' + (r.erreur || r.message) + ')');
+ok(contrat(r), 'réponse : exactement les champs du contrat : ' + Object.keys(r).join(','));
+ok(r.categorie === 'reforme_depart' && r.date_depart === LUNDI, 'réforme + date du lundi suivant (' + r.date_depart + ' attendu ' + LUNDI + ')');
+ok(['arreter_diagnostic', 'couper_alertes', 'prevenir'].every(a => r.actions.includes(a)), 'actions : diagnostic arrêté, alertes coupées, prévenir');
+ok(JSON.stringify(r.prevenir) === JSON.stringify(['Kevin', 'Xavier']), 'Kevin et Xavier prévenus : ' + JSON.stringify(r.prevenir));
+ok(r.delai_viande === null, 'pas de soin v6 : pas de délai viande');
+ok(/réformée/.test(r.message) && /lundi/.test(r.message) && /Alertes coupées/.test(r.message), 'message au salarié : ' + r.message);
+ok(r.texte_propre === '6643 : réforme, elle part lundi.' && /^an_idtest/.test(r.note_id), 'texte propre et id de note');
+/* la requête */
+ok(appels.length === 1, 'un seul appel à l\'API');
+const a0 = appels[0], o0 = a0.opts, corps0 = JSON.parse(o0.payload);
+ok(a0.url === 'https://api.anthropic.com/v1/messages' && o0.method === 'post' && o0.muteHttpExceptions === true, 'POST /v1/messages, muteHttpExceptions');
+ok(o0.headers['x-api-key'] === CLE && o0.headers['anthropic-version'] === '2023-06-01' && o0.contentType === 'application/json' && o0.headers['content-type'] === 'application/json', 'en-têtes x-api-key, anthropic-version, content-type');
+ok(corps0.model === 'claude-haiku-5-5' && corps0.max_tokens >= 800 && corps0.max_tokens <= 1000, 'modèle claude-haiku-5-5, max_tokens ' + corps0.max_tokens);
+ok(/JSON/.test(corps0.system) && /jamais de produit, de dose, de délai/i.test(corps0.system) && /grave/.test(corps0.system) && /lundi/.test(corps0.system), 'prompt système en français (JSON, sécurité, grave, lundi)');
+const entree0 = JSON.parse(corps0.messages[0].content);
+ok(entree0.aujourdhui === AUJ && entree0.note.texte === '6643 réforme elle part lundi', 'entrée : aujourd\'hui et le texte');
+ok(entree0.vache.numero === '6643' && entree0.vache.lot === 'VL Bréhand' && entree0.vache.jours_de_lait === 245 && entree0.vache.gestante === true &&
+  entree0.vache.jours_de_gestation === 120 && entree0.vache.alertes.length === 2, 'entrée : numéro, lot, jours de lait, gestation, alertes de la liste du matin');
+ok(!/Léa|Kevin|Xavier|Nom-de-vache|prix|€/.test(corps0.messages[0].content), 'entrée : ni prénom, ni nom, ni prix : ' + corps0.messages[0].content);
+ok(Object.keys(entree0).sort().join() === 'aujourdhui,jour_de_la_semaine,note,vache', 'entrée : rien d\'autre');
+/* ce que le serveur a appliqué */
+const ref = g.feuilles['Réformes'], lr = ref && ref.d[ref.d.length - 1];
+ok(lr && lr[0] === "'6643" && lr[1] === "'" + LUNDI && lr[3] === 'Léa' && lr[8] === 'réformée' && lr[7] === 'non', 'onglet Réformes : 6643, date de départ, Léa, réformée');
+const tr = g.feuilles.Sante6_traces.d, dtr = tr[tr.length - 1];
+ok(dtr[1] === 'diagTEST6643' && dtr[6] === 'abandonne' && /note an_idtest/.test(dtr[9]), 'diagnostic en cours arrêté (trace « abandonne »)');
+ok(!g.executer('!!sante6SessionReprise_("6643")'), 'le diagnostic ne se reprend plus');
+const m1 = msgs();
+ok(m1.length === 2 && m1.every(m => m[2] === 'Léa' && /6643 réformée/.test(m[4])) && m1.some(m => m[3] === 'Kevin') && m1.some(m => m[3] === 'Xavier'),
+  'messages de Léa à Kevin et à Xavier (écrits par une personne : gardés par les Messages v0.6.1)');
+const ln1 = ligneNote(r.note_id);
+ok(col(ln1, 'Prénom') === 'Léa' && col(ln1, 'Animal') === "'6643" && col(ln1, 'Texte dicté') === '6643 réforme elle part lundi' && col(ln1, 'Réécriture') === r.texte_propre &&
+  col(ln1, 'Catégorie') === 'reforme_depart' && col(ln1, 'Statut') === 'compris' && col(ln1, 'Jetons entrée') === 812 && col(ln1, 'Jetons sortie') === 240 && col(ln1, 'Source') === 'vocal',
+  'onglet Assistant notes : heure, salarié, animal, texte dicté, réécriture, catégorie, statut, jetons');
+/* l'état des vaches dans la liste santé */
+let liste = JSON.parse(g.executer('JSON.stringify(santeApi_())'));
+let v43 = liste.vaches.find(v => v.numero === '6643');
+ok(v43.assistant && v43.assistant.reformee && v43.assistant.alertes_coupees && v43.assistant.depart === LUNDI && !v43.assistant.diagnostic_obligatoire, 'liste santé : 6643 réformée, alertes coupées, départ');
+ok(v43.assistant.note && v43.assistant.note.par === 'Léa' && v43.assistant.note.categorie === 'reforme_depart', 'liste santé : dernière note');
+ok(!/assistant/.test(g.cache.sante_v03 || ''), 'l\'état n\'est jamais gardé dans le cache de la liste');
+ok(!liste.vaches.find(v => v.numero === '6700').assistant, 'une vache sans note n\'a pas de champ assistant');
+
+/* ---------- 2. renvoi de la file hors réseau ---------- */
+const avant = appels.length, nbNotes = g.feuilles['Assistant notes'].d.length;
+const corpsRenvoi = {_ecriture: true, _id: 'idtest1', animal: '6643', motif: 'autre', texte: '6643 réforme elle part lundi', source: 'vocal'};
+r = g.appel(L, 'assistant.note', corpsRenvoi);
+ok(r.ok && r.doublon === true && appels.length === avant, 'renvoi (cache du socle) : doublon, pas d\'appel');
+Object.keys(g.cache).filter(c => /^fait_/.test(c)).forEach(c => delete g.cache[c]);
+r = garder(g.appel(L, 'assistant.note', corpsRenvoi));
+ok(r.ok && r.statut === 'compris' && r.date_depart === LUNDI && appels.length === avant && g.feuilles['Assistant notes'].d.length === nbNotes, 'renvoi (après le cache) : même réponse, rien de refait');
+
+/* ---------- 3. JSON invalide ---------- */
+scenario = () => claude('Voici ma réponse : {pas du json');
+r = garder(note(L, '6700', 'elle a été vue par Kevin ce matin'));
+ok(r.ok && r.statut === 'en_attente' && r.message === 'Note gardée. Claude la relira.' && r.categorie === null && contrat(r), 'JSON invalide → en_attente, message exact');
+let ln = ligneNote(r.note_id);
+ok(col(ln, 'Statut') === 'en attente' && col(ln, 'Texte dicté') === 'elle a été vue par Kevin ce matin' && /pas en JSON/.test(col(ln, 'Raison')), 'note gardée telle quelle, raison notée');
+
+/* ---------- 4. 401, 429, 529, pas de réseau, pas de clé ---------- */
+const erreurs = [[401, 'authentication_error', 'invalid x-api-key ' + CLE], [429, 'rate_limit_error', 'Number of requests exceeded'], [529, 'overloaded_error', 'Overloaded'],
+  [400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.'], [500, 'api_error', 'Internal server error']];
+erreurs.forEach(([code, type, message]) => {
+  pauseOff();
+  scenario = () => reponse(code, {type: 'error', error: {type, message}});
+  const nb = appels.length;
+  r = garder(note(L, '6700', 'RAS, vue au robot'));
+  ok(r.ok && r.statut === 'en_attente' && r.message === 'Note gardée. Claude la relira.' && appels.length === nb + 1, code + ' → en_attente, une seule tentative');
+  ln = ligneNote(r.note_id);
+  ok(col(ln, 'Statut') === 'en attente' && new RegExp('erreur ' + code).test(col(ln, 'Raison')), code + ' : raison notée (' + col(ln, 'Raison') + ')');
+  if (code === 401) ok(/\*\*\*/.test(col(ln, 'Raison')) && col(ln, 'Raison').indexOf(CLE) < 0, 'une clé renvoyée par l\'API est masquée (***)');
+});
+ok(/crédit du mois épuisé/.test(col(ligneNote(reponses[reponses.length - 2].note_id), 'Raison')), 'crédit épuisé reconnu');
+/* pause après une panne : pas d'appel */
+const nbp = appels.length;
+r = garder(note(L, '6700', 'RAS'));
+ok(r.statut === 'en_attente' && appels.length === nbp && /pas d'appel/.test(col(ligneNote(r.note_id), 'Raison')), 'pause après une panne : la note est gardée sans appeler l\'API');
+pauseOff();
+scenario = () => { throw new Error('Address unavailable: https://api.anthropic.com (clé ' + CLE + ')'); };
+r = garder(note(L, '6700', 'RAS'));
+ok(r.ok && r.statut === 'en_attente' && /pas de réseau/.test(col(ligneNote(r.note_id), 'Raison')), 'pas de réseau → en_attente');
+pauseOff();
+delete g.props.ANTHROPIC_API_KEY;
+const nbc = appels.length;
+scenario = () => claude({texte_propre: 'x', categorie: 'a_surveiller', date_depart: null, actions: []});
+r = garder(note(L, '6700', 'RAS'));
+ok(r.ok && r.statut === 'en_attente' && appels.length === nbc && /pas de clé/.test(col(ligneNote(r.note_id), 'Raison')), 'pas de clé → en_attente, aucun appel');
+g.props.ANTHROPIC_API_KEY = CLE;
+/* réglage assistant.api = non : coupé */
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "assistant.api", "non", "", "assistant")');
+r = garder(note(L, '6700', 'RAS'));
+ok(r.statut === 'en_attente' && appels.length === nbc, 'assistant.api = non : aucun appel');
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "assistant.api", "oui", "", "assistant")');
+
+/* ---------- 5. grave ---------- */
+scenario = () => claude({texte_propre: 'Couchée, ne mange plus.', categorie: 'grave', date_depart: null, actions: ['prevenir', 'couper_alertes']});
+const nbm = msgs().length;
+r = garder(note(L, '9017', 'couchée, ne mange plus'));
+ok(r.statut === 'compris' && r.categorie === 'grave' && JSON.stringify(r.actions) === '["prevenir"]', 'couchée, ne mange plus → grave ; jamais d\'alertes coupées pour une grave');
+ok(JSON.stringify(r.prevenir) === '["Kevin","Xavier"]' && /diagnostic/.test(r.message) && /T° rectale et vaginale/.test(r.message), 'grave : Kevin et Xavier prévenus, diagnostic obligatoire : ' + r.message);
+const mg = msgs().slice(nbm);
+ok(mg.length === 2 && mg.every(m => /^URGENT : 9017/.test(m[4]) && m[2] === 'Léa'), 'grave : messages « URGENT » à Kevin et Xavier');
+liste = JSON.parse(g.executer('JSON.stringify(santeApi_())'));
+let v92 = liste.vaches.find(v => v.numero === '9017');
+ok(v92.assistant && v92.assistant.diagnostic_obligatoire === true && !v92.assistant.alertes_coupees, 'liste santé : 9017 en diagnostic obligatoire');
+/* Claude dit « à surveiller », la note dit « chaude » : le serveur met grave */
+scenario = () => claude({texte_propre: 'Elle est chaude, à surveiller.', categorie: 'a_surveiller', date_depart: null, actions: ['arreter_diagnostic']});
+r = garder(note(L, '6700', 'elle est chaude, à surveiller'));
+ok(r.statut === 'compris' && r.categorie === 'grave' && JSON.stringify(r.actions) === '["prevenir"]' && r.prevenir.length === 2, 'chaude : grave par le serveur même si Claude dit « à surveiller »');
+ok(/mise en « grave » par le serveur/.test(col(ligneNote(r.note_id), 'Raison')), 'grave du serveur : raison notée');
+/* Claude en panne, la note dit « ne mange plus » : grave quand même */
+pauseOff();
+scenario = () => reponse(529, {type: 'error', error: {type: 'overloaded_error', message: 'Overloaded'}});
+r = garder(note(Z, '6650', 'la 6650 ne mange plus'));
+ok(r.statut === 'en_attente' && r.categorie === 'grave' && r.prevenir.length === 2 && /^Note gardée\. Claude la relira\. C'est peut-être grave/.test(r.message), 'sans Claude, « ne mange plus » → diagnostic obligatoire et Kevin et Xavier prévenus : ' + r.message);
+pauseOff();
+liste = JSON.parse(g.executer('JSON.stringify(santeApi_())'));
+ok(liste.vaches.find(v => v.numero === '6650').assistant.diagnostic_obligatoire === true, 'liste santé : 6650 en diagnostic obligatoire (note en attente)');
+/* un diagnostic fini après la note lève l'obligation */
+g.executer(`sante6Onglet_(SANTE6_ONGLETS.TRACES, SANTE6_ENT_TRACES).appendRow([new Date(Date.now() + 1000), "diagTEST9017", "Léa", "'9017", "vache", "A", "fini", "A-0", "A-0/9", "carte", "", 9, "p", "[]", "{}"]);`);
+g.executer('assistantEtatOublier_()');
+liste = JSON.parse(g.executer('JSON.stringify(santeApi_())'));
+ok(!liste.vaches.find(v => v.numero === '9017').assistant.diagnostic_obligatoire, 'diagnostic fini après la note : plus obligatoire');
+
+/* ---------- 6. délai viande ---------- */
+const finBloque = new Date(lundiD.getTime()); finBloque.setDate(finBloque.getDate() + 2); finBloque.setHours(18, 0, 0, 0);
+const soin = (id, animal, fin) => g.executer(`sante6Onglet_(SANTE6_ONGLETS.SOINS, SANTE6_ENT_SOINS).appendRow(["${id}", new Date(), "Kevin", "'${animal}", "vache", "M-01", "", 600, "horizon", "en cours", "", "${fin}", "non", "p", "non", "", "{}", "{}", "[]"]); delete SANTE6_MEMO.soins;`);
+soin('soinTEST1', '6650', "'" + finBloque.toISOString());
+scenario = () => claude({texte_propre: '6650 réformée, elle part lundi.', categorie: 'reforme_depart', date_depart: LUNDI, actions: ['couper_alertes', 'prevenir', 'arreter_diagnostic']});
+r = garder(note(L, '6650', 'six six cinq zéro réformée elle part lundi', {motif: 'autre'}));
+const finTxt = iso(finBloque) + ' ' + z(finBloque.getHours()) + ':' + z(finBloque.getMinutes());
+ok(r.statut === 'compris' && r.delai_viande && r.delai_viande.fin === finTxt && r.delai_viande.bloque_depart === true, 'délai viande après le départ → bloque_depart : ' + JSON.stringify(r.delai_viande));
+ok(/départ est bloqué/.test(r.message), 'message : le départ est bloqué');
+ok(g.feuilles['Réformes'].d.slice(-1)[0][7] === 'oui', 'Réformes : départ bloqué = oui');
+ok(msgs().slice(-2).every(m => /départ est bloqué/.test(m[4])), 'Kevin et Xavier : départ bloqué');
+/* délai fini avant le départ : pas bloquant */
+const finAvant = plusJours(2); finAvant.setHours(10, 0, 0, 0);
+soin('soinTEST2', '9901', "'" + finAvant.toISOString());
+const dep10 = iso(plusJours(10));
+scenario = () => claude({texte_propre: 'Réformée, elle part dans dix jours.', categorie: 'reforme_depart', date_depart: dep10, actions: []});
+r = garder(note(L, '9901', 'réformée elle part dans dix jours', {motif: 'autre'}));
+ok(r.statut === 'compris' && r.date_depart === dep10 && r.delai_viande === null && r.actions.includes('couper_alertes'), 'délai viande fini avant le départ → null ; actions forcées pour une réforme');
+/* « jamais » (produit interdit en viande) : bloqué */
+soin('soinTEST3', '9902', 'jamais');
+scenario = () => claude({texte_propre: 'Réformée.', categorie: 'reforme_depart', date_depart: null, actions: ['couper_alertes']});
+r = garder(note(L, '9902', 'réformée', {motif: 'autre'}));
+ok(r.delai_viande && r.delai_viande.fin === 'jamais' && r.delai_viande.bloque_depart === true && r.date_depart === null, 'délai viande « jamais » → bloqué ; pas de date dite → null');
+/* traitement v0.5 (sans délai calculé) : à vérifier */
+g.executer(`santeOnglet_(SANTE_ONGLET_SOINS, SANTE_ENTETES_SOINS).appendRow(["v05TEST", new Date(), "${AUJ}", "Kevin", "'9903", "vache", "Mammite", "", "", "jaune", "TS01", "", "", "Produit-démo", "", "", "", "", "", "", "", "en cours"]); SANTE6_MEMO = {};`);
+scenario = () => claude({texte_propre: 'Réformée, part lundi.', categorie: 'reforme_depart', date_depart: LUNDI, actions: []});
+r = garder(note(L, '9903', 'réformée part lundi', {motif: 'autre'}));
+ok(r.delai_viande === null && /délai viande à vérifier/.test(r.message), 'traitement v0.5 sans délai calculé : « à vérifier » dans le message : ' + r.message);
+
+/* ---------- 7. réponses refusées par le serveur (→ en_attente) ---------- */
+const refuse = (obj, texte, quoi, re) => {
+  pauseOff(); scenario = () => claude(obj);
+  const x = garder(note(L, '6700', texte));
+  ok(x.statut === 'en_attente' && re.test(col(ligneNote(x.note_id), 'Raison')), quoi + ' → en_attente (' + col(ligneNote(x.note_id), 'Raison') + ')');
+};
+refuse({texte_propre: 'Vue ce matin. Donner Produit-démo 20 mL.', categorie: 'deja_vue', date_depart: null, actions: ['arreter_diagnostic']}, 'vue ce matin', 'dose ajoutée', /ajouté/);
+refuse({texte_propre: 'Mammite vue ce matin.', categorie: 'deja_vue', date_depart: null, actions: []}, 'elle a le lait bizarre, vue ce matin', 'diagnostic ajouté', /mammite/);
+refuse({texte_propre: 'Vue ce matin, 3 fois.', categorie: 'deja_vue', date_depart: null, actions: []}, 'vue ce matin', 'chiffre ajouté', /chiffre/);
+refuse({texte_propre: 'Réforme, part lundi.', categorie: 'reforme_depart', date_depart: iso(plusJours(k + 1)), actions: []}, 'réforme part lundi', 'date qui n\'est pas un lundi', /lundi/);
+refuse({texte_propre: 'Réforme.', categorie: 'reforme_depart', date_depart: iso(plusJours(-3)), actions: []}, 'réforme', 'date passée', /passée/);
+refuse({texte_propre: 'Réforme.', categorie: 'reforme_depart', date_depart: '2026-02-30', actions: []}, 'réforme', 'date impossible', /pas valable/);
+refuse({texte_propre: 'Vue.', categorie: 'vendre', date_depart: null, actions: []}, 'vue', 'catégorie inconnue', /catégorie inconnue/);
+refuse({texte_propre: 'Vue.', categorie: 'deja_vue', date_depart: null, actions: ['injecter']}, 'vue', 'action inconnue', /action inconnue/);
+refuse({texte_propre: '', categorie: 'deja_vue', date_depart: null, actions: []}, 'vue', 'texte vide', /vide/);
+/* acceptées : nombres dits en lettres, produit déjà dans la note ; action pas permise retirée */
+pauseOff();
+scenario = () => claude({texte_propre: 'Vue ce matin à 39,5.', categorie: 'deja_vue', date_depart: null, actions: ['arreter_diagnostic', 'couper_alertes', 'prevenir']});
+r = garder(note(L, '6700', 'vue ce matin à trente-neuf cinq'));
+ok(r.statut === 'compris' && JSON.stringify(r.actions) === '["arreter_diagnostic"]' && r.prevenir.length === 0 && r.message === "C'est noté : déjà vue.", 'nombres en lettres acceptés ; alertes jamais coupées ni message pour « déjà vue »');
+scenario = () => claude({texte_propre: 'Retard au robot, 19 h.', categorie: 'cause_expliquee', date_depart: null, actions: ['arreter_diagnostic']}, {reflexion: false});
+r = garder(note(L, '9017', 'retard au robot 19 h'));
+ok(r.statut === 'compris' && r.categorie === 'cause_expliquee', 'cause expliquée (sans bloc de réflexion)');
+
+/* une erreur imprévue du serveur pendant l'application : la note reste gardée, le salarié n'est pas bloqué */
+const vrai = G.assistantTraiter_;
+G.assistantTraiter_ = () => { throw new Error('panne imprévue (test)'); };
+scenario = () => claude({texte_propre: 'Vue.', categorie: 'deja_vue', date_depart: null, actions: []});
+r = garder(note(L, '6700', 'vue au robot'));
+G.assistantTraiter_ = vrai;
+ok(r.ok && r.statut === 'en_attente' && r.message === 'Note gardée. Claude la relira.' && col(ligneNote(r.note_id), 'Statut') === 'en attente', 'erreur imprévue : note gardée, salarié pas bloqué');
+
+/* ---------- 8. droits ---------- */
+r = note(T, '6700', 'vue');
+ok(!r.ok && /écran/.test(r.erreur), 'chauffeur sans l\'écran Santé : refusé (' + r.erreur + ')');
+r = note(V, '6700', 'vue');
+ok(!r.ok, 'nutritionniste : refusé');
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "sante.acces.exclus", "Zoé", "", "sante")');
+r = note(Z, '6700', 'vue');
+ok(!r.ok && /pas ouvert/.test(r.erreur), 'salariée exclue de la santé : refusée');
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "sante.acces.exclus", "", "", "sante")');
+const dr = g.G.SpreadsheetApp.getActive().insertSheet('Droits'); dr.appendRow(['Module', 'Léa']); dr.appendRow(['assistant', 'non']); delete g.cache.droits_v03;
+scenario = () => claude({texte_propre: 'Vue.', categorie: 'deja_vue', date_depart: null, actions: []});
+r = garder(note(L, '6700', 'vue'));
+ok(r.ok && r.statut === 'compris', 'le droit est celui de l\'écran Santé (assistant décoché, santé ouverte : accepté)');
+dr.d.push(['sante', 'non']); delete g.cache.droits_v03;
+r = note(L, '6700', 'vue');
+ok(!r.ok, 'santé décochée : refusé');
+dr.d.length = 1; delete g.cache.droits_v03;
+r = note(L, '', 'vue'); ok(!r.ok && /Numéro/.test(r.erreur), 'sans numéro : erreur claire');
+r = note(L, '6700', '   '); ok(!r.ok && /vide/.test(r.erreur), 'note vide : erreur claire');
+
+/* ---------- 9. Kevin et Xavier : la trace, le coût ---------- */
+r = g.appel(L, 'assistant.notes', {}); ok(!r.ok && /Kevin et à Xavier/.test(r.erreur), 'liste des notes : pas pour un salarié');
+r = g.appel(K, 'assistant.notes', {en_attente: true});
+const attente = r.en_attente;
+ok(r.ok && r.notes.length === attente && attente > 0 && r.notes.every(x => x.statut === 'en_attente' && x.texte && x.prenom), 'Kevin : notes en attente (' + attente + ')');
+r = g.appel(X, 'assistant.notes', {animal: '6643'});
+ok(r.ok && r.notes.length === 1 && r.notes[0].texte_propre && r.notes[0].jetons === 1052, 'Xavier (direction) : trace de la note de 6643');
+ok(g.executer('assistantNotesEnAttente_().length') === attente && /RAS/.test(g.executer('assistantNotesEnAttente()')), 'notes en attente lisibles par le passage du matin');
+r = g.appel(L, 'assistant.cout', {}); ok(!r.ok, 'coût : pas pour un salarié');
+r = g.appel(K, 'assistant.cout', {});
+const U = JSON.parse(g.props.ASSISTANT_USAGE)[AUJ.slice(0, 7)];
+const dollars = (U.entree * 0.10 + U.sortie * 0.50) / 1e6;
+ok(r.ok && r.appels === U.appels && r.jetons_entree === U.entree && Math.abs(r.dollars - dollars) < 1e-6 && r.tarif.entree === 0.10 && r.tarif.sortie === 0.50 && r.cle_presente === true,
+  'coût du mois : ' + r.texte + ' (' + U.appels + ' appels, ' + U.entree + ' + ' + U.sortie + ' jetons)');
+ok(U.echecs >= 5 && /\$/.test(r.texte), 'les appels en erreur sont comptés (sans jetons)');
+ok(!/fonds|recharg|ajoute[rz]? du crédit|acheter/i.test(JSON.stringify(r) + JSON.stringify(reponses)), 'jamais de proposition d\'ajouter des fonds');
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "assistant.tarif", "1 ; 2", "", "assistant")');
+ok(g.executer('assistantTarif_().entree') === 1 && g.executer('assistantTarif_().source') === 'réglage assistant.tarif', 'réglage assistant.tarif');
+g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "assistant.tarif", "", "", "assistant")');
+
+/* ---------- 10. relecture (à la demande, une fois, arrêt à la 1re panne) et décision de Kevin ---------- */
+pauseOff();
+scenario = () => reponse(529, {type: 'error', error: {type: 'overloaded_error', message: 'Overloaded'}});
+let nb = appels.length;
+r = g.appel(K, 'assistant.relire', {_ecriture: true, _id: 'relire1'});
+ok(r.ok && appels.length === nb + 1 && r.relues === 0 && /surchargé/.test(r.raison), 'relecture : panne → arrêt après UN appel (pas de boucle)');
+pauseOff();
+scenario = () => claude({texte_propre: 'RAS, vue au robot.', categorie: 'a_surveiller', date_depart: null, actions: []});
+nb = appels.length;
+const enAtt = g.executer('assistantNotesEnAttente_().length');
+r = g.appel(K, 'assistant.relire', {_ecriture: true, _id: 'relire2', max: 3});
+ok(r.ok && appels.length === nb + 3 && r.relues >= 1 && r.restent === enAtt - r.relues, 'relecture : 3 notes au plus, une fois chacune (' + r.relues + ' relues, ' + r.restent + ' restent)');
+const relue = r.reponses.find(x => x.statut === 'compris');
+ok(relue && col(ligneNote(relue.note_id), 'Statut') === 'relue' && /relecture demandée par Kevin/.test(col(ligneNote(relue.note_id), 'Relue par')), 'note relue : statut « relue », relue par');
+r = g.appel(L, 'assistant.relire', {_ecriture: true, _id: 'relire3'}); ok(!r.ok, 'relecture : pas pour un salarié');
+/* relecture d'une note « grave » gardée sans Claude : pas de 2e message à Kevin et Xavier */
+const id6650 = reponses.find(x => x.statut === 'en_attente' && x.categorie === 'grave').note_id, nbMsg = msgs().length;
+scenario = () => claude({texte_propre: 'La 6650 ne mange plus.', categorie: 'grave', date_depart: null, actions: ['prevenir']});
+r = g.appel(K, 'assistant.relire', {_ecriture: true, _id: 'relire4', note_id: id6650});
+ok(r.ok && r.reponses.length === 1 && r.reponses[0].categorie === 'grave' && msgs().length === nbMsg && col(ligneNote(id6650), 'Statut') === 'relue', 'relecture d\'une note grave : pas de 2e message');
+const aDecider = g.executer('assistantNotesEnAttente_()[0].id');
+r = g.appel(K, 'assistant.decider', {_ecriture: true, _id: 'dec1', note_id: aDecider, categorie: 'reforme_depart', date_depart: LUNDI, texte_propre: 'Réformée, part lundi.'});
+ok(r.ok && r.statut === 'compris' && r.categorie === 'reforme_depart' && col(ligneNote(aDecider), 'Statut') === 'relue' && col(ligneNote(aDecider), 'Relue par') === 'Kevin', 'décision de Kevin : appliquée, statut « relue »');
+r = g.appel(K, 'assistant.decider', {_ecriture: true, _id: 'dec2', note_id: aDecider, categorie: 'a_surveiller'});
+ok(r.ok && g.feuilles['Réformes'].d.filter(l => l[4] === aDecider).every(l => l[8] === 'annulée'), 'Kevin change d\'avis : la réforme est annulée');
+r = g.appel(K, 'assistant.decider', {_ecriture: true, _id: 'dec3', note_id: aDecider, categorie: 'vendre'});
+ok(!r.ok && /pas valable/.test(r.erreur), 'décision : catégorie inconnue refusée');
+
+/* ---------- 11. la clé n'apparaît nulle part ---------- */
+const partout = [JSON.stringify(reponses), JSON.stringify(Object.keys(g.feuilles).map(f => g.feuilles[f].d)), JSON.stringify(g.cache), sorties.join('\n'),
+  JSON.stringify(Object.keys(g.props).filter(p => p !== 'ANTHROPIC_API_KEY').map(p => g.props[p])), JSON.stringify(g.journal()), JSON.stringify(g.boite)];
+ok(partout.every(t => t.indexOf(CLE) < 0 && t.indexOf('FAUXFAUXFAUX') < 0), 'la clé n\'est dans aucune réponse, aucun onglet, aucun journal, aucun cache, aucune sortie console');
+ok(g.journal().some(l => l[2] === 'assistant.note' && /note 6643 : compris/.test(l[3])), 'Journal appli : une ligne par note');
+
+console.log(`${n - ko}/${n} vérifications OK`);
+if (ko) process.exit(1);
