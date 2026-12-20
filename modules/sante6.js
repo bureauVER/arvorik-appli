@@ -567,7 +567,8 @@ function vue(el, ctx, P0) {
     try { an = o.extra && typeof o.extra === 'object' && Object.keys(o.extra).length ? S6.horizon.animal(o.extra, {genere: o.genere || null, maintenant: isoLocal(), categorie: cat || undefined, source: o.source}) : null; } catch (e) { an = null; }
     an = Object.assign(animalVide(o.numero, cat, o.source), an || {}, {numero: String(o.numero)});
     if (!an.categorie && cat) an.categorie = cat;
-    nouveauD({mode: 'A', numero: String(o.numero), cat: cat || catDe(an.categorie || ''), source: o.source || 'manuel', signaleId: o.signaleId || '', animal: an});
+    nouveauD({mode: 'A', numero: String(o.numero), cat: cat || catDe(an.categorie || ''), source: o.source || 'manuel', signaleId: o.signaleId || '', animal: an,
+      temps0: o.temperatures && typeof o.temperatures === 'object' ? o.temperatures : null});   // v0.6.1 : T° déjà prises (vache qui s'aggrave), pré-remplies
     D.session = S6.moteur.demarrer(P, {arbre: S6.C.ARBRE_ENTREE, animal: an, mode: 'A', maintenant: isoLocal(), prerempli: reg(ctx, 'sante.v6.prerempli', defV6('sante.v6.prerempli') || 'confirmer'),
       utilisateur: {prenom: U.prenom}, reglages: reglagesV6(ctx)});   // règles selon la personne (Mastigram+ : seulement Xavier, Kevin 20/12)
     chercherAnimal();
@@ -686,7 +687,7 @@ function vue(el, ctx, P0) {
       corps = (pr ? `<div class="s6-robot">🤖 Le robot dit : ${escS(pr.dit || pr.r)}</div>` : ind ? `<div class="s6-robot indice">🤖 Le robot dit : ${escS(ind.dit || '')} <small>(à vérifier sur la vache)</small></div>` : '') +
         `<div class="s6-reps">${libs.filter(r => !vus.has(r) && vus.add(r)).map(r => `<button type="button" class="s6-rep${pr && pr.r === r ? ' propose' : ''}${der && der.r === r && !(pr && pr.r === r) ? ' deja' : ''}" data-a="rep" data-r="${escS(r)}">${escS(r || 'Continuer')}${pr && pr.r === r ? ' <small>✓ proposé par le robot</small>' : der && der.r === r ? ` <small>${der.src === SRC().ROBOT ? 'réponse du robot' : 'ta réponse'}</small>` : ''}</button>`).join('')}</div>`;
     } else if ((c.mesures || []).length) {
-      const mes = Object.assign({}, D.session.mesures || {}, (der && der.v && typeof der.v === 'object') ? der.v : {});
+      const mes = Object.assign({}, D.temps0 || {}, D.session.mesures || {}, (der && der.v && typeof der.v === 'object') ? der.v : {});
       corps = `<div class="s6-mesures">${c.mesures.map(m => { const d = ((S6.C && S6.C.MESURES) || {})[m] || {titre: m, unite: ''}; const v = typeof mes[m] === 'number' ? frN(mes[m]) : '';
         return `<label class="s6-mes"><span>${escS(d.titre)}</span><input type="text" inputmode="decimal" autocomplete="off" data-mes="${escS(m)}" value="${escS(v)}" placeholder="${d.unite === '°C' ? 'ex. 38,9' : ''}"><em>${escS(d.unite || '')}</em></label>`; }).join('')}</div>
         <p class="s6-aide">${c.mesures.length > 1 ? 'Les ' + c.mesures.length + ' valeurs sont obligatoires.' : 'Valeur obligatoire.'}</p>

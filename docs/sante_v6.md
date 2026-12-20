@@ -340,3 +340,56 @@ Tests à l'écran avec le paquet réel : `tests/sante6_cas_playwright.py` (les 1
 - **Tests** : l'oracle des 10 cas garde le PDF ; `outils/sante6_oracle.js` applique la surcouche hors dépôt
   `cas_decisions_kevin_*.json` (chaque changement cite la décision et la valeur du PDF remplacée, vérifiée) ; tout le reste reste
   comparé au PDF.
+
+## 16. v0.6.1 – lot b : cartes « attention santé » courtes, trois boutons, vache qui s'aggrave
+Demande de Kevin du 20/12 (« Note globale partie 3 » § 4 b et c, décisions de 17 h). Fichier serveur : `apps-script/SanteAttention.gs`.
+Écran : `integres.js` (« Bovins à consulter »). Tests : `node tests/attention_gs_test.js`, `python3 tests/attention_playwright.py`.
+
+**Bloc `attention`** (une vache de la liste santé, calculé par `santeAttentionCalculer_(out, L)` dans `santeApi_`, gardé en cache avec la liste) :
+`{v, calcule_le, ligne, maladie, quartier: "AVG"|…|null, quartier_txt, gravite: "grave"|"legere"|null, grave_si: [..], cause: null|{type:
+"retard_robot"|"fraiche", heures|jours, texte}, fraiche: null|{jours, ingestion_pct, bhb, retard_h}, retard_h, raison}`.
+- `ligne` : « Suspicion mammite · arrière gauche · grave » ; retard au robot (≥ 12 h, hors fraîche) : « Chute de lait due au retard au robot
+  (19 h). La ramener. » ; fraîche (≤ 14 j) : « Fraîche vêlée (6 j) · ingestion à 64 % des fraîches saines · BHB à faire (J4 à J8) ».
+- Grave : lait des 24 h ≤ 50 % de la normale, T° du lait ≥ normale + 1 °C, rumination ≤ 50 % de la normale (« effondrée »), signalée
+  couchée ou abattue, note classée grave. Pas de gravité pour une fraîche (pas de normale) ni pour un retard au robot (chute expliquée).
+- Quartier : plus forte hausse sur `v6.quartiers.XX.conductivite_normale` si le PC l'écrit ; sinon le plus haut des quatre ; sinon le seul en
+  alerte ; sinon celui écrit dans l'alerte (« Conductivité AvG »).
+
+**Par personne** : `jourApi_` passe la liste par `santeAttentionPour_(liste, u)` (la liste en cache n'est jamais modifiée). En plus dans
+`attention` : `etat: "liste"|"vue"|"aggrave"|"grave_note"|"sortie"|"en_attente"`, `aggrave: {raisons, depuis: {quand, prenom}}`,
+`temperatures_obligatoires`, `diagnostic_obligatoire`, `note_possible`, `derniere_note`, `temperatures`, `notes` (trace complète : Kevin et
+`sante.v6.direction` seulement). Les vaches `vue` et `sortie` passent dans `sante.attention_vues: [{numero, etat, derniere, notes}]` (+
+`hors_liste` pour la direction : notes des 3 derniers jours d'une vache qui n'est plus dans la liste).
+« S'aggrave » (liste plus récente que celle de la note, comparée à l'instantané pris à la note) : lait < 70 % de la normale ou −20 % depuis
+la note ; rumination < 50 % ; T° du lait ≥ 39,5 °C ; conductivité d'un quartier en hausse ; nouvelle alerte du robot ; pas venue au robot
+depuis ≥ 12 h. Une fraîche n'est pas comparée à sa normale.
+
+**Notes** (contrat avec le lot e, `assistant.note`) : après chaque réponse de l'action (`out.note_id`), `Api.gs` appelle
+`santeAttentionNote_(u, p, reponse)` → une ligne dans l'onglet `Sante_attention` (Horodatage · Fait le (téléphone) · Animal · Prénom · Motif · Source · Texte dicté · Texte propre ·
+Catégorie · Statut · Id note · Date de départ · Actions · Message · Liste du · Instantané (JSON)). Une note relue plus tard (passage du matin, lot e)
+doit être rappelée par le lot e avec le même `note_id` : la dernière ligne donne statut, catégorie, réécriture ; la première garde heure,
+salarié, texte dicté et instantané (un 2e appel pour la même réponse ne double rien).
+
+**Champ `assistant` du lot e** (`vache.assistant = {reformee, depart, alertes_coupees, diagnostic_obligatoire, depuis, note}`, posé par
+`santeApi_` → `assistantEtatListe_`) : il fait foi quand il est là. `alertes_coupees` → la vache sort de la liste (« sortie ») ;
+alertes plus coupées (réforme annulée, départ + 3 jours) → elle revient ; `diagnostic_obligatoire` (note grave, même `en_attente`) →
+températures d'abord tant qu'aucune n'est notée après `depuis`, puis diagnostic obligatoire jusqu'au diagnostic fini. Le téléphone
+l'applique aussi seul si le bloc `attention` n'a pas d'`etat`. Les messages de 13 h (`santeRevoirPrevenir_`, Sante.gs) sautent les
+vaches `assistant.alertes_coupees`. Réponse `doublon: true` : « Cette note est déjà partie. » ; `delai_viande.fin` = date, « jamais »
+(viande interdite) ou « à compléter » (pas de date inventée).
+
+**Action** `vaches_voir.temperatures` (écriture, file) : `{animal, temperature_rectale, temperature_vaginale, raison: "aggrave"|"grave"}` →
+`{enregistre}` ; les deux obligatoires, 35 à 43 °C ; termine la « vue avec une note ». Le téléphone ouvre ensuite le diagnostic complet avec
+les températures pré-remplies (`diag6.temperatures` → `D.temps0` dans `modules/sante6.js` ; v0.5 : `diag.reponses` {T_RECT, T_VAG}).
+
+**Alerte** : `santeAttentionPrevenir_(etat)` (relevé de 10 min, `Rapports.gs`) : « URGENT : vache qui se dégrade. … » aux salariés, une fois par liste.
+
+**Réglages** (Administration › Réglages, module `vaches_voir` ; mêmes clés et défauts au serveur `ATTENTION_REGLAGES` et au téléphone
+`REGLAGES_ATTENTION`) : `sante.attention.grave_lait_pct` (50), `grave_temp_lait_c` (1), `grave_rumination_pct` (50), `retard_robot_h` (12),
+`fraiche_j` (14), `fraiche_bhb` (« 4-8 ; 14-21 »), `aggrave_lait_pct` (70), `aggrave_lait_baisse_pct` (20), `aggrave_rumination_pct` (50),
+`aggrave_temp_lait_c` (39,5), `aggrave_robot_h` (12), `aggrave_conductivite` (0).
+
+**Ce que le PC des robots peut écrire en plus** (bloc `v6` de `liste_vaches.json`, tous facultatifs) : `heures_sans_robot` (ou
+`derniere_traite` « AAAA-MM-JJTHH:mm ») ; `quartiers.XX.conductivite_normale` (médiane J-14 à J-7) ; `ingestion_pct_fraiches` (ingestion
+des 24 h en % de la médiane des fraîches saines au même stade). Sans eux : retard lu dans « Pas venue au robot depuis 19 h », quartier le
+plus haut, « règles des fraîches » sans chiffre.

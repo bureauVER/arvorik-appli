@@ -207,6 +207,8 @@ function rapportsVeille() {
     try { e.sante = rapportsVeilleSante_(e.sante); } catch (x) { e.sante = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     /* v0.5.5 : passages santé de 13 h / 17 h : une vache vue ce matin va moins bien → message aux salariés (Xavier compris) */
     try { if (typeof santeRevoirPrevenir_ === "function") e.revoir = santeRevoirPrevenir_(e.revoir); } catch (x) { e.revoir = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
+    /* v0.6.1 (lot b) : une vache vue avec une note qui s'aggrave → « URGENT : vache qui se dégrade… » aux salariés (Xavier compris) */
+    try { if (typeof santeAttentionPrevenir_ === "function") e.attention = santeAttentionPrevenir_(e.attention); } catch (x) { e.attention = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     try { e.repro = rapportsVeilleRepro_(e.repro); } catch (x) { e.repro = { quand: quandApi_(new Date()), erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     try { if (L && L.dossier) e.matin = rapportsVeilleMatin_(L.rapports, e.sante, e.matin); } catch (x) { e.matin = { erreur: texteCourtApi_((x && x.message) || x, 200) }; }
     /* v0.5.4 : KPI de l'« Accueil Arvorik » (travail lourd seulement si un fichier a changé, sinon une fois par heure) */
