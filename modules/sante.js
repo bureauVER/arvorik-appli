@@ -464,7 +464,7 @@ ARV.modules.sante = {
     if (params.diag && params.diag.numero) {
       if (!S || !S.diag || S.diag.cle !== JSON.stringify(params.diag)) {
         S = nouveauPassage(); S.numero = String(params.diag.numero); S.cat = params.diag.cat || 'vache';
-        S.diag = {cle: JSON.stringify(params.diag), dossier: params.diag, rep: {}, fin: null}; S.ecran = 'diag';
+        S.diag = {cle: JSON.stringify(params.diag), dossier: params.diag, rep: Object.assign({}, params.diag.reponses || {}), fin: null}; S.ecran = 'diag';   // v0.6.1 : T° déjà prises (vache qui s'aggrave)
       }
       ONGLET = 'signaler';
       delete params.diag;   // consommé : rouvrir Santé plus tard reprend ce diagnostic sans le recommencer

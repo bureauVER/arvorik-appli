@@ -1,7 +1,7 @@
 """Test navigateur de la santé v6 – écrans du diagnostic et du soin (lot 6), appli entière en mode démo, téléphone 390 × 844.
    python3 tests/sante6_playwright.py [dossier_captures]
    Paquet INVENTÉ (sante6/demo.js, FAUX), animaux de la liste de démo (integres.js). En démo, la v6 s'ouvre par « &v6=… ».
-   A. Salarié (Elise), v6 ouverte : « Bovins à consulter » montre « Le robot dit » et « Piste » (pas le premier diagnostic v0.5),
+   A. Salarié (Elise), v6 ouverte : « Bovins à consulter » montre la carte d'attention en une ligne (v0.6.1 ; pas le premier diagnostic v0.5),
       « À continuer aujourd'hui », « Lait jeté » ; de la liste à la carte en 6 touches au plus (hors températures) ; boutons de
       réponse de 64 px au moins ; retour arrière ; aucun appel au serveur entre deux cases ; carte : dose, voie, quand refaire et
       fins des délais visibles sans défiler ; « Le robot a répondu » ; validation → fiche de soin (Horizon d'abord) → « C'est fait » ;
@@ -88,7 +88,8 @@ def main():
         ctx, pg = nouvelle('Elise', 'tous')
         cap(pg, 'liste_v6', plein=True)
         t3987 = pg.locator('.vache.bv', has_text='3987').inner_text()
-        note('Le robot dit' in t3987 and 'conductivité avant gauche' in t3987 and 'Piste' in t3987 and 'Mamelle (A-1.1)' in t3987, '3987 : « Le robot dit : conductivité… » et « Piste : Mamelle (A-1.1) »')
+        # v0.6.1 (lot b) : la carte d'attention tient en une ligne (« Le robot dit » et « Piste » ne s'affichent que sans bloc « attention » du serveur)
+        note('Suspicion mammite · avant gauche · légère' in t3987 and 'Le robot dit' not in t3987 and 'attention 18' not in t3987, '3987 : une ligne « Suspicion mammite · avant gauche · légère », sans alerte du robot en double')
         note('Premier diagnostic de Claude' not in pg.inner_text('main'), 'v6 ouverte : plus de « premier diagnostic de Claude »')
         haut = pg.inner_text('#bv6-haut') if pg.locator('#bv6-haut').count() else ''
         note("À continuer aujourd'hui".upper() in haut.upper() and '3550' in haut, f'« À continuer aujourd\'hui » (soin de démo de la 3550) ({haut[:80]!r})')

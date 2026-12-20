@@ -24,6 +24,8 @@
      Nouveau : un module peut déclarer mod_<module>_ouvert_(u) → false = fermé pour cette personne, Kevin compris
      (mise en ligne en deux temps : réglage sante.v6.ouvert_pour ; « non » = retour arrière). La liste santé (santeApi_)
      passe en plus, par vache, le bloc facultatif « v6 » écrit par le PC des robots (poids, gestation, quartiers…).
+   - v0.6.1 (lot b, SanteAttention.gs) : santeApi_ ajoute à chaque vache le bloc « attention » (carte courte) ; jourApi_ passe
+     la liste par santeAttentionPour_(liste, u) (vaches vues avec une note, qui s'aggravent, trace des notes pour la direction).
    ===================================================================== */
 var API_VERSION = "0.6.0";
 var API_JOURNAL = "Journal appli";
@@ -117,6 +119,8 @@ function api_(e, body) {
         if (typeof out === "string") throw new Error(out);   // verrou occupé : message de avecVerrou_
         if (out === null || out === undefined) out = {};
         if (Object.prototype.toString.call(out) === "[object Array]") out = { donnees: out };
+        /* v0.6.1 (lot b) : chaque réponse de assistant.note (lot e) est aussi gardée pour « Bovins à consulter » (vue avec une note, trace) */
+        if (a === "assistant.note" && out.note_id && typeof santeAttentionNote_ === "function") { try { santeAttentionNote_(u, p, out); } catch (xn) { if (REQ_API) REQ_API.details.push("attention : " + texteCourtApi_(xn.message, 100)); } }
         /* v0.5 : file « À valider » générique : une écriture d'un module avec _a_valider (résumé) faite par un salarié
            (pas Kevin ni un responsable) est ajoutée à la liste que Xavier valide dans l'écran Équipe */
         if (p._ecriture && p._a_valider && !LEGACY_API[a] && !SOCLE_ACTIONS[a] && !u.responsable) {
@@ -226,7 +230,7 @@ function jourApi_(u) {
               maj: Utilities.formatDate(new Date(), tz, "dd/MM/yyyy HH:mm") };
   res.taches = tachesDuJourApi_(ss, tz);
   res.refus = refusDuJourApi_(ss, tz);
-  res.sante = santeApi_();
+  res.sante = typeof santeAttentionPour_ === "function" ? santeAttentionPour_(santeApi_(), u) : santeApi_();   // v0.6.1 (lot b) : vues avec une note, s'aggrave, trace
 
   var rv = ss.getSheetByName("Réglage vache");
   var reg = {};
@@ -449,6 +453,8 @@ function santeApi_() {
     out.suivi = (L.suivi || []).slice(0, 80).map(function (x) {
       return { numero: String(x.numero || ""), mesures: santeMesuresApi_(x.mesures), normale: santeNormaleApi_(x.normale), courbes: String(x.courbes_depuis_traitement || "").slice(0, 20) };
     });
+    /* v0.6.1 (lot b) : carte d'attention courte de chaque vache (ligne, quartier, gravité, cause), calculée une fois, gardée avec la liste */
+    try { if (typeof santeAttentionCalculer_ === "function") santeAttentionCalculer_(out, L); } catch (xa) { /* liste sans carte courte */ }
     /* v0.6.0 : une liste trop grosse pour le cache (100 ko) reste lisible : elle est seulement relue au prochain appel */
     try { c.put(k, JSON.stringify(out), 600); } catch (xc) { /* pas gardée */ }
   } catch (e) { out = { erreur: "Liste santé illisible : " + e.message }; }

@@ -5,6 +5,14 @@
 > (Kevin ; Xavier d'abord, puis `tous`) ; `non` ramène l'écran décrit ci-dessous, inchangé. Le vétérinaire n'est jamais nommé :
 > « à valider par le vétérinaire », appel « Kevin ou Xavier ; s'ils sont absents, demander conseil au vétérinaire par téléphone ».
 
+## Nouveau en v0.6.1 (lot b, décisions de Kevin du 20/12/2026) : cartes d'attention courtes, trois boutons
+- « Bovins à consulter » : une ligne par vache, calculée par le serveur (`SanteAttention.gs`) : « Suspicion mammite · arrière gauche ·
+  grave » (v6 ouverte ; l'écran v0.5 garde son contenu). Sur chaque vache : **[Diagnostic] [Note ou vocal] [Autre]** (v6 ouverte ou non).
+- Note ou vocal / Autre : texte ou dictée → `assistant.note` (Claude lit, réécrit et classe) ; jamais bloquant (« Note gardée. Claude la
+  relira. ») ; hors réseau : la file. Une vache vue avec une note sort de la liste ; si elle s'aggrave au passage suivant, elle revient sans
+  note rapide : températures rectale ET vaginale, puis diagnostic complet. Vache grave : diagnostic obligatoire (la note reste possible).
+- Kevin et Xavier voient la trace des notes (texte dicté, réécriture, salarié, heure). Détails : `docs/sante_v6.md` § 16.
+
 ## Nouveau en v0.5.5 (décisions de Kevin du 07/12/2026) : passages de 13 h et 17 h, contrôle court
 - Le PC des robots fait **un seul passage à 5 h** (exports + santé), puis des **passages santé à 13 h et 17 h** (consignes sur le
   PC : `Consignes_passages_5h_13h_17h_v1.md`). Normale de chaque vache = **médiane de J-14 à J-7**, recalculée chaque matin.
