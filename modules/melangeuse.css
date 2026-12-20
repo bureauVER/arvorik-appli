@@ -158,3 +158,29 @@ body.mg-plein .mg-onglets{display:none}
 .mg-stop{border-color:#B45309;color:#B45309;font-weight:800}
 .mg-pause .mg-big{color:#B45309}
 @media (min-width:1024px){.mg-vl .vt-heures{flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap}}
+/* v0.6.1 – page « Avant la mélangeuse » (gros champs, pavé numérique, − / +) et « Mélangeuse de 10 t » */
+.mg-grand.noir{background:#17211B}
+.mg-grand.noir:disabled{background:#9DB3A6}
+.mg-lien2{background:none;border:0;color:#154D32;text-decoration:underline;font:700 16px Inter,system-ui,sans-serif;min-height:48px;cursor:pointer;text-align:left;padding:4px 2px;width:100%}
+.mg-lien2:disabled{opacity:.5}
+#mg-action{display:flex;flex-direction:column;gap:10px}
+.av{display:flex;flex-direction:column;gap:12px}
+.av-l{background:#fff;border:1px solid #D5DBD6;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.av-lab{font-size:16px;font-weight:800;color:#17211B}
+.av-lab small{font-size:13px;font-weight:500;color:#4A5650}
+.av-pm{display:grid;grid-template-columns:60px minmax(0,1fr) 60px;gap:8px;align-items:center}
+.av-b{min-height:60px;border-radius:12px;border:1px solid #1E6B45;background:#F3FAF5;color:#154D32;font:800 28px Inter,system-ui,sans-serif;cursor:pointer;line-height:1}
+.av-b:active{background:#E3F1E8}
+.av-in{min-height:60px;text-align:center;font-size:26px;font-variant-numeric:tabular-nums}
+.av-in.ko{border:2px solid #B91C1C;background:#FDEAEA}
+.av-nb .mg-choix,.av-jour .mg-choix{height:52px;font-size:16px}
+.av-jour .mg-choix{font-size:14px;padding:0 4px}
+.av-res{background:#fff;border:2px solid #1E6B45;border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.av-res .mg-kv{padding:4px 0;display:grid;grid-template-columns:1fr auto;gap:4px 12px;border-top:0;font-size:15px}
+.av-res .mg-kv span{color:#3D4A43}.av-res .mg-kv small{color:#4A5650}
+.av-tot{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:18px;font-weight:700}
+.av-tot b{font-size:30px;color:#154D32;font-variant-numeric:tabular-nums}
+.mg-d2 .mg-2{margin-top:8px}
+.mg-d2 .mg-btn[aria-pressed=true]{background:#1E6B45;color:#fff}
+.mg-mode .mg-d2{font-size:15px}
+@media (max-width:360px){.av-pm{grid-template-columns:52px minmax(0,1fr) 52px}.av-in{font-size:22px}.av-tot b{font-size:26px}}

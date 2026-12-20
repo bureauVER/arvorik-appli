@@ -1,4 +1,40 @@
-# Module Mélangeuse (v0.5.12)
+# Module Mélangeuse (v0.6.1)
+
+## v0.6.1 (20/12/2026, Kevin) – mélangeuse de 10 t et page « Avant la mélangeuse »
+- **10 000 kg au plus** par mélangeuse dans tous les calculs (planning de la semaine, calcul « jour » de la v0.5.6, ± heures, page « Avant »,
+  arrondis compris) : réglage déclaré `melangeuse.vl_max_kg` (défaut **10 000**, avant 10 500). **Jusqu'à 11 000 kg seulement après une erreur
+  de chargement** (un aliment trop chargé : les aliments suivants augmentent, recalcul en direct) : réglage `melangeuse.vl_max_ajuste_kg`
+  (défaut 11 000), porté par la tournée (`plafondMax`). Le calcul « jour » ne monte plus à 11 000 kg pour partager les mélangeuses.
+  Fonction serveur `mel_vlCaps_()`. Si la base a encore `melangeuse.vl_max_kg = 10500` écrit dans ses réglages, le changer (Administration › Réglages).
+- **Page « Avant la mélangeuse »** (onglet du module, en premier ; bouton « Avant la mélangeuse › » après les refus VL ; lien sur l'écran du
+  chargement). Tout est déjà rempli d'après le planning ; tout se change à la main (gros champs, pavé numérique, boutons − / +) :
+  nombre de vaches (Horizon), heure de distribution estimée, nombre de mélangeuses (1 ou 2), heures de ration (VL, sans la prépa),
+  jusqu'à quand la ration tiendra (aujourd'hui / demain / après-demain + heure), refus visés (%), part des prépas vêlage (nombre de vaches).
+  **Chaque changement recalcule le reste tout de suite, sur le téléphone** (`avantCalcul`, sans attendre le serveur) :
+  C = appétit (kg brut/VL/h) × vaches × (1 + refus visés) ; à l'auge à la distribution = ration à l'auge (refus) − C × temps ;
+  heures de ration = kg VL ÷ C ; la ration tient jusqu'à = distribution + (à l'auge + kg VL) ÷ C ; part prépa = vaches × kg de ration VL × jours,
+  sur la 1re mélangeuse. Ce qui a été tapé en dernier (heures OU jusqu'à quand) est gardé, le reste suit. Avertissements : trop pour 1 mélangeuse
+  (il manque X kg, la ration tiendrait seulement jusqu'à …), la 1re ne tient pas jusqu'au soir, distribution avant `melangeuse.vl_heure_min` (07:30).
+  Les chiffres tapés restent si le plan est rechargé. « Remettre le calcul de l'appli » efface tout.
+- **La base garde le choix** : « Préparer la mélangeuse · X kg » (ou « Mélangeuse de 10 t ») depuis la page envoie `melangeuse.vljour`
+  `{avant, vaches, margePct, prepaVaches, heures, jusqua, nb, mel1|mel2, mel2Quand}` (seulement si la page a été changée ; file hors réseau)
+  → onglet `VL_jour` (nouvelles colonnes `vaches`, `marge_pct`, `prepa_vaches`, `heures_ration`, `jusqua`, `mel2_quand`, `dix_num`) ;
+  le planning du jour les reprend (`mel_vlCalculSemaine_`) : vaches et refus visés du jour (l'appétit reste mesuré avec le nombre d'Horizon),
+  vaches en prépa, et **kg imposés** au planificateur (`kgFixes` = mélangeuses de la page, prépa comprise) ; avec des kg imposés, un manque
+  n'est pas « rattrapé » : il est dit (« l'auge sera vide vers … »). Les ± heures et les heures de la page : le dernier geste compte.
+  Le reste de la semaine se recalcule. Même résultat que le téléphone (testé).
+- **« Mélangeuse de 10 t »** (écran du chargement, à côté de « Préparer la mélangeuse », et page « Avant ») : lance tout de suite une mélangeuse
+  de 10 000 kg (même chemin que « Préparer la mélangeuse » ; mêmes aliments et même ordre que la mélangeuse prévue ; part de la prépa gardée).
+  L'appli recalcule et dit **s'il faut une 2e mélangeuse** (téléphone tout de suite, puis le planning du serveur : `vl.deuxieme`) ;
+  si oui, elle propose **« À la suite ce matin »** ou **« Ce soir »** (`melangeuse.vl_heure_soir`, 17:00) ; **Kevin choisit** (Kevin ou un
+  responsable ; un salarié voit « Kevin choisit ») ; le choix est gardé (`VL_jour.mel2_quand`, `nb`) et repris par le planning :
+  2e mélangeuse 45 min après la 1re, ou le soir (2e distribution le même jour dans le planificateur, option `soir`). Sans choix, une fois
+  la 1re faite, la 2e est proposée à la suite si c'est encore le matin, sinon le soir (avant : pas de 2e après 12 h).
+  La mélangeuse de 10 t est notée `dix_num` (n° de la mélangeuse du jour) : tant qu'elle n'est pas comptée, le planning la compte à 10 000 kg.
+- Carte « Ration VL d'aujourd'hui » : quand le planning prévoit une 2e mélangeuse aujourd'hui, même question (à la suite ce matin / ce soir).
+- Rien ne change pour les autres lots (génisses, Plémy, prémix) : la limite ne concerne que les mélangeuses VL calculées par l'appli.
+- Tests : `node tests/melangeuse_avant_test.js` (limite 10 000 / 11 000, planificateur, recalculs de la page, téléphone = serveur, 2e mélangeuse
+  matin / soir, 10 t, calcul « jour ») ; `python3 tests/melangeuse_avant_playwright.py` (téléphone 390 × 844).
 
 ## v0.5.12 (19/12/2026) – lecture de la photo de l'écran de pesée
 - `lecture7.js` (racine de l'appli, gardé dans le téléphone) lit l'afficheur LCD à 7 segments de la balance « Farm Scale » :
@@ -23,7 +59,7 @@ Réglage `melangeuse.vl_planning` : `semaine` (défaut) ; `jour` = calcul de la 
 - **Règles** : mélangeuses chargées entre 9 h et 11 h, distribution entre 8 h 30 et 11 h 30 (heures proposées : `melangeuse.vl_heures_1`
   = `09:30,10:30,11:30` les jours à 1 mélangeuse, `melangeuse.vl_heures_2` = `09:30,10:30` les jours à 2 : la 2e juste après la 1re,
   `melangeuse.vl_ecart_2e_min` = 45) ; lundi, mercredi, vendredi (Plémy + prémix génisses, `melangeuse.jours_premix` = `1,3,5`) :
-  une seule mélangeuse VL ; `melangeuse.vl_max_kg` (10 500) par mélangeuse ; ≈ 3 % de refus (`melangeuse.vl_marge_refus_pct`).
+  une seule mélangeuse VL ; `melangeuse.vl_max_kg` (10 500 en v0.5.9 ; **10 000 depuis la v0.6.1**) par mélangeuse ; ≈ 3 % de refus (`melangeuse.vl_marge_refus_pct`).
 - **Le moins de mélangeuses possible sur 7 jours**, puis le moins de vieille ration à l'auge (fonction pure `mel_planifier_`, testée dans
   `tests/melangeuse_planning_test.js`). La ration à l'auge est comptée en heures ; un jour à 1 mélangeuse utilise la réserve laissée par un jour à 2.
 - **Appétit** (`mel_vlAppetit_`) mesuré entre deux refus VL : kg distribués ÷ (heures entre les refus − ration qui restait au 1er + ration qui reste
@@ -74,7 +110,8 @@ Réglage `melangeuse.vl_calcul` : `appli` (défaut côté base) ou `feuille` (an
   prémix connu (appli ou `Historique rations` de la feuille ; secours : réglage `melangeuse.premix_ref` = AAAA-MM-JJ).
   Jour prémix : 1 seule mélangeuse VL, au plus `melangeuse.vl_max_kg`. Autres jours : 2 mélangeuses si le besoin dépasse ce plafond ;
   la veille d'un jour prémix, on charge en plus ce qui manquera le lendemain (« avance pour demain »).
-  Partage : moitié-moitié, mélangeuse 1 au moins jusqu'à l'heure de la mélangeuse 2, chaque mélangeuse sous le plafond (`melangeuse.vl_max_ajuste_kg` au plus).
+  Partage : moitié-moitié, mélangeuse 1 au moins jusqu'à l'heure de la mélangeuse 2, chaque mélangeuse sous le plafond (`melangeuse.vl_max_kg` au plus depuis la v0.6.1 ;
+  avant, `melangeuse.vl_max_ajuste_kg`).
 - **Mélangeuse 2 = besoin du jour − ce que la mélangeuse 1 a vraiment chargé**, aliment par aliment, qu'elle ait été faite dans l'appli ou dans l'ancienne
   feuille (`Historique rations`, lot « Vaches laitières »). Un chargement de l'appli pas terminé n'est compté qu'après 45 min sans pesée (oubli de « fini »).
 - **Heures** (onglet `VL_jour` de la base, action `melangeuse.vljour`) : distribution de la mélangeuse 1, de la mélangeuse 2, 1re distribution de demain,
@@ -83,7 +120,8 @@ Réglage `melangeuse.vl_calcul` : `appli` (défaut côté base) ou `feuille` (an
 - **Ordre de chargement** : bouton « Changer l'ordre » (flèches ↑ ↓), gardé dans l'onglet `Ordre_chargement` (action `melangeuse.ordre`) et repris les fois suivantes ;
   ordre de base : paille, minéral, mélange céréales, herbe, correcteur, maïs Plémy, maïs.
 - **Recalcul en direct pendant le chargement** : un aliment chargé au-delà de sa tolérance (trop) → les aliments RESTANTS augmentent dans la même proportion
-  (ration équilibrée) ; le total ne dépasse pas `plafondMax` (11 000 kg par défaut), puis il est gardé. Trop peu : message « ajoute environ … » (inchangé).
+  (ration équilibrée) ; le total ne dépasse pas `plafondMax` (réglage `melangeuse.vl_max_ajuste_kg`, 11 000 kg par défaut : le seul cas au-dessus de 10 000 kg),
+  puis il est gardé. Trop peu : message « ajoute environ … » (inchangé).
   Pendant un chargement, la tournée est figée sur le téléphone (un recalcul ne la change pas).
 - Sortie de `melangeuse.plan` : `vl` (tout le calcul, affiché dans la carte « Ration VL du jour ») et tournées `VL` / `VL1`, `VL2`… avec `calcul: "appli"`,
   `faitAilleurs` pour une mélangeuse déjà faite. Prémix et Plémy : toujours lus dans la feuille.
@@ -256,6 +294,10 @@ Codes ferme : colonne Code de la feuille. Secours : réglage `melangeuse.codes_s
 | `melangeuse.ref_jours`, `melangeuse.ref_min_mesures`, `melangeuse.ref_pct_retire` | 60, 8, 10 | R3 |
 | `melangeuse.codes_secours` | `{}` | codes ferme de secours |
 | `planning.roles`, `planning.alias` | voir plus haut | R7 |
+| `melangeuse.vl_max_kg` | 10 000 | v0.6.1 : kg au plus par mélangeuse VL dans tous les calculs (avant 10 500) |
+| `melangeuse.vl_max_ajuste_kg` | 11 000 | v0.6.1 : seulement après une erreur de chargement (aliment trop chargé) |
+| `melangeuse.vl_heure_soir` | `17:00` | v0.6.1 : 2e mélangeuse « le soir » |
+| `melangeuse.vl_heure_min` | `07:30` | v0.6.1 : 1re distribution au plus tôt (avertissement de la page « Avant la mélangeuse ») |
 
 Propriétés de script : `MEL_SHEET_ID` (obligatoire), `PLANNING_URL` (planning), `MEL_DOSSIER` (créée seule).
 
@@ -280,5 +322,6 @@ Voir `docs/demandes_socle_v04.md`.
 
 - `node --check modules/melangeuse.js`
 - `node tests/alim_regles.test.js` : réglages par défaut (8 h 30, 5 min, net, ±5 %), bandeau, facteur des refus, répartition.
+- `node tests/melangeuse_avant_test.js` et `python3 tests/melangeuse_avant_playwright.py` : v0.6.1 (10 t, page « Avant la mélangeuse »).
 - `node tests/alim_gs.test.js [export.json]` : feuille fictive par défaut (`tests/alim_feuille_fictive.js`) ; avec un export réel (hors dépôt), mêmes contrôles. Médiane tronquée, temps de référence (réglage puis historique), adaptateur du planning (page HTML, `roles.json`, panne → choix manuel, GET seulement), pesées en net, durée de mélange, consommations, aucune écriture dans la feuille mélangeuse.
 - `python3 tests/alim_demo.py <dossier>` : parcours complet dans Chrome sans écran (390 × 844), captures `alim_*.png`.
