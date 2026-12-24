@@ -19,6 +19,17 @@ const sansRegex = src.replace(/const PRIX = .*\n/, '').replace(/\/\*[\s\S]*?\*\/
 ok(!/€|\bprix\b|montant|\bco[uû]t\b|\bcher\b|chère|tarif|factur/i.test(sansRegex.replace(/raison_sans_montant/g, '')), 'aucun mot de prix dans sante.js');
 ok(!/\b0[67](\s?\d\d){4}\b/.test(src), 'aucun numéro de téléphone dans sante.js');
 
+/* 2 bis. le téléphone n'appelle plus sante.choix et ne lit plus l'ancien choix gardé (parcours complet : tests/sans_choix_playwright.py) */
+{
+  const racine = path.join(__dirname, '..'), lire = f => fs.readFileSync(path.join(racine, f), 'utf8');
+  const fichiers = ['app.js', 'integres.js', ...fs.readdirSync(path.join(racine, 'modules')).filter(f => /\.js$/.test(f)).map(f => 'modules/' + f)];
+  fichiers.forEach(f => ok(!/\b(?:api|transport|lire)\(\s*['"`](?:sante\.)?choix['"`]/.test(lire(f)), f + ' : aucun appel sante.choix'));
+  const app = lire('app.js'), gardees = (/const LECTURES_GARDEES = new Set\(\[([\s\S]*?)\]\);/.exec(app) || [])[1] || '';
+  ok(gardees.includes("'sante.base'") && !gardees.includes('sante.choix'), 'app.js : sante.choix ni gardé ni préchargé');
+  ok(app.includes("store.del('arvorik_sante_choix')") && !src.includes('arvorik_sante_choix'), 'ancien choix effacé à l\'ouverture, plus lu par sante.js');
+  ok(!src.includes('pas encore de choix validé') && !src.includes('Choix validé par le vétérinaire ('), 'sante.js : n\'annonce plus un choix du vétérinaire (ni son absence)');
+}
+
 /* 3. moteur sur l'extrait démo */
 const base = T.preparer(M.demo['sante.base']().base);
 ok(Object.keys(base._signes).length === 6, '6 signes dans la démo (3 v0.4 + 3 v0.5 pour voir rouge, jaune et un veau)');

@@ -4,8 +4,8 @@
    Règles :
    - La base santé N'EST PAS dans ce fichier (dépôt public) : elle vient de l'API (action sante.base) et reste
      en cache sur le téléphone pour le hors-réseau. Le bloc demo ne contient qu'un petit extrait de 6 signes (textes inventés).
-   - Antibiotiques, anti-inflammatoires : seulement le choix validé par le vétérinaire (Choix_traitements de la
-     Partie Kevin, valide_veto = oui, action sante.choix), sinon le produit « retenu » de la fiche TS validée.
+   - Antibiotiques, anti-inflammatoires : seulement le produit « retenu » de la fiche TS validée. (Le téléphone ne lit plus
+     Choix_traitements de la Partie Kevin : l'action serveur sante.choix ne sert plus qu'aux téléphones pas encore à jour.)
      La dose vient de la fiche validée, sinon « celle de l'étiquette ». Jamais de dose inventée.
    - Aucun prix, aucun montant, aucun numéro de téléphone dans ce fichier (les numéros sont des réglages de Kevin).
    v0.4 (réponses de Kevin du 06/12/2026) : les choix de la ferme sont lus dans la base santé (bloc « reglages » de
@@ -26,7 +26,7 @@ ARV.modules = ARV.modules || {};
 /* ---------- outils ---------- */
 const ORDRE = {vert: 0, jaune: 1, orange: 2, rouge: 3};
 const PRIX = /€|\bprix\b|montant|co[uû]t|\bcher\b|chère|tarif|factur|\bMCA\b/i;
-const CLE_BASE = 'arvorik_sante_base', CLE_CHOIX = 'arvorik_sante_choix', CLE_JOUR = 'arvorik_sante_jour';
+const CLE_BASE = 'arvorik_sante_base', CLE_JOUR = 'arvorik_sante_jour';
 const sansAccent = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '');
 const norm = s => sansAccent(s).toLowerCase().replace(/[^a-z0-9]+/g, '');
 const escD = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -657,10 +657,10 @@ function vue(el, ctx) {
   const esc = ctx.esc || escD, num = s => { const v = ctx.num ? ctx.num(s) : numD(s); return v === undefined ? null : v; };
   const fr = (n, d = 1) => numD(n) === null ? '' : String(Number(n).toLocaleString('fr-FR', {maximumFractionDigits: d}));
   const u = ctx.utilisateur || {}, kevin = estKevin(u), valideur = estValideur(ctx, u);
-  let base = null, choix = [], sourceChoix = '', avertBase = '', erreurBase = '';
+  let base = null, avertBase = '', erreurBase = '';
   const api = (action, d) => ctx.api('sante.' + action, d || {});
 
-  /* ---------- chargement : base (cache local + API), choix des traitements ---------- */
+  /* ---------- chargement : base (cache local + API) ---------- */
   async function charger() {
     const c = ctx.demo ? null : LS.lire(CLE_BASE);
     if (c && c.base) base = preparer(c.base);
@@ -671,17 +671,6 @@ function vue(el, ctx) {
       if (!base) erreurBase = e.message || String(e);
       else avertBase = 'Pas de réseau : base santé gardée sur le téléphone' + (c && c.recu ? ' (reçue le ' + new Date(c.recu).toLocaleDateString('fr-FR') + ')' : '') + '.';
     }
-    const cc = ctx.demo ? null : LS.lire(CLE_CHOIX);
-    if (cc) { choix = cc.lignes || []; sourceChoix = cc.source || ''; }
-    try {
-      const r = await api('choix', {});
-      if (r && r.lignes) {
-        choix = r.lignes; sourceChoix = r.source || '';
-        /* cache du téléphone : sans la colonne « raison » (jamais de commentaire d'achat sur le téléphone) */
-        if (!ctx.demo) LS.ecrire(CLE_CHOIX, {source: sourceChoix, recu: Date.now(), lignes: r.lignes.filter(x => estOui(x.valide_veto)).map(x => ({protocole: x.protocole, etape: x.etape, produit_retenu: x.produit_retenu, produit_secours: x.produit_secours, valide_veto: x.valide_veto, date: x.date}))});
-      }
-    } catch (e) { /* sans réseau : choix du cache, sinon « retenu » de la fiche */ }
-    if (!kevin) choix = choix.filter(x => estOui(x.valide_veto)).map(x => Object.assign({}, x, {raison_sans_montant: ''}));
   }
 
   function dessiner() {
@@ -1275,7 +1264,7 @@ function vue(el, ctx) {
     const etapes = (t.etapes && t.etapes.length) ? t.etapes : fiche.etapes.map((_, i) => i + 1);
     if (etapes.length > 1) h += '<div class="alert i">Choisis l\'étape qui correspond à l\'animal :</div>';
     etapes.forEach(n => {
-      const r = produitsEtape(base, fiche.id, n, choix); if (!r) return;
+      const r = produitsEtape(base, fiche.id, n, []); if (!r) return;
       const e = r.etape, avant = t.mode === 'sans_test' ? e.avant_sans_test : t.mode === 'avec_test' ? e.avant : null;
       h += `<div class="sante-etape"><div class="sante-etape-t">Étape ${n} : ${esc(e.titre)}</div>${e.quand ? `<div class="mut">${esc(e.quand)}</div>` : ''}
         ${(avant || []).length ? `<ul class="sante-avant">${avant.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -1283,12 +1272,10 @@ function vue(el, ctx) {
           <div>Dose : ${esc(l.dose || "celle de l'étiquette (pas de dose dans la fiche validée)")}</div>${l.rythme ? `<div>Rythme : ${esc(l.rythme)}</div>` : ''}
           ${l.delaiLait ? `<div class="mut">Lait à séparer : ${esc(l.delaiLait)}${l.delaiViande ? ' · viande : ' + esc(l.delaiViande) : ''}</div>` : ''}
           ${l.note && !PRIX.test(l.note) ? `<div class="mut">${esc(l.note)}</div>` : ''}${l.alerte ? `<div class="alert b">${esc(l.alerte)}</div>` : ''}</div>`).join('')}
-        <div class="sante-srcprod">${esc(r.source.type === 'choix' ? `Choix validé par le vétérinaire (${sourceChoix || 'Partie Kevin'}${r.source.date ? ', ' + r.source.date : ''}).`
-          : r.source.type === 'fiche' ? 'Produit retenu dans la fiche validée (pas encore de choix validé dans la Partie Kevin).'
+        <div class="sante-srcprod">${esc(r.source.type === 'fiche' ? 'Produit retenu dans la fiche validée.'
           : r.source.type === 'a_choisir' ? 'Produit pas encore choisi (' + r.source.noms.join(', ') + ') : demande à Kevin lequel prendre.'
           : 'Pas de médicament à donner à cette étape.')}</div>
-        ${(e.consignes || []).map(x => `<div class="mut">• ${esc(x)}</div>`).join('')}
-        ${kevin && r.attente.length ? `<div class="sante-kevin">Kevin seulement – en attente du vétérinaire : ${esc(r.attente.map(a => a.produit_retenu + (a.raison_sans_montant ? ' (' + a.raison_sans_montant + ')' : '')).join(' ; '))}</div>` : ''}</div>`;
+        ${(e.consignes || []).map(x => `<div class="mut">• ${esc(x)}</div>`).join('')}</div>`;
     });
     h += (fiche.consignes || []).map(x => `<div class="mut">• ${esc(x)}</div>`).join('') + (fiche.interdits || []).map(x => `<div class="alert b">${esc(x)}</div>`).join('');
     return h + '</div>';
@@ -1353,12 +1340,12 @@ function vue(el, ctx) {
 
   /* =================== v0.5 : étape 5 « Saisis le traitement dans Horizon » =================== */
   function chFinal() { const sF = signeCourant(); return sF ? S.resultats[sF.id] : null; }
-  /* produits proposés par la consigne : fiche TS validée (choix du véto, sinon « retenu ») + soins simples avec un produit */
+  /* produits proposés par la consigne : fiche TS validée (produit « retenu ») + soins simples avec un produit */
   function produitsProposes(ch) {
     const out = [], t = (ch && ch.traitement) || {};
     if (t.type === 'protocole_valide' && base._fiches[t.ref] && base._fiches[t.ref].etapes) {
       const f = base._fiches[t.ref], et = (t.etapes && t.etapes.length) ? t.etapes : f.etapes.map((_, i) => i + 1);
-      et.forEach(n => { const r = produitsEtape(base, f.id, n, choix); if (r) r.lignes.forEach(l => out.push({nom: l.nom, dose: l.dose || "celle de l'étiquette", delai: l.delaiLait || '', role: l.role, etape: n, etapeTitre: r.etape.titre})); });
+      et.forEach(n => { const r = produitsEtape(base, f.id, n, []); if (r) r.lignes.forEach(l => out.push({nom: l.nom, dose: l.dose || "celle de l'étiquette", delai: l.delaiLait || '', role: l.role, etape: n, etapeTitre: r.etape.titre})); });
     }
     ((ch && ch.soins) || []).forEach(id => { const x = base.soins_simples[id]; if (x && x.produit) out.push({nom: x.produit, dose: x.dose || "celle de l'étiquette", delai: '', role: 'Soin simple : ' + x.nom, soin: true}); });
     return out;

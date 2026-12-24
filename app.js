@@ -228,7 +228,7 @@ addEventListener('pagehide', () => {
 /* lectures gardées : la dernière réponse s'affiche tout de suite, la nouvelle arrive derrière.
    Seulement ces lectures (aucune écriture, aucune photo, rien qui déclenche un travail côté serveur). */
 const LECTURES_GARDEES = new Set(['jour', 'socle.messages', 'kpi.tuiles', 'kpi.serie', 'kpi.detail', 'journee.jour', 'refus.jour',
-  'melangeuse.plan', 'melangeuse.vljour', 'ration.etat', 'sante.jour', 'sante.base', 'sante.choix', 'sante.signales', 'sante.alertes',
+  'melangeuse.plan', 'melangeuse.vljour', 'ration.etat', 'sante.jour', 'sante.base', 'sante.signales', 'sante.alertes',
   'sante.a_revoir', 'sante.horizon', 'sante.efficacite', 'sante.rapport', 'sante.propositions', 'veaux.liste', 'veaux.niches', 'veaux.lait',
   'veaux.veau', 'stocks.etat', 'pharmacie.etat', 'pharmacie.alertes', 'pharmacie.consommation', 'repro.donnees', 'gnr.donnees', 'gnr.listes',
   'gnr.controle', 'rapports.liste', 'equipe.jour', 'equipe.a_valider', 'equipe.alertes', 'consignes.liste', 'consignes.alertes',
@@ -355,6 +355,15 @@ function redessiner(cible) {
 /* écrans préparés d'avance : l'appli retient les lectures de chaque écran (jamais leurs chiffres ici) et,
    à l'ouverture, les relance en fond pour les écrans de la personne → le premier clic s'affiche tout de suite */
 const APPRIS = (() => { try { return JSON.parse(store.get('arvorik_prechargement') || '{}') || {}; } catch (e) { return {}; } })();
+/* « sante.choix » n'est plus appelé par le téléphone : à l'ouverture, on efface ce qui en restait (ancien choix gardé par la santé v0.5,
+   dernière réponse gardée ici, préchargement retenu), pour qu'un vieux choix ne s'affiche plus comme validé par le vétérinaire */
+(() => {
+  store.del('arvorik_sante_choix');
+  try { const l = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(CACHE_PREFIXE + 'sante.choix|')) l.push(k); } l.forEach(k => store.del(k)); } catch (e) {}
+  let change = false;
+  Object.keys(APPRIS).forEach(n => { const l = APPRIS[n]; if (!Array.isArray(l)) return; const r = l.filter(x => !x || x.a !== 'sante.choix'); if (r.length !== l.length) { APPRIS[n] = r; change = true; } });
+  if (change) store.set('arvorik_prechargement', JSON.stringify(APPRIS));
+})();
 function apprendre(n, action, donnees) {
   if (!n) return;
   const d = {}; Object.keys(donnees).forEach(k => { if (k[0] !== '_' && (typeof donnees[k] !== 'object' || donnees[k] === null)) d[k] = donnees[k]; });

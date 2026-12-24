@@ -448,13 +448,11 @@ async function fichesVeau(ctx) {
   if (MEM.fiches) return MEM.fiches;
   const r = await ctx.api('sante.base', {});
   let base = copie((r && r.base) || r || {});
-  let choix = [];
-  try { const c = await ctx.api('sante.choix', {}); choix = (c && c.lignes) || []; } catch (e) {}
   const mot = G.ARVORIK.modules.sante && G.ARVORIK.modules.sante._moteur;
   if (mot && typeof mot.preparer === 'function') { try { base = mot.preparer(base); } catch (e) {} }
   let liste = (base.protocoles_valides || []).filter(p => (p.population || []).some(x => /veau/i.test(x)) || /\bveaux?\b/i.test(p.titre || ''));
   if (!liste.length && ctx.demo) liste = [DEMO_FICHE_VEAU];
-  MEM.fiches = {base, choix, liste, moteur: mot};
+  MEM.fiches = {base, liste, moteur: mot};
   return MEM.fiches;
 }
 function htmlFiche(F, id) {
@@ -464,7 +462,7 @@ function htmlFiche(F, id) {
   let h = `<div class="vx-fiche-soin"><b>Fiche ${escH(p.id)} « ${escH(p.titre)} »</b>${val.statut ? `<div class="mut">${escH(val.statut)}${val.par ? ' par ' + escH(val.par) : ''}${val.date ? ' le ' + escH(val.date) : ''}</div>` : ''}`;
   (p.etapes || []).forEach((e, i) => {
     let lignes = [];
-    const r = F.moteur && typeof F.moteur.produitsEtape === 'function' ? (() => { try { return F.moteur.produitsEtape(F.base, p.id, i + 1, F.choix); } catch (x) { return null; } })() : null;
+    const r = F.moteur && typeof F.moteur.produitsEtape === 'function' ? (() => { try { return F.moteur.produitsEtape(F.base, p.id, i + 1, []); } catch (x) { return null; } })() : null;
     if (r) {
       lignes = r.lignes.map(l => `${l.role} : ${l.nom} – dose : ${l.dose || "celle de l'étiquette"}${l.rythme ? ' – ' + l.rythme : ''}${l.delaiLait ? ' – lait : ' + l.delaiLait : ''}`);
       if (r.source && r.source.type === 'a_choisir') lignes.push('Produit pas encore choisi (' + (r.source.noms || []).join(', ') + ') : demande à Kevin lequel prendre.');
