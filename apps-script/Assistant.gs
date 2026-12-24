@@ -406,7 +406,7 @@ function assistantPromptSysteme_() {
     '- "deja_vue" : la vache a déjà été vue, examinée ou soignée (par le salarié, Kevin, Xavier ou le vétérinaire).',
     '- "cause_expliquee" : la note explique la cause de l\'alerte et ce n\'est pas une maladie (retard au robot, changement de lot, fraîche vêlée, chaleurs, erreur de mesure…).',
     '- "a_surveiller" : rien de grave, à revoir plus tard ; et tout ce qui n\'entre pas ailleurs.',
-    "3. date_depart : seulement pour \"reforme_depart\", si la note dit quand elle part ; sinon null. Compte à partir de « aujourdhui » donné avec la note. Un jour de la semaine (« lundi ») = le prochain jour de ce nom APRÈS aujourd'hui (jamais aujourd'hui). « demain » = aujourd'hui + 1 jour, « après-demain » = + 2 jours. Format AAAA-MM-JJ.",
+    "3. date_depart : seulement pour \"reforme_depart\", si la note dit quand elle part ; sinon null. Compte à partir de « aujourdhui » donné avec la note. Une date écrite (« 21 décembre », « le 21/12 », « lundi 21 ») passe avant tout le reste, même si le jour de la semaine ne correspond pas ; sans année : la prochaine date de ce jour et de ce mois à partir d'aujourd'hui, aujourd'hui compris. « aujourd'hui », « ce matin », « ce soir » = aujourd'hui ; « ce lundi » dit un lundi = aujourd'hui. Un jour de la semaine seul (« lundi »), sans date ni « ce » = le prochain jour de ce nom APRÈS aujourd'hui (jamais aujourd'hui). Un numéro de vache (« 6643 ») n'est jamais une date. « demain » = aujourd'hui + 1 jour, « après-demain » = + 2 jours. Format AAAA-MM-JJ.",
     "4. actions : liste prise seulement dans [\"arreter_diagnostic\", \"couper_alertes\", \"prevenir\"]. \"reforme_depart\" → [\"arreter_diagnostic\", \"couper_alertes\", \"prevenir\"] ; \"grave\" → [\"prevenir\"] ; \"deja_vue\", \"cause_expliquee\", \"a_surveiller\" → [\"arreter_diagnostic\"].",
     "5. Tu ne réponds jamais à une question médicale. Tu ne donnes jamais de produit, de dose, de délai d'attente ni de diagnostic : tout cela vient des cartes de soin de la ferme, pas de toi.",
     "Réponds par le JSON seul."
@@ -499,20 +499,140 @@ function assistantValider_(r, note, o) {
   var propre = typeof r.texte_propre === "string" ? r.texte_propre.replace(/\s+/g, " ").trim() : "";
   if (!propre) return { ok: false, raison: "texte réécrit vide" };
   if (propre.length > 600) return { ok: false, raison: "texte réécrit trop long" };
-  var jour = Utilities.formatDate(note.quand instanceof Date ? note.quand : new Date(), assistantTz_(), "yyyy-MM-dd"), date = null;
-  if (cat === "reforme_depart" && r.date_depart !== null && r.date_depart !== undefined && r.date_depart !== "") {
-    date = String(r.date_depart);
+  var jour = Utilities.formatDate(note.quand instanceof Date ? note.quand : new Date(), assistantTz_(), "yyyy-MM-dd"), date = null, doute = "";
+  var lue = r.date_depart === null || r.date_depart === undefined || r.date_depart === "" ? "" : String(r.date_depart), js = assistantJourDit_(note.texte);
+  /* la date dite dans la note, calculée ici, passe avant celle de Claude (pas avant celle d'une personne : assistant.decider) */
+  var dite = cat === "reforme_depart" && !o.humain ? assistantDateDite_(note.texte, jour, note.animal) : null;
+  if (dite) {
+    doute = dite.doute;
+    if (dite.type === "jour" && dite.lien && js === null) js = assistantJourSemaine_(dite.date);
+    var autreJour = dite.type === "jour" && assistantDateValide_(lue) && assistantJourSemaine_(lue) !== js;   // jour seul, Claude dit un autre jour : refusé plus bas, comme avant
+    if (dite.date && dite.date !== lue && !autreJour) {
+      if (lue || dite.lien) { doute = "date de départ corrigée par le serveur : " + (lue ? assistantTexte_(lue, 20) : "aucune") + " → " + dite.date + (doute ? " ; " + doute : ""); lue = dite.date; }
+      else if (dite.type === "ecrite") doute = "date dans la note (" + dite.date + ") pas liée au départ : à vérifier";
+    }
+  }
+  if (cat === "reforme_depart" && lue) {
+    date = lue;
     if (!assistantDateValide_(date)) return { ok: false, raison: "date de départ pas valable : " + assistantTexte_(date, 20) };
     if (date < jour) return { ok: false, raison: "date de départ passée : " + date };
     if (date > assistantPlusJours_(jour, 365)) return { ok: false, raison: "date de départ trop loin : " + date };
-    var js = assistantJourDit_(note.texte);
-    if (js !== null && assistantJourSemaine_(date) !== js) return { ok: false, raison: "la note dit « " + ASSISTANT_JOURS[js] + " », la date " + date + " est un " + ASSISTANT_JOURS[assistantJourSemaine_(date)] };
+    if (js !== null && !(dite && dite.date === date) && assistantJourSemaine_(date) !== js) return { ok: false, raison: "la note dit « " + ASSISTANT_JOURS[js] + " », la date " + date + " est un " + ASSISTANT_JOURS[assistantJourSemaine_(date)] };
   }
   if (!o.humain) { var aj = assistantAjouts_(note.texte, propre, note.animal, date); if (aj) return { ok: false, raison: "réécriture refusée : " + aj }; }
   var permises = ASSISTANT_PERMISES[cat] || [], acts = [];
   actions.concat(ASSISTANT_FORCEES[cat] || []).forEach(function (a) { a = String(a); if (permises.indexOf(a) >= 0 && acts.indexOf(a) < 0) acts.push(a); });
   acts.sort(function (a, b) { return ASSISTANT_ACTIONS.indexOf(a) - ASSISTANT_ACTIONS.indexOf(b); });
-  return { ok: true, resultat: { texte_propre: propre.slice(0, 400), categorie: cat, date_depart: date, actions: acts } };
+  return { ok: true, resultat: { texte_propre: propre.slice(0, 400), categorie: cat, date_depart: date, actions: acts }, doute: doute };
+}
+/* ---------- date de départ DITE dans la note (v0.6.1+, panne du 21/12/2026 : « ce lundi 21 décembre » dicté un lundi → 28/12) ----------
+   Le script calcule la date lui-même, à partir du jour du geste ; la date de Claude ne sert que si la note n'en donne pas de claire.
+   Ordre : 1. date écrite (« 21 décembre », « le 21/12 », « lundi 21 », « le 21 ») ; sans année ou sans mois : la prochaine à partir
+   d'aujourd'hui INCLUS ; 2. « aujourd'hui », « ce matin », « ce soir », « ce lundi » (= aujourd'hui un lundi), « demain », « après-demain » ;
+   3. un jour seul (« lundi ») = le prochain de ce nom APRÈS aujourd'hui.
+   Seule compte une date liée au départ (« elle part… », « camion… ») : « vêlée le 12 décembre », « vue ce matin » sont laissées de côté.
+   Négation, plusieurs dates, « dans dix jours », « en huit », « lundi prochain » : le script ne tranche pas, la date de Claude reste.
+   Un numéro de vache (3 chiffres ou plus) n'est jamais lu comme une date.
+   → null (rien à dire) ou {date: "AAAA-MM-JJ" | null, type: "ecrite" | "relative" | "jour", lien: true si dite avec le départ, doute} */
+var ASSISTANT_MOIS = { janvier: 1, janv: 1, fevrier: 2, fevr: 2, mars: 3, avril: 4, mai: 5, juin: 6, juillet: 7, juil: 7, aout: 8, septembre: 9, sept: 9,
+  octobre: 10, oct: 10, novembre: 11, nov: 11, decembre: 12, dec: 12 };
+var ASSISTANT_JOURS_LETTRES = ["", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize",
+  "dix sept", "dix huit", "dix neuf", "vingt", "vingt et un", "vingt deux", "vingt trois", "vingt quatre", "vingt cinq", "vingt six", "vingt sept", "vingt huit", "vingt neuf", "trente", "trente et un"];
+var ASSISTANT_DEPART_RE = /\b(part|parte|partent|partira|partirait|partiront|partir|depart|abattoir|camion|marchand|boucher|vente|vendue?|vendre|enlevement|enlevee?|ramass\w*|embarqu\w*|chercher|s en va)\b/g;
+/* autre chose que le départ, avec sa propre date ; un signe de maladie peut aussi être la raison du départ (« part pour mammite lundi 21 ») */
+var ASSISTANT_AUTRE_DATE_RE = /\b(vue?|vele\w*|velage|soign\w*|traitee?|traitement|insemin\w*|saillie|nee|depuis|tarie?|tarissement|piquee?|examinee?|echograph\w*|operee?|achetee?|arrivee?|delai|terme|veto|veterinaire|controle|malade|mammite|boite\w*)\b/g;
+var ASSISTANT_LIAISON_RE = /^( |elle|la|le|il|on|vache|qu|que|c|est|y|a|matin|midi|soir)*$/;
+function assistantDateDite_(texte, auj, animal) {
+  var JJ = "(" + ASSISTANT_JOURS.join("|") + ")", MM = "(" + Object.keys(ASSISTANT_MOIS).join("|") + ")", L = ASSISTANT_JOURS_LETTRES;
+  var t = " " + String(texte === null || texte === undefined ? "" : texte).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/\b(\d{1,2})[.\-](\d{1,2})[.\-](20\d\d)\b/g, "$1/$2/$3").replace(new RegExp("\\b(le|" + ASSISTANT_JOURS.join("|") + ") (\\d{1,2})-(\\d{2})\\b(?!-)", "g"), "$1 $2/$3").replace(/(\d)\s*\/\s*(?=\d)/g, "$1/").replace(/(\d)[.,:\-](?=\d)/g, "$1_")   // « 39,5 », « 14:30 » : pas des jours
+    .replace(/[.,;:!?()\n\r]+/g, " | ").replace(/[^a-z0-9|_\/]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  t = t.replace(/\b(1er|premier)\b/g, "1");
+  var lettres = L.slice(1).sort(function (a, b) { return b.length - a.length; }).join("|");
+  t = t.replace(new RegExp("\\b(" + lettres + ")(?= " + MM + "\\b)", "g"), function (x) { return String(L.indexOf(x)); })
+    .replace(new RegExp("\\b(" + JJ + "|le) (" + lettres + ")\\b", "g"), function (x, a, j, n) { return a + " " + L.indexOf(n); });
+  L = null;
+  var vus = [], js = function (x) { return x ? ASSISTANT_JOURS.indexOf(x) : null; };
+  /* chaque date trouvée est remplacée par des « ~ » (même longueur) : elle n'est pas relue par la règle suivante */
+  var lire = function (re, f) {
+    t = t.replace(new RegExp(re, "g"), function () {
+      var a = arguments, x = f(a, a[a.length - 1].slice(a[a.length - 2] + a[0].length), a[a.length - 1].slice(0, a[a.length - 2]));
+      if (!x) return a[0];
+      x.i = a[a.length - 2]; x.n = a[0].length; x.dit = a[0].trim(); vus.push(x);
+      return a[0].replace(/./g, "~");
+    });
+  };
+  var ecrite = function (j, m, an, jour) { return { type: "ecrite", date: assistantProchaineDate_(+j, m, an, auj), js: js(jour) }; };
+  var avantJJ = "(?:\\b(?:ce )?" + JJ + " (?:matin |soir )?(?:le )?)?";
+  lire(avantJJ + "\\b(\\d{1,2}) " + MM + "\\b(?: (20\\d\\d)\\b)?", function (a, apres, avant) {
+    if (a[3] === "sept" && !a[1] && !/ (le|du|au) $/.test(avant)) return null;   // « 6 sept… » : des chiffres dictés
+    return ecrite(a[2], ASSISTANT_MOIS[a[3]], a[4] && a[4] !== String(animal) ? +a[4] : null, a[1]);
+  });
+  lire(avantJJ + "\\b(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?(?![\\w/])", function (a, apres, avant) {
+    if (/[\/\w]$/.test(avant)) return null;
+    if (!a[1] && !a[4] && !/ (le|du|au|pour|part|partira|partir|depart) $/.test(avant) && !(+a[2] > 12 && +a[3] <= 12)) return null;   // « 1/2 ration », « 3/4 »
+    return ecrite(a[2], +a[3], a[4] ? (a[4].length === 2 ? 2000 : 0) + +a[4] : null, a[1]);
+  });
+  /* « lundi 21 », « le 21 » : pas « lundi 14 heures », « lundi 2 vaches » */
+  var finie = /^ ($|\||au |a |matin|soir|avec |pour |et |ou |elle |par |en |reforme|camion|abattoir|\d{3,})/;
+  lire("\\b(?:ce )?" + JJ + " (?:le )?(\\d{1,2})\\b", function (a, apres) {
+    var x = ecrite(a[2], null, null, a[1]);
+    if (!x.date || (!finie.test(apres) && (assistantJourSemaine_(x.date) !== x.js || /^ (h|heures?|litres?|l|kg|kilos?|jours?|vaches?|degres?|fois|\d{1,2}|\d+[_\/]\d+)\b/.test(apres)))) return null;
+    return x;
+  });
+  lire("\\ble (\\d{1,2})\\b", function (a, apres) { var x = ecrite(a[1], null, null, null); x.court = true; return x.date && finie.test(apres) ? x : null; });
+  /* dates dites que le script ne calcule pas */
+  lire("\\b(?:(?:prochain|dernier) " + JJ + "|(?:ce )?" + JJ + " (?:prochain|suivant|dernier|passe|d apres|en huit|en quinze)|avant hier|hier|cette nuit|dans [a-z0-9]+(?: [a-z]+)? (?:jours?|semaines?|mois)|(?:semaine|mois|quinzaine)(?: (?:prochaine?|suivante?|derniere?|d apres))?)\\b",
+    function () { return { type: "floue", date: null, js: null }; });
+  lire("\\b(apres demain|demain|aujourd hui|ce jour|ce matin|ce midi|cet apres midi|ce soir)(?: " + JJ + ")?\\b", function (a) {
+    return { type: "relative", date: assistantPlusJours_(auj, a[1] === "apres demain" ? 2 : a[1] === "demain" ? 1 : 0), js: js(a[2]), moment: /^ce(t)? /.test(a[1]) };
+  });
+  lire("\\b(ce )?" + JJ + "\\b", function (a) {
+    var k = js(a[2]), n = (k - assistantJourSemaine_(auj) + 7) % 7;
+    return { type: a[1] ? "relative" : "jour", date: assistantPlusJours_(auj, n || (a[1] ? 0 : 7)), js: k };
+  });
+  if (!vus.length) return null;
+  /* à quoi se rapporte chaque date : au départ (lien), à autre chose (laissée de côté), ou rien de dit */
+  var dernier = function (re, s) { var m, d = null; re = new RegExp(re.source, "g"); while ((m = re.exec(s))) if (!(re.source === ASSISTANT_AUTRE_DATE_RE.source && /(pour|cause)( de| d| une| sa| des)* $/.test(s.slice(0, m.index)))) d = m; return d; };
+  var nie = false;
+  vus = vus.filter(function (x) {
+    var avant = t.slice(0, x.i).replace(/\b(a|de la|quelque|nulle) part\b/g, function (y) { return y.replace(/./g, "~"); }), apres = t.slice(x.i + x.n);
+    var d = dernier(ASSISTANT_DEPART_RE, avant), o = dernier(ASSISTANT_AUTRE_DATE_RE, avant), s = new RegExp(ASSISTANT_DEPART_RE.source).exec(apres);
+    if (o && (!d || o.index > d.index)) return false;
+    var entre = d ? avant.slice(d.index + d[0].length) : "";
+    x.lien = !!((d && entre.split(" ").filter(function (w) { return /[a-z0-9]/.test(w); }).length <= 6 && (x.type === "ecrite" || entre.indexOf("|") < 0)) ||
+      (s && ASSISTANT_LIAISON_RE.test(apres.slice(0, s.index))));
+    if (/\b(pas|plus|jamais|non)( le| ce| avant)? $/.test(avant) || (d && /^ (pas|plus|jamais)\b/.test(entre))) nie = true;
+    return x.lien || (!x.moment && !x.court);
+  });
+  var liees = vus.filter(function (x) { return x.lien; }), l = liees.length ? liees : vus;
+  if (!l.length) return null;
+  var ecrites = l.filter(function (x) { return x.type === "ecrite"; }), dit = function (y) { return y.map(function (x) { return "« " + x.dit + " »"; }).join(", "); };
+  var dates = function (y) { var d = []; y.forEach(function (x) { if (d.indexOf(x.date) < 0) d.push(x.date); }); return d; };
+  var flou = function (pourquoi) { return ecrites.length ? { date: null, type: "ecrite", lien: false, doute: pourquoi + " (" + dit(l) + ") : date de départ à vérifier" } : null; };
+  if (nie) return flou("négation avec une date");
+  if (dates(l).length > 1 && /\b(au lieu|plutot|finalement|devait|prevue?|report\w*|decal\w*|annul\w*|tromp\w*|erreur|non|pardon)\b/.test(t)) return flou("plusieurs dates");
+  var choix = ecrites.length ? ecrites : l;
+  if (dates(choix).length > 1) return flou("plusieurs dates");
+  var c = choix[0];
+  if (!c.date) return flou("date impossible");
+  if (c.type === "jour" && vus.some(function (x) { return x.type === "floue"; })) return null;   // « lundi… la semaine d'après »
+  var doute = [], jd = ASSISTANT_JOURS[assistantJourSemaine_(c.date)];
+  if (c.type === "ecrite") {
+    l.forEach(function (x) { if (x.js !== null && ASSISTANT_JOURS[x.js] !== jd) doute.push("la note dit « " + ASSISTANT_JOURS[x.js] + " », le " + c.date + " est un " + jd + " : la date écrite est gardée"); });
+    if (c.date > assistantPlusJours_(auj, 180)) doute.push("date de départ loin (" + c.date + ") : à vérifier");
+  }
+  return { date: c.date, type: c.type, lien: c.lien, doute: doute.join(" ; ") };
+}
+/* prochaine date de ce jour (et de ce mois, s'il est dit) à partir d'aujourd'hui inclus ; année dite : telle quelle ; impossible → null */
+function assistantProchaineDate_(j, m, an, auj) {
+  var z = function (n) { return (n < 10 ? "0" : "") + n; }, a = +auj.slice(0, 4), m0 = +auj.slice(5, 7), s, i;
+  if (an) { s = an + "-" + z(m) + "-" + z(j); return assistantDateValide_(s) ? s : null; }
+  for (i = 0; i < 9; i++) {
+    s = m ? (a + i) + "-" + z(m) + "-" + z(j) : (a + Math.floor((m0 - 1 + i) / 12)) + "-" + z((m0 - 1 + i) % 12 + 1) + "-" + z(j);
+    if (assistantDateValide_(s) && s >= auj) return s;
+  }
+  return null;
 }
 /* « lundi » (un seul jour de la semaine dans la note, sans « en huit », « prochain »…) → 1 ; sinon null */
 function assistantJourDit_(texte) {
@@ -565,7 +685,7 @@ function assistantTraiter_(u, note, appel, rel) {
   rel = rel || {};
   var v = appel.ok ? assistantValider_(appel.resultat, note, { humain: !!appel.decision }) : { ok: false, raison: appel.raison };
   var res = { statut: "en_attente", texte_propre: null, categorie: null, date_depart: null, actions: [], prevenir: [], message: ASSISTANT_MSG_ATTENTE, delai_viande: null };
-  var raison = v.ok ? "" : String(v.raison || "");
+  var raison = String((v.ok ? v.doute : v.raison) || "");   // note comprise avec un doute sur la date : gardé dans la colonne « Raison »
   var motsGraves = assistantMotsGraves_(note.texte);
   if (v.ok) {
     var r = v.resultat;

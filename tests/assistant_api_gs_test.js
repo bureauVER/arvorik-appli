@@ -353,6 +353,61 @@ ok(r.ok && g.feuilles['Réformes'].d.filter(l => l[4] === aDecider).every(l => l
 r = g.appel(K, 'assistant.decider', {_ecriture: true, _id: 'dec3', note_id: aDecider, categorie: 'vendre'});
 ok(!r.ok && /pas valable/.test(r.erreur), 'décision : catégorie inconnue refusée');
 
+/* ---------- 10 bis. dates dictées (panne du 21/12/2026 : « ce lundi 21 décembre » dicté un lundi → 28/12) ---------- */
+/* « aujourd'hui » = l'heure du geste (note.quand), fixée ici au lundi 21/12/2026 : le test ne dépend pas du jour où on le lance */
+const L21 = '2026-12-21', L28 = '2026-12-28';
+const gesteLe = j => g.executer(`new Date(${j.slice(0, 4)}, ${Number(j.slice(5, 7)) - 1}, ${Number(j.slice(8, 10))}, 10, 0, 0)`);
+const dater = (texte, modele, j = L21, humain = false) => G.assistantValider_({texte_propre: 'Réforme.', categorie: 'reforme_depart', date_depart: modele, actions: []},
+  {quand: gesteLe(j), animal: '6643', texte}, {humain});
+const attendDate = (texte, modele, attendu, j) => { const v = dater(texte, modele, j); const d = v.ok ? v.resultat.date_depart : 'refusée : ' + v.raison;
+  ok(d === attendu, `date dictée${j ? ' (le ' + j + ')' : ''} : « ${texte} », Claude dit ${modele} → ${attendu} (${d})`); return v; };
+ok(G.assistantJourSemaine_(L21) === 1, 'le 21/12/2026 est un lundi');
+[ /* texte, date rendue par Claude, date attendue */
+  ['réforme, elle part ce lundi 21 décembre', L28, L21], ['réforme, elle part ce lundi 21 décembre', L21, L21],
+  ['6643 réforme, elle part ce lundi 21 décembre', L28, L21], ['elle part le 21 décembre', L28, L21], ['elle part le 21/12', L28, L21], ['elle part le 21/12/2026', L28, L21], ['elle part le 21-12', L28, L21],
+  ['elle part lundi 21', L28, L21], ['elle part lundi 28', L28, L28], ['elle part lundi 28', L21, L28], ['elle part le vingt et un décembre', L28, L21],
+  ['elle part le 21 décembre 6643', L28, L21], ['lundi 21 décembre elle part', L28, L21],
+  ['elle part le 4 janvier', '2027-01-04', '2027-01-04'], ['elle part le 4 janvier', '2026-01-04', '2027-01-04'], ['elle part le 1er janvier', null, '2027-01-01'],
+  /* « ce lundi », « aujourd'hui », « ce matin », « ce soir » dits un lundi */
+  ['elle part ce lundi', L28, L21], ['elle part aujourd\'hui', L28, L21], ['elle part ce matin', L28, L21], ['elle part ce soir', L28, L21],
+  ['elle part aujourd\'hui lundi', L28, L21], ['elle part demain', '2026-12-22', '2026-12-22'], ['elle part demain', L21, '2026-12-22'], ['elle part après-demain', '2026-12-22', '2026-12-23'],
+  /* jour seul : la règle actuelle est gardée (prochain jour de ce nom APRÈS aujourd'hui) */
+  ['elle part lundi', L28, L28], ['elle part lundi', L21, L28], ['6643 réforme elle part lundi', L28, L28], ['elle part mardi', '2026-12-22', '2026-12-22'],
+  /* rien de daté, ou date pas calculable par le serveur : comme avant, la date de Claude */
+  ['6643 réforme', null, null], ['réforme, elle part', null, null], ['6643 réforme, 12 litres, 1/2 ration', null, null], ['elle part dans dix jours', '2026-12-31', '2026-12-31'],
+  ['elle part lundi en huit', '2027-01-04', '2027-01-04'], ['elle part lundi prochain', L28, L28],
+  /* une date qui n'est pas celle du départ ne doit rien changer */
+  ['vêlée le 12 décembre, elle part lundi', L28, L28], ['elle part lundi, vue le 12 décembre', L28, L28], ['réformée le 12 décembre, elle part lundi', L28, L28],
+  ['elle boite ce matin, réforme, elle doit partir', null, null], ['vue ce matin, réforme, elle part dans dix jours', '2026-12-31', '2026-12-31'],
+  ['délai viande jusqu\'au 4 janvier, réforme', null, null], ['elle part demain, contrôle laitier le 4 janvier', '2026-12-22', '2026-12-22'], ['elle part lundi 14 heures', L28, L28], ['elle part lundi 2 vaches avec', L28, L28],
+  /* négation ou plusieurs dates : le serveur ne tranche pas à la place de Claude */
+  ['elle part pas lundi 21, elle part mardi 22', '2026-12-22', '2026-12-22'], ['elle devait partir lundi 28, finalement elle part demain', '2026-12-22', '2026-12-22']
+].forEach(c => attendDate(...c));
+/* un autre jour que lundi */
+attendDate('elle part ce lundi', L28, L28, '2026-12-23');
+attendDate('elle part lundi', L28, L28, '2026-12-23');
+attendDate('elle part ce lundi 28 décembre', L28, L28, '2026-12-23');
+/* le jour et la date se contredisent (le 22 est un mardi) : la date écrite gagne, le doute est noté */
+let vd = attendDate('elle part lundi 22 décembre', L28, '2026-12-22');
+ok(/« lundi ».*mardi/.test(vd.doute || ''), 'jour et date qui se contredisent : doute noté (' + vd.doute + ')');
+ok(/2026-12-28.*2026-12-21/.test(dater('elle part ce lundi 21 décembre', L28).doute || ''), 'date de Claude corrigée : c\'est noté');
+ok(!dater('elle part ce lundi 21 décembre', L21).doute, 'date de Claude juste : rien à noter');
+vd = attendDate('elle part le 12 décembre', '2026-12-12', '2027-12-12');
+ok(/loin/.test(vd.doute || ''), 'date écrite déjà passée cette année → l\'an prochain, doute noté (' + vd.doute + ')');
+ok(dater('elle part ce lundi 21 décembre', L28, L21, true).resultat.date_depart === L28, 'décision écrite par une personne : le serveur ne change pas sa date');
+ok(!dater('elle part lundi', '2026-12-29').ok, 'jour seul et date d\'un autre jour : toujours refusée');
+/* de bout en bout : assistant.note, Claude rend 2026-12-28 */
+const quandVrai = G.assistantQuandGeste_;
+G.assistantQuandGeste_ = () => gesteLe(L21);
+pauseOff();
+scenario = () => claude({texte_propre: '6643 : réforme, elle part ce lundi 21 décembre.', categorie: 'reforme_depart', date_depart: L28, actions: []});
+r = garder(note(L, '6643', '6643 réforme, elle part ce lundi 21 décembre', {motif: 'autre'}));
+G.assistantQuandGeste_ = quandVrai;
+ok(r.statut === 'compris' && r.date_depart === L21 && /lundi 21\/12/.test(r.message), 'note de bout en bout : 2026-12-28 corrigé en 2026-12-21 (' + r.date_depart + ' ; ' + r.message + ')');
+ok(g.feuilles['Réformes'].d.slice(-1)[0][1] === "'" + L21 && col(ligneNote(r.note_id), 'Date de départ') === "'" + L21, 'onglets Réformes et Assistant notes : 2026-12-21');
+ok(/corrigée/.test(col(ligneNote(r.note_id), 'Raison')) && col(ligneNote(r.note_id), 'Statut') === 'compris', 'colonne Raison : correction notée, note comprise');
+ok(/date écrite/.test(G.assistantPromptSysteme_()) && /« ce lundi »/.test(G.assistantPromptSysteme_()) && /APRÈS aujourd'hui/.test(G.assistantPromptSysteme_()), 'prompt système : date écrite d\'abord, « ce lundi », règle du jour seul gardée');
+
 /* ---------- 11. la clé n'apparaît nulle part ---------- */
 const partout = [JSON.stringify(reponses), JSON.stringify(Object.keys(g.feuilles).map(f => g.feuilles[f].d)), JSON.stringify(g.cache), sorties.join('\n'),
   JSON.stringify(Object.keys(g.props).filter(p => p !== 'ANTHROPIC_API_KEY').map(p => g.props[p])), JSON.stringify(g.journal()), JSON.stringify(g.boite)];

@@ -150,12 +150,18 @@ L'écran n'appelle jamais l'API d'Anthropic ; ce fichier ne dessine aucun écran
    `anthropic-version: 2023-06-01`, `content-type: application/json`), `max_tokens` 1000 (le modèle réfléchit d'abord : à 100,
    réponse vide). Claude reçoit **seulement** : aujourd'hui (date du geste), le texte, le bouton, et la vache de la liste du matin
    (numéro, lot, jours de lait, gestante, jours de gestation, alertes du robot et raisons de la liste). Ni prénom, ni nom de vache,
-   ni prix. Prompt système en français : réécrire sans rien ajouter, classer, date de départ (« lundi » = le prochain lundi après
-   aujourd'hui), actions, jamais de produit, de dose, de délai ni de diagnostic, réponse en JSON strict.
+   ni prix. Prompt système en français : réécrire sans rien ajouter, classer, date de départ (une date écrite passe avant tout ; « ce lundi »
+   dit un lundi = aujourd'hui ; « lundi » seul = le prochain lundi après aujourd'hui), actions, jamais de produit, de dose, de délai ni de diagnostic, réponse en JSON strict.
 3. Lecture : seuls les blocs `text` comptent (la réflexion est ignorée) ; JSON strict (des ``` autour sont tolérés).
 4. **Vérification** (tout ce qui n'est pas valide → `en_attente`, raison notée) : catégorie connue, actions connues, texte réécrit
-   non vide, date valide, pas passée, à moins d'un an, et du bon jour quand la note dit un seul jour de la semaine (« lundi »)
-   ; la réécriture n'**ajoute** ni chiffre (les nombres dits en lettres comptent), ni produit, dose, unité, délai, soin ou nom de
+   non vide, date valide, pas passée, à moins d'un an, et du bon jour quand la note dit un seul jour de la semaine (« lundi »).
+   **La date dite dans la note est calculée par le script** (`assistantDateDite_`, à partir du jour du geste) et remplace celle de
+   Claude : 1. date écrite (« 21 décembre », « le 21/12 », « lundi 21 »), sans année = la prochaine, aujourd'hui compris ;
+   2. « aujourd'hui », « ce matin », « ce soir », « ce lundi », « demain », « après-demain » ; 3. « lundi » seul = le prochain après
+   aujourd'hui. Seule compte une date liée au départ (pas « vêlée le 12 »). Négation, plusieurs dates, « dans dix jours »,
+   « en huit » : la date de Claude reste. Correction, jour et date qui se contredisent (la date écrite gagne), date à plus de 180
+   jours : notés dans la colonne « Raison » (la note reste « compris »). `assistant.decider` : la date de la personne n'est pas changée.
+   Enfin, la réécriture n'**ajoute** ni chiffre (les nombres dits en lettres comptent), ni produit, dose, unité, délai, soin ou nom de
    maladie absents de la note (`ASSISTANT_AJOUTS`).
 5. **Actions par catégorie** (une action connue mais pas permise est retirée) : `reforme_depart` → toujours `arreter_diagnostic`,
    `couper_alertes`, `prevenir` ; `grave` → `prevenir` seulement (jamais d'alertes coupées) ; `deja_vue`, `cause_expliquee`,
@@ -232,7 +238,7 @@ modèle, `max_tokens`, entrée limitée à la note et à la vache), réponse cor
 réforme, lundi suivant, alertes coupées, diagnostic arrêté, Kevin et Xavier prévenus ; « couchée, ne mange plus » → grave (même si
 Claude dit autre chose, même sans Claude) ; délai viande bloquant, non bloquant, « jamais », traitement v0.5 à vérifier ;
 réécritures refusées (dose, diagnostic, chiffre ajoutés, mauvais jour, date passée ou impossible, catégorie ou action
-inconnue) ; droits ; renvoi de la file ; état dans la liste santé ; relecture (une fois, arrêt à la 1re panne, pas de 2e
+inconnue) ; dates dictées, avec « aujourd'hui » fixé au lundi 21/12/2026 (« ce lundi 21 décembre » → 21/12 même si Claude dit 28/12) ; droits ; renvoi de la file ; état dans la liste santé ; relecture (une fois, arrêt à la 1re panne, pas de 2e
 message) ; décision de Kevin ; coût du mois ; **la clé dans aucune réponse, aucun onglet, aucun journal, aucun cache, aucune
 sortie console**.
 
