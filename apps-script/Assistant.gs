@@ -516,6 +516,8 @@ function assistantValider_(r, note, o) {
     date = lue;
     if (!assistantDateValide_(date)) return { ok: false, raison: "date de départ pas valable : " + assistantTexte_(date, 20) };
     if (date < jour) return { ok: false, raison: "date de départ passée : " + date };
+    /* règle de la direction (24/12/2026) : mieux vaut pas lu qu'une date fausse ; année écrite dans la note : respectée */
+    if (dite && dite.type === "ecrite" && !dite.annee && date > assistantPlusJours_(jour, ASSISTANT_DEPART_JOURS_MAX)) return { ok: false, raison: "date de départ déjà passée ou trop lointaine (" + date + ") : à confirmer" };
     if (date > assistantPlusJours_(jour, 365)) return { ok: false, raison: "date de départ trop loin : " + date };
     if (js !== null && !(dite && dite.date === date) && assistantJourSemaine_(date) !== js) return { ok: false, raison: "la note dit « " + ASSISTANT_JOURS[js] + " », la date " + date + " est un " + ASSISTANT_JOURS[assistantJourSemaine_(date)] };
   }
@@ -533,7 +535,8 @@ function assistantValider_(r, note, o) {
    Seule compte une date liée au départ (« elle part… », « camion… ») : « vêlée le 12 décembre », « vue ce matin » sont laissées de côté.
    Négation, plusieurs dates, « dans dix jours », « en huit », « lundi prochain » : le script ne tranche pas, la date de Claude reste.
    Un numéro de vache (3 chiffres ou plus) n'est jamais lu comme une date.
-   → null (rien à dire) ou {date: "AAAA-MM-JJ" | null, type: "ecrite" | "relative" | "jour", lien: true si dite avec le départ, doute} */
+   → null (rien à dire) ou {date: "AAAA-MM-JJ" | null, type: "ecrite" | "relative" | "jour", lien: true si dite avec le départ, annee: true si l'année est écrite, doute} */
+var ASSISTANT_DEPART_JOURS_MAX = 60;       // date écrite sans année plus loin que ça (« 12 décembre » dit le 21/12) : pas enregistrée, note en attente
 var ASSISTANT_MOIS = { janvier: 1, janv: 1, fevrier: 2, fevr: 2, mars: 3, avril: 4, mai: 5, juin: 6, juillet: 7, juil: 7, aout: 8, septembre: 9, sept: 9,
   octobre: 10, oct: 10, novembre: 11, nov: 11, decembre: 12, dec: 12 };
 var ASSISTANT_JOURS_LETTRES = ["", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", "quatorze", "quinze", "seize",
@@ -562,7 +565,7 @@ function assistantDateDite_(texte, auj, animal) {
       return a[0].replace(/./g, "~");
     });
   };
-  var ecrite = function (j, m, an, jour) { return { type: "ecrite", date: assistantProchaineDate_(+j, m, an, auj), js: js(jour) }; };
+  var ecrite = function (j, m, an, jour) { return { type: "ecrite", date: assistantProchaineDate_(+j, m, an, auj), js: js(jour), annee: !!an }; };
   var avantJJ = "(?:\\b(?:ce )?" + JJ + " (?:matin |soir )?(?:le )?)?";
   lire(avantJJ + "\\b(\\d{1,2}) " + MM + "\\b(?: (20\\d\\d)\\b)?", function (a, apres, avant) {
     if (a[3] === "sept" && !a[1] && !/ (le|du|au) $/.test(avant)) return null;   // « 6 sept… » : des chiffres dictés
@@ -609,7 +612,7 @@ function assistantDateDite_(texte, auj, animal) {
   if (!l.length) return null;
   var ecrites = l.filter(function (x) { return x.type === "ecrite"; }), dit = function (y) { return y.map(function (x) { return "« " + x.dit + " »"; }).join(", "); };
   var dates = function (y) { var d = []; y.forEach(function (x) { if (d.indexOf(x.date) < 0) d.push(x.date); }); return d; };
-  var flou = function (pourquoi) { return ecrites.length ? { date: null, type: "ecrite", lien: false, doute: pourquoi + " (" + dit(l) + ") : date de départ à vérifier" } : null; };
+  var flou = function (pourquoi) { return ecrites.length ? { date: null, type: "ecrite", lien: false, annee: ecrites.some(function (x) { return x.annee; }), doute: pourquoi + " (" + dit(l) + ") : date de départ à vérifier" } : null; };
   if (nie) return flou("négation avec une date");
   if (dates(l).length > 1 && /\b(au lieu|plutot|finalement|devait|prevue?|report\w*|decal\w*|annul\w*|tromp\w*|erreur|non|pardon)\b/.test(t)) return flou("plusieurs dates");
   var choix = ecrites.length ? ecrites : l;
@@ -620,9 +623,8 @@ function assistantDateDite_(texte, auj, animal) {
   var doute = [], jd = ASSISTANT_JOURS[assistantJourSemaine_(c.date)];
   if (c.type === "ecrite") {
     l.forEach(function (x) { if (x.js !== null && ASSISTANT_JOURS[x.js] !== jd) doute.push("la note dit « " + ASSISTANT_JOURS[x.js] + " », le " + c.date + " est un " + jd + " : la date écrite est gardée"); });
-    if (c.date > assistantPlusJours_(auj, 180)) doute.push("date de départ loin (" + c.date + ") : à vérifier");
   }
-  return { date: c.date, type: c.type, lien: c.lien, doute: doute.join(" ; ") };
+  return { date: c.date, type: c.type, lien: c.lien, annee: choix.some(function (x) { return x.annee; }), doute: doute.join(" ; ") };
 }
 /* prochaine date de ce jour (et de ce mois, s'il est dit) à partir d'aujourd'hui inclus ; année dite : telle quelle ; impossible → null */
 function assistantProchaineDate_(j, m, an, auj) {

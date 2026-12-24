@@ -159,8 +159,10 @@ L'écran n'appelle jamais l'API d'Anthropic ; ce fichier ne dessine aucun écran
    Claude : 1. date écrite (« 21 décembre », « le 21/12 », « lundi 21 »), sans année = la prochaine, aujourd'hui compris ;
    2. « aujourd'hui », « ce matin », « ce soir », « ce lundi », « demain », « après-demain » ; 3. « lundi » seul = le prochain après
    aujourd'hui. Seule compte une date liée au départ (pas « vêlée le 12 »). Négation, plusieurs dates, « dans dix jours »,
-   « en huit » : la date de Claude reste. Correction, jour et date qui se contredisent (la date écrite gagne), date à plus de 180
-   jours : notés dans la colonne « Raison » (la note reste « compris »). `assistant.decider` : la date de la personne n'est pas changée.
+   « en huit » : la date de Claude reste. Correction, jour et date qui se contredisent (la date écrite
+   gagne) : notés dans la colonne « Raison » (la note reste « compris »). **Date écrite sans année à plus de 60 jours** (« 12 décembre »
+   dit le 21/12 ; `ASSISTANT_DEPART_JOURS_MAX`) : pas enregistrée, note **en attente**, raison « date de départ déjà passée ou trop
+   lointaine : à confirmer » ; année écrite : respectée (à moins d'un an, comme toute date). `assistant.decider` : la date de la personne n'est pas changée.
    Enfin, la réécriture n'**ajoute** ni chiffre (les nombres dits en lettres comptent), ni produit, dose, unité, délai, soin ou nom de
    maladie absents de la note (`ASSISTANT_AJOUTS`).
 5. **Actions par catégorie** (une action connue mais pas permise est retirée) : `reforme_depart` → toujours `arreter_diagnostic`,
@@ -238,7 +240,7 @@ modèle, `max_tokens`, entrée limitée à la note et à la vache), réponse cor
 réforme, lundi suivant, alertes coupées, diagnostic arrêté, Kevin et Xavier prévenus ; « couchée, ne mange plus » → grave (même si
 Claude dit autre chose, même sans Claude) ; délai viande bloquant, non bloquant, « jamais », traitement v0.5 à vérifier ;
 réécritures refusées (dose, diagnostic, chiffre ajoutés, mauvais jour, date passée ou impossible, catégorie ou action
-inconnue) ; dates dictées, avec « aujourd'hui » fixé au lundi 21/12/2026 (« ce lundi 21 décembre » → 21/12 même si Claude dit 28/12) ; droits ; renvoi de la file ; état dans la liste santé ; relecture (une fois, arrêt à la 1re panne, pas de 2e
+inconnue) ; dates dictées, avec « aujourd'hui » fixé au lundi 21/12/2026 (« ce lundi 21 décembre » → 21/12 même si Claude dit 28/12 ; sans année, plus de 60 jours → en attente ; démo du téléphone : mêmes dates) ; droits ; renvoi de la file ; état dans la liste santé ; relecture (une fois, arrêt à la 1re panne, pas de 2e
 message) ; décision de Kevin ; coût du mois ; **la clé dans aucune réponse, aucun onglet, aucun journal, aucun cache, aucune
 sortie console**.
 

@@ -392,8 +392,28 @@ let vd = attendDate('elle part lundi 22 décembre', L28, '2026-12-22');
 ok(/« lundi ».*mardi/.test(vd.doute || ''), 'jour et date qui se contredisent : doute noté (' + vd.doute + ')');
 ok(/2026-12-28.*2026-12-21/.test(dater('elle part ce lundi 21 décembre', L28).doute || ''), 'date de Claude corrigée : c\'est noté');
 ok(!dater('elle part ce lundi 21 décembre', L21).doute, 'date de Claude juste : rien à noter');
-vd = attendDate('elle part le 12 décembre', '2026-12-12', '2027-12-12');
-ok(/loin/.test(vd.doute || ''), 'date écrite déjà passée cette année → l\'an prochain, doute noté (' + vd.doute + ')');
+/* sans année et à plus de 60 jours : pas enregistrée (mieux vaut pas lu qu'une date fausse) ; année écrite : respectée */
+const LOIN = /déjà passée ou trop lointaine.*à confirmer/;
+[['elle part le 12 décembre', '2026-12-12'], ['elle part le 12 décembre', '2027-12-12'], ['elle part le 12 décembre', null], ['elle part le 12/12', L28], ['réforme le 12 décembre', '2027-12-12'],
+  ['elle part le 20 février', '2027-02-20'], ['elle part le 10 ou le 12 décembre', '2027-12-12']]
+  .forEach(([t, m]) => { const v = dater(t, m); ok(!v.ok && LOIN.test(v.raison), `date trop lointaine : « ${t} », Claude dit ${m} → en attente (${JSON.stringify(v)})`); });
+attendDate('elle part le 19 février', '2027-02-19', '2027-02-19');
+attendDate('elle part le 4 janvier', null, '2027-01-04');
+attendDate('elle part le 12 décembre 2027', '2026-12-12', '2027-12-12');
+attendDate('elle part le 20/02/2027', L28, '2027-02-20');
+attendDate('réformée le 12 décembre', null, null);
+/* la démo du téléphone (demoDateDepart, integres.js) suit la même règle ; date trop lointaine → pas de date */
+const vm = require('vm'), src = require('fs').readFileSync(require('path').join(__dirname, '..', 'integres.js'), 'utf8');
+const lignes = src.split('\n'), deb = lignes.findIndex(x => /^function demoDateDepart/.test(x)), fin = lignes.indexOf('}', deb);
+const bacDemo = vm.createContext({}), bouts = ['const p2i', 'const JOURS_SEM', 'const sansAccent', 'const isoJour'].map(d => lignes.find(x => x.startsWith(d)));
+vm.runInContext('const VraieDate = Date; Date = class extends VraieDate { constructor(...a) { if (a.length) super(...a); else super(2026, 11, 21, 10); } };\n' + bouts.join('\n') + '\n' +
+  lignes.slice(deb, fin + 1).join('\n') + '\nvar demo = x => demoDateDepart(sansAccent(x));', bacDemo);
+[['réforme, elle part ce lundi 21 décembre', L21], ['6643 réforme, elle part ce lundi 21 décembre', L21], ['elle part le 21/12', L21], ['elle part lundi 21', L21], ['elle part lundi 28', L28],
+  ['elle part lundi 22 décembre', '2026-12-22'], ['elle part le 1er janvier', '2027-01-01'], ['elle part le 4 janvier', '2027-01-04'], ['elle part le 19 février', '2027-02-19'],
+  ['elle part le 20 février', null], ['elle part le 12 décembre', null], ['elle part le 12 décembre 2027', '2027-12-12'], ['elle part ce lundi', L21], ['elle part aujourd\'hui', L21], ['elle part ce soir', L21],
+  ['elle part demain', '2026-12-22'], ['elle part après-demain', '2026-12-23'], ['elle part lundi', L28], ['elle part lundi 14 heures', L28], ['6643 réforme', null]]
+  .forEach(([t, attendu]) => { const d = bacDemo.demo(t), v = dater(t, attendu), s = v.ok ? v.resultat.date_depart : null;
+    ok(d === attendu && s === attendu, `démo = serveur : « ${t} » → ${attendu} (démo ${d}, serveur ${s})`); });
 ok(dater('elle part ce lundi 21 décembre', L28, L21, true).resultat.date_depart === L28, 'décision écrite par une personne : le serveur ne change pas sa date');
 ok(!dater('elle part lundi', '2026-12-29').ok, 'jour seul et date d\'un autre jour : toujours refusée');
 /* de bout en bout : assistant.note, Claude rend 2026-12-28 */
@@ -402,6 +422,10 @@ G.assistantQuandGeste_ = () => gesteLe(L21);
 pauseOff();
 scenario = () => claude({texte_propre: '6643 : réforme, elle part ce lundi 21 décembre.', categorie: 'reforme_depart', date_depart: L28, actions: []});
 r = garder(note(L, '6643', '6643 réforme, elle part ce lundi 21 décembre', {motif: 'autre'}));
+scenario = () => claude({texte_propre: 'Réforme, elle part le 12 décembre.', categorie: 'reforme_depart', date_depart: '2027-12-12', actions: []});
+const nbRef = g.feuilles['Réformes'].d.length, rl = garder(note(L, '6700', 'réforme, elle part le 12 décembre', {motif: 'autre'}));
+ok(rl.statut === 'en_attente' && rl.date_depart === null && g.feuilles['Réformes'].d.length === nbRef && col(ligneNote(rl.note_id), 'Statut') === 'en attente' &&
+  LOIN.test(col(ligneNote(rl.note_id), 'Raison')), '12 décembre dicté le 21/12, de bout en bout : en attente, aucune réforme écrite, raison notée (' + col(ligneNote(rl.note_id), 'Raison') + ')');
 G.assistantQuandGeste_ = quandVrai;
 ok(r.statut === 'compris' && r.date_depart === L21 && /lundi 21\/12/.test(r.message), 'note de bout en bout : 2026-12-28 corrigé en 2026-12-21 (' + r.date_depart + ' ; ' + r.message + ')');
 ok(g.feuilles['Réformes'].d.slice(-1)[0][1] === "'" + L21 && col(ligneNote(r.note_id), 'Date de départ') === "'" + L21, 'onglets Réformes et Assistant notes : 2026-12-21');

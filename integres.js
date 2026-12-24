@@ -635,10 +635,22 @@ const DEMO_VIANDE = {'6643': 4, '6465': 'jamais'};                   // soins de
 const sansAccent = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const isoJour = d => d.getFullYear() + '-' + p2i(d.getMonth() + 1) + '-' + p2i(d.getDate());
 function demoDateDepart(t) {
-  const m = /(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain)/.exec(t); if (!m) return null;
+  /* même règle que le serveur (assistantDateDite_, Assistant.gs), en plus court : date écrite, puis « ce lundi », « demain »…, puis jour seul */
   const d = new Date(); d.setHours(12, 0, 0, 0);
-  if (m[1] === 'demain') { d.setDate(d.getDate() + 1); return isoJour(d); }
-  const k = JOURS_SEM.indexOf(m[1]); let n = (k - d.getDay() + 7) % 7; if (n === 0) n = 7; d.setDate(d.getDate() + n); return isoJour(d);
+  const dans = n => { const x = new Date(d); x.setDate(x.getDate() + n); return isoJour(x); }, auj = isoJour(d);
+  const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
+  const J = '(?:' + JOURS_SEM.join('|') + ')', s = t.replace(/\b1er\b/g, '1');
+  let j = 0, mo = 0, an = 0, m;
+  if ((m = new RegExp('\\b(\\d{1,2}) (' + MOIS.join('|') + ')\\b(?: (20\\d\\d)\\b)?').exec(s))) { j = +m[1]; mo = MOIS.indexOf(m[2]) + 1; an = +m[3] || 0; }
+  else if ((m = new RegExp('\\b(?:le|' + J + ') (\\d{1,2})/(\\d{1,2})(?:/(20\\d\\d))?\\b').exec(s))) { j = +m[1]; mo = +m[2]; an = +m[3] || 0; }
+  else if ((m = new RegExp('\\b' + J + ' (\\d{1,2})\\b(?! ?(?:h|heures?|litres?|kg|jours?|vaches?)\\b)').exec(s))) j = +m[1];
+  if (j && an) { const x = new Date(an, mo - 1, j, 12); return x.getDate() === j && isoJour(x) >= auj ? isoJour(x) : null; }
+  if (j) { for (let n = 0; n <= 60; n++) { const x = dans(n); if (+x.slice(8) === j && (!mo || +x.slice(5, 7) === mo)) return x; } return null; }   // plus de 60 jours : pas de date
+  if (/\bapres[- ]demain\b/.test(s)) return dans(2);
+  if (/\bdemain\b/.test(s)) return dans(1);
+  if (/\b(aujourd'?.?hui|ce matin|ce soir)\b/.test(s)) return auj;
+  m = new RegExp('\\b(ce )?(' + JOURS_SEM.join('|') + ')\\b').exec(s); if (!m) return null;
+  return dans((JOURS_SEM.indexOf(m[2]) - d.getDay() + 7) % 7 || (m[1] ? 0 : 7));
 }
 /* FAUX serveur de assistant.note pour la démo (contrat du brief v0.6.1) : quelques mots suffisent, aucune API appelée.
    sessionStorage « arvorik_demo_api » = « panne » : l'API ne répond pas (note en attente). */
