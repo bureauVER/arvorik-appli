@@ -238,9 +238,9 @@ ok(msgs().slice(-2).every(m => /départ est bloqué/.test(m[4])), 'Kevin et Xavi
 /* délai fini avant le départ : pas bloquant */
 const finAvant = plusJours(2); finAvant.setHours(10, 0, 0, 0);
 soin('soinTEST2', '9901', "'" + finAvant.toISOString());
-const dep10 = iso(plusJours(10));
-scenario = () => claude({texte_propre: 'Réformée, elle part dans dix jours.', categorie: 'reforme_depart', date_depart: dep10, actions: []});
-r = garder(note(L, '9901', 'réformée elle part dans dix jours', {motif: 'autre'}));
+const dep10 = iso(plusJours(10)), DIT10 = dep10.split('-').reverse().join('/');   // date écrite : « dans dix jours » met maintenant la note en attente (section 10 bis)
+scenario = () => claude({texte_propre: 'Réformée, elle part le ' + DIT10 + '.', categorie: 'reforme_depart', date_depart: dep10, actions: []});
+r = garder(note(L, '9901', 'réformée elle part le ' + DIT10, {motif: 'autre'}));
 ok(r.statut === 'compris' && r.date_depart === dep10 && r.delai_viande === null && r.actions.includes('couper_alertes'), 'délai viande fini avant le départ → null ; actions forcées pour une réforme');
 /* « jamais » (produit interdit en viande) : bloqué */
 soin('soinTEST3', '9902', 'jamais');
@@ -374,15 +374,39 @@ ok(G.assistantJourSemaine_(L21) === 1, 'le 21/12/2026 est un lundi');
   /* jour seul : la règle actuelle est gardée (prochain jour de ce nom APRÈS aujourd'hui) */
   ['elle part lundi', L28, L28], ['elle part lundi', L21, L28], ['6643 réforme elle part lundi', L28, L28], ['elle part mardi', '2026-12-22', '2026-12-22'],
   /* rien de daté, ou date pas calculable par le serveur : comme avant, la date de Claude */
-  ['6643 réforme', null, null], ['réforme, elle part', null, null], ['6643 réforme, 12 litres, 1/2 ration', null, null], ['elle part dans dix jours', '2026-12-31', '2026-12-31'],
-  ['elle part lundi en huit', '2027-01-04', '2027-01-04'], ['elle part lundi prochain', L28, L28],
+  ['6643 réforme', null, null], ['réforme, elle part', null, null], ['6643 réforme, 12 litres, 1/2 ration', null, null],
+  ['elle part lundi prochain', L28, L28], ['elle part lundi prochain', L21, L28],
   /* une date qui n'est pas celle du départ ne doit rien changer */
   ['vêlée le 12 décembre, elle part lundi', L28, L28], ['elle part lundi, vue le 12 décembre', L28, L28], ['réformée le 12 décembre, elle part lundi', L28, L28],
-  ['elle boite ce matin, réforme, elle doit partir', null, null], ['vue ce matin, réforme, elle part dans dix jours', '2026-12-31', '2026-12-31'],
+  ['elle boite ce matin, réforme, elle doit partir', null, null],
   ['délai viande jusqu\'au 4 janvier, réforme', null, null], ['elle part demain, contrôle laitier le 4 janvier', '2026-12-22', '2026-12-22'], ['elle part lundi 14 heures', L28, L28], ['elle part lundi 2 vaches avec', L28, L28],
-  /* négation ou plusieurs dates : le serveur ne tranche pas à la place de Claude */
-  ['elle part pas lundi 21, elle part mardi 22', '2026-12-22', '2026-12-22'], ['elle devait partir lundi 28, finalement elle part demain', '2026-12-22', '2026-12-22']
+  /* autres écritures claires */
+  ['part le 21.12', L28, L21], ['elle part le 28 12', L21, L28], ['elle part le 28 12 2026', L21, L28], ['elle part le 28 decembres', L21, L28], ['elle part le 28 decembre', L21, L28],
+  ['elle part lundis', L28, L28], ['partie ce matin', L28, L21], ['elle est partie aujourd\'hui', null, L21], ['réforme ce lundi 21 décembre', L28, L21], ['réforme ce lundi 21 décembre', null, L21],
+  ['réforme aujourd\'hui', L28, L21], ['réforme aujourd\'hui', null, L21], ['réforme lundi', L21, L28], ['la 21 12 réforme, elle part lundi', L28, L28], ['elle part lundi, mammite le 12 décembre', L28, L28],
+  ['elle part lundi, elle mangeait bien ce matin', L28, L28], ['ce matin elle part', L28, L21], ['elle part lundi, le 21 décembre', L28, L21]
 ].forEach(c => attendDate(...c));
+/* négation, choix, report, flou, passé, contradiction : en attente, que le modèle rende une date fausse, rien, ou la bonne */
+const JEUDI = '2026-12-24';
+[ /* texte, date fausse, date juste (ou plausible), jour du geste */
+  ['elle ne part pas lundi', L28, '2026-12-29'], ['elle part pas avant lundi', L28, '2026-12-29'], ['réforme, part pas demain', '2026-12-22', '2026-12-23'], ['elle ne part plus demain', '2026-12-22', '2026-12-23'],
+  ['réforme, pas avant lundi', L28, '2026-12-29'], ['elle part pas lundi 21, elle part mardi 22', L21, '2026-12-22'], ['réforme, elle ne part plus', L28, L28],
+  ['elle part lundi ou mardi', L28, '2026-12-22'], ['elle part ce soir ou demain', L21, '2026-12-22'], ['elle devait partir lundi, elle part mercredi', L28, '2026-12-23'],
+  ['elle devait partir lundi 28, finalement elle part demain', L28, '2026-12-22'], ['elle part entre le 21 et le 23 décembre', L21, '2026-12-23'], ['elle part le 10 ou le 12 décembre', '2027-12-12', '2027-12-10'],
+  ['elle part lundi en huit', L28, '2027-01-04'], ['elle part dans dix jours', L28, '2026-12-31'], ['réformée elle part dans dix jours', L28, '2026-12-31'], ['vue ce matin, réforme, elle part dans dix jours', L28, '2026-12-31'],
+  ['elle part la semaine prochaine', L21, L28], ['elle est partie hier', L28, '2026-12-20'], ['réforme, partie hier', L21, '2026-12-20'], ['elle est partie lundi', L28, L21],
+  ['elle part avant le 28 décembre', L28, '2026-12-27'], ['elle part après le 28 décembre', L28, '2026-12-29'], ['elle part vers le 28 décembre', '2026-12-29', L28], ['elle part à partir du 28 décembre', '2026-12-29', L28],
+  ['elle part d\'ici le 28', '2026-12-29', L28], ['elle part au plus tard jeudi', '2026-12-23', JEUDI], ['elle part jeudi au plus tard', '2026-12-23', JEUDI], ['peut-être mardi, réforme', L28, '2026-12-22'],
+  ['réforme, elle part peut-être mardi', L28, '2026-12-22'], ['si elle ne remonte pas elle part le 28', L21, L28], ['réforme sauf si elle remonte, elle part demain', L28, '2026-12-22'],
+  ['elle part demain samedi', '2026-12-26', '2026-12-25', JEUDI], ['elle part demain, lundi 21 décembre', '2026-12-22', L21], ['on la garde jusqu\'au 28 décembre puis réforme', L28, '2026-12-29'], ['elle part sûrement lundi', L21, L28], ['elle part lundi ?', L21, L28], ['le camion est passé lundi, réforme', L28, L21],
+  ['elle part le 31 novembre', '2026-12-01', '2026-12-31']
+].forEach(([t, faux, juste, j]) => [faux, null, juste].forEach(m => { const v = dater(t, m, j);
+  ok(!v.ok && /à confirmer/.test(v.raison), `pas sûr → en attente : « ${t} », le modèle dit ${m} (${v.ok ? 'accepté ' + v.resultat.date_depart : v.raison})`); }));
+/* date de la note pas liée au départ, ou aucune date dans la note : la date du modèle n'est jamais enregistrée en silence */
+let vc = dater('6643 réforme', L28);
+ok(!vc.ok && /aucune date de départ lue dans la note.*2026-12-28.*à confirmer/.test(vc.raison), 'aucune date dans la note, le modèle en donne une → en attente (' + vc.raison + ')');
+ok(!dater('réforme, à revoir lundi', L28).ok && /pas liée au départ/.test(dater('réforme, à revoir lundi', null).doute), 'jour pas lié au départ : jamais pris comme départ, même si le modèle le rend ; sans date du modèle, doute noté');
+ok(!dater('vue lundi, réforme', L28).ok && !dater('réforme, boiteuse, elle a été notée le 28 décembre', '2026-12-29').ok, 'date d\'autre chose que le départ : la date du modèle n\'est pas prise');
 /* un autre jour que lundi */
 attendDate('elle part ce lundi', L28, L28, '2026-12-23');
 attendDate('elle part lundi', L28, L28, '2026-12-23');
@@ -390,12 +414,12 @@ attendDate('elle part ce lundi 28 décembre', L28, L28, '2026-12-23');
 /* le jour et la date se contredisent (le 22 est un mardi) : la date écrite gagne, le doute est noté */
 let vd = attendDate('elle part lundi 22 décembre', L28, '2026-12-22');
 ok(/« lundi ».*mardi/.test(vd.doute || ''), 'jour et date qui se contredisent : doute noté (' + vd.doute + ')');
-ok(/2026-12-28.*2026-12-21/.test(dater('elle part ce lundi 21 décembre', L28).doute || ''), 'date de Claude corrigée : c\'est noté');
+ok(dater('elle part ce lundi 21 décembre', L28).doute === 'date lue dans la note : 2026-12-21 (le modèle disait 2026-12-28)', 'date du modèle remplacée : la raison dit les deux dates');
 ok(!dater('elle part ce lundi 21 décembre', L21).doute, 'date de Claude juste : rien à noter');
 /* sans année et à plus de 60 jours : pas enregistrée (mieux vaut pas lu qu'une date fausse) ; année écrite : respectée */
 const LOIN = /déjà passée ou trop lointaine.*à confirmer/;
 [['elle part le 12 décembre', '2026-12-12'], ['elle part le 12 décembre', '2027-12-12'], ['elle part le 12 décembre', null], ['elle part le 12/12', L28], ['réforme le 12 décembre', '2027-12-12'],
-  ['elle part le 20 février', '2027-02-20'], ['elle part le 10 ou le 12 décembre', '2027-12-12']]
+  ['elle part le 20 février', '2027-02-20']]
   .forEach(([t, m]) => { const v = dater(t, m); ok(!v.ok && LOIN.test(v.raison), `date trop lointaine : « ${t} », Claude dit ${m} → en attente (${JSON.stringify(v)})`); });
 attendDate('elle part le 19 février', '2027-02-19', '2027-02-19');
 attendDate('elle part le 4 janvier', null, '2027-01-04');
@@ -429,7 +453,7 @@ ok(rl.statut === 'en_attente' && rl.date_depart === null && g.feuilles['Réforme
 G.assistantQuandGeste_ = quandVrai;
 ok(r.statut === 'compris' && r.date_depart === L21 && /lundi 21\/12/.test(r.message), 'note de bout en bout : 2026-12-28 corrigé en 2026-12-21 (' + r.date_depart + ' ; ' + r.message + ')');
 ok(g.feuilles['Réformes'].d.slice(-1)[0][1] === "'" + L21 && col(ligneNote(r.note_id), 'Date de départ') === "'" + L21, 'onglets Réformes et Assistant notes : 2026-12-21');
-ok(/corrigée/.test(col(ligneNote(r.note_id), 'Raison')) && col(ligneNote(r.note_id), 'Statut') === 'compris', 'colonne Raison : correction notée, note comprise');
+ok(/date lue dans la note : 2026-12-21 \(le modèle disait 2026-12-28\)/.test(col(ligneNote(r.note_id), 'Raison')) && col(ligneNote(r.note_id), 'Statut') === 'compris', 'colonne Raison : correction notée, note comprise');
 ok(/date écrite/.test(G.assistantPromptSysteme_()) && /« ce lundi »/.test(G.assistantPromptSysteme_()) && /APRÈS aujourd'hui/.test(G.assistantPromptSysteme_()), 'prompt système : date écrite d\'abord, « ce lundi », règle du jour seul gardée');
 
 /* ---------- 11. la clé n'apparaît nulle part ---------- */

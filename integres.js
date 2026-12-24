@@ -635,7 +635,7 @@ const DEMO_VIANDE = {'6643': 4, '6465': 'jamais'};                   // soins de
 const sansAccent = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const isoJour = d => d.getFullYear() + '-' + p2i(d.getMonth() + 1) + '-' + p2i(d.getDate());
 function demoDateDepart(t) {
-  /* même règle que le serveur (assistantDateDite_, Assistant.gs), en plus court : date écrite, puis « ce lundi », « demain »…, puis jour seul */
+  /* version courte de la règle du serveur, pour la démo : date écrite, puis « ce lundi », « demain »…, puis jour seul */
   const d = new Date(); d.setHours(12, 0, 0, 0);
   const dans = n => { const x = new Date(d); x.setDate(x.getDate() + n); return isoJour(x); }, auj = isoJour(d);
   const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
