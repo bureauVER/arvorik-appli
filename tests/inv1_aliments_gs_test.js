@@ -1,0 +1,165 @@
+/* Inventaire des aliments (V1 « Rien de faux »), côté serveur et calcul : node tests/inv1_aliments_gs_test.js
+   Le VRAI apps-script/Api.gs + Stocks.gs, services Google imités, données INVENTÉES. Le dernier « D » d'un nom = défaut corrigé :
+   ces tests échouent sur le code d'avant (e61ded6). Tous les tests tournent, même après un échec. */
+'use strict';
+const fs = require('fs'), path = require('path'), assert = require('assert'), F = require('./faux_google');
+let bons = 0, rates = 0;
+const t = (nom, f) => { try { f(); bons++; console.log('ok -', nom); } catch (e) { rates++; process.exitCode = 1; console.log('ECHEC -', nom, ':', String(e.message).split('\n')[0]); } };
+const K = 'KEVINTESTANCIENLIEN1', L = 'LEATESTANCIENLIEN01';
+function base() {
+  const g = F.creer(); g.charger(['apps-script/Api.gs', 'apps-script/Stocks.gs']);
+  g.props.API_CLES = JSON.stringify({[K]: {prenom: 'Kevin', role: 'kevin', actif: true}, [L]: {prenom: 'Léa', role: 'chauffeur', actif: true}});
+  g.personnes([{prenom: 'Kevin', role: 'kevin'}, {prenom: 'Léa', role: 'chauffeur'}]);
+  g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces")');
+  const racine = g.G.DriveApp.createFolder('racine'); g.G.DriveApp.getRootFolder = () => racine;
+  let n = 0;
+  g.inv = (lignes, plus = {}) => g.appel(L, 'stocks.inventaire', {_ecriture: true, _id: 'i' + (++n), _cree: Date.now(), _envoi: Date.now(), inventaire: 'inv1', lignes, ...plus});
+  g.lignes = nom => { const d = g.feuilles[nom] ? g.feuilles[nom].d : [[]]; return d.slice(1).map(r => Object.fromEntries(d[0].map((h, i) => [h, r[i]]))); };
+  g.photos = () => Object.values(g.drive.fichiers).filter(f => f.type === 'image/jpeg').length;
+  return g;
+}
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const hier = () => { const d = new Date(); d.setDate(d.getDate() - 1); d.setHours(17, 30, 0, 0); return d; };
+const PHOTO = {base64: Buffer.from('image de test').toString('base64'), type: 'image/jpeg', largeur: 1600, hauteur: 1200, id: 'uidtelephone123'};   // forme exacte du socle : un « id » du téléphone
+const silo = (r, id) => r.silos.find(s => s.id === id), couloir = (r, id) => r.couloirs.find(s => s.id === id);
+
+/* --- défauts corrigés --- */
+t('photo AVEC id = un vrai fichier Drive (jauge, front, bon) D', () => {
+  const g = base();
+  let r = g.appel(L, 'stocks.releve', {_ecriture: true, _id: 'a', id: 'silo8', valeur: 5000, unite: 'kg', kg: 5000, photo: PHOTO}); assert(r.ok, r.erreur);
+  r = g.appel(L, 'stocks.couloir', {_ecriture: true, _id: 'b', id: 'silo4', longueurRestante: 20, hauteurFront: 3, photo: PHOTO}); assert(r.ok, r.erreur);
+  r = g.appel(L, 'stocks.bon', {_ecriture: true, _id: 'c', id: 'silo8', date: iso(new Date()), valeur: 8, unite: 't', kg: 8000, photo: PHOTO}); assert(r.ok, r.erreur);
+  assert.strictEqual(g.photos(), 3, 'fichiers Drive');
+  for (const n of ['Stocks_releves', 'Stocks_releves_couloirs', 'Bons_livraison_photos']) assert(g.drive.fichiers[g.lignes(n)[0].photo_id], n + ' : photo_id = ' + g.lignes(n)[0].photo_id);
+});
+t('chiffre lu = un nombre ou vide, jamais « [object Object] » ; un chiffre tapé n\'est pas « lu » D', () => {
+  const g = base(), env = (id, c) => g.appel(L, 'stocks.bon', {_ecriture: true, _id: id, id: 'silo8', date: iso(new Date()), kg: 8000, raison: 'x', chiffreLu: c});
+  env('a', {nombre: 8000, lu: 8000, texte: '8000', confiance: 80, corrige: false}); env('b', {nombre: 8000, lu: null, texte: ''}); env('c', null); env('d', {nombre: null, lu: null}); env('e', 7990);
+  assert.deepStrictEqual(g.lignes('Bons_livraison_photos').map(x => x.chiffre_lu), [8000, '', '', '', 7990]);
+});
+t('ZeoBooster en sacs, plus au même emplacement que le soja ; une ancienne liste enregistrée aussi D', () => {
+  const g = base(), D = g.executer('JSON.parse(JSON.stringify(STOCKS_DEFAUTS))');
+  const z = D.silos.find(s => s.id === 'silo9v2'); assert.strictEqual(z.mesure, 'sacs'); assert(!/silo|vis/i.test(z.nom));
+  const vieux = {silos: [{id: 'silo8', nom: 'Mon silo 8', codes: ['A027'], capacite_kg: 9000, mesure: 'kg'}, {id: 'silo9v2', nom: 'Silo 9 (vis 2) – ZeoBooster', codes: ['A123'], mesure: 'kg', fournisseur: 'Vitalac', delai_livraison_j: 6}]};
+  g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "stocks.reglages", ' + JSON.stringify(JSON.stringify(vieux)) + ', "", "stocks", 45000)');
+  const r = g.appel(L, 'stocks.etat', {}); assert(r.ok, r.erreur);
+  assert.strictEqual(silo(r, 'silo9v2').mesure, 'sacs'); assert(!/vis 2/.test(silo(r, 'silo9v2').nom)); assert.strictEqual(silo(r, 'silo9v2').delai_livraison_j, 6, 'réglage de Kevin gardé');
+  assert.strictEqual(silo(r, 'silo8').capacite_kg, 9000); assert.strictEqual(silo(r, 'silo8').nom, 'Mon silo 8');
+});
+t('ancienne liste de silos enregistrée = nouveaux aliments visibles, et comptables D', () => {
+  const g = base();
+  g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "stocks.reglages", ' + JSON.stringify(JSON.stringify({silos: [{id: 'silo8', nom: 'S8', codes: ['A027']}]})) + ', "", "stocks", 45000)');
+  const r = g.appel(L, 'stocks.etat', {});
+  assert.deepStrictEqual(['paille_broyee', 'foin_broye', 'foin_rgi', 'vitacarte_taries'].map(i => (silo(r, i) || {codes: []}).codes[0]), ['A134', 'A133', 'A129', 'A117']);
+  assert(g.inv([{id: 'paille_broyee', valeur: 6, unite: 'bottes'}]).ok);
+});
+t('stocks calculés : aucune ligne vide avant l\'inventaire, une ligne avec des kilos après D', () => {
+  const g = base(); g.appel(L, 'stocks.etat', {});
+  assert.strictEqual(g.lignes('Stocks_calcules').length, 0, 'lignes sans aucun kilo');
+  const r = g.inv([{id: 'silo8', valeur: 5, unite: 't'}]); assert(r.ok, r.erreur);
+  const c = g.lignes('Stocks_calcules'); assert.strictEqual(c.length, 1); assert.deepStrictEqual([c[0].id_stock, c[0].stock_calcule_kg, c[0].releve_kg], ['silo8', 5000, 5000]);
+});
+t('onglet plein (1 000 lignes) : l\'écran des stocks marche encore D', () => {
+  const g = base(); g.executer('stocksOnglet_("Stocks_alertes", ["date_heure", "id", "niveau", "type", "texte"])');
+  const sh = g.feuilles.Stocks_alertes; let max = 1000; while (sh.d.length < 1000) sh.d.push(['', 'x', '', '', '']);
+  const gr = sh.getRange; sh.getMaxRows = () => max; sh.insertRowsAfter = (a, n) => { max += n; };
+  sh.getRange = (r, c, nr = 1, nc = 1) => { if (r + nr - 1 > max) throw new Error('coordonnées en dehors de la feuille'); return gr(r, c, nr, nc); };
+  const r = g.appel(L, 'stocks.etat', {}); assert(r.ok, r.erreur); assert(sh.d.length > 1000);
+});
+t('relevé compté hier, reçu aujourd\'hui = daté d\'hier (ancienne action aussi) D', () => {
+  const g = base(), h = hier();
+  const r = g.appel(L, 'stocks.releve', {_ecriture: true, _id: 'a', _cree: +h, _envoi: Date.now(), id: 'silo8', valeur: 5000, unite: 'kg', kg: 5000, raison: 'x'}); assert(r.ok, r.erreur);
+  assert.strictEqual(g.lignes('Stocks_releves')[0].Date, iso(h));
+});
+
+/* --- inventaire --- */
+t('ZeoBooster 4 sacs et demi, poids inconnu = « 4 sacs » gardés, pas de kg inventé', () => {
+  const g = base(), r = g.inv([{id: 'silo9v2', valeur: 4, unite: 'sacs', entame: 0.5, source: 'tapé'}]); assert(r.ok, r.erreur);
+  const x = g.lignes('Stocks_releves')[0]; assert.deepStrictEqual([x.valeur, x.unite, x.kg, x.entame, x.source, x.inventaire, x['Prénom']], [4, 'sacs', '', 0.5, 'tapé', 'inv1', 'Léa']);
+  const s = silo(r, 'silo9v2'); assert.deepStrictEqual([s.dernierCompte.valeur, s.dernierCompte.kg, s.stockCalcule, s.joursRestants, s.releveSemaine], [4, null, null, null, true]);
+  assert.deepStrictEqual(r.sans_poids, ['silo9v2']); assert.deepStrictEqual(r.ecarts, []);
+});
+t('le jour où Kevin saisit le poids du sac, le comptage déjà fait donne des kilos', () => {
+  const g = base(); g.inv([{id: 'silo9v2', valeur: 4, unite: 'sacs', entame: 0.5}]);
+  const R = g.appel(K, 'stocks.etat', {}).reglages; R.silos.find(s => s.id === 'silo9v2').poids_sac_kg = 20; R.silos.find(s => s.id === 'paille_broyee').mesure = 'bottes'; R.silos.find(s => s.id === 'paille_broyee').poids_botte_kg = 300;
+  const r = g.appel(K, 'stocks.reglages', {_ecriture: true, _id: 'r', reglages: R}); assert(r.ok, r.erreur);
+  assert.strictEqual(silo(r, 'silo9v2').stockCalcule, 90); assert.deepStrictEqual([silo(r, 'paille_broyee').mesure, silo(r, 'paille_broyee').poids_botte_kg], ['bottes', 300]);
+  assert.strictEqual(silo(g.inv([{id: 'paille_broyee', valeur: 2, unite: 'bottes'}]), 'paille_broyee').stockCalcule, 600);
+});
+t('un comptage en sacs après un relevé en kilos : l\'ancien chiffre en kilos ne reste pas affiché', () => {
+  const g = base(), h = hier(); g.inv([{id: 'silo9v2', valeur: 800, unite: 'kg'}], {_cree: +h});
+  const s = silo(g.inv([{id: 'silo9v2', valeur: 4, unite: 'sacs'}]), 'silo9v2'); assert.strictEqual(s.stockCalcule, null); assert.strictEqual(s.dernierReleve, null);
+});
+t('silo 4 en mètres sans hauteur = gardé ; silo 2 sans largeur aussi ; ce qui manque est dit', () => {
+  const g = base(), r = g.inv([{id: 'silo4', valeur: 12, unite: 'm'}, {id: 'silo2', valeur: 30, unite: 'm', hauteur: 2.5}]); assert(r.ok, r.erreur);
+  assert.deepStrictEqual(g.lignes('Stocks_releves_couloirs').map(x => [x.id_silo, x.longueur_restante_m, x.hauteur_front_m, x.source, x.inventaire]), [['silo4', 12, '', 'tapé', 'inv1'], ['silo2', 30, 2.5, 'tapé', 'inv1']]);
+  assert.deepStrictEqual([couloir(r, 'silo4').releve.longueurRestante, couloir(r, 'silo4').releve.tMs, couloir(r, 'silo4').releve.manque], [12, null, ['hauteur du front']]);
+  assert.deepStrictEqual(couloir(r, 'silo2').releve.manque, ['largeur', 'densité']);
+  const r2 = g.inv([{id: 'silo4', valeur: 12, unite: 'm', hauteur: 3}]); assert.strictEqual(couloir(r2, 'silo4').releve.tMs, 74.5);
+});
+t('compté hier, reçu aujourd\'hui = daté d\'hier, à l\'heure du geste ; horloge du téléphone fausse = pareil', () => {
+  const g = base(), h = hier(); g.inv([{id: 'silo8', valeur: 5, unite: 't'}], {_cree: +h});
+  assert.strictEqual(g.lignes('Stocks_releves')[0].Date, iso(h)); assert(Math.abs(g.lignes('Stocks_releves')[0].Horodatage - h) < 5000);
+  const faux = 40 * 864e5; g.inv([{id: 'kaolin', valeur: 1, unite: 't'}], {_cree: +h - faux, _envoi: Date.now() - faux});
+  assert.strictEqual(g.lignes('Stocks_releves')[1].Date, iso(h)); assert.strictEqual(g.lignes('Stocks_releves')[1].mots, '');
+});
+t('geste de plus de 7 jours ou dans le futur = date du jour, « date à vérifier »', () => {
+  const g = base(); g.inv([{id: 'silo8', valeur: 5, unite: 't'}], {_cree: Date.now() - 9 * 864e5}); g.inv([{id: 'kaolin', valeur: 5, unite: 't'}], {_cree: Date.now() + 864e5, _envoi: undefined});
+  assert.deepStrictEqual(g.lignes('Stocks_releves').map(x => [x.Date, x.mots]), [[iso(new Date()), 'date à vérifier'], [iso(new Date()), 'date à vérifier']]);
+});
+t('même envoi reçu deux fois = même stock, même si le serveur a oublié le premier', () => {
+  const g = base(), d = {_ecriture: true, _id: 'X', _cree: Date.now(), inventaire: 'i', lignes: [{id: 'silo8', valeur: 5, unite: 't'}]};
+  const a = g.appel(L, 'stocks.inventaire', d); assert(g.appel(L, 'stocks.inventaire', d).doublon); assert.strictEqual(g.lignes('Stocks_releves').length, 1);
+  Object.keys(g.cache).filter(k => /^fait_/.test(k)).forEach(k => delete g.cache[k]);
+  assert.strictEqual(silo(g.appel(L, 'stocks.inventaire', d), 'silo8').stockCalcule, silo(a, 'silo8').stockCalcule);
+});
+t('une ligne fausse = rien d\'écrit du tout, et le message dit laquelle', () => {
+  const g = base();
+  for (const [l, re] of [[{id: 'silo8', valeur: 50, unite: 't'}, /capacité/], [{id: 'inconnu', valeur: 1, unite: 'kg'}, /inconnu/], [{id: 'silo8', valeur: 'deux', unite: 't'}, /nombre/], [{id: 'silo8', valeur: 2, unite: 'seaux'}, /unité/], [{id: 'silo8', valeur: -1, unite: 't'}, /nombre/], [{id: 'kaolin', valeur: 50, unite: 'pct'}, /capacité/]]) {
+    const r = g.inv([{id: 'silo_prepa', valeur: 1, unite: 't'}, l]); assert(!r.ok && re.test(r.erreur), JSON.stringify(l) + ' → ' + r.erreur);
+  }
+  assert(!g.inv([]).ok); assert(!g.inv([{id: 'silo8', valeur: 1, unite: 't'}, {id: 'silo8', valeur: 2, unite: 't'}]).ok);
+  assert.strictEqual(g.lignes('Stocks_releves').length, 0);
+});
+t('gros écart : plus de 20 % ET une unité entière ; rien au premier inventaire', () => {
+  const g = base(), h = hier();
+  assert.deepStrictEqual(g.inv([{id: 'silo8', valeur: 5, unite: 't'}, {id: 'silo4', valeur: 30, unite: 'm', hauteur: 3}], {_cree: +h}).ecarts, [], 'premier inventaire');
+  assert.deepStrictEqual(g.inv([{id: 'silo8', valeur: 4.1, unite: 't'}, {id: 'silo4', valeur: 26, unite: 'm', hauteur: 3}]).ecarts, [], '18 % et 13 %');
+  const r = g.inv([{id: 'silo8', valeur: 3, unite: 't'}, {id: 'silo4', valeur: 10, unite: 'm', hauteur: 3}]);
+  assert.deepStrictEqual(r.ecarts.map(e => [e.id, e.unite, e.attendu, e.gros]), [['silo8', 'kg', 5000, true], ['silo4', 't MS', 186.3, true]], 'comparé au calcul, pas au comptage d\'avant du même jour');
+  const e = (a, q) => g.executer('stocksEcartInventaire_(' + JSON.stringify(a) + ',' + JSON.stringify(q) + ')');
+  const o = {dernierReleve: {date: '2026-01-01'}, stockCalcule: 40, poids_sac_kg: 20};
+  assert.strictEqual(e(o, {jour: '2026-01-02', valeur: 1, unite: 'sacs', entame: 0.5}).gros, false, '25 %, mais un demi-sac'); assert.strictEqual(e(o, {jour: '2026-01-02', valeur: 1, unite: 'sacs', entame: 0}).gros, true);
+});
+t('photo de l\'inventaire : gardée par photos.enregistrer, retrouvée par son numéro dans la ligne', () => {
+  const g = base(); const r = g.appel(L, 'photos.enregistrer', {_ecriture: true, _id: 'photo77', module: 'stocks', cle: 'stocks_inventaire', ref: 'silo8 inv1', photo: PHOTO}); assert(r.ok && g.drive.fichiers[r.fichier]);
+  g.inv([{id: 'silo8', valeur: 5, unite: 't', photo: 'photo77'}]);
+  const l = g.lignes('Stocks_releves')[0]; assert(g.drive.fichiers[g.lignes('Photos').find(p => p.Id === l.photo_id)['Fichier Drive']]);
+});
+t('onglet plus ancien (12 colonnes) : les colonnes en plus se posent à droite, rien ne bouge', () => {
+  const g = base(), T = ['Horodatage', 'Date', 'Prénom', 'id_stock', 'code_ferme', 'valeur', 'unite', 'kg', 'photo_id', 'raison_sans_photo', 'choix_exemple', 'chiffre_lu'];
+  g.executer('ongletApi_("Stocks_releves", ' + JSON.stringify(T) + ')'); const sh = g.feuilles.Stocks_releves; sh.largeur(12);
+  const vieille = [hier(), iso(hier()), 'Léa', 'silo8', 'A027', '5000', 'kg', 5000, '', 'x', '', '']; sh.d.push(vieille.slice());
+  const r = g.inv([{id: 'kaolin', valeur: 1, unite: 't'}]); assert(r.ok, r.erreur);
+  assert.deepStrictEqual(sh.d[0], T.concat(['entame', 'source', 'mots', 'inventaire'])); assert.deepStrictEqual(sh.d[1].slice(0, 12), vieille); assert.strictEqual(silo(r, 'silo8').stockCalcule, 5000);
+});
+t('« J\'ai fini » : une ligne au journal, rien dans les relevés ; mots dictés jamais pris pour une formule', () => {
+  const g = base(), r = g.inv([], {fini: true, comptes: 5, pas_comptes: 9}); assert(r.ok, r.erreur); assert(g.journal().some(l => /inventaire fini/.test(l.join(' ')) && /5 aliment/.test(l.join(' '))));
+  g.inv([{id: 'silo8', valeur: 1, unite: 't', source: 'dit', mots: '=IMPORTXML("x")'}]); assert.strictEqual(g.lignes('Stocks_releves')[0].mots[0], "'");
+});
+t('droits : stocks décochés par Kevin = refusé', () => { const g = base(); g.executer('ecrireDroitApi_("Léa", "stocks", false)'); assert(/accès/.test(g.inv([{id: 'silo8', valeur: 1, unite: 't'}]).erreur)); });
+
+/* --- téléphone : fonctions pures --- */
+global.window = global; global.localStorage = {getItem() { return null; }, setItem() {}}; require('../modules/stocks.js');
+const M = global.ARVORIK.modules.stocks.moteur;
+t('téléphone : la case reçoit un nombre ou rien, la photo part sans son id D', () => {
+  assert.deepStrictEqual(M.chiffrePhoto({nombre: 7750, lu: 7750, texte: '7750'}), {nombre: 7750, lu: 7750}); assert.deepStrictEqual(M.chiffrePhoto({nombre: null, lu: null}), {nombre: null, lu: null}); assert.deepStrictEqual(M.chiffrePhoto(null), {nombre: null, lu: null});
+  assert(!('id' in M.photoAEnvoyer(PHOTO)) && M.photoAEnvoyer(PHOTO).base64);
+});
+t('téléphone : « douze », « 3x », sacs à virgule = refusés avec une phrase claire ; « 1 200,5 » = 1200,5', () => {
+  const E = M.calculer({}, {}, iso(new Date())), O = M.objetsInventaire(E), c = (id, l) => M.controlerLigne(O.find(x => x.id === id), l, E, iso(new Date()));
+  for (const v of ['', 'douze', '3x', '-2']) assert(c('silo8', {v, u: 'kg'}).err, v);
+  assert(/virgule/.test(c('silo9v2', {v: '4,5', u: 'sacs'}).err)); assert(/unité/.test(c('foin_broye', {v: '3'}).err)); assert(/contenir/.test(c('silo8', {v: '20', u: 't'}).err));
+  assert.strictEqual(c('silo8', {v: '1 200,5', u: 'kg'}).q.valeur, 1200.5); assert.strictEqual(c('silo4', {v: '12'}).q.unite, 'm');
+});
+console.log(`\n${bons} tests OK, ${rates} échec(s)`);
