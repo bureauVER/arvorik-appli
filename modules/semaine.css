@@ -1,0 +1,21 @@
+/* Arvorik v0.6.5 – La semaine de Kevin : étiquettes des mélangeuses, messages urgents. */
+/* ordre de la maquette : le compte, les messages urgents, puis jour par jour */
+.sem{font-size:17px;display:flex;flex-direction:column}.sem-mel{display:contents}.sem-msg{order:1}.sem-jours{order:2}
+.sem h2{margin:4px 2px 10px}.sem h3{margin:0 0 6px;font-size:20px}
+.sem .mut{font-size:16px}
+.sem-nav{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.sem-nav .btn{min-width:60px;min-height:56px;font-size:28px;line-height:1}
+.sem-per{flex:1;text-align:center;font-size:18px}
+.sem-gros{font-size:30px;font-weight:800;line-height:1.15}
+.sem-puces{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.sem-tete p{margin:10px 0 0}
+.sem-et{display:inline-block;border-radius:999px;padding:5px 12px;font-size:16px;font-weight:700;background:var(--soft);color:var(--ink)}
+.sem-et.vert{background:var(--okbg);color:var(--ok)}.sem-et.bleu{background:var(--infobg);color:var(--info)}
+.sem-et.orange{background:var(--warnbg);color:var(--warnink)}.sem-et.gris{border:1px solid var(--line)}
+.sem-jour{display:grid;grid-template-columns:72px 1fr;gap:8px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.sem-j{font-size:18px;padding-top:4px}.sem-jour>.mut{padding-top:5px}
+.sem-jour ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.sem-d{display:block;margin-top:4px}.sem-d b{font-size:17px}.sem-d small{display:block;color:var(--mut);font-size:16px}
+.sem-urg{border:1px solid var(--line);border-left:6px solid var(--vert);border-radius:12px;padding:10px 12px;margin-top:10px}
+.sem-urg.rouge{border-left-color:var(--rouge)}
+.sem-urg small{color:var(--mut);font-size:15px}.sem-txt{margin:4px 0 8px;font-weight:700;overflow-wrap:anywhere}
+.sem-qui{margin:4px 0}.sem-qui.ok b{color:var(--ok)}.sem-qui.ko b{color:var(--bad)}
