@@ -87,6 +87,7 @@ def kevin(T):
     d = [a for a in t.appels if a.get('action') == 'melangeuse.semaine'][0]; note(d['du'] == str(LUNDI) and d['au'] == str(LUNDI + datetime.timedelta(days=6)), '1. du lundi au dimanche')
     u = t.txt('.sem-urg >> nth=0'); note('Lu par personne' in u and 'Pas lu : Tom' in u and "Pas encore l'appli : Léa, Nina, Paul" in u and 'pour les salariés' in u, f'1. urgent : {u!r}')
     note('<b>à voir</b>' in u, '3. texte piège affiché tel quel'); note('Lu par Xavier' in t.txt('.sem-urg >> nth=1'), '1. urgent lu : par qui')
+    p.wait_for_function("[...document.styleSheets].some(s => /semaine\\.css/.test(s.href))")   # la feuille de style arrive à part
     note(p.evaluate('document.documentElement.scrollWidth') <= 390, '1. rien ne dépasse à droite')
     note(p.evaluate("Math.min(...[...document.querySelectorAll('.sem .btn')].map(b => b.getBoundingClientRect().height))") >= 56, '1. boutons de 56 px au moins')
     p.wait_for_timeout(300); p.screenshot(path=str(CAPT / '1_semaine.png'), full_page=True)
