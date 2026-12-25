@@ -142,7 +142,9 @@ def main():
             m = carte(PRET % CARTE, '#messages'); note(m.locator('.prete').count() == 1 and m.is_visible('#v-messages'), 'carte aussi quand l\'appli s\'ouvre sur un autre écran')
             m.evaluate("location.hash = 'plus'"); m.wait_for_timeout(300); note(m.locator('.prete').count() == 0, 'elle part au changement d\'écran')
             m = carte(PRET % CARTE); m.click('#preteFermer'); note(m.locator('.prete').count() == 0 and m.is_visible('#v-accueil'), '« Plus tard » la ferme')
-            m = carte(PRET % CARTE.replace('sure: true', 'sure: false')); t = m.inner_text('#cartePrete'); note('provisoire' in t and 'est prête' not in t and 'refus' in t, 'refus pas notés : « provisoire »'); photo(m, '08_provisoire')
+            m = carte(PRET % CARTE.replace('sure: true', 'sure: false')); t = m.inner_text('#cartePrete'); note('provisoire' in t and 'est prête' not in t and 'Poids provisoires.' in t, 'sans cause (serveur plus ancien) : « Poids provisoires. »'); photo(m, '08_provisoire')
+            for cause, dit in [("'refus'", 'Les refus ne sont pas encore notés : poids provisoires.'), ("'validation'", "Kevin n'a pas encore validé la ration : poids provisoires."), ('null', 'Poids provisoires.'), ("'autre'", 'Poids provisoires.')]:
+                m = carte(PRET % CARTE.replace('sure: true', 'sure: false, cause: ' + cause)); note(m.inner_text('#cartePrete .alert').strip() == dit, f'cause {cause} : « {dit} »')
             for nom, pret, cle in [('fonction absente', '', LEA), ('null', PRET % 'null', LEA), ('carte d\'un autre', PRET % CARTE, '?cle=TOMTESTANCIENLIEN01'), ('réponse incomplète', PRET % "{pour: 'Léa'}", LEA),
                                    ('erreur du module', ", pret() { throw new Error('essai'); }", LEA)]:
                 m = carte(pret, cle=cle); note(m.locator('.prete').count() == 0 and m.is_visible('#v-accueil') and not m.inner_text('#bMsg').strip(), f'{nom} : pas de carte, aucune erreur')
