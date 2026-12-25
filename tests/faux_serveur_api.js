@@ -10,10 +10,13 @@
    SANS Journee.gs, Consignes.gs, Equipe.gs) + planning imité (mel_chauffeurInfo_) : pour tester le repli de l'appli v0.5
    quand elle est en ligne avant la mise à jour des fichiers .gs (tests/repli_v04_playwright.py).
    v0.6.5 : « node tests/faux_serveur_api.js v064 » = la base encore en v0.6.4 (Api.gs lu dans l'historique git), sans l'entrée par le code
-   de Kevin (tests/entree_code_playwright.py). */
+   de Kevin (tests/entree_code_playwright.py).
+   v0.6.5 : ARVORIK_MELANGEUSE=1 charge aussi Refus.gs et Melangeuse.gs (même version que Api.gs) et une feuille mélangeuse inventée
+   (tests/entree_prete_playwright.py). */
 'use strict';
 const http = require('http'), F = require('./faux_google');
-const V04 = process.argv[2] === 'v04';
+const V04 = process.argv[2] === 'v04', V064 = process.argv[2] === 'v064';
+const git064 = f => require('child_process').execFileSync('git', ['show', 'e61ded6:apps-script/' + f], {cwd: F.RACINE, encoding: 'utf8', maxBuffer: 1 << 26});
 const g = F.creer();
 if (V04) {
   /* Api.gs tel qu'il est en ligne en v0.4 (dernier commit v0.4 de la branche) ; repli : l'Api.gs actuel, version forcée à 0.4.0 */
@@ -21,10 +24,15 @@ if (V04) {
   try { code = require('child_process').execSync('git show 6930465:apps-script/Api.gs', {cwd: F.RACINE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}); } catch (e) { code = ''; }
   if (code) g.executer(code); else { g.charger(['apps-script/Api.gs']); g.executer('API_VERSION = "0.4.0"; accesSemaineTestApi_ = function () { return true; };'); }
   g.executer(`function mel_chauffeurInfo_() { return { prenom: "Léa", source: "planning", roles: { refus: ["Kevin"], melangeuse: ["Léa"], vaches: ["Tom"] }, rolesSource: "planning (test v0.4)" }; }`);
-} else if (process.argv[2] === 'v064') g.executer(require('child_process').execSync('git show a2fcb24:apps-script/Api.gs', {cwd: F.RACINE, encoding: 'utf8', maxBuffer: 1 << 26}));
+} else if (V064) g.executer(git064('Api.gs'));
 else g.charger(['apps-script/Api.gs']);
 /* v0.5.8 : ARVORIK_GS_EN_PLUS="Journee.gs,Consignes.gs" charge d'autres fichiers ; ARVORIK_DELAI_MS imite la lenteur d'Apps Script */
 (process.env.ARVORIK_GS_EN_PLUS || '').split(',').filter(Boolean).forEach(f => g.charger(['apps-script/' + f.trim()]));
+if (process.env.ARVORIK_MELANGEUSE) {
+  ['Refus.gs', 'Melangeuse.gs'].forEach(f => V064 ? g.executer(git064(f)) : g.charger(['apps-script/' + f]));
+  const ss = g.G.SpreadsheetApp.create('Feuille de test'), o = require('./alim_feuille_fictive')(); g.props.MEL_SHEET_ID = ss.getId();
+  Object.keys(o).forEach(n => { const sh = ss.insertSheet(n); o[n].forEach(l => sh.d.push(l.map(v => v && v.__d ? String(v.__d).slice(11, 16) : v))); });
+}
 const DELAI = Number(process.env.ARVORIK_DELAI_MS) || 0;
 g.props.API_CLES = JSON.stringify({KEVINTESTANCIENLIEN1: {prenom: 'Kevin', role: 'kevin', actif: true}, LEATESTANCIENLIEN01: {prenom: 'Léa', role: 'chauffeur', actif: true}, TOMTESTANCIENLIEN01: {prenom: 'Tom', role: 'salarie', actif: true}});
 g.personnes([
