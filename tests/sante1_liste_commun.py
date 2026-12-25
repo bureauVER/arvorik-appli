@@ -37,8 +37,9 @@ class Test:
     def note(self, c, m):
         (self.ok if c else self.ko).append(m); print(('OK    ' if c else 'ECHEC ') + m, flush=True)
 
-    def telephone(self, sante, reponses=None, pannes=(), v6='non'):
-        """ouvre l'appli sur un téléphone déjà connu ; reponses = {action: dict ou fonction(donnees)} ; pannes = actions en erreur"""
+    def telephone(self, sante, reponses=None, pannes=(), v6='non', heure=None, avant=None):
+        """ouvre l'appli sur un téléphone déjà connu ; reponses = {action: dict ou fonction(donnees)} ; pannes = actions en erreur ;
+           heure = « HH:MM » : heure du téléphone, aujourd'hui ; avant(contexte) : réglages de plus avant l'ouverture"""
         profil = {'utilisateur': {'prenom': 'Elise', 'role': 'salarie'}, 'droits': {}, 'personnes': [],
                   'reglages': {'sante.v6.ouvert_pour': v6, 'acces.semaine_test': 'non'}}
         monde = {'sante': sante, 'pannes': set(pannes), 'appels': [],
@@ -59,13 +60,18 @@ class Test:
         c.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body=conf))
         c.route(API + '**', api)
         c.route('https://cdn.jsdelivr.net/**', lambda r: r.abort())
+        if avant: avant(c)
         p = c.new_page(); p.erreurs = []
+        if heure: self.horloge(p, heure)
         p.on('pageerror', lambda e: p.erreurs.append(str(e)))
         p.goto(self.base + 'manifest.webmanifest')
         p.evaluate('g => Object.entries(g).forEach(([k, v]) => localStorage.setItem(k, v))', {'arvorik_jeton': 'ap_test', 'arvorik_profil': json.dumps(profil)})
         p.goto(self.base + 'index.html#m/vaches_voir')
         self.pret(p)
         return c, p, monde
+
+    def horloge(self, p, heure, jours=0):
+        p.clock.set_fixed_time(datetime.datetime.combine(jour(jours), datetime.time.fromisoformat(heure)))
 
     def pret(self, p):
         p.wait_for_function("(() => { const e = document.querySelector('#v-module:not(.hide)'); return e && /Bovins à consulter/.test(e.innerText) && !/Chargement/.test(e.innerText); })()", timeout=20000)

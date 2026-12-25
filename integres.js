@@ -77,6 +77,31 @@ A.integres.tableau = {
 const CAT_TXT = c => /veau/i.test(c || '') ? 'veau' : /g[ée]nisse/i.test(c || '') ? 'génisse' : 'vache';
 const jj = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] : String(iso || ''); };
 let BV = null, BVt = 0;
+/* santé 1 (SD-7) : de quand date la liste, en jours du calendrier (pas en heures) : {etat: 'jour' | 'vieille' | 'sans_date', texte, hier} */
+function dateListe(S) {
+  const d = S && S.genere ? new Date(String(S.genere).replace(' ', 'T')) : null;
+  if (!d || isNaN(d.getTime())) return {etat: 'sans_date', texte: 'Liste sans date'};
+  const minuit = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), n = Math.round((minuit(new Date()) - minuit(d)) / 864e5);
+  const h = d.getHours() + ' h ' + p2i(d.getMinutes()), le = p2i(d.getDate()) + '/' + p2i(d.getMonth() + 1);
+  if (n === 0) return {etat: 'jour', texte: (d.getHours() < 12 ? 'Liste de ce matin, ' : 'Liste d\'aujourd\'hui, ') + h};
+  if (n === 1) return {etat: 'vieille', texte: 'Liste d\'HIER ' + h};
+  return {etat: 'vieille', texte: 'Liste du ' + le + ', ' + h + (n > 1 ? ' (il y a ' + n + ' jours)' : '')};
+}
+function blocDate(S, esc) {
+  const D = dateListe(S), gros = 'font-size:18px;font-weight:800;';
+  if (D.etat === 'jour') return `<p style="${gros}margin:0 2px 4px">${esc(D.texte)}</p>`;
+  return `<div class="alert w"><div style="${gros}">${esc(D.texte)}</div>${D.etat === 'vieille' ? 'Ce n\'est pas la liste d\'aujourd\'hui. Les vaches ont pu changer.' : 'On ne sait pas de quand elle est. Préviens Kevin.'}</div>`;
+}
+/* l'écran resté ouvert passe minuit : la date se corrige toute seule, et la liste se relit si aucune saisie n'est commencée */
+let AFF = null;
+function veillerDate() {
+  if (!AFF || document.hidden || !AFF.el.isConnected || !AFF.el.offsetParent || dateListe(AFF.S).texte === AFF.texte) return;
+  const z = AFF.el.querySelector('#bv-date'), {el, ctx} = AFF; if (!z) return;
+  AFF.texte = dateListe(AFF.S).texte; z.innerHTML = blocDate(AFF.S, ctx.esc);
+  if (!el.querySelector('.bv-sig')) A.integres.vaches_voir.rendre(el, ctx, true);
+}
+document.addEventListener('visibilitychange', veillerDate);
+setInterval(veillerDate, 60000);
 /* v0.6.0 : la santé v6 est-elle ouverte pour cette personne, avec l'encyclopédie reçue ? (sinon : écran v0.5, inchangé) */
 const S6E = () => (A.sante6 && A.sante6.ecran) || null;
 const v6Ouverte = ctx => { try { const e = S6E(); return !!(e && e.ouvert(ctx)); } catch (x) { return false; } };
@@ -172,7 +197,7 @@ A.integres.vaches_voir = {
     if (ctx.demo) brancherDemoNote();
     el.innerHTML = '<h2>Bovins à consulter</h2><p class="mut">Chargement…</p>';
     let B; try { B = await bovins(ctx, force); } catch (e) { el.innerHTML = `<h2>Bovins à consulter</h2><div class="alert w">${esc(e.message || e)}</div>`; return; }
-    const S = B.S || {}, g = S.genere ? new Date(S.genere) : null, vieux = g && (Date.now() - g.getTime()) > 30 * 3600e3;
+    const S = B.S || {};
     const carte = (b, i, liste) => {
       const p = b.prediag, info = [b.cat, b.nom, b.lactation ? b.lactation + 'e lactation' : '', b.dim !== undefined && b.dim !== null && b.cat === 'vache' ? 'vêlée il y a ' + b.dim + ' j' : '', b.robot ? 'robot ' + b.robot : ''].filter(Boolean).join(' · ');
       const rp = B.v6 && b.type !== 'veau' && !b.revoir && b.type !== 'controle' && S6E() ? S6E().reprise(ctx, b.numero) : null;
@@ -206,8 +231,9 @@ A.integres.vaches_voir = {
         ${traceNotes(a.notes, esc)}</div>`;
     };
     el.innerHTML = `<h2>Bovins à consulter</h2>
-      <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir' : 'Rien à voir pour l\'instant'}. Liste Horizon${g ? ' du ' + g.toLocaleDateString('fr-FR') + ' à ' + ctx.heure(g) : ' pas encore reçue'}.</p>
-      ${vieux ? `<div class="alert w">La liste Horizon date du ${esc(g.toLocaleDateString('fr-FR'))} : le passage santé du matin n'a pas tourné depuis. Les soins, veaux et bovins signalés sont à jour.</div>` : ''}
+      <div id="bv-date">${blocDate(S, esc)}</div>
+      <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir' : 'Rien à voir pour l\'instant'}.</p>
+      ${S.probleme ? `<div class="alert w"><b>Le mot du PC :</b> ${esc(S.probleme)}</div>` : ''}
       ${S.erreur ? `<div class="alert w">${esc(S.erreur)}</div>` : ''}
       ${B.v6 ? '<div id="bv6-haut"></div>\n      ' : ''}<div class="btns"><button type="button" class="btn" data-act="signaler">+ Signaler un bovin</button></div>
       <div id="bv-sig"></div>
@@ -223,6 +249,7 @@ A.integres.vaches_voir = {
       ${B.v6 && B.consulter.some(b => b.type === 'horizon' && b.att && b.att.ligne) ? '<p class="mut">Une ligne par vache : ce que montre Horizon, lu avec les règles de Kevin. Le diagnostic se confirme sur la vache.</p>'
         : B.v6 ? '<p class="mut">Le robot dit : ce que montre Horizon. Piste : l\'arbre de l\'encyclopédie santé à suivre. Le diagnostic se confirme sur la vache.</p>'
         : '<p class="mut">Premier diagnostic : ce que montre Horizon comparé à l\'historique 2023–2026 de la ferme. Ce n\'est pas une ordonnance : le diagnostic se confirme sur la vache.</p>'}`;
+    AFF = {el, ctx, S, texte: dateListe(S).texte};
     if (B.v6) hautV6(el.querySelector('#bv6-haut'), ctx);
     const liste = l => l === 'r' ? B.retablies : l === 'e' ? B.enCours : B.consulter;
     el.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => {
