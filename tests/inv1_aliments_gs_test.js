@@ -76,7 +76,8 @@ t('relevé compté hier, reçu aujourd\'hui = daté d\'hier (ancienne action aus
 t('ZeoBooster 4 sacs et demi, poids inconnu = « 4 sacs » gardés, pas de kg inventé', () => {
   const g = base(), r = g.inv([{id: 'silo9v2', valeur: 4, unite: 'sacs', entame: 0.5, source: 'tapé'}]); assert(r.ok, r.erreur);
   const x = g.lignes('Stocks_releves')[0]; assert.deepStrictEqual([x.valeur, x.unite, x.kg, x.entame, x.source, x.inventaire, x['Prénom']], [4, 'sacs', '', 0.5, 'tapé', 'inv1', 'Léa']);
-  const s = silo(r, 'silo9v2'); assert.deepStrictEqual([s.dernierCompte.valeur, s.dernierCompte.kg, s.stockCalcule, s.joursRestants, s.releveSemaine], [4, null, null, null, true]);
+  const s = silo(r, 'silo9v2'); assert.deepStrictEqual([s.dernierCompte.valeur, s.dernierCompte.kg, s.stockCalcule, s.joursRestants, s.compteSemaine], [4, null, null, null, true]);
+  assert(r.silos.every(x => !x.releveSemaine || x.dernierReleve), 'téléphone pas à jour (0.6.4) : « relevé » sans kilos le ferait tomber en erreur');
   assert.deepStrictEqual(r.sans_poids, ['silo9v2']); assert.deepStrictEqual(r.ecarts, []);
 });
 t('le jour où Kevin saisit le poids du sac, le comptage déjà fait donne des kilos', () => {
