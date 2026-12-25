@@ -736,6 +736,7 @@ function santeRevoirPrevenir_(s) {
   s = s || {};
   if (typeof santeApi_ !== "function" || typeof santeListeFichier_ !== "function" || !santeListeFichier_()) return s;
   var L = santeApi_();
+  if (typeof santeSignesPrevenirListe_ === "function") L = santeSignesPrevenirListe_(L);   // santé 2 : rien si liste périmée ; pas de motif expliqué
   if (!L || L.erreur || !L.genere || s.genere === L.genere) return s;
   /* v0.6.1 (lot b) : une vache réformée dont les alertes sont coupées (champ « assistant » posé par le lot e) n'est plus annoncée */
   var R = (L.vaches || []).filter(function (v) { return v.revoir && !(v.assistant && v.assistant.alertes_coupees); }), n = { genere: L.genere, passage: L.passage || "", vaches: R.length, quand: quandApi_(new Date()) };
