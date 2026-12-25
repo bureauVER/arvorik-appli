@@ -178,15 +178,16 @@ function noterFait(ch, t, env, plan) {
   if (!l.some(x => x.finId === f.finId)) l.push(f);
   garderFaits();
 }
-function poserPlan(P) {
-  E.brut = P; E.plan = P;
-  if (!P || !P.tournees) return;
+function poserPlan(P) { E.brut = P; E.plan = avecFaits(P); }
+/* le plan reçu, avec les mélangeuses finies sur ce téléphone */
+function avecFaits(P) {
+  if (!P || !P.tournees) return P;
   const manque = faitsLocaux().filter(f => {
     if ((P.faits || {})[f.tournee] || !P.tournees.some(t => t.id === f.tournee)) return false;
     return f.env !== 'parti' || !planDuJour(P) || P.heure < f.planH || (P.heure === f.planH && nbFaits(P) < f.planN);
   });
-  if (!manque.length) return;
-  const Q = E.plan = JSON.parse(JSON.stringify(P)); Q.faits = Q.faits || {};
+  if (!manque.length) return P;
+  const Q = JSON.parse(JSON.stringify(P)); Q.faits = Q.faits || {};
   manque.forEach(f => {
     if (Q.faits[f.tournee]) return;
     Q.faits[f.tournee] = Object.assign({local: true}, f);
@@ -198,6 +199,7 @@ function poserPlan(P) {
     if (f.prepa) V.prepaJour = 0;
     if (V.stock) V.stock.kg = (Number(V.stock.kg) || 0) + Math.max(0, f.total - f.prepa);
   });
+  return Q;
 }
 const GARDE_TXT = 'Gardé sur le téléphone : ça partira tout seul au retour du réseau.';
 
@@ -376,12 +378,18 @@ function dessiner() {
 
 /* v0.6.4 : analyses de matière sèche pas lues par le serveur (ms_alerte ; absent avant la 0.6.4 : rien). vl : écran des vaches, on ne dit
    que les aliments de leur ration. La ration des génisses vient telle quelle de la feuille : pas d'avertissement sur leurs tournées. */
-function msAlerteHtml(A, kev, vl) {
-  if (!A) return '';
+const MS_ALERTE_TXT = 'Analyse des matières sèches pas lue.';
+/* les aliments à citer, ou null : rien à dire */
+function msAlerteAliments(A, vl) {
+  if (!A) return null;
   const tous = A.aliments || [], al = tous.filter(a => !vl || a.vl !== false);
-  if (tous.length && !al.length) return '';
+  return tous.length && !al.length ? null : al;
+}
+function msAlerteHtml(A, kev, vl) {
+  const al = msAlerteAliments(A, vl);
+  if (!al) return '';
   const liste = al.map(a => `${a.nom} ${Number(a.ms_utilisee).toLocaleString('fr-FR', {maximumFractionDigits: 1})} %`).join(', ');
-  return `<div class="mg-note w mg-msal" role="status"><b>Analyse des matières sèches pas lue.</b> La ration est calculée avec les valeurs de base${liste ? ' : ' + esc0(liste) : ''}. <b>${kev ? 'Vérifie l\'onglet Analyse MS.' : 'Préviens Kevin.'}</b></div>`;
+  return `<div class="mg-note w mg-msal" role="status"><b>${MS_ALERTE_TXT}</b> La ration est calculée avec les valeurs de base${liste ? ' : ' + esc0(liste) : ''}. <b>${kev ? 'Vérifie l\'onglet Analyse MS.' : 'Préviens Kevin.'}</b></div>`;
 }
 
 /* bandeau de validation de la ration */
@@ -527,7 +535,7 @@ async function preparer(t, bouton, direct) {
       bouton.disabled = true; bouton.textContent = 'Recalcul…';
       try { const np = await api('vljour', {_ecriture: true, ajustH: E.ajust === 0 ? 'auto' : E.ajust}); if (np && np.tournees) { poserPlan(np); tt = np.tournees.find(x => x.id === t.id) || np.tournees.find(x => x.calcul === 'appli' && !x.faitAilleurs && !(np.faits || {})[x.id]) || t; fac = 1; } else fac = ajFac(t); }
       catch (e) {
-        if (direct) { dessiner(); msg('Ajustement pas enregistré (' + e.message + ').', 'w'); return; }
+        if (direct) { dessiner(); msgVu('Ajustement pas enregistré (' + e.message + ').', 'w'); return; }
         fac = ajFac(t); msg('Ajustement pas enregistré (' + e.message + ') : appliqué à cette mélangeuse seulement.', 'w');
       }
       note += ' · ' + hSigne(E.ajust);
@@ -540,8 +548,10 @@ async function preparer(t, bouton, direct) {
 async function commencerDirect(id) {
   const P = E.plan, x = P && P.prete, t = tourneeCourante(), b = EL && EL.isConnected && EL.querySelector('#mg-go[data-direct]');
   if (!b || E.planErreur || !t || t.id !== id || P.date !== aujourdhui() || !x || x.tournee !== id || x.sure !== true || !memeNom(x.pour, prenom())) return;
-  try { await preparer(t, b, true); } catch (e) { dessiner(); msg(e.message); }
+  try { await preparer(t, b, true); } catch (e) { dessiner(); msgVu(e.message); }
 }
+/* le message est en bas d'une longue page : on l'amène à l'écran (personne n'a touché le bouton d'à côté) */
+function msgVu(texte, niveau) { msg(texte, niveau); EL.querySelector('#mg-msg')?.scrollIntoView({block: 'center'}); }
 
 /* ---------- v0.5.6 : ration VL calculée par l'appli ---------- */
 const n1v = n => n === null || n === undefined || isNaN(n) ? '—' : Number(n).toLocaleString('fr-FR', {maximumFractionDigits: 1});
@@ -1793,38 +1803,40 @@ function tuile(ctx) {
     etat: v === 'attendre' || v === 'refusee' ? 'alerte' : 'a_faire', badge: reste.length};
 }
 
-/* ---------- v0.6.5 : « Ta mélangeuse est prête » (carte du socle, à l'ouverture de l'appli) ----------
-   await pret(ctx) → null, ou {pour, tournee, titre, sure, cause, aliments: [{nom, kg}], total, ouvrir()}. Elle attend le plan frais, 8 s au plus ;
-   ensuite, ou sans réseau : le dernier plan connu, seulement s'il est d'AUJOURD'HUI (le téléphone garde de vieux plans). Jamais d'erreur.
+/* ---------- v0.6.5 : « Ta mélangeuse est prête » (carte du socle) ----------
+   await pret(ctx, {depuis}) → null, ou {pour, tournee, titre, sure, cause, alerte, aJour, heure, suite, aliments: [{nom, kg}], total, ouvrir()}.
+   Elle demande TOUJOURS un plan neuf au serveur (demandé après « depuis », ms ; défaut : maintenant) et l'attend 8 s au plus. Sinon, ou sans
+   réseau : le plan gardé, seulement s'il est d'AUJOURD'HUI, avec aJour: false et heure (celle du plan) ; suite = promesse de la carte à jour
+   si la réponse finit par venir (undefined : elle n'est pas venue). Jamais d'erreur.
    null : autre personne que le chauffeur du jour, mélangeuse déjà faite ou commencée, serveur d'avant la 0.6.5 (pas de « prete »).
-   sure: false = « provisoire » ; cause = 'refus' | 'validation' | null (inconnue). Mêmes kilos que l'écran « Chargement ». */
+   sure: false = « provisoire » ; cause = 'refus' | 'validation' | null (inconnue) ; alerte = analyses pas lues. Mêmes kilos que l'écran « Chargement ». */
 const memeNom = (a, b) => { const f = x => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); return !!f(a) && f(a) === f(b); };
-const planVieux = P => { if (!P || P.date !== aujourdhui()) return true; const h = minutesDe(P.heure), d = new Date(); return h === null || Math.abs(d.getHours() * 60 + d.getMinutes() - h) > 3; };
-let relecture = null;
-function relirePlan(ctx) {
-  const ouvert = () => !!(EL && document.body.contains(EL));             // l'écran Mélangeuse est ouvert : il lit son plan lui-même
-  return relecture || (relecture = (async () => {
-    CTX = CTX || ctx;
-    /* le socle rend d'abord le plan gardé sur le téléphone, et va chercher le nouveau derrière : on repasse un peu après */
-    for (const fin = Date.now() + 8000; ;) {
-      if (!ouvert()) { const P = await ctx.api('melangeuse.plan', {}); if (P && P.tournees && !ouvert()) { poserPlan(P); signaler(); } }
-      if (!planVieux(E.brut) || !navigator.onLine || Date.now() > fin) return;
-      await new Promise(r => setTimeout(r, 1000));
-    }
-  })().catch(() => { /* pas de réseau, pas d'accès : aucun message */ }).finally(() => { relecture = null; }));
-}
-async function pret(ctx) {
+const PRET_ATTENTE_MS = 8000;
+async function pret(ctx, o = {}) {
   if (!ctx || !ctx.utilisateur || !ctx.utilisateur.prenom) return null;
-  if (planVieux(E.brut)) await relirePlan(ctx);
-  const P = E.plan, x = P && P.prete;
+  CTX = CTX || ctx;
+  let P = E.plan, neuf = false;
+  /* l'écran Mélangeuse est ouvert : il pose son plan lui-même, on ne change pas le sien sous ses boutons */
+  const recevoir = x => { P = avecFaits(x); if (!(EL && document.body.contains(EL))) { poserPlan(x); signaler(); } };
+  const lecture = ctx.api('melangeuse.plan', {_frais: o.depuis || Date.now()}).then(x => { if (x && x.tournees) { recevoir(x); neuf = true; } return neuf; }, () => false);
+  let m; const fini = await Promise.race([lecture.then(() => true), new Promise(r => { m = setTimeout(() => r(false), PRET_ATTENTE_MS); })]);
+  clearTimeout(m);
+  if (!neuf && !(P && P.date === aujourdhui())) { try { const x = await ctx.api('melangeuse.plan', {}); if (!neuf && x && x.tournees) recevoir(x); } catch (e) { /* rien de gardé */ } }
+  const c = cartePour(ctx, P, neuf);
+  if (c && !neuf && !fini) c.suite = lecture.then(ok => ok ? cartePour(ctx, P, true) : undefined);
+  return c;
+}
+function cartePour(ctx, P, aJour) {
+  const x = P && P.prete;
   if (!x || P.date !== aujourdhui() || !memeNom(x.pour, ctx.utilisateur.prenom)) return null;
   const t = (P.tournees || []).find(y => y.id === x.tournee), ch = E.ch || store.lire();
   if (!t || t.faitAilleurs || (P.faits || {})[t.id] || (ch && !ch.fini)) return null;
   const fr = t.calcul === 'appli' ? null : facteurRefus(t, P.refus), fac = fr && reglages(ctx).ajusterRefus === 'oui' ? fr.facteur : ajFac(t);
   const l = (t.lignes || []).map(y => ({nom: y.aliment, brut: (Number(y.cible) || 0) * fac})).filter(y => y.brut > 0);
   if (!l.length) return null;
-  return {pour: x.pour, tournee: t.id, titre: t.titre || t.court || '', sure: x.sure === true, cause: x.cause || null, aliments: l.map(y => ({nom: y.nom, kg: Math.round(y.brut)})),
-    total: Math.round(l.reduce((a, y) => a + y.brut, 0)), ouvrir: () => ctx.aller('melangeuse', {page: 'charger', tournee: t.id, direct: x.sure === true, t: Date.now()})};
+  return {pour: x.pour, tournee: t.id, titre: t.titre || t.court || '', sure: x.sure === true, cause: x.cause || null, alerte: msAlerteAliments(P.ms_alerte, true) ? MS_ALERTE_TXT : '', aJour, heure: hFr(P.heure),
+    aliments: l.map(y => ({nom: y.nom, kg: Math.round(y.brut)})), total: Math.round(l.reduce((a, y) => a + y.brut, 0)),
+    ouvrir: () => ctx.aller('melangeuse', {page: 'charger', tournee: t.id, direct: x.sure === true, t: Date.now()})};
 }
 
 /* ---------- mode démo : ration FICTIVE (aucune donnée de la ferme), sans aucun prix ---------- */
