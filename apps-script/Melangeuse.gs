@@ -35,7 +35,8 @@ var MEL_ENT_CHAUF = ["horodatage", "date", "prenom", "choisi_par"];
 var MEL_ENT_BOUSES = ["horodatage", "date", "heure", "prenom", "code_lot", "niveau", "photo", "raison_sans_photo", "exemple_choisi"];
 var MEL_ENT_MS = ["horodatage", "date", "heure", "prenom", "code_ferme", "fourrage", "vide_g", "frais_g", "sec_g", "ms_pct", "ms_en_vigueur_pct",
   "ecart_points", "chiffre_lu", "photo", "raison_sans_photo"];
-var MEL_LOTS = { VL_BREHAND: "Vaches laitières", PREPA: "Prépa vêlage", TAR_MAGUELO: "Maguelo taries", GEN_HANGAR: "Génisses hangar", GEN_PLEMY: "Génisses Plémy" };
+/* v0.6.5 : lecture stricte (seulement ces lots) */
+var MEL_LOTS = Object.assign(Object.create(null), { VL_BREHAND: "Vaches laitières", PREPA: "Prépa vêlage", TAR_MAGUELO: "Maguelo taries", GEN_HANGAR: "Génisses hangar", GEN_PLEMY: "Génisses Plémy" });
 /* codes de lot de la feuille « Réglages génisses » (colonnes K et L) → codes partagés */
 var MEL_LOT_FEUILLE = { hangar: "GEN_HANGAR", maguelo: "TAR_MAGUELO", box2: "PREPA", box3: "PREPA", velage: "PREPA", prepa: "PREPA" };
 /* Codes ferme de secours si la colonne Code du Sheet est vide : réglage « melangeuse.codes_secours »
@@ -1093,7 +1094,8 @@ function mel_heureStr_(v, tz) { return v instanceof Date ? Utilities.formatDate(
 function mel_code_(code, nom) {
   var c = String(code || "").trim();
   if (/^(A\d{3}|P\d{2})$/.test(c)) return c;
-  return mel_codesSecours_()[String(nom || "").trim().toLowerCase()] || "";
+  var t = mel_codesSecours_(), k = String(nom || "").trim().toLowerCase();
+  return (Object.prototype.hasOwnProperty.call(t, k) && t[k]) || "";
 }
 function mel_nombre_(v, min, max, quoi) {
   var n = Number(String(v).replace(",", ".").replace(/\s/g, ""));
