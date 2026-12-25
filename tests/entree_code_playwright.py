@@ -13,7 +13,7 @@ from playwright.sync_api import sync_playwright
 ICI = pathlib.Path(__file__).resolve().parent
 CAPT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path('/tmp/arvorik_captures_entree')
 CAPT.mkdir(parents=True, exist_ok=True)
-V064 = 'a2fcb24'
+V064 = 'e61ded6'
 IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1'
 FAUX_MEL = """window.ARVORIK = window.ARVORIK || {}; ARVORIK.modules = ARVORIK.modules || {};
 ARVORIK.modules.melangeuse = {titre: 'Mélangeuse', groupe: 'alim', rendre(el) { el.innerHTML = '<h2>Écran mélangeuse</h2>'; } %s};"""
