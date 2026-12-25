@@ -241,7 +241,7 @@ A.integres.vaches_voir = {
       /* v6 ouverte : la ligne seule (sans badge « attention », sans « premier diagnostic », sans alerte du robot en double) */
       const haut = court ? '' : b.niveau ? `<span class="badge ${b.niveau >= 40 ? 'b' : b.niveau >= 15 ? 'w' : ''}">attention ${esc(b.niveau)}${b.changement ? ' · ' + esc(String(b.changement).toLowerCase()) : ''}</span>` : '';
       return `<div class="vache bv ${urgent ? 'bv-urgent' : ''}${a.gravite === 'grave' ? ' bv-grave' : ''}" data-n="${esc(b.numero)}"><div class="h"><span class="n">${esc(b.numero)}</span>${haut}</div>
-        ${dejaTraitee(b.traitement)}
+        ${b.signeGrave ? SIGNE_GRAVE : ''}${dejaTraitee(b.traitement)}
         ${court ? ligneAttention(a, esc) : ''}
         <div class="mut" style="font-size:13px">${esc(info)}</div>
         ${court ? '' : p && p.titre ? `<div class="bv-susp"><b>Premier diagnostic de Claude</b> · ${esc(p.titre)}${p.candidats && p.candidats[0] && p.candidats[0].raisons.length ? ' — ' + esc(p.candidats[0].raisons.join(', ')) : ''}</div>` : ''}${B.v6 && b.type === 'horizon' && !court ? robotPiste(b, esc) : ''}
@@ -255,6 +255,7 @@ A.integres.vaches_voir = {
     };
     el.innerHTML = `<h2>Bovins à consulter</h2>
       <div id="bv-date">${blocDate(S, esc)}</div>
+      <div id="bv-rep">${blocReponses(esc)}</div>
       <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir.' : toutVu(B) ? 'Rien à voir pour l\'instant.' : ''}</p>
       ${B.pasCharges.map(x => `<div class="alert w"><b>${esc(x)} : pas chargés</b></div>`).join('')}
       ${S.probleme ? `<div class="alert w"><b>Le mot du PC :</b> ${esc(S.probleme)}</div>` : ''}
@@ -381,12 +382,71 @@ function appliquerNotesLocales(consulter, S) {
     if ((x.etat === 'vue' && a.gravite !== 'grave') || x.etat === 'sortie') {
       consulter.splice(i, 1);
       vues.push({numero: it.numero, etat: x.etat, derniere: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', motif: x.motif, texte_propre: x.texte_propre || '', message: x.message || '', date_depart: x.date_depart || ''}, notes: []});
-    } else if (x.etat === 'grave') { it.att = Object.assign({}, a, {etat: 'grave_note', gravite: 'grave', temperatures_obligatoires: true, diagnostic_obligatoire: true, note_possible: false, derniere_note: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', texte_propre: x.texte_propre || '', statut: 'compris'}}); it.rang = 0; }
+    } else if (x.etat === 'grave' || x.grave) { it.signeGrave = !!x.grave; it.att = Object.assign({}, a, {etat: 'grave_note', gravite: 'grave', temperatures_obligatoires: true, diagnostic_obligatoire: true, note_possible: false, derniere_note: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', texte_propre: x.texte_propre || '', statut: 'compris'}}); it.rang = 0; }
     else if (x.etat === 'temperatures') { it.att = Object.assign({}, a, {etat: 'liste', temperatures_obligatoires: false, note_possible: true, diagnostic_obligatoire: a.gravite === 'grave', temperatures: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', texte: x.texte || ''}}); if (it.rang === 0 && !it.revoir) it.rang = 3; }
     else if (x.etat === 'attente' || x.etat === 'file') { const t = x.etat === 'file' ? '📝 Note gardée sur le téléphone : envoyée au retour du réseau, Claude la relira.' : '📝 Note gardée. Claude la relira.'; if (!it.tags.includes(t)) it.tags.push(t); }
   }
   return vues;
 }
+/* =====================================================================
+   santé 1 (SD-10) : signe grave lu DANS LE TÉLÉPHONE, même sans réseau ; réponse du serveur montrée au retour du réseau
+   ===================================================================== */
+/* début de la copie d'apps-script/Assistant.gs (mots graves) : À L'IDENTIQUE, ne pas modifier ici seul ;
+   tests/sante1_liste_mots_graves_test.js casse si les deux diffèrent */
+var ASSISTANT_GRAVE_TOUJOURS_RE = /\b(se leve (plus|pas)|se releve (plus|pas)|ne se (re)?leve|(ne )?mange (plus|pas(?! mal)|rien|presque rien)|plus manger|ne boit (plus|pas)|ne respire|respire (mal|fort))\b/;
+var ASSISTANT_GRAVE_RE = /\b(couchees?|(est|reste|toujours|encore) couche|chaudes?|a chaud|fievre|fievreuse|abattues?|paralys\w*|convuls\w*|saigne\w*|hemorrag\w*|meteoris\w*|etouff\w*|agonis\w*|mourante?)\b/g;
+var ASSISTANT_NEG_AVANT_RE = /(^| )(pas|jamais|aucune?|sans|ni|non|ne? (\S+ ){0,2}plus)( (du tout|de|d|du|des|la|le|les|l|un|une|tres|trop|si|vraiment|encore|eu|ete|vu|signe|signes|trace))*$/;
+var ASSISTANT_NEG_APRES_RE = /^ (pas|plus|jamais|guere|point)\b/;
+function assistantMotsGraves_(texte) {
+  var t = " " + String(texte === null || texte === undefined ? "" : texte).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[.,;:!?()\n\r]+/g, " | ").replace(/[^a-z0-9|]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  var m = ASSISTANT_GRAVE_TOUJOURS_RE.exec(t);
+  if (m) return m[0].trim();
+  var re = new RegExp(ASSISTANT_GRAVE_RE.source, "g");
+  while ((m = re.exec(t))) {
+    var avant = t.slice(0, m.index).replace(/\s+$/, ""), apres = t.slice(m.index + m[0].length);
+    if (ASSISTANT_NEG_AVANT_RE.test(avant)) continue;                                   // « pas couchée », « pas de fièvre »
+    if (/(^| )ne?( se| s)?$/.test(avant) && ASSISTANT_NEG_APRES_RE.test(apres)) continue;  // « ne saigne pas »
+    return m[0].trim();
+  }
+  return "";
+}
+/* fin de la copie */
+const SIGNE_GRAVE = '<div class="alert b" style="font-size:18px;font-weight:800">Signe grave. Appelle Xavier ou Kevin maintenant.</div>';
+const estGrave = texte => !!assistantMotsGraves_(texte);
+/* notes parties dans la file : {id, numero, t} ; puis la réponse du serveur, montrée à l'ouverture de l'écran (encore 30 min après avoir été vue).
+   Préfixe arvorik_s6_ : effacé à la déconnexion. */
+const REP = 'arvorik_s6_att_rep';
+function repLire() { try { const l = JSON.parse(localStorage.getItem(REP) || '[]'); return Array.isArray(l) ? l.filter(x => x && x.id) : []; } catch (e) { return []; } }
+function repEcrire(l) { try { localStorage.setItem(REP, JSON.stringify(l.slice(-60))); } catch (e) { /* rien */ } }
+/* ce que la réponse du serveur change pour la vache */
+const estSortie = r => r.categorie === 'reforme_depart' || (Array.isArray(r.actions) && r.actions.includes('couper_alertes'));
+const etatNote = r => r.categorie === 'grave' ? 'grave' : r.statut !== 'compris' ? 'attente' : estSortie(r) ? 'sortie' : 'vue';
+function blocReponses(esc) {
+  const l = repLire().filter(x => !(x.vu && Date.now() - x.vu > 30 * 60000)), la = l.filter(x => x.r);
+  repEcrire(document.hidden ? l : l.map(x => x.r && !x.vu ? Object.assign(x, {vu: Date.now()}) : x));
+  return la.reverse().map(x => { const r = x.r, g = r.categorie === 'grave';
+    return `<div class="card bv-rep"><h3>Réponse à ta note${x.numero ? ' · ' + esc(x.numero) : ''}${x.t ? ' (' + esc(quandTxt(x.t)) + ')' : ''}</h3>
+      <div class="alert ${g ? 'b' : r.statut === 'compris' ? 'o' : 'w'}">${esc(r.message || (r.statut === 'compris' ? 'Note prise.' : 'Note gardée. Claude la relira.'))}</div>
+      ${r.delai_viande && r.delai_viande.bloque_depart ? `<div class="alert b">${esc(texteViande(r.delai_viande.fin, r.date_depart))}</div>` : ''}</div>`; }).join('');
+}
+document.addEventListener('arvorik:envoye', e => {
+  const d = e.detail || {}, r = d.reponse;
+  if (d.action !== 'assistant.note' || !r) return;
+  const l = repLire(); let x = l.find(y => y.id === d._id); if (!x) l.push(x = {id: d._id || 'x' + Date.now()});
+  x.r = {statut: r.statut, categorie: r.categorie || null, message: r.message || '', date_depart: r.date_depart || '', delai_viande: r.delai_viande || null}; delete x.vu;
+  repEcrire(l);
+  /* l'étiquette « gardée sur le téléphone » de la carte laisse la place à la réponse */
+  try { localStorage.setItem(NL, JSON.stringify(notesLoc().map(y => y.id !== d._id ? y : Object.assign(y, {etat: etatNote(r), grave: false, message: r.message || '', texte_propre: r.texte_propre || '', date_depart: r.date_depart || ''})))); } catch (x2) { /* rien */ }
+  BV = null; J = null;
+  montrerReponses();
+});
+/* écran déjà ouvert : la réponse arrive en haut, sans toucher à une saisie commencée */
+function montrerReponses() {
+  if (!AFF || document.hidden || !AFF.el.isConnected || !AFF.el.offsetParent) return;
+  const z = AFF.el.querySelector('#bv-rep'); if (z) z.innerHTML = blocReponses(AFF.ctx.esc);
+}
+document.addEventListener('visibilitychange', montrerReponses);
 /* « Arrêter le diagnostic » demandé par Claude (Autre) : le diagnostic v6 en cours sur ce téléphone pour cet animal est effacé */
 function arreterDiag(ctx, numero) {
   try { const r = S6E() && S6E().reprise(ctx, numero); if (r && r.cle) localStorage.removeItem(r.cle); } catch (e) { /* rien */ }
@@ -414,15 +474,16 @@ function formNote(z, carteEl, b, ctx, motif, B) {
   env.addEventListener('click', async () => {
     const texte = ta.value.trim();
     if (!texte) { msg.innerHTML = `<div class="alert b">${autre ? 'Écris ou dis ce qui se passe.' : 'Écris ou dis ta note.'}</div>`; return; }
-    env.disabled = true; msg.innerHTML = '<p class="mut">Envoi…</p>';
+    const alerteGrave = estGrave(texte) ? SIGNE_GRAVE : '';                  // tout de suite, avant toute réponse du réseau
+    env.disabled = true; msg.innerHTML = alerteGrave + '<p class="mut">Envoi…</p>';
     let r;
     try { r = await ctx.api('assistant.note', {_ecriture: true, animal: b.numero, motif, texte, source: st.vocal ? 'vocal' : 'texte'}); }
     catch (e) {
       env.disabled = false;
-      msg.innerHTML = `<div class="alert w">${esc(/inconnue/i.test(e.message || '') ? 'La base n\'est pas encore à jour pour les notes : ta note n\'est pas partie. Garde-la ou dis-la à Kevin.' : (e.message || e))}</div>`;
+      msg.innerHTML = alerteGrave + `<div class="alert w">${esc(/inconnue/i.test(e.message || '') ? 'La base n\'est pas encore à jour pour les notes : ta note n\'est pas partie. Garde-la ou dis-la à Kevin.' : (e.message || e))}</div>`;
       return;
     }
-    reponseNote(z, carteEl, b, ctx, motif, B, r || {});
+    reponseNote(z, carteEl, b, ctx, motif, B, r || {}, !!alerteGrave);
   });
   ta.focus();
 }
@@ -434,16 +495,17 @@ function texteViande(fin, depart) {
   return 'Délai viande jusqu\'au ' + jourTxt(f) + ' : elle ne peut pas partir avant' + dep + '. Préviens Kevin.';
 }
 /* la réponse de Claude (contrat assistant.note) affichée et appliquée à l'écran */
-function reponseNote(z, carteEl, b, ctx, motif, B, r) {
-  const {esc} = ctx, g = (B.S && B.S.genere) || '', moi = (ctx.utilisateur && ctx.utilisateur.prenom) || '', h = [];
+function reponseNote(z, carteEl, b, ctx, motif, B, r, signeGrave) {
+  const {esc} = ctx, g = (B.S && B.S.genere) || '', moi = (ctx.utilisateur && ctx.utilisateur.prenom) || '', h = signeGrave ? [SIGNE_GRAVE] : [];
   BV = null; J = null;                                                    // la liste se relit au prochain affichage
   if (r.doublon) {
     h.push('<div class="alert i">Cette note est déjà partie.</div>');
   } else if (r.enAttente) {
-    noterLoc({numero: b.numero, genere: g, etat: 'file', motif, prenom: moi});
+    noterLoc({numero: b.numero, genere: g, etat: 'file', motif, prenom: moi, id: r._id || '', grave: !!signeGrave});
+    if (r._id) repEcrire(repLire().concat({id: r._id, numero: b.numero, t: Date.now()}));
     h.push('<div class="alert w">Pas de réseau : note gardée sur le téléphone, envoyée au retour du réseau. Claude la relira.</div>');
   } else if (r.statut !== 'compris' && r.categorie !== 'grave') {
-    noterLoc({numero: b.numero, genere: g, etat: 'attente', motif, prenom: moi});
+    noterLoc({numero: b.numero, genere: g, etat: 'attente', motif, prenom: moi, grave: !!signeGrave});
     h.push('<div class="alert w">Note gardée. Claude la relira.</div>');
   } else {
     const act = Array.isArray(r.actions) ? r.actions : [], grave = r.categorie === 'grave', sortie = r.categorie === 'reforme_depart' || act.includes('couper_alertes');
