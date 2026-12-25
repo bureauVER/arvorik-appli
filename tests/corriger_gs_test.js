@@ -126,7 +126,7 @@ egal(g.executer('mel_vlCaps_()').capMax, 10500, 'plafond après erreur : 10 500 
 /* ---------- 7. téléphones 0.6.2 et 0.6.3 : mêmes réponses qu'avec l'ancien serveur ---------- */
 let vieux = null; try { vieux = base('v0.6.3', 200); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec v0.6.3 : ' + String(e.message).split('\n')[0]); }
 if (vieux) {
-  const neuf = base(null, 200), net = x => { const y = JSON.parse(JSON.stringify(x)); delete y.version; delete y.versions; delete y.heure; if (y.vl) delete y.vl.heure; return JSON.stringify(y); };
+  const neuf = base(null, 200), net = x => { const y = JSON.parse(JSON.stringify(x)); delete y.version; delete y.versions; delete y.heure; if (y.ms_alerte === null) delete y.ms_alerte; if (y.vl) delete y.vl.heure; return JSON.stringify(y); };
   const envois = [['melangeuse.plan', {}], ['melangeuse.pesee', pesee({_id: 'x1'})], ['melangeuse.pesee', pesee({_id: 'x1'})], ['melangeuse.pesee', pesee({_id: 'x2'})],
     ['melangeuse.pesee', pesee({_id: 'x3', ordre: 2, exemple: '', _envoi: undefined})], ['melangeuse.pesee', pesee({_id: 'x4', ordre: 3, net: 'abc'})], ['melangeuse.pesee', pesee({_id: 'x5', ordre: 0})], ['melangeuse.pesee', pesee({_id: 'x6', ordre: 4, cible: ''})],
     ['melangeuse.fin', fin({_id: 'x7'})], ['melangeuse.fin', fin({_id: 'x8'})], ['melangeuse.bouses', {_ecriture: true, _id: 'x9', niveau: 'normales'}], ['melangeuse.plan', {}], ['refus.jour', {}]];

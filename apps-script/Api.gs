@@ -250,6 +250,7 @@ function jourApi_(u) {
     lait50200: reg["Lait 50-200 j kg/VL"] || "", concentreRobot: reg["Concentré robot kg/VL"] || "",
     source: f ? "feuille" : "indisponible", date_feuille: f ? f.date : ""
   };
+  res.ms_alerte = (f && f.ms_alerte) || null;   // v0.6.4 : analyses de matière sèche pas lues (mel_msAlerte_)
   res.pesee = { melangeuses: [], total: 0 };   // v0.6.4 : Pesee_VL n'est plus lue (aucun écran ne s'en sert)
   res.ration = (f ? f.ration : []).filter(function (a) { return a.kgMS || a.kgBrut; }).map(function (a) { return { aliment: a.aliment, kgMS: a.kgMS, kgBrut: a.kgBrut }; });
   res.alertes = f ? f.alertes.map(function (a) { return { niveau: "w", texte: a.nom + " : " + a.alerte + (a.date ? " (analyse du " + a.date + ")" : "") }; })

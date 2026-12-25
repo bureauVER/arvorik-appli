@@ -114,7 +114,8 @@ function mod_melangeuse_plan_(u, p) {
     personnes: mel_personnes_(), tempsRef: mel_tempsReference_(),
     refus: refusJ, vl: vl,
     faits: faits, bouses: mel_bousesDuJour_(tz),
-    ms: { jours: String(mel_reglage_("melangeuse.ms_jours", "1,4")), fourrages: f.analyses, faites: mel_msDuJour_(tz) }
+    ms: { jours: String(mel_reglage_("melangeuse.ms_jours", "1,4")), fourrages: f.analyses, faites: mel_msDuJour_(tz) },
+    ms_alerte: mel_msAlerte_(f)
   };
 }
 
@@ -527,7 +528,8 @@ function mel_lireFeuille_(sansCache) {
   var f = { reglageVache: mel_lireReglageVache_(ss, tz), ration100: mel_lireRation100_(ss), vl: mel_lirePeseeVL_(ss),
             premix: mel_lireGenisses_(ss), plemy: mel_lirePlemy_(ss), analyses: [] };
   /* v0.6.4 : « Analyse MS » abîmé ne bloque plus le chargement. La ration garde les MS de Ration_100 ; le plan dit ce qui manque. */
-  try { f.analyses = mel_lireAnalyses_(ss, tz); } catch (e) { f.analysesErreur = String(e.message || e).slice(0, 120); }
+  f.analysesEtat = {};
+  try { f.analyses = mel_lireAnalyses_(ss, tz, f.analysesEtat); } catch (e) { f.analysesErreur = String(e.message || e).slice(0, 120); }
   /* v0.5.6 : journées VL archivées et pesées des derniers jours (ration VL calculée par l'appli) */
   try { f.histoVL = mel_lireHistoVL_(ss, tz); } catch (e) { f.histoVL = []; }
   try { f.histoRations = mel_lireHistoRations_(ss, tz); } catch (e) { f.histoRations = []; }
@@ -566,7 +568,7 @@ function mel_tableau_() {
     try { t.alertes = mel_lireAlertesMS_(ss); } catch (e) { t.manque.push("Onglet « Analyse MS » illisible : alertes de matière sèche indisponibles."); }
     if (!t.manque.length) { try { cache.put(k, JSON.stringify(t), 120); } catch (e) {} }
   }
-  return { valeurs: t.valeurs, alertes: t.alertes, manque: t.manque, ration: f.ration100 || [], date: mel_dateFeuille_(f, t.valeurs["Distribution précédente à"], mel_tz_()) };
+  return { valeurs: t.valeurs, alertes: t.alertes, manque: t.manque, ms_alerte: mel_msAlerte_(f), ration: f.ration100 || [], date: mel_dateFeuille_(f, t.valeurs["Distribution précédente à"], mel_tz_()) };
 }
 /* Alertes du haut de l'onglet « Analyse MS », fourrages sans analyse compris. Onglet absent ou sans son tableau : erreur, dite par mel_tableau_. */
 function mel_lireAlertesMS_(ss) {
@@ -664,18 +666,63 @@ function mel_lirePlemy_(ss) {
   }
   return out;
 }
-function mel_lireAnalyses_(ss, tz) {
-  var v = mel_valeurs_(ss, "Analyse MS", 30, 16), out = [], dans = false;
+/* etat (v0.6.4, rempli ici) : cause = "absente" | "vide" | "erreurs" si des analyses manquent ; perdus = [{code, nom}] lignes dont la MS
+   ou le code n'a pas pu être lu. Sert seulement à l'avertissement (mel_msAlerte_), jamais au calcul. */
+function mel_lireAnalyses_(ss, tz, etat) {
+  var v = mel_valeurs_(ss, "Analyse MS", 30, 16), out = [], dans = false, perdus = [], err = function (x) { return /^#[A-Z\/0]+[!?]?$/.test(String(x).trim()); };
   for (var i = 0; i < v.length; i++) {
     var a = String(v[i][0] || "").trim();
     if (a === "Fourrage") { dans = true; continue; }
     if (!dans) continue;
     if (!a || a === "Date") break;
     if (!v[i][2]) continue;   // fourrage sans analyse (ex. silo fini) : pas de MS à faire
-    out.push({ code: mel_code_(v[i][15], a), nom: a, ms: Math.round((Number(v[i][1]) || 0) * 1000) / 10,
-               date: v[i][2] instanceof Date ? Utilities.formatDate(v[i][2], tz, "dd/MM/yyyy") : String(v[i][2] || ""), alerte: String(v[i][5] || "") });
+    var x = { code: mel_code_(v[i][15], a), nom: a, ms: Math.round((Number(v[i][1]) || 0) * 1000) / 10,
+              date: v[i][2] instanceof Date ? Utilities.formatDate(v[i][2], tz, "dd/MM/yyyy") : String(v[i][2] || ""), alerte: String(v[i][5] || "") };
+    out.push(x);
+    if (!(x.ms > 0) || (!x.code && (err(a) || err(v[i][15])))) perdus.push({ code: x.code, nom: err(a) ? "" : a });
+  }
+  if (etat) {
+    etat.perdus = perdus;
+    if (perdus.length) etat.cause = "erreurs";
+    else if (!out.length) etat.cause = !ss.getSheetByName("Analyse MS") ? "absente" : v.some(function (l) { return l.some(err); }) ? "erreurs" : "vide";
   }
   return out;
+}
+/* v0.6.4 : des analyses n'ont pas été lues : la ration garde les MS de base et les mesures saisies dans l'appli ne servent pas. À DIRE
+   à l'écran. null = tout va bien. aliments = ceux qui sont touchés, avec la MS vraiment utilisée ; vl = dans la ration des vaches.
+   On ne sait plus quels fourrages étaient analysés : on prend ceux déjà mesurés dans l'appli, ou à moins de 60 % de MS. */
+function mel_msAlerte_(f) {
+  var e = f.analysesEtat || {}, lues = f.analyses || [], cause = f.analysesErreur ? "illisible" : e.cause || (lues.length ? "" : "vide");
+  if (!cause) return null;
+  var tous = [], vus = {}, lus = {}, mesures = {}, prendre = function (l, vl, origine) {
+    (l || []).forEach(function (a) {
+      var k = String(a.code || "").toUpperCase() || mel_norm_(a.aliment);
+      if (vus[k] || !(a.ms > 0)) return;
+      vus[k] = true; tous.push({ code: k, nom: a.aliment, feuille: a.alimentFeuille || a.aliment, ms: a.ms, vl: vl, origine: origine });
+    });
+  };
+  try {
+    prendre(mel_appliquerRemplacements_((f.ration100 || []).filter(function (a) { return a.kgBrut > 0.001; })), true, "Ration_100");
+    prendre(((f.premix || {}).compo || []).filter(function (a) { return a.cible > 0; }), false, "Réglages génisses");
+    prendre(((f.plemy || {}).lignes || []).filter(function (a) { return a.cible > 0; }), false, "Réglage Plémy");
+    var perdus = e.perdus || [], touches = {}, connus = perdus.length > 0;
+    perdus.forEach(function (p) {
+      if (p.code) { touches[p.code] = true; return; }
+      var t = p.nom ? tous.filter(function (a) { return mel_norm_(a.feuille) === mel_norm_(p.nom); }) : [];
+      if (t.length) touches[t[0].code] = true; else connus = false;
+    });
+    var choix;
+    if (connus) {
+      choix = tous.filter(function (a) { return touches[a.code]; });
+      if (!choix.length) return null;   // fourrage dans aucune ration : rien n'est calculé avec
+    } else {
+      lues.forEach(function (a) { if (a.code && a.ms > 0) lus[a.code] = true; });
+      mel_lignes_(MEL_MS, 300).forEach(function (o) { mesures[String(o.code_ferme || "").toUpperCase()] = true; });
+      choix = tous.filter(function (a) { return touches[a.code] || (!lus[a.code] && (mesures[a.code] || a.ms < 60)); });
+      if (!choix.length) choix = tous;
+    }
+    return { cause: cause, aliments: choix.map(function (a) { return { nom: a.nom, ms_utilisee: a.ms, origine: a.origine, vl: a.vl }; }) };
+  } catch (x) { return { cause: cause, aliments: [] }; }   // jamais bloquant ; l'avertissement reste
 }
 
 /* ---------- plan de chargement par tournée ---------- */
@@ -903,7 +950,7 @@ function mod_ration_etat_(u, p) {
   var rj = mel_rationDuJour_(f, plan, tz);
   var out = { date: Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"), kevin: kev, lots: MEL_LOTS, vaches: f.reglageVache.vaches, pct: f.reglageVache.pct,
     ration100: f.ration100, actuelles: mel_rationsActuelles_(f, plan), rationJour: { effectif: rj.effectif, ms: rj.ms, changements: rj.changements, ration100: rj.ration100, totaux: rj.totaux, change: rj.change },
-    propositions: mel_propositions_(u), source: "feuille mélangeuse (lecture seule) · quantités seulement" };
+    propositions: mel_propositions_(u), ms_alerte: mel_msAlerte_(f), source: "feuille mélangeuse (lecture seule) · quantités seulement" };
   if (kev) {
     var v = null; mel_lignes_(MEL_PLANS, 50).forEach(function (o) { if (mel_dateStr_(o.date, tz) === out.date) v = o; });
     out.validation = v ? { decision: String(v.decision), par: String(v.prenom), a: mel_heureStr_(v.heure, tz), calculee: /ration calculée/.test(String(v.proposition || "")) } : null;

@@ -118,9 +118,9 @@ if (v) {
   [[K, 'Kevin'], [L, 'Léa']].forEach(([c, qui]) => {
     const a = v.appel(c, 'jour'), b = n.appel(c, 'jour');
     egal(JSON.stringify(b.sante), JSON.stringify(a.sante), `${qui} : liste santé identique au caractère près`);
-    const reste = x => { const y = {...x}; ['reglage', 'ration', 'alertes', 'pesee', 'version', 'versions', 'maj', 'sante'].forEach(k => delete y[k]); return y; };
+    const reste = x => { const y = {...x}; ['reglage', 'ration', 'alertes', 'pesee', 'version', 'versions', 'maj', 'sante', 'ms_alerte'].forEach(k => delete y[k]); return y; };
     egal(reste(b), reste(a), `${qui} : utilisateur, tâches, refus identiques`);
-    egal(Object.keys(b).filter(k => k !== 'versions'), Object.keys(a), `${qui} : mêmes champs, dans le même ordre (+ versions)`);
+    egal(Object.keys(b).filter(k => k !== 'versions' && k !== 'ms_alerte'), Object.keys(a), `${qui} : mêmes champs, dans le même ordre (+ versions, ms_alerte)`);
     egal(Object.keys(b.reglage).slice(0, Object.keys(a.reglage).length), Object.keys(a.reglage), `${qui} : reglage garde ses champs (+ source, date_feuille)`);
   });
   egal(v.appel(K, 'jour').reglage.vaches, '150', 'preuve : l\'ancien serveur montrait la vieille copie');
