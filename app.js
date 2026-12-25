@@ -89,7 +89,8 @@ const REGISTRE = {};                      // réglages connus : {cle: {defaut, t
 const STATUT = {};                        // statut de chargement des modules
 let MODS = {};                            // modules utilisables (vrais modules + écrans intégrés non remplacés)
 let ORDRE = [];
-let nAttente = 0;
+let nAttente = 0;                         // saisies qui attendent de partir
+let nRefus = 0;                           // v0.6.3 : saisies refusées par le serveur, gardées ici (« À corriger »)
 const PARAMS = {};
 const DERNIER = {};                       // dernier module ouvert par groupe
 
@@ -131,12 +132,35 @@ const IDB = (() => {
   };
 })();
 const lsFile = () => { try { return JSON.parse(store.get('arvorik_file_v3') || '[]'); } catch (e) { return []; } };
+/* v0.6.3 : rien ne se perd. Les deux mémoires (IndexedDB, secours localStorage) sont lues ensemble ; si aucune ne peut garder
+   la saisie, ajouter() lève une erreur : l'écran ne dit jamais « gardé » à tort. it.refus = {message, quand} : refusée par le serveur. */
 const fileAttente = {
-  async lister() { let l; try { l = await IDB.tout('file'); } catch (e) { l = lsFile(); } return l.sort((a, b) => a.cree - b.cree); },
-  async ajouter(it) { try { await IDB.ecrire('file', it); } catch (e) { const f = lsFile(); f.push(it); store.set('arvorik_file_v3', JSON.stringify(f)); } await majCompteur(); },
-  async retirer(id) { try { await IDB.suppr('file', id); } catch (e) { store.set('arvorik_file_v3', JSON.stringify(lsFile().filter(x => x._id !== id))); } }
+  async lister() {
+    let l = []; try { l = await IDB.tout('file'); } catch (e) {}
+    const vus = new Set(l.map(x => x._id));
+    return l.concat(lsFile().filter(x => !vus.has(x._id))).sort((a, b) => a.cree - b.cree);
+  },
+  async garder(it) {
+    try { await IDB.ecrire('file', it); }
+    catch (e) {
+      try { localStorage.setItem('arvorik_file_v3', JSON.stringify(lsFile().filter(x => x._id !== it._id).concat(it))); }
+      catch (x) { throw new Error('la mémoire du téléphone est pleine, cette saisie n\'est pas gardée'); }
+    }
+  },
+  async ajouter(it) { await fileAttente.garder(it); await majCompteur(); },
+  async retirer(id) {
+    try { await IDB.suppr('file', id); } catch (e) {}
+    const f = lsFile(); if (f.some(x => x._id === id)) store.set('arvorik_file_v3', JSON.stringify(f.filter(x => x._id !== id)));
+  }
 };
-async function majCompteur() { nAttente = (await fileAttente.lister()).length; majBandeau(); return nAttente; }
+async function majCompteur() {
+  const l = await fileAttente.lister();
+  nRefus = l.filter(x => x.refus).length; nAttente = l.length - nRefus;
+  majBandeau(); if (vueCourante === 'appli') rendreFile(l);
+  return nAttente;
+}
+/* v0.6.3 : petit coffre d'un module (ex. la photo d'une pesée pas encore validée) : survit à un rechargement de la page */
+const coffrePour = nom => { const k = c => 'coffre:' + nom + ':' + c; return {ecrire: (c, v) => IDB.ecrire('images', v, k(c)), lire: c => IDB.lire('images', k(c)), effacer: c => IDB.suppr('images', k(c))}; };
 /* saisies v0.2 restées dans localStorage : reprises dans la nouvelle file */
 async function reprendreFileV02() {
   let f; try { f = JSON.parse(store.get('arvorik_file') || '[]'); } catch (e) { f = []; }
@@ -382,27 +406,51 @@ function preparerEcrans() {
   }));
 }
 
-let vidage = false;
+let vidage = false, revider = false;
 async function viderFile() {
-  if (vidage || !CLE || (!navigator.onLine && !DEMO)) return;
-  if (!navigator.onLine) return;
+  if (!CLE || !navigator.onLine) return;
+  if (vidage) { revider = true; return; }                      // une saisie ajoutée pendant l'envoi part juste après
   vidage = true;
-  try {
-    const l = await fileAttente.lister();
-    for (const it of l) {
-      try {
-        const r = await transport(it.action, it.donnees);
-        await fileAttente.retirer(it._id);
-        document.dispatchEvent(new CustomEvent('arvorik:envoye', {detail: {action: it.action, _id: it._id, reponse: r}}));
-      } catch (e) {
-        if (e instanceof ErreurReseau || occupee(e) || (e.reponse && e.reponse.semaineTest)) break;   // on réessaiera plus tard (semaine de test : gardée)
-        if (actionAbsente(e)) continue;                        // serveur pas encore à jour : la saisie reste sur le téléphone
-        await fileAttente.retirer(it._id);                     // refusée par la base : on ne bloque pas la file
-        bandeau('Saisie hors réseau refusée (' + it.action + ') : ' + e.message, 'b');
-        document.dispatchEvent(new CustomEvent('arvorik:refuse', {detail: {action: it.action, _id: it._id, erreur: e.message}}));
-      }
+  try { do { revider = false; } while (await envoyerFile() && revider); }
+  finally { vidage = false; await majCompteur(); }
+}
+/* envoie ce qui attend ; faux s'il faut s'arrêter là (pas de réseau, serveur occupé, accès coupé) */
+async function envoyerFile() {
+  for (const it of await fileAttente.lister()) {
+    if (it.refus) continue;                                    // « À corriger » : attend la personne, ne bloque pas les autres
+    try {
+      const r = await transport(it.action, it.donnees);
+      await fileAttente.retirer(it._id);
+      document.dispatchEvent(new CustomEvent('arvorik:envoye', {detail: {action: it.action, _id: it._id, reponse: r}}));
+    } catch (e) {
+      if (e instanceof ErreurReseau || occupee(e) || (e.reponse && (e.reponse.semaineTest || e.reponse.reconnecter))) return false;   // on réessaiera plus tard : gardée
+      if (actionAbsente(e)) continue;                          // serveur pas encore à jour : la saisie reste sur le téléphone
+      /* v0.6.3 : refusée par le serveur : JAMAIS supprimée ici. Elle reste, marquée « À corriger » (écran « Cette appli »). */
+      try { await fileAttente.garder({...it, refus: {message: e.message, quand: Date.now()}}); } catch (x) { console.warn(x); }
+      bandeau('À corriger : ' + libelleSaisie(it) + '. Le serveur a répondu : ' + e.message + ' Rien n\'est perdu : la saisie est gardée sur le téléphone.', 'w');
+      document.dispatchEvent(new CustomEvent('arvorik:refuse', {detail: {action: it.action, _id: it._id, erreur: e.message}}));
     }
-  } finally { vidage = false; await majCompteur(); }
+  }
+  return true;
+}
+/* « Pesée : maïs · 777 kg » (le module peut décrire sa saisie : decrireSaisie(action, donnees)) */
+function libelleSaisie(it) {
+  const n = String(it.action || '').split('.')[0], m = MODS[n];
+  try { const t = m && typeof m.decrireSaisie === 'function' && m.decrireSaisie(it.action, it.donnees || {}); if (t) return String(t); } catch (e) {}
+  return m && m.titre ? m.titre + ' (' + it.action.split('.').slice(1).join('.') + ')' : String(it.action || 'Saisie');
+}
+async function reessayerSaisie(id) {
+  const it = (await fileAttente.lister()).find(x => x._id === id); if (!it) return;
+  const x = {...it}; delete x.refus;
+  await fileAttente.garder(x); await majCompteur();
+  document.dispatchEvent(new CustomEvent('arvorik:reessai', {detail: {action: it.action, _id: id}}));
+  await viderFile();
+}
+async function abandonnerSaisie(id) {
+  const it = (await fileAttente.lister()).find(x => x._id === id); if (!it) return;
+  if (!confirm(libelleSaisie(it) + ' : effacer cette saisie du téléphone ? Elle n\'ira jamais dans la base.')) return;
+  await fileAttente.retirer(id); await majCompteur();
+  document.dispatchEvent(new CustomEvent('arvorik:abandon', {detail: {action: it.action, _id: id}}));
 }
 addEventListener('online', () => { majBandeau(); viderFile(); });
 addEventListener('offline', majBandeau);
@@ -559,6 +607,9 @@ function ctxPour(nom, params) {
     personnes: () => PERSONNES.map(p => ({prenom: p.prenom, role: p.role})),
     enLigne: () => navigator.onLine,
     enAttente: () => nAttente,
+    /* v0.6.3 : saisies encore sur ce téléphone (refus = message du serveur, ou '') ; coffre du module */
+    saisiesGardees: async () => (await fileAttente.lister()).map(x => ({_id: x._id, action: x.action, refus: x.refus ? x.refus.message : ''})),
+    coffre: coffrePour(nom),
     voit: n => voit(n),
     rolesDuJour: () => ROLES_JOUR ? JSON.parse(JSON.stringify(ROLES_JOUR)) : null,
     /* v0.5 */
@@ -670,7 +721,8 @@ function majBandeau() {
   if (!$('#bDemo')) return;
   $('#bDemo').innerHTML = DEMO ? `<div class="demo">Mode démo${U.prenom ? ' (' + esc(U.prenom) + ')' : ''} : rien n'est enregistré.</div>` : '';
   const off = !navigator.onLine;
-  $('#bReseau').innerHTML = (off || nAttente) ? `<div class="off" id="enAttente">${off ? 'Pas de réseau. ' : ''}${nAttente ? nAttente + ' en attente d\'envoi.' : 'Tes saisies seront envoyées au retour du réseau.'}</div>` : '';
+  $('#bReseau').innerHTML = ((off || nAttente) ? `<div class="off" id="enAttente">${off ? 'Pas de réseau. ' : ''}${nAttente ? nAttente + ' en attente d\'envoi.' : 'Tes saisies seront envoyées au retour du réseau.'}</div>` : '')
+    + (nRefus ? `<div class="err w" id="aCorriger"><span>${nRefus} saisie${nRefus > 1 ? 's' : ''} à corriger, gardée${nRefus > 1 ? 's' : ''} sur le téléphone.</span><button type="button" data-h2="appli">Voir</button></div>` : '');
   /* v0.6.1 : une seule porte vers les messages = le bouton du bas « Messages (N) » ; N = ce qui reste affiché dans la liste, non lu */
   MSG.nonLus = MSG.liste.filter(m => !m.lu && m.de !== U.prenom).length;
   const lib = $('#libMsgBas'); if (lib) lib.textContent = MSG.nonLus ? 'Messages (' + MSG.nonLus + ')' : 'Messages';
@@ -939,7 +991,9 @@ async function images(categorie) {
    toucher une image donne choixExemple.categorie), raisons (liste ou texte « a ; b »), surChange(etat) (à chaque changement),
    lireChiffre, libelleChiffre, unite, chiffreObligatoire, attendu (chiffre attendu : une lecture absurde est écartée),
    afficheur ('7seg' : écran LCD à 7 segments, lu sans réseau), pas (pas de la balance), secours (Tesseract si le 7 segments échoue),
-   obligatoire ('presque' | 'oui' | 'non'), ref, envoyer (false = le module garde la photo : seule la trace de l'étape part). */
+   obligatoire ('presque' | 'oui' | 'non'), ref, envoyer (false = le module garde la photo : seule la trace de l'étape part).
+   v0.6.3 : surChange est appelé dès la photo prise (lecture : 'en_cours'), puis après la lecture ('lu', 'pas_lu' ; 'non' = lecture
+   coupée par réglage) ; photoInitiale : photo déjà prise à remontrer (relue sauf si dejaLue). */
 const listeRaisons = r => (Array.isArray(r) ? r : String(r || '').split(/\s*[;,]\s*/)).map(x => String(x).trim()).filter(Boolean)
   .map(x => /^autre\b/i.test(x) ? 'Autre' : x.charAt(0).toUpperCase() + x.slice(1));
 function photoEtape(el, o, nomModule) {
@@ -950,7 +1004,8 @@ function photoEtape(el, o, nomModule) {
   const lireAuto = lire && reglage('photos.lire_chiffre', true);
   const cats = (Array.isArray(o.categories) ? o.categories : []).map(c => typeof c === 'string' ? {id: c, titre: ''} : {id: String(c.id), titre: c.titre || ''}).filter(c => c.id);
   const galerie = !!(o.exemples || cats.length);
-  const etat = {photo: null, raison: null, choixExemple: null, chiffreLu: null, lu: null};
+  const etat = {photo: null, raison: null, choixExemple: null, chiffreLu: null, lu: null, lecture: '', auto: ''};
+  let nLecture = 0;   // une lecture finie après une photo plus récente ne compte pas
   const box = document.createElement('div'); box.className = 'pe'; el.appendChild(box);
   box.innerHTML = `
     <div class="pe-t"><b>${esc(o.titre || 'Photo')}</b>${o.aide ? `<span>${esc(o.aide)}</span>` : ''}</div>
@@ -970,31 +1025,44 @@ function photoEtape(el, o, nomModule) {
     const v = num(q('.pe-chiffre').value);
     return (v === null && !etat.lu) ? null : {nombre: v, lu: etat.lu ? etat.lu.nombre : null, texte: etat.lu ? etat.lu.texte : '', confiance: etat.lu ? etat.lu.confiance : 0, corrige: !!(etat.lu && etat.lu.nombre !== v)};
   };
-  const instantane = () => ({photo: etat.photo, raison: etat.photo ? null : raisonTexte(), choixExemple: etat.choixExemple, chiffreLu: chiffreCourant()});
+  const instantane = () => ({photo: etat.photo, raison: etat.photo ? null : raisonTexte(), choixExemple: etat.choixExemple, chiffreLu: chiffreCourant(), lecture: etat.lecture});
   const change = () => { if (typeof o.surChange === 'function') { try { o.surChange(instantane()); } catch (err) { console.warn(err); } } };
   const pret = () => {
     const raisonOk = etat.raison && (etat.raison !== 'Autre' || (q('.pe-autre').value.trim().length > 1));
     q('.pe-suite').disabled = !(etat.photo || mode === 'non' || raisonOk);
   };
   return new Promise(resolve => {
+    const recevoir = async (p, dejaLue) => {
+      const n = ++nLecture;
+      etat.photo = p; etat.raison = null; q('.pe-sans').classList.add('hide');
+      q('.pe-apercu').classList.remove('hide'); q('.pe-apercu img').src = p.dataUrl;
+      q('.pe-prendre span').textContent = 'Reprendre la photo'; q('.pe-prendre').classList.remove('p');
+      /* v0.6.3 : le chiffre lu sur la photo d'avant est vidé tout de suite, avant la nouvelle lecture */
+      etat.lu = null;
+      if (lire) { if (etat.auto && q('.pe-chiffre').value === etat.auto) q('.pe-chiffre').value = ''; q('.pe-lu').textContent = ''; }
+      etat.auto = '';
+      pret();
+      if (dejaLue) return;
+      etat.lecture = lireAuto ? 'en_cours' : lire ? 'non' : '';
+      if (lireAuto) q('.pe-lu').textContent = 'Lecture du chiffre…';
+      change();
+      if (!lireAuto) return;
+      const r = await lireChiffre(p, {afficheur: o.afficheur, pas: o.pas, attendu: o.attendu, secours: o.secours});
+      if (n !== nLecture) return;
+      if (r.nombre !== null && typeof o.attendu === 'number' && o.attendu > 0 && (r.nombre > o.attendu * 10 || r.nombre < o.attendu / 10)) { r.ecarte = r.nombre; r.nombre = null; }
+      etat.lu = r; etat.lecture = r.nombre !== null ? 'lu' : 'pas_lu';
+      if (r.nombre !== null) { q('.pe-chiffre').value = etat.auto = String(r.nombre).replace('.', ','); q('.pe-lu').textContent = r.confiance < 60 ? `Lu : ${r.texte}, mais pas sûr : vérifie bien sur l'écran.` : `Lu : ${r.texte} (sûr à ${r.confiance} %). Vérifie et corrige si besoin.`; }
+      else q('.pe-lu').textContent = r.ecarte !== undefined ? `Lu « ${r.texte} » : ça ne colle pas, tape le chiffre.` : (r.erreur || 'Chiffre pas lu : tape-le.');
+      change();
+    };
     q('.pe-prendre').addEventListener('click', async () => {
-      try {
-        const p = await photo(); if (!p) return;
-        etat.photo = p; etat.raison = null; q('.pe-sans').classList.add('hide');
-        q('.pe-apercu').classList.remove('hide'); q('.pe-apercu img').src = p.dataUrl;
-        q('.pe-prendre span').textContent = 'Reprendre la photo'; q('.pe-prendre').classList.remove('p');
-        pret(); change();
-        if (lireAuto) {
-          q('.pe-lu').textContent = 'Lecture du chiffre…';
-          const r = await lireChiffre(p, {afficheur: o.afficheur, pas: o.pas, attendu: o.attendu, secours: o.secours});
-          if (r.nombre !== null && typeof o.attendu === 'number' && o.attendu > 0 && (r.nombre > o.attendu * 10 || r.nombre < o.attendu / 10)) { r.ecarte = r.nombre; r.nombre = null; }
-          etat.lu = r;
-          if (r.nombre !== null) { q('.pe-chiffre').value = String(r.nombre).replace('.', ','); q('.pe-lu').textContent = r.confiance < 60 ? `Lu : ${r.texte}, mais pas sûr : vérifie bien sur l'écran.` : `Lu : ${r.texte} (sûr à ${r.confiance} %). Vérifie et corrige si besoin.`; }
-          else q('.pe-lu').textContent = r.ecarte !== undefined ? `Lu « ${r.texte} » : ça ne colle pas, tape le chiffre.` : (r.erreur || 'Chiffre pas lu : tape-le.');
-          change();
-        }
-      } catch (e) { q('.pe-msg').innerHTML = `<div class="alert b">${esc(e.message)}</div>`; }
+      try { const p = await photo(); if (p) { q('.pe-msg').innerHTML = ''; await recevoir(p); } }
+      catch (e) { q('.pe-msg').innerHTML = `<div class="alert b">${esc(e.message)}</div>`; }
     });
+    if (o.photoInitiale && o.photoInitiale.base64) {
+      const p = o.photoInitiale; if (!p.dataUrl) avecApercu(p, 'data:' + (p.type || 'image/jpeg') + ';base64,' + p.base64);
+      recevoir(p, !!o.dejaLue).catch(e => console.warn(e));
+    }
     if (lire) q('.pe-chiffre').addEventListener('change', change);
     const passer = q('.pe-passer');
     if (passer) passer.addEventListener('click', () => {
@@ -1036,6 +1104,7 @@ function photoEtape(el, o, nomModule) {
       const raison = etat.photo ? null : raisonTexte();
       etat.chiffreLu = chiffreCourant();
       if (lire && o.chiffreObligatoire && (!etat.chiffreLu || etat.chiffreLu.nombre === null)) { q('.pe-msg').innerHTML = '<div class="alert b">Tape le chiffre.</div>'; return; }
+      nLecture++;   // lecture encore en cours : son résultat ne compte plus
       const id = uid();
       const res = {photo: etat.photo ? avecApercu({...etat.photo, id}, etat.photo.dataUrl) : null, raison, choixExemple: etat.choixExemple, chiffreLu: etat.chiffreLu};
       if (etat.photo || raison) {
@@ -1197,7 +1266,7 @@ function rendreMenu() {
   const k = modulesDuGroupe('kevin');
   if (k.length) h += `<div class="mn-groupe">Partie Kevin</div>` + k.map(mod).join('');
   h += `<div class="mn-groupe">Appli</div>` + item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '').replace('class="mn sous"', 'class="mn sous mn-pc"')
-    + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, nAttente || '');
+    + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, (nAttente + nRefus) || '');
   L.innerHTML = h;
 }
 $('#menuListe') && $('#menuListe').addEventListener('click', e => { const b = e.target.closest('[data-mn]'); if (!b) return; if (!estOrdinateur()) menuOuvrir(false); naviguer(b.dataset.mn); });
@@ -1316,16 +1385,34 @@ function rendrePlus() {
   $('#plusKevin p').textContent = U.role === 'kevin' ? 'Visible par toi seul. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.' : 'Ouvert par Kevin. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.';
   $('#plusKevinListe').innerHTML = k.map(n => entree('m/' + n, MODS[n].titre || n, MODS[n].sous || '', MODS[n].icone)).join('') || '<div class="card"><p class="mut">Le module Partie Kevin n\'est pas encore installé.</p></div>';
   $('#plusAppli').innerHTML = (U.role === 'kevin' ? entree('admin', 'Administration', 'personnes, droits, réglages, photos', ICONES.admin) : '')
-    + entree('appli', 'Cette appli', U.prenom + ' · version ' + (CFG.version || '') + ' · saisies en attente' + (DEMO ? ' · mode démo' : ''), ICONES.appli, nAttente || '');   // v0.6.1 : prénom et version ici (plus dans l'en-tête)
+    + entree('appli', 'Cette appli', U.prenom + ' · version ' + (CFG.version || '') + ' · saisies en attente' + (DEMO ? ' · mode démo' : ''), ICONES.appli, (nAttente + nRefus) || '');   // v0.6.1 : prénom et version ici (plus dans l'en-tête)
 }
 document.addEventListener('click', e => { const t = e.target.closest('[data-h2]'); if (t) naviguer(t.dataset.h2); });
 
 /* ---------- Cette appli ---------- */
+/* v0.6.3 : ce qui attend, et ce que le serveur a refusé (« À corriger ») : rien ne part à la poubelle sans la personne */
+function rendreFile(l) {
+  const z = $('#infoFile'); if (!z) return;
+  const refus = l.filter(x => x.refus), att = l.filter(x => !x.refus);
+  z.innerHTML = (refus.length ? `<h3>À corriger : ${refus.length}</h3>` + refus.map(it => `<div class="alert w" data-saisie-refus="${esc(it._id)}"><b>À corriger · ${esc(libelleSaisie(it))}</b>
+      <div>Saisie à ${esc(heure(new Date(it.cree)))}${it.donnees && it.donnees.photo ? ', avec sa photo' : ''}. Gardée sur le téléphone.</div><div>Le serveur a répondu : « ${esc(it.refus.message)} »</div>
+      <div class="btns deux"><button class="btn p" type="button" data-reessayer="${esc(it._id)}">Réessayer</button><button class="btn" type="button" data-abandon="${esc(it._id)}">Je laisse tomber</button></div></div>`).join('') : '')
+    + `<h3>Saisies en attente d'envoi : ${att.length}</h3>` + (att.length ? att.map(it => `<div class="kv"><span>${esc(libelleSaisie(it))}</span><b>${esc(heure(new Date(it.cree)))}</b></div>`).join('') + `<div class="btns"><button class="btn p" type="button" id="bRenvoyer">Renvoyer maintenant</button></div>`
+      : `<p class="mut">${refus.length ? 'Le reste est parti.' : 'Tout est envoyé.'}</p>`);
+}
+$('#infoFile') && $('#infoFile').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.id === 'bRenvoyer') await viderFile();
+    else if (b.dataset.reessayer) await reessayerSaisie(b.dataset.reessayer);
+    else if (b.dataset.abandon) await abandonnerSaisie(b.dataset.abandon);
+  } catch (x) { bandeau(x.message); }
+  rendreFile(await fileAttente.lister());
+});
 async function rendreAppli() {
   $('#infoAppli').innerHTML = `<span>Connecté</span><b>${esc(U.prenom)} · ${esc(ROLES[U.role] || U.role)}</b><span>Version</span><b>${esc(CFG.version || '')}${API_VERSION ? ' · API ' + esc(API_VERSION) : ''}</b><span>Données</span><b>${DEMO ? 'démo (rien n\'est enregistré)' : 'base de la ferme'}</b><span>Réseau</span><b>${navigator.onLine ? 'oui' : 'non'}</b>`;
-  const l = await fileAttente.lister();
-  $('#infoFile').innerHTML = `<h3>Saisies en attente d'envoi : ${l.length}</h3>` + (l.length ? l.map(it => `<div class="kv"><span>${esc(it.action)}</span><b>${esc(heure(new Date(it.cree)))}</b></div>`).join('') + `<div class="btns"><button class="btn p" type="button" id="bRenvoyer">Renvoyer maintenant</button></div>` : '<p class="mut">Tout est envoyé.</p>');
-  const r = $('#bRenvoyer'); if (r) r.addEventListener('click', async () => { await viderFile(); rendreAppli(); });
+  rendreFile(await fileAttente.lister());
   $('#infoConnexion').innerHTML = `<h3>Connexion de ce téléphone</h3><div class="kv"><span>Par</span><b>${esc(MODE_CONNEXION || '—')}</b><span>Appareil</span><b>${esc(nomAppareil())}</b></div>`
     + (DEMO ? '' : `<div class="btns"><button class="btn petit" type="button" id="bDeconnecter">Déconnecter ce téléphone</button></div><p class="mut">Pour te reconnecter, il faudra un nouveau code reçu par mail.</p>`);
   const bd = $('#bDeconnecter'); if (bd) bd.addEventListener('click', () => { if (confirm('Déconnecter ce téléphone ?')) { deconnecter('Déconnecté. Tape ton adresse mail pour te reconnecter.'); } });

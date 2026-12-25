@@ -267,6 +267,31 @@ egal(P.vl.deuxieme.quand, 'matin'); egal(P.vl.deuxieme.heureChoisie, '', 'à la 
 /* 4. retour au calcul de l'appli */
 P = run('mod_melangeuse_vljour_(U.kevin, {vaches: "auto", margePct: "auto", prepaVaches: "auto", heures: "auto", jusqua: "auto", nb: "auto", mel1: "auto", mel2Quand: "auto"})'); V = P.vl;
 egal(V.vaches, 100, 'retour au nombre de vaches de la base'); egal(V.deuxieme.quand, '', 'choix effacé');
+/* 4 bis (v0.6.3). « Annuler la 10 t » : le téléphone renvoie les réglages d'avant à l'action EXISTANTE (vljour) : même planning qu'avant */
+{
+  const cB = {window: {}, localStorage: {getItem: () => null, setItem() {}, removeItem() {}}, console}; cB.window = cB; vm.createContext(cB);
+  vm.runInContext(fs.readFileSync(path.join(racine, 'modules', 'melangeuse.js'), 'utf8'), cB, {filename: 'melangeuse.js'});
+  const M = cB.ARVORIK.modules.melangeuse, img = p => JSON.stringify([p.tournees, p.vl.semaine, p.vl.deuxieme, p.vl.avant.dixNum, p.vl.vaches, p.vl.marge, p.vl.ajustH, p.vl.avant.heures]);
+  const essai = (qui, nom, avant, lancer, ensuite) => {
+    const P0 = run(avant ? `mod_melangeuse_vljour_(U.kevin, ${JSON.stringify(avant)})` : 'mod_melangeuse_plan_(U.lea, {})'), a = M.reglagesServeur(P0.vl);
+    let P1 = run(`mod_melangeuse_vljour_(U.${qui}, ${JSON.stringify(lancer)})`);
+    if (ensuite) P1 = run(`mod_melangeuse_vljour_(U.${qui}, ${JSON.stringify(ensuite)})`);
+    vrai(img(P1) !== img(P0), nom + ' : la 10 t change le planning');
+    const P2 = run(`mod_melangeuse_vljour_(U.${qui}, ${JSON.stringify(M.retourAvant10(a, Object.keys(Object.assign({}, lancer, ensuite))))})`);
+    egal(img(P2), img(P0), nom + ' : annulée, le planning du serveur est celui d\'avant');
+  };
+  const page = {avant: 1, vaches: 220, margePct: 3, prepaVaches: 8, heures: 24, jusqua: '2026-12-23 09:30', nb: 2, mel1: '09:30', dixT: 1};
+  essai('lea', 'rien de réglé', null, {dixT: 1});
+  essai('lea', 'chauffeur, depuis la page', null, page);
+  essai('kevin', 'réglages déjà posés', {vaches: 150, margePct: 2, ajustH: 3, mel2Quand: 'soir', mel2Heure: '15:00', nb: 2}, page, {mel2Quand: 'matin', nb: 2});
+  run('mod_melangeuse_vljour_(U.kevin, {vaches: "auto", margePct: "auto", prepaVaches: "auto", heures: "auto", jusqua: "auto", nb: "auto", mel1: "auto", mel2Quand: "auto", ajustH: "auto", dixT: "auto"})');
+}
+/* 4 ter (v0.6.3). Marque du poids : le serveur actuel garde « exemple » (exemple_choisi) et la raison sans photo, sans changement */
+{
+  run('mod_melangeuse_pesee_(U.lea, {id: "CM", tournee: "VL", ordre: 1, aliment: "Foin", cible: 105, net: 104, lu: null, saisi: 104, exemple: "poids tapé, sans photo", raison: "tapé, sans photo : Appareil photo en panne"})');
+  const o = run('mel_lignes_(MEL_CHARG, 5)').find(x => x.id_chargement === 'CM#1');
+  egal(o.exemple_choisi, 'poids tapé, sans photo', 'marque gardée par le serveur'); egal(o.raison_sans_photo, 'tapé, sans photo : Appareil photo en panne', 'raison gardée'); egal(o.lu_photo_kg, '', 'pas de chiffre lu');
+}
 /* 5. mélangeuse de 10 t : 100 vaches → 10 t tiennent jusqu'à demain, pas de 2e */
 P = run('mod_melangeuse_vljour_(U.lea, {dixT: 1})'); V = P.vl;
 const v1 = P.tournees.filter(t => /^VL/.test(t.id));

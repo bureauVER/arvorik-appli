@@ -186,3 +186,13 @@ body.mg-plein .mg-onglets{display:none}
 @media (max-width:360px){.av-pm{grid-template-columns:52px minmax(0,1fr) 52px}.av-in{font-size:22px}.av-tot b{font-size:26px}}
 /* v0.6.1 : 2e mélangeuse « à l'heure que je choisis » : gros champ d'heure sous les deux boutons */
 .mg-h2{display:block;margin-top:10px;font:600 15px Inter,system-ui,sans-serif}.mg-h2 input{display:block;width:100%;min-height:52px;margin-top:6px;padding:8px 12px;border:1px solid #1E6B45;border-radius:12px;font:700 20px Inter,system-ui,sans-serif;background:#fff;color:#12301F}
+/* v0.6.3 : marque du poids (« lu », « tapé », « tapé, sans photo »), état d'envoi du dernier aliment, appareil photo en panne */
+.mg-marque{display:inline-block;font-size:11px;font-weight:700;line-height:1.3;border-radius:6px;padding:1px 5px;background:#FFF1DE;color:#6B2E05}
+.mg-marque.lu{background:#E3F1E8;color:#154D32}
+.mg-marque.refus{background:#FDEAEA;color:#8F1414}
+#mg-etats{display:flex;flex-direction:column;gap:8px}#mg-etats:empty{display:none}
+.mg-dernier{font-size:14px;color:#3D4A43;padding:2px 4px;overflow-wrap:anywhere}
+.mg-voir{margin-top:8px}
+.mg-gros .mg-lu{font-size:16px}
+.mg-panne:empty{display:none}.mg-panne{display:flex;flex-direction:column;gap:8px}
+.mg-raisons{display:grid;gap:8px}

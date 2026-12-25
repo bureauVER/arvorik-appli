@@ -232,6 +232,11 @@ Un module peut se fermer pour une personne, **Kevin compris**. Deux endroits, m�
 
 Évènements du document : `arvorik:tuile` `{module}` (émis par un module dont la `tuile()` synchrone a de nouvelles données : le socle redessine sa tuile), `arvorik:envoye` `{action, _id, reponse}` quand une saisie en attente est partie,
 `arvorik:refuse` `{action, _id, erreur}` quand l'API l'a refusée (le bandeau prévient aussi).
+v0.6.3 : une saisie refusée n'est plus supprimée. Elle reste dans la file avec `refus: {message, quand}`, ne bloque pas les autres, et s'affiche « À corriger » dans
+« Cette appli » (« Réessayer », « Je laisse tomber » avec confirmation) et dans le bandeau. `arvorik:reessai` et `arvorik:abandon` `{action, _id}` suivent ces deux boutons.
+Un module peut donner le texte de sa saisie : `decrireSaisie(action, donnees)`. `ctx.saisiesGardees()` : ce qui est encore sur le téléphone. `ctx.coffre.ecrire/lire/effacer(cle)` :
+petit coffre IndexedDB du module. Si le téléphone ne peut rien garder (mémoire pleine), `ctx.api` lève une erreur au lieu de dire « gardé ».
+`ctx.photoEtape` : `surChange` reçoit `lecture` (`en_cours`, `lu`, `pas_lu`, `non`) dès la photo prise ; options `photoInitiale` et `dejaLue` pour remontrer une photo gardée.
 
 ## 3. `ctx.photoEtape(el, opts)` : photo presque obligatoire
 

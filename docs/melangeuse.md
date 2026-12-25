@@ -38,6 +38,21 @@
 - Tests : `node tests/melangeuse_avant_test.js` (limite 10 000 / 11 000, planificateur, recalculs de la page, téléphone = serveur, 2e mélangeuse
   matin / soir, 10 t, calcul « jour ») ; `python3 tests/melangeuse_avant_playwright.py` (téléphone 390 × 844).
 
+## v0.6.3 – la pesée ne trompe plus, rien ne se perd (téléphone seulement)
+
+- **Nouvelle photo = ancien chiffre vidé tout de suite** (lu ou tapé). Pendant la lecture : « Je lis la photo… » et rien d'autre. Photo illisible :
+  « Je n'arrive pas à lire. Reprends la photo. », case vide, rien à confirmer ; 2e photo illisible de suite : on tape le poids, la photo est gardée.
+- **Marque du poids** : « lu » (lu sur la photo et confirmé), « tapé » (photo gardée), « tapé, sans photo » (seulement après avoir touché « Prendre la photo »,
+  avec une raison). Elle s'affiche dans la liste et part dans `exemple` → colonne `exemple_choisi` (« poids lu », « poids tapé », « poids tapé, sans photo »),
+  que le serveur garde déjà ; sans photo, `raison_sans_photo` = « tapé, sans photo : <raison> ».
+- **Pesée en cours gardée** : `ch.sais` (localStorage) pour l'état, coffre du module (`ctx.coffre`, IndexedDB) pour la photo, dès la photo prise. Stop, Réduire,
+  rechargement : tout revient ; une lecture coupée repart.
+- **Pesée et fin** passent d'abord par la file du téléphone (`_file: true`) : l'aliment suivant ne vient qu'une fois la pesée gardée. États affichés :
+  « Gardé sur le téléphone », « Parti », « À corriger » (refus du serveur, voir `docs/socle.md`).
+- **Mélangeuse de 10 t** : confirmation avant tout envoi. « Annuler la 10 t » tant que rien n'est pesé ni photographié : `melangeuse.vljour` reçoit les réglages
+  d'avant (« auto » = choix effacé), seulement ceux que la 10 t a changés. Aucune action nouvelle côté serveur.
+- Tests : `tests/pesee_v063_playwright.py` ; `tests/melangeuse_avant_test.js` (4 bis et 4 ter : annulation et marque avec le vrai `Melangeuse.gs`).
+
 ## v0.5.12 (19/12/2026) – lecture de la photo de l'écran de pesée
 - `lecture7.js` (racine de l'appli, gardé dans le téléphone) lit l'afficheur LCD à 7 segments de la balance « Farm Scale » :
   écran trouvé (zone claire, ou grand trou plus sombre du boîtier en plein jour), seuil d'Otsu sur le canal rouge (chiffres gris ou bleus),
