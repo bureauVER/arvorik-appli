@@ -587,6 +587,15 @@ function mod_veaux_soin_(u, p) {
   return { veau: v };
 }
 
+/* SD-15 : réhydratant daté du jour où on le note (jamais du début du traitement) ; déjà en cours : il continue, 3 jours au plus en tout */
+function veauxPoserRehyd_(v, d, nj) {
+  var suite = v.rehydDebut && v.rehydFin && v.rehydFin >= d;
+  if (suite && veauxEcart_(v.rehydDebut, veauxPlusJours_(d, nj - 1)) + 1 > VEAUX_REHYD_MAX)
+    throw new Error("Réhydratant : " + VEAUX_REHYD_MAX + " jours maximum (déjà commencé le " + v.rehydDebut + ").");
+  if (!suite) v.rehydDebut = d;
+  v.rehydFin = veauxPlusJours_(d, nj - 1);
+}
+
 /* ---------- veaux.malade : photo OBLIGATOIRE (qui l'a prise et quand), signes, fiche suivie, traitement, réhydratant ---------- */
 function mod_veaux_malade_(u, p) {
   var veaux = veauxFicheLire_(), v = veauxTrouver_(veaux, p.numero);
@@ -607,9 +616,9 @@ function mod_veaux_malade_(u, p) {
   v.maladeDepuis = v.maladeDepuis || auj; v.signes = signes.join(", "); v.ficheSoin = fiche;
   if (debut) { v.traitDebut = debut; v.traitFin = fin; }
   if (p.rehydratant) {
-    var rd = p.rehydDebut && veauxDateOk_(p.rehydDebut) ? p.rehydDebut : (debut || auj), nj = Math.round(Number(p.rehydJours) || VEAUX_REHYD_MAX);
+    var rd = p.rehydDebut && veauxDateOk_(p.rehydDebut) ? p.rehydDebut : auj, nj = Math.round(Number(p.rehydJours) || VEAUX_REHYD_MAX);
     if (nj < 1 || nj > VEAUX_REHYD_MAX) throw new Error("Réhydratant : " + VEAUX_REHYD_MAX + " jours maximum.");
-    v.rehydDebut = rd; v.rehydFin = veauxPlusJours_(rd, nj - 1);
+    veauxPoserRehyd_(v, rd, nj);
   }
   v.revoirLe = revoir; v.dernierSuivi = "";
   veauxTouche_(u, v);
@@ -665,10 +674,7 @@ function mod_veaux_rehydratant_(u, p) {
   else {
     var d = veauxDateChamp_(p.debut || auj, "Début du réhydratant", true), nj = Math.round(Number(p.jours) || VEAUX_REHYD_MAX);
     if (nj < 1 || nj > VEAUX_REHYD_MAX) throw new Error("Réhydratant : " + VEAUX_REHYD_MAX + " jours maximum.");
-    if (v.rehydDebut && v.rehydFin && v.rehydFin >= d && veauxEcart_(v.rehydDebut, veauxPlusJours_(d, nj - 1)) + 1 > VEAUX_REHYD_MAX)
-      throw new Error("Réhydratant : " + VEAUX_REHYD_MAX + " jours maximum (déjà commencé le " + v.rehydDebut + ").");
-    if (!(v.rehydDebut && v.rehydFin && v.rehydFin >= d)) v.rehydDebut = d;
-    v.rehydFin = veauxPlusJours_(d, nj - 1);
+    veauxPoserRehyd_(v, d, nj);
     detail = "du " + v.rehydDebut + " au " + v.rehydFin;
   }
   veauxTouche_(u, v);

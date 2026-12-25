@@ -316,6 +316,13 @@ const ecrireAllee = allee => (allee || []).map(x => x.type === 'niche' ? x.nom :
 
 /* applique une saisie aux données en mémoire (affichage tout de suite, même hors réseau ; et mode démo).
    Mêmes règles que apps-script/Veaux.gs (le serveur reste juge). Lève une Error avec une phrase courte. */
+/* SD-15 : réhydratant daté du jour où on le note (jamais du début du traitement) ; déjà en cours : il continue, 3 jours au plus en tout */
+function poserRehyd(v, deb, nj) {
+  const suite = v.rehydDebut && v.rehydFin && v.rehydFin >= deb;
+  if (suite && ecartJours(v.rehydDebut, plusJours(deb, nj - 1)) + 1 > 3) throw new Error(`Réhydratant : 3 jours maximum (déjà commencé le ${jjmm(v.rehydDebut)}).`);
+  if (!suite) v.rehydDebut = deb;
+  v.rehydFin = plusJours(deb, nj - 1);
+}
 function appliquer(D, action, d, prenom, auj) {
   D.veaux = D.veaux || []; D.historique = D.historique || [];
   const trouve = n => D.veaux.find(v => v.numero === String(n ?? '').trim());
@@ -361,7 +368,7 @@ function appliquer(D, action, d, prenom, auj) {
       if (d.traitFin && d.traitDebut && d.traitFin < d.traitDebut) throw new Error('La fin du traitement est avant le début.');
       v.maladeDepuis = v.maladeDepuis || auj; v.signes = d.signes.join(', '); v.ficheSoin = d.fiche || '';
       if (d.traitDebut) { v.traitDebut = d.traitDebut; v.traitFin = d.traitFin || ''; }
-      if (d.rehydratant) { const nj = Math.round(numF(d.rehydJours) || 3); if (nj < 1 || nj > 3) throw new Error('Réhydratant : 3 jours maximum.'); v.rehydDebut = d.rehydDebut || d.traitDebut || auj; v.rehydFin = plusJours(v.rehydDebut, nj - 1); }
+      if (d.rehydratant) { const nj = Math.round(numF(d.rehydJours) || 3); if (nj < 1 || nj > 3) throw new Error('Réhydratant : 3 jours maximum.'); poserRehyd(v, d.rehydDebut || auj, nj); }
       v.revoirLe = d.revoirLe || plusJours(auj, 1); v.dernierSuivi = '';
       histo(v, 'malade', 'signes : ' + v.signes + (d.observations ? ' · ' + d.observations : '') + (v.ficheSoin ? ' · fiche suivie : ' + v.ficheSoin : ''), {photo: 'photo', photoPar: prenom, photoLe: d.photoLe || auj});
       return {veau: v, photo: {par: prenom, le: d.photoLe || auj}};
@@ -384,10 +391,7 @@ function appliquer(D, action, d, prenom, auj) {
       if (d.arreter) { v.rehydFin = v.rehydDebut && v.rehydDebut < auj ? plusJours(auj, -1) : ''; if (!v.rehydFin) v.rehydDebut = ''; histo(v, 'réhydratant', 'arrêté'); return {veau: v}; }
       const nj = Math.round(numF(d.jours) || 3), deb = d.debut || auj;
       if (nj < 1 || nj > 3) throw new Error('Réhydratant : 3 jours maximum.');
-      const suite = v.rehydDebut && v.rehydFin && v.rehydFin >= deb;
-      if (suite && ecartJours(v.rehydDebut, plusJours(deb, nj - 1)) + 1 > 3) throw new Error(`Réhydratant : 3 jours maximum (déjà commencé le ${jjmm(v.rehydDebut)}).`);
-      if (!suite) v.rehydDebut = deb;
-      v.rehydFin = plusJours(deb, nj - 1);
+      poserRehyd(v, deb, nj);
       histo(v, 'réhydratant', `du ${v.rehydDebut} au ${v.rehydFin}`);
       return {veau: v};
     }
@@ -915,7 +919,7 @@ function vueNiches(zone, ctx, veauDirect, majAvis) {
         <div class="vx-mf-detail"></div></div>
       <div class="veaux-deux"><div><label for="vxMd">Traitement : début</label><input id="vxMd" type="date" value="${escH(v.traitDebut || a)}"></div>
         <div><label for="vxMe">Fin</label><input id="vxMe" type="date" value="${escH(v.traitFin || '')}"></div></div>
-      <label>Réhydratant (3 jours au plus)</label>${chipsH('rehyd', [['', 'Non'], ['1', '1 jour'], ['2', '2 jours'], ['3', '3 jours']], rehydActif(v, a) ? '' : '')}
+      <label>Réhydratant, à partir d'aujourd'hui (3 jours au plus)</label>${chipsH('rehyd', [['', 'Non'], ['1', '1 jour'], ['2', '2 jours'], ['3', '3 jours']], rehydActif(v, a) ? '' : '')}
       <label for="vxMr">À revoir le</label><input id="vxMr" type="date" value="${escH(plusJours(a, 1))}">`, async q => {
       const signes = lireChips(zone, 'signes');
       if (!signes.length) throw new Error('Choisis au moins un signe.');
@@ -924,7 +928,7 @@ function vueNiches(zone, ctx, veauDirect, majAvis) {
       const debut = val(q, '#vxMd'), fin = val(q, '#vxMe');
       if (f && !fin) throw new Error('Note la date de fin du traitement (fiche).');
       const r = await ecrire('malade', {_file: true, numero: v.numero, signes, observations: val(q, '#vxMo'), photo: {base64: st.photo.base64, type: st.photo.type || 'image/jpeg'}, photoLe: st.le,
-        choixExemple: st.exemple || '', fiche, traitDebut: f || fin ? debut : '', traitFin: fin, rehydratant: !!rh, rehydJours: rh ? +rh : 0, rehydDebut: debut || a, revoirLe: val(q, '#vxMr')});
+        choixExemple: st.exemple || '', fiche, traitDebut: f || fin ? debut : '', traitFin: fin, rehydratant: !!rh, rehydJours: rh ? +rh : 0, rehydDebut: a, revoirLe: val(q, '#vxMr')});
       return {texte: `Veau ${v.numero} noté malade. Photo enregistrée (${prenom}, ${String(st.le).slice(11, 16)})${r.enAttente ? ' – envoi dès que le réseau revient' : ''}.`};
     }, 'Enregistrer le veau malade');
     const garder = x => { if (x && x.photo) { st.photo = x.photo; st.le = st.le || (maintenant().date + ' ' + maintenant().heure); } if (x && x.choixExemple) st.exemple = x.choixExemple.titre || x.choixExemple.id || ''; };
