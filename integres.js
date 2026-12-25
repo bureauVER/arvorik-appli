@@ -77,8 +77,11 @@ A.integres.tableau = {
 const CAT_TXT = c => /veau/i.test(c || '') ? 'veau' : /g[ée]nisse/i.test(c || '') ? 'génisse' : 'vache';
 const jj = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] : String(iso || ''); };
 let BV = null, BVt = 0;
-/* santé 1 (SD-7) : de quand date la liste, en jours du calendrier (pas en heures) : {etat: 'jour' | 'vieille' | 'sans_date', texte, hier} */
+/* santé 1 (SD-7, SD-9) : de quand date la liste, en jours du calendrier (pas en heures) :
+   {etat: 'jour' | 'vieille' | 'sans_date' | 'absente', texte} ; absente = pas reçue ou illisible : on ne sait rien, jamais « rien à voir » */
+const PAS_RECUE = 'Liste pas reçue. On ne sait pas. Préviens Kevin.';
 function dateListe(S) {
+  if (!S || S.erreur || !Array.isArray(S.vaches)) return {etat: 'absente', texte: PAS_RECUE};
   const d = S && S.genere ? new Date(String(S.genere).replace(' ', 'T')) : null;
   if (!d || isNaN(d.getTime())) return {etat: 'sans_date', texte: 'Liste sans date'};
   const minuit = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), n = Math.round((minuit(new Date()) - minuit(d)) / 864e5);
@@ -90,7 +93,16 @@ function dateListe(S) {
 function blocDate(S, esc) {
   const D = dateListe(S), gros = 'font-size:18px;font-weight:800;';
   if (D.etat === 'jour') return `<p style="${gros}margin:0 2px 4px">${esc(D.texte)}</p>`;
+  if (D.etat === 'absente') return `<div class="alert w"><div style="${gros}">${esc(D.texte)}</div>${S && S.erreur ? `<small>${esc(S.erreur)}</small>` : ''}</div>`;
   return `<div class="alert w"><div style="${gros}">${esc(D.texte)}</div>${D.etat === 'vieille' ? 'Ce n\'est pas la liste d\'aujourd\'hui. Les vaches ont pu changer.' : 'On ne sait pas de quand elle est. Préviens Kevin.'}</div>`;
+}
+/* peut-on dire « aucun bovin à consulter » ? seulement si la liste est là, du jour, sans mot du PC, et que tout a chargé */
+const toutVu = B => dateListe(B.S).etat === 'jour' && !B.S.probleme && !B.pasCharges.length;
+function phraseVide(B) {
+  const e = dateListe(B.S).etat;
+  if (toutVu(B)) return '<div class="alert o">Aucun bovin à consulter.</div>';
+  if (e === 'absente') return '';                                          // « Liste pas reçue » est déjà en haut
+  return `<div class="alert w">${e !== 'jour' ? 'Rien dans cette liste, mais elle n\'est pas d\'aujourd\'hui : on ne sait pas.' : B.pasCharges.length ? 'Rien dans ce qui est chargé. Le reste, on ne sait pas.' : 'Rien dans la liste. Lis le mot du PC en haut.'}</div>`;
 }
 /* l'écran resté ouvert passe minuit : la date se corrige toute seule, et la liste se relit si aucune saisie n'est commencée */
 let AFF = null;
@@ -109,13 +121,17 @@ async function bovins(ctx, force) {
   const V6 = v6Ouverte(ctx);
   if (!force && BV && Date.now() - BVt < 60000 && !!BV.v6 === V6) return BV;
   const P6 = V6 ? await S6E().paquet(ctx, 1500).catch(() => null) : null;
-  const ARB = A.arbres, j = await jour(ctx, force), S = j.sante || {};
+  /* santé 1 (SD-9) : la liste ne vient pas (réseau, serveur) : l'écran s'ouvre quand même, il le dit, et montre le reste */
+  let perdu = '';
+  const ARB = A.arbres, j = await jour(ctx, force).catch(e => { perdu = String((e && e.message) || e || 'Pas de réponse'); return {}; }), S = perdu ? {erreur: perdu} : j.sante || {};
   const auj = ctx.aujourdhui || new Date().toISOString().slice(0, 10);
-  const sur = p => Promise.resolve().then(p).catch(() => null);
+  /* ce qui ne charge pas (erreur, ou réponse sans sa liste) est nommé à l'écran, au lieu de disparaître */
+  const pasCharges = [];
+  const sur = (nom, cle, p) => Promise.resolve().then(p).then(r => { if (r !== null && !(r && Array.isArray(r[cle]))) pasCharges.push(nom); return r; }).catch(() => { pasCharges.push(nom); return null; });
   const [rev, vx, sig] = await Promise.all([
-    sur(() => ctx.api('sante.a_revoir', {})),
-    sur(() => (!ctx.voit || ctx.voit('veaux')) ? ctx.api('veaux.niches', {}) : null),
-    sur(() => ctx.api('sante.signales', {}))
+    sur('Contrôles', 'dus', () => ctx.api('sante.a_revoir', {})),
+    sur('Veaux', 'veaux', () => (!ctx.voit || ctx.voit('veaux')) ? ctx.api('veaux.niches', {}) : null),
+    sur('Signalés', 'signales', () => ctx.api('sante.signales', {}))
   ]);
   const parNum = {}, consulter = [], retablies = [], enCours = [], vuesAss = [];
   const dansRapport = new Set((S.vaches || []).map(v => String(v.numero)));
@@ -170,7 +186,7 @@ async function bovins(ctx, force) {
   /* v0.6.1 : notes envoyées depuis ce téléphone que le serveur ne connaît pas encore (file hors réseau, réponse en route) */
   const vuesLoc = appliquerNotesLocales(consulter, S);
   consulter.sort((a, b) => a.rang - b.rang || (b.niveau || 0) - (a.niveau || 0));
-  BV = {consulter, retablies, enCours, S, signalesOk: !!sig, revOk: !!rev, vues: (S.attention_vues || []).concat(vuesAss, vuesLoc.filter(x => !(S.attention_vues || []).some(y => String(y.numero) === x.numero)))}; BVt = Date.now();
+  BV = {consulter, retablies, enCours, S, pasCharges: ['Signalés', 'Contrôles', 'Veaux'].filter(x => pasCharges.includes(x)), vues: (S.attention_vues || []).concat(vuesAss, vuesLoc.filter(x => !(S.attention_vues || []).some(y => String(y.numero) === x.numero)))}; BVt = perdu || pasCharges.length ? 0 : Date.now();   // pas tout reçu : redemandé à la prochaine ouverture
   if (P6) BV.v6 = true;
   return BV;
 }
@@ -189,8 +205,15 @@ A.integres.vaches_voir = {
   titre: 'Bovins à consulter', groupe: 'sante', integre: true, premier: true,
   icone: IC('<path d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z"/><path d="M12 9v6M9 12h6"/>'),
   async tuile(ctx) {
-    let n = 0; try { n = (await bovins(ctx)).consulter.length; } catch (e) { const j = await jour(ctx); n = ((j.sante || {}).vaches || []).length; }
-    return {titre: 'Bovins à consulter', sous: n ? n + ' bovin' + (n > 1 ? 's' : '') + ' à voir' : 'rien à voir', etat: n ? 'alerte' : '', badge: n || ''};
+    const B = await bovins(ctx), n = B.consulter.length, D = dateListe(B.S);
+    /* santé 1 (SD-9) : ce qu'on ne sait pas est écrit sur la tuile ; « rien à voir » seulement si tout a été vu */
+    const doute = D.etat === 'absente' ? (n ? 'liste pas reçue' : D.texte) : D.etat !== 'jour' ? (n ? D.texte : D.texte + ' : on ne sait pas') : B.pasCharges.length ? B.pasCharges.join(', ') + ' : pas chargés' : n || toutVu(B) ? '' : 'lis le mot du PC';
+    return {titre: 'Bovins à consulter', sous: [n ? n + ' bovin' + (n > 1 ? 's' : '') + ' à voir' : '', doute].filter(Boolean).join(' · ') || 'rien à voir', etat: n ? 'alerte' : doute ? 'a_faire' : '', badge: n || (doute ? '?' : '')};
+  },
+  /* « Ma journée » : la même ligne orange que la tuile, aussi quand on ne sait pas (le socle ne reprend seul que les tuiles « alerte ») */
+  async alertes(ctx) {
+    const t = await A.integres.vaches_voir.tuile(ctx);
+    return t.etat ? [{niveau: 'orange', texte: t.titre + ' : ' + t.sous, lien: 'vaches_voir', id: 'tuile_vaches_voir'}] : [];
   },
   async rendre(el, ctx, force) {
     const {esc} = ctx, ARB = A.arbres;
@@ -232,12 +255,12 @@ A.integres.vaches_voir = {
     };
     el.innerHTML = `<h2>Bovins à consulter</h2>
       <div id="bv-date">${blocDate(S, esc)}</div>
-      <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir' : 'Rien à voir pour l\'instant'}.</p>
+      <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir.' : toutVu(B) ? 'Rien à voir pour l\'instant.' : ''}</p>
+      ${B.pasCharges.map(x => `<div class="alert w"><b>${esc(x)} : pas chargés</b></div>`).join('')}
       ${S.probleme ? `<div class="alert w"><b>Le mot du PC :</b> ${esc(S.probleme)}</div>` : ''}
-      ${S.erreur ? `<div class="alert w">${esc(S.erreur)}</div>` : ''}
       ${B.v6 ? '<div id="bv6-haut"></div>\n      ' : ''}<div class="btns"><button type="button" class="btn" data-act="signaler">+ Signaler un bovin</button></div>
       <div id="bv-sig"></div>
-      ${B.consulter.map((b, i) => carte(b, i, 'c')).join('') || '<div class="alert o">Aucun bovin à consulter.</div>'}
+      ${B.consulter.map((b, i) => carte(b, i, 'c')).join('') || phraseVide(B)}
       ${blocVues(B.vues || [], ctx)}
       ${B.retablies.length ? `<details class="card bv-plie"><summary><b>Pas besoin de contrôle : Horizon montre qu'elle va mieux (${B.retablies.length})</b></summary>
         ${B.retablies.map((b, i) => `<div class="bv-l"><span><b>${esc(b.numero)}</b> · ${esc(b.controle.maladie || 'soin du ' + jj(b.controle.date))} · J${esc(b.controle.j)}<small>${esc(b.controle.horizon.pourquoi)}</small></span><button type="button" class="btn petit" data-act="ctl" data-l="r" data-i="${i}">Contrôler quand même</button></div>`).join('')}
