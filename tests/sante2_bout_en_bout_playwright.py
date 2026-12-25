@@ -275,6 +275,7 @@ def main():
     c, p = T.ouvrir('Elise')
     r = p.locator(f'#v-module .sa-retour[data-num="{mamelle}"]')
     T.note(r.count() == 1 and 'diagnostic du 22/12' in r.inner_text(), f'(f) 25/12 : question J+3 sur {mamelle} (diagnostic du 22/12)')
+    T.note(r.count() == 1 and r.inner_text().count(mamelle) == 1, '(f) le numéro n\'est écrit qu\'une fois sur la question')
     if r.count():
         T.capture(p, 'f_question', sur='.sa-retour')
         r.locator('[data-sa=guerie]').click(); p.wait_for_timeout(1500)

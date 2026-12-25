@@ -221,7 +221,7 @@ function proposer(z, regle, ctx) {
 function blocRetours(z, B, ctx, outils, apres) {
   const dus = retoursDus(B.S);
   if (!dus.length) return;
-  z.innerHTML = dus.map(r => `<div class="card sa-retour bv" data-r="${escH(r.id)}" data-num="${escH(r.animal)}"><p class="sa-q"><b>${escH(r.animal)}</b> · ${escH(r.titre || 'soignée')}${r.depuis && !/\d{2}\/\d{2}/.test(r.titre || '') ? ' (depuis le ' + escH(jjmm(r.depuis)) + ')' : ''}</p>
+  z.innerHTML = dus.map(r => `<div class="card sa-retour bv" data-r="${escH(r.id)}" data-num="${escH(r.animal)}"><p class="sa-q"><b>${escH(r.animal)}</b> · ${escH(String(r.titre || 'soignée').replace(r.animal + ' · ', ''))}${r.depuis && !/\d{2}\/\d{2}/.test(r.titre || '') ? ' (depuis le ' + escH(jjmm(r.depuis)) + ')' : ''}</p>
     <div class="btns sa-trois"><button type="button" class="btn" data-sa="guerie">Guérie</button><button type="button" class="btn" data-sa="pas_guerie">Pas guérie</button><button type="button" class="btn" data-sa="autre">Autre chose</button></div><div class="sa-zone"></div></div>`).join('');
   z.addEventListener('click', async e => {
     const b = e.target.closest('[data-sa]'); if (!b || b.disabled) return;
