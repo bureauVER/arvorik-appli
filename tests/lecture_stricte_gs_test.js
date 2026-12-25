@@ -32,6 +32,19 @@ g.executer('journalEcrireLignesApi_([[new Date(), "Léa", "+a", "@b", "salarie",
 j = g.journal().slice(-1)[0];
 ok(j[2] === "'+a" && j[3] === "'@b" && j[5] === "'-c" && j[8] === 'mot = 1', 'journal : pareil pour les lignes écrites par paquets');
 
+/* textes reçus : écrits comme du texte ; nombres signés, signes seuls et photos pas touchés ; l'écran reçoit ce qui a été écrit */
+g = monde();
+for (const t of ['=1+1', ' \t=1+1', '- foin\n- paille', '@Léa']) {
+  g.appel(L, 'messages.envoyer', {a: 'Kevin', texte: t, _ecriture: true});
+  const c = g.feuilles.Messages.d.slice(-1)[0][4]; g.feuilles.Messages.d.slice(-1)[0][4] = c.replace(/^'/, ''); g.executer('messagesCacheEffacerApi_()');   // comme Google : l'apostrophe n'est pas rendue
+  ok(c[0] === "'" && !/^[\s]*[=+@-]/.test(c.slice(1)) && g.appel(L, 'socle.messages').liste[0].texte === t, `« ${t.trim().slice(0, 8)} » : écrit comme du texte (même relu puis réécrit), rendu tel quel à l'écran`);
+}
+const recu = o => { const c = JSON.parse(JSON.stringify(o)); g.executer('textesRecusApi_')(c); return c; };
+const N = {a: '-5', b: '+2,5', c: '-0.3', d: '- 5', e: -5, cmt: ['+', '++', '+++', '-'], f: [{g: '-12'}], heure: '08:30', op: 'a=b', photo: {base64: '+/8A', type: 'image/jpeg'}};
+ok(JSON.stringify(recu(N)) === JSON.stringify(N), 'un nombre négatif reste un nombre ; « + », « ++ », heures et photos ne changent pas');
+const D = {x: [{y: '=1+1'}], '=z': 1}, D2 = JSON.stringify(recu(D));
+ok(!/"[=]/.test(D2) && g.executer('textesRendusApi_')(D2) === JSON.stringify(D), 'textes dans des objets et des listes : pareil, et rendus à l\'identique');
+
 /* téléphones : toujours sous verrou, sur une liste relue */
 g = monde();
 let verrou = 0, libre = true; const horsVerrou = [], P = g.G.PropertiesService.getScriptProperties();
@@ -68,7 +81,7 @@ for (let i = 0; i < 45; i++) { tout = g.entrer('Tom').ok && tout; if (taille() <
 apres = alertes();
 ok(tout && avant === 0 && apres.length === 1 && apres[0][3] === 'kevin' && /Trop de téléphones enregistrés : préviens Claude/.test(apres[0][4]), 'au-dessus de 70 % : une seule alerte pour Kevin, rien avant, et les téléphones entrent toujours');
 const msgs = g.feuilles.Messages.d.filter(m => /Trop de téléphones/.test(m[4]));   // lu dans l'onglet : le soir, Kevin ne le voit que le lendemain
-ok(msgs.length === 1 && msgs[0][3] === 'kevin', 'un message à Kevin, à lui seul');
+ok(msgs.length === 1 && msgs[0][3] === 'kevin' && /^URGENT : /.test(msgs[0][4]) && g.executer('messageAffichableApi_')('Appli', msgs[0][4]), 'un message à Kevin, à lui seul, qui commence par « URGENT : » (sinon l\'appli le cache)');
 g.G.alerteApi_ = () => { throw new Error('panne'); };
 ok(g.entrer('Léa').ok, 'une panne de l\'alerte n\'empêche pas d\'entrer');
 
