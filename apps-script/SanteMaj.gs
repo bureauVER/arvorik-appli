@@ -89,28 +89,36 @@ function santeMajAppeler_(id) {
     return code >= 200 && code < 300 ? "accepte" : "refuse";
   } catch (e) { return "refuse"; }   // jamais le message d'erreur : il pourrait contenir l'adresse ou le jeton
 }
+/* Le routeur ne prend PAS le verrou pour cette action (Api.gs, ACTIONS_PARTICULIERES_API) : la demande est vérifiée et
+   déposée sous le verrou d'écriture, puis le déclencheur est appelé verrou relâché (un web lent ne bloque personne). */
 function mod_sante_maj_demander_(u, p) {
   santeMajSeul_(u);
   p = p || {};
-  var maintenant = santeMajMaintenant_(), cree = santeAttentionNb_(p._cree);
+  var cree = santeAttentionNb_(p._cree);
   if (cree && Date.now() - cree > 5 * 60000) throw new Error("Cette demande a attendu sans réseau : elle n'est pas envoyée. Réappuie si besoin.");
-  var e = santeMajEtat_();
-  if ((p._id && typeof dejaFaitApi_ === "function" && dejaFaitApi_(p._id)) || santeMajEnCours_(e)) return e;   // double appui : la même demande
+  var d = verrouApi_(function () { return santeMajDeposer_(u, p); });
+  if (!d.id) return d.etat;   // double appui : la même demande, pas de 2e appel
+  var decl = santeMajAppeler_(d.id);
+  d.feuille.getRange(d.ligne, 4, 1, 1).setValue(decl);
+  try { if (typeof journalApi_ === "function") journalApi_(u, "santé", "relance de la mise à jour " + d.id + " (déclencheur : " + decl + ")"); } catch (x) { /* rien */ }
+  return santeMajEtat_();
+}
+/* sous verrou : {etat} si rien à faire, sinon {id, feuille, ligne} de la demande déposée */
+function santeMajDeposer_(u, p) {
+  var maintenant = santeMajMaintenant_(), e = santeMajEtat_();
+  if ((p._id && typeof dejaFaitApi_ === "function" && dejaFaitApi_(p._id)) || santeMajEnCours_(e)) return { etat: e };
   var max = santeMajReglage_(0), recentes = santeMajDemandes_().filter(function (x) { return maintenant.getTime() - x.demande.getTime() < 3600000; });
   if (recentes.length >= max) throw new Error("Déjà " + max + " demandes depuis une heure. Attends un peu.");
   var dossier = santeMajDossier_();
   if (!dossier) throw new Error("La relance n'est pas encore réglée (dossier des demandes). Lance le passage à la main.");
   var id = "maj_" + Utilities.formatDate(maintenant, SpreadsheetApp.getActive().getSpreadsheetTimeZone(), "yyyyMMdd_HHmmss");
   var demande = JSON.stringify({ format: "arvorik-demande-maj-1", id: id, demande_le: santeMajIso_(maintenant), par: u.prenom });
-  /* le dépôt d'abord (le PC doit trouver la demande quand le déclencheur répond), puis l'appel */
+  /* le dépôt d'abord (le PC doit trouver la demande quand le déclencheur répond), l'appel ensuite */
   var it = dossier.getFilesByName("demande_maj.json");
   if (it.hasNext()) it.next().setContent(demande); else dossier.createFile("demande_maj.json", demande, "application/json");
   var sh = santeOnglet_(MAJ_ONGLET, MAJ_ENTETES);
   sh.appendRow([id, maintenant, u.prenom, "non_regle"]);
-  var ligne = sh.getLastRow(), decl = santeMajAppeler_(id);
-  sh.getRange(ligne, 4, 1, 1).setValue(decl);
   if (p._id && typeof marquerFaitApi_ === "function") marquerFaitApi_(p._id);
-  try { if (typeof journalApi_ === "function") journalApi_(u, "santé", "relance de la mise à jour " + id + " (déclencheur : " + decl + ")"); } catch (x) { /* rien */ }
-  return santeMajEtat_();
+  return { id: id, feuille: sh, ligne: sh.getLastRow() };
 }
 function mod_sante_maj_etat_(u, p) { santeMajSeul_(u); return santeMajEtat_(); }

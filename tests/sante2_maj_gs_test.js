@@ -38,6 +38,19 @@ bloc('déclencheur', () => {
   ok(() => !partout(g2).includes(JETON), 'jeton absent partout après un appel réussi');
 });
 
+bloc('verrou', () => {
+  const g = preparer();
+  let tenu = 0, aLAppel = null, deposeAvant = null, sousVerrou = null;
+  g.G.LockService = {getScriptLock: () => ({tryLock: () => { tenu++; return true; }, releaseLock: () => { tenu--; }}), getUserLock: () => ({tryLock: () => true, releaseLock: () => {}})};
+  const cree = g.G.DriveApp.getFolderById('DOSSIER').createFile;
+  g.G.DriveApp.getFolderById('DOSSIER').createFile = (n, s) => { sousVerrou = tenu > 0; return cree(n, s); };
+  g.G.UrlFetchApp.fetch = () => { aLAppel = tenu; deposeAvant = g.fichiers['demande_maj.json'] !== undefined && g.feuilles.Sante_maj.d.length === 2; return {getResponseCode: () => 200}; };
+  const r = g.demander();
+  ok(r.ok && r.declencheur === 'accepte', 'demande acceptée : ' + JSON.stringify(r).slice(0, 80));
+  ok(sousVerrou === true && deposeAvant === true, 'la demande est déposée sous le verrou d\'écriture, avant l\'appel');
+  ok(aLAppel === 0 && tenu === 0, 'l\'appel au déclencheur est fait verrou relâché (tenu : ' + aLAppel + ')');
+});
+
 bloc('droits, double appui, limite', () => {
   const g = preparer();
   ok(() => { const r = g.demander(E); return !r.ok && /Réservé/.test(r.erreur); } , 'un salarié est refusé');

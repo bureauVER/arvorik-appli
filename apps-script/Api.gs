@@ -151,7 +151,8 @@ function api_(e, body) {
 
 /* v0.6.1 : actions à part. droit = l'écran dont il faut le droit (sinon celui du module) ; sansVerrou = le module prend le verrou
    lui-même, seulement pour écrire (assistant.note appelle Claude par l'API : les autres écritures n'attendent pas la réponse). */
-var ACTIONS_PARTICULIERES_API = { "assistant.note": { droit: "sante", sansVerrou: true }, "assistant.relire": { sansVerrou: true } };
+var ACTIONS_PARTICULIERES_API = { "assistant.note": { droit: "sante", sansVerrou: true }, "assistant.relire": { sansVerrou: true },
+  "sante.maj_demander": { droit: "sante", sansVerrou: true } };   // santé 2 : appel web hors verrou (SanteMaj.gs verrouille le dépôt)
 /* « module.action » → socle ou mod_<module>_<action>_ ; une action sans point = action v0.2 */
 function routerApi_(u, a, p) {
   if (LEGACY_API[a]) return LEGACY_API[a](u, p);
