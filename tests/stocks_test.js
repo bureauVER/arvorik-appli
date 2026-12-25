@@ -29,7 +29,7 @@ t('contrat du module', () => {
 });
 const E = M.demo.etat();
 const S = id => E.silos.find(s => s.id === id), C = id => E.couloirs.find(c => c.id === id);
-t('démo : mercredi 09/12, relevés à faire', () => { assert.strictEqual(E.aujourdhui, '2026-12-09'); assert.strictEqual(E.mercredi, '2026-12-09'); assert.strictEqual(E.releveAFaire, 8); });
+t('démo : mercredi 09/12, relevés à faire', () => { assert.strictEqual(E.aujourdhui, '2026-12-09'); assert.strictEqual(E.mercredi, '2026-12-09'); assert.strictEqual(E.releveAFaire, 14, 'inventaire : 11 aliments (4 de plus) + 3 silos couloirs ouverts, même sans dimensions'); });
 t('v0.4 : S1 silo 8 = 9 500 kg, S2 délais par fournisseur, silos n°2 et n°3 Plémy à saisir par Kevin (S3)', () => {
   const D = M.moteur.defauts;
   assert(D.silos.every(s => s.delai_livraison_j === null), 'délai propre à un silo inventé');
