@@ -90,6 +90,7 @@ const STATUT = {};                        // statut de chargement des modules
 let MODS = {};                            // modules utilisables (vrais modules + écrans intégrés non remplacés)
 let ORDRE = [];
 let nAttente = 0;                         // saisies qui attendent de partir
+let AUTRES = [];                          // v0.6.5 : saisies d'autres personnes gardées sur ce téléphone : [{qui, n}] ; elles ne partent pas
 let nRefus = 0;                           // v0.6.3 : saisies refusées par le serveur, gardées ici (« À corriger »)
 const PARAMS = {};
 const DERNIER = {};                       // dernier module ouvert par groupe
@@ -166,9 +167,20 @@ const fileAttente = {
     const f = lsFile(); if (f.some(x => x._id === id)) store.set('arvorik_file_v3', JSON.stringify(f.filter(x => x._id !== id)));
   }
 };
+/* v0.6.5 : une saisie ne part que sous le nom de la personne qui l'a faite. Celles des autres restent sur le téléphone, et l'écran le dit. */
+const aMoi = it => !!U.prenom && nrmPrenom(it.qui) === nrmPrenom(U.prenom);
+const nAutres = () => AUTRES.reduce((s, x) => s + x.n, 0);
+function phraseAutres({qui, n}) {
+  const s = n > 1, debut = `${n} saisie${s ? 's' : ''} `, attend = ` attend${s ? 'ent' : ''} : `, relit = `Kevin ${s ? 'les' : 'la'} relit.`;
+  if (!qui) return debut + 'sans prénom' + attend + relit;
+  const kevin = nrmPrenom(qui) === 'kevin' || PERSONNES.some(p => p.role === 'kevin' && nrmPrenom(p.prenom) === nrmPrenom(qui));
+  return debut + (/^[aeiouyàâéèêëîïôöûü]/i.test(qui) ? 'd\'' : 'de ') + qui + attend + qui + ' doit se reconnecter sur ce téléphone' + (kevin ? '.' : ', ou ' + relit);
+}
 async function majCompteur() {
-  const l = await fileAttente.lister();
-  nRefus = l.filter(x => x.refus).length; nAttente = l.length - nRefus;
+  const l = await fileAttente.lister(), miennes = l.filter(aMoi);
+  nRefus = miennes.filter(x => x.refus).length; nAttente = miennes.length - nRefus;
+  AUTRES = [];
+  l.filter(x => !aMoi(x)).forEach(x => { const a = AUTRES.find(y => nrmPrenom(y.qui) === nrmPrenom(x.qui)); if (a) a.n++; else AUTRES.push({qui: x.qui || '', n: 1}); });
   majBandeau(); if (vueCourante === 'appli') rendreFile(l);
   return nAttente;
 }
@@ -217,6 +229,7 @@ function deconnecter(msg) {
      Les saisies en attente d'envoi restent dans la file (rien n'est perdu). */
   try { const l = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('arvorik_s6_')) l.push(k); } l.forEach(k => localStorage.removeItem(k)); } catch (e) {}
   try { const P = A.sante6 && A.sante6.paquet; if (P && typeof P.effacer === 'function') Promise.resolve(P.effacer()).catch(() => {}); } catch (e) {}
+  VUS.length = 0; vusGarder();             // v0.6.5 : écrans ouverts pas encore signalés : jamais notés au nom de la personne suivante
   U = {prenom: '', role: ''};
   ecranCle(msg);
 }
@@ -233,7 +246,7 @@ async function api(action, donnees = {}, nomModule) {
   if (!donnees._ecriture) return lire(action, donnees, nomModule);
   apresEcriture();
   const id = donnees._id || uid();
-  const d = {...donnees, _id: id, _ecriture: true, _cree: donnees._cree || Date.now()}; delete d._file;   // v0.6.0 : _cree = heure du geste
+  const d = {...donnees, _id: id, _ecriture: true, _qui: U.prenom, _cree: donnees._cree || Date.now()}; delete d._file;   // v0.6.0 : _cree = heure du geste
   const it = {_id: id, action, donnees: d, cree: Date.now(), qui: U.prenom, module: nomModule || ''};
   if (donnees._file || !navigator.onLine || nAttente > 0) {
     try { await fileAttente.ajouter(it); }
@@ -434,7 +447,7 @@ function preparerEcrans() {
 
 let vidage = false, revider = false;
 async function viderFile() {
-  if (!CLE || !navigator.onLine) return;
+  if (!CLE || !U.prenom || !navigator.onLine) return;
   if (vidage) { revider = true; return; }                      // une saisie ajoutée pendant l'envoi part juste après
   vidage = true;
   try { do { revider = false; } while (await envoyerFile() && revider); }
@@ -444,8 +457,9 @@ async function viderFile() {
 async function envoyerFile() {
   for (const it of await fileAttente.lister()) {
     if (it.refus) continue;                                    // « À corriger » : attend la personne, ne bloque pas les autres
+    if (!aMoi(it)) continue;                                   // v0.6.5 : saisie d'une autre personne : elle attend son auteur
     try {
-      const r = await transport(it.action, it.donnees);
+      const r = await transport(it.action, {...it.donnees, _qui: it.qui});
       await fileAttente.retirer(it._id); refusEnregistres(it.action, it.donnees, true);
       document.dispatchEvent(new CustomEvent('arvorik:envoye', {detail: {action: it.action, _id: it._id, reponse: r}}));
     } catch (e) {
@@ -463,17 +477,18 @@ async function envoyerFile() {
 function libelleSaisie(it) {
   const n = String(it.action || '').split('.')[0], m = MODS[n];
   try { const t = m && typeof m.decrireSaisie === 'function' && m.decrireSaisie(it.action, it.donnees || {}); if (t) return String(t); } catch (e) {}
+  if (it.action === 'messages.envoyer') return 'Message';
   return m && m.titre ? m.titre + ' (' + it.action.split('.').slice(1).join('.') + ')' : String(it.action || 'Saisie');
 }
 async function reessayerSaisie(id) {
-  const it = (await fileAttente.lister()).find(x => x._id === id); if (!it) return;
+  const it = (await fileAttente.lister()).find(x => x._id === id); if (!it || !aMoi(it)) return;
   const x = {...it}; delete x.refus;
   await fileAttente.garder(x); await majCompteur();
   document.dispatchEvent(new CustomEvent('arvorik:reessai', {detail: {action: it.action, _id: id}}));
   await viderFile();
 }
 async function abandonnerSaisie(id) {
-  const it = (await fileAttente.lister()).find(x => x._id === id); if (!it) return;
+  const it = (await fileAttente.lister()).find(x => x._id === id); if (!it || !aMoi(it)) return;
   if (!confirm(libelleSaisie(it) + ' : effacer cette saisie du téléphone ? Elle n\'ira jamais dans la base.')) return;
   await fileAttente.retirer(id); await majCompteur();
   document.dispatchEvent(new CustomEvent('arvorik:abandon', {detail: {action: it.action, _id: id}}));
@@ -748,7 +763,8 @@ function majBandeau() {
   $('#bDemo').innerHTML = DEMO ? `<div class="demo">Mode démo${U.prenom ? ' (' + esc(U.prenom) + ')' : ''} : rien n'est enregistré.</div>` : '';
   const off = !navigator.onLine;
   $('#bReseau').innerHTML = ((off || nAttente) ? `<div class="off" id="enAttente">${off ? 'Pas de réseau. ' : ''}${nAttente ? nAttente + ' en attente d\'envoi.' : 'Tes saisies seront envoyées au retour du réseau.'}</div>` : '')
-    + (nRefus ? `<div class="err w" id="aCorriger"><span>${nRefus} saisie${nRefus > 1 ? 's' : ''} à corriger, gardée${nRefus > 1 ? 's' : ''} sur le téléphone.</span><button type="button" data-h2="appli">Voir</button></div>` : '');
+    + (nRefus ? `<div class="err w" id="aCorriger"><span>${nRefus} saisie${nRefus > 1 ? 's' : ''} à corriger, gardée${nRefus > 1 ? 's' : ''} sur le téléphone.</span><button type="button" data-h2="appli">Voir</button></div>` : '')
+    + (AUTRES.length ? `<div class="off" id="autresSaisies">${AUTRES.map(x => esc(phraseAutres(x))).join('<br>')}</div>` : '');
   /* v0.6.1 : une seule porte vers les messages = le bouton du bas « Messages (N) » ; N = ce qui reste affiché dans la liste, non lu */
   MSG.nonLus = MSG.liste.filter(m => !m.lu && m.de !== U.prenom).length;
   const lib = $('#libMsgBas'); if (lib) lib.textContent = MSG.nonLus ? 'Messages (' + MSG.nonLus + ')' : 'Messages';
@@ -1292,7 +1308,7 @@ function rendreMenu() {
   const k = modulesDuGroupe('kevin');
   if (k.length) h += `<div class="mn-groupe">Partie Kevin</div>` + k.map(mod).join('');
   h += `<div class="mn-groupe">Appli</div>` + item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '').replace('class="mn sous"', 'class="mn sous mn-pc"')
-    + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, (nAttente + nRefus) || '');
+    + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, (nAttente + nRefus + nAutres()) || '');
   L.innerHTML = h;
 }
 $('#menuListe') && $('#menuListe').addEventListener('click', e => { const b = e.target.closest('[data-mn]'); if (!b) return; if (!estOrdinateur()) menuOuvrir(false); naviguer(b.dataset.mn); });
@@ -1411,20 +1427,27 @@ function rendrePlus() {
   $('#plusKevin p').textContent = U.role === 'kevin' ? 'Visible par toi seul. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.' : 'Ouvert par Kevin. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.';
   $('#plusKevinListe').innerHTML = k.map(n => entree('m/' + n, MODS[n].titre || n, MODS[n].sous || '', MODS[n].icone)).join('') || '<div class="card"><p class="mut">Le module Partie Kevin n\'est pas encore installé.</p></div>';
   $('#plusAppli').innerHTML = (U.role === 'kevin' ? entree('admin', 'Administration', 'personnes, droits, réglages, photos', ICONES.admin) : '')
-    + entree('appli', 'Cette appli', U.prenom + ' · version ' + (CFG.version || '') + ' · saisies en attente' + (DEMO ? ' · mode démo' : ''), ICONES.appli, (nAttente + nRefus) || '');   // v0.6.1 : prénom et version ici (plus dans l'en-tête)
+    + entree('appli', 'Cette appli', U.prenom + ' · version ' + (CFG.version || '') + ' · saisies en attente' + (DEMO ? ' · mode démo' : ''), ICONES.appli, (nAttente + nRefus + nAutres()) || '');   // v0.6.1 : prénom et version ici (plus dans l'en-tête)
 }
 document.addEventListener('click', e => { const t = e.target.closest('[data-h2]'); if (t) naviguer(t.dataset.h2); });
 
 /* ---------- Cette appli ---------- */
 /* v0.6.3 : ce qui attend, et ce que le serveur a refusé (« À corriger ») : rien ne part à la poubelle sans la personne */
+/* v0.6.5 : Kevin relit une saisie d'une autre personne (lecture seule : il refait lui-même ce qui compte) */
+function relireSaisie(it) {
+  const d = it.donnees || {}, dit = Object.keys(d).filter(k => k[0] !== '_' && d[k] !== null && d[k] !== '' && typeof d[k] !== 'object').map(k => `${k} : ${String(d[k]).slice(0, 200)}`);
+  return `<details><summary>${esc(it.qui || 'sans prénom')} · ${esc(new Date(it.cree).toLocaleDateString('fr-FR'))} ${esc(heure(new Date(it.cree)))} · ${esc(libelleSaisie(it))}</summary><div class="mut">${esc(dit.join(' ; '))}${d.photo ? ' ; avec sa photo' : ''}</div></details>`;
+}
 function rendreFile(l) {
   const z = $('#infoFile'); if (!z) return;
-  const refus = l.filter(x => x.refus), att = l.filter(x => !x.refus);
+  const refus = l.filter(x => x.refus && aMoi(x)), att = l.filter(x => !x.refus && aMoi(x)), autres = l.filter(x => !aMoi(x));
   z.innerHTML = (IDB.muet() ? '<div class="alert w">La mémoire du téléphone ne répond plus : la liste peut être incomplète. Ferme l\'appli et rouvre-la.</div>' : '') + (refus.length ? `<h3>À corriger : ${refus.length}</h3>` + refus.map(it => `<div class="alert w" data-saisie-refus="${esc(it._id)}"><b>À corriger · ${esc(libelleSaisie(it))}</b>
       <div>Saisie à ${esc(heure(new Date(it.cree)))}${it.donnees && it.donnees.photo ? ', avec sa photo' : ''}. Gardée sur le téléphone.</div><div>Le serveur a répondu : « ${esc(it.refus.message)} »</div>
       <div class="btns deux"><button class="btn p" type="button" data-reessayer="${esc(it._id)}">Réessayer</button><button class="btn" type="button" data-abandon="${esc(it._id)}">Je laisse tomber</button></div></div>`).join('') : '')
     + `<h3>Saisies en attente d'envoi : ${att.length}</h3>` + (att.length ? att.map(it => `<div class="kv"><span>${esc(libelleSaisie(it))}</span><b>${esc(heure(new Date(it.cree)))}</b></div>`).join('') + `<div class="btns"><button class="btn p" type="button" id="bRenvoyer">Renvoyer maintenant</button></div>`
-      : `<p class="mut">${refus.length ? 'Le reste est parti.' : 'Tout est envoyé.'}</p>`);
+      : `<p class="mut">${refus.length ? 'Le reste est parti.' : 'Tout est envoyé.'}</p>`)
+    + (autres.length ? `<div id="fileAutres"><h3>Saisies d'une autre personne : ${autres.length}</h3>` + AUTRES.map(x => `<div class="alert w">${esc(phraseAutres(x))}</div>`).join('')
+      + '<p class="mut">Gardées sur ce téléphone, pas envoyées. Rien n\'est effacé.</p>' + (U.role === 'kevin' ? autres.map(relireSaisie).join('') : '') + '</div>' : '');
 }
 $('#infoFile') && $('#infoFile').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1877,6 +1900,7 @@ function ecranCle(msg) {
   cartePreteFermer();
   const ip = iphoneSansIcone(); $('#cxIphone').classList.toggle('hide', !ip); $('#cxAide').classList.toggle('hide', ip);
   cxEtape(1); cxMsg(msg || '');
+  majCompteur().catch(() => {});             // v0.6.5 : saisies gardées ici, et de qui
 }
 /* jeton reçu (code de Kevin ou code mail) : gardé sur ce téléphone, puis l'appli repart avec */
 function cxGarderJeton(r, par) {
