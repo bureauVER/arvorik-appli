@@ -41,12 +41,24 @@ t.essai('serveur', () => {
   ok(!r.ok && !r.complements, 'santé v6 fermée pour la personne : refusé, comme le paquet');
 });
 
+/* décision de la direction : un extrait de source (visible des salariés) ne nomme jamais un médicament */
+const controle = () => require('../outils/sante6_retouches').extraitsInterdits;
+t.essai('extraits : contrôle', () => {
+  const paquet = {produits: {'P-1': {code: 'inventix', nom: 'Inventix 20 mg/mL'}, 'P-2': {code: 'bol', nom: 'Bolus inventé (type Zorgo)'}, 'P-3': {code: 'pots', nom: 'Prélèvement de lait', famille: 'Prélèvement de mammite'}}};
+  const essai = x => controle()(paquet, {sources: {'X/01': {Oui: [{o: 'L', p: 1, x}]}}}).length;
+  ok(essai('donner INVENTIX au veau') === 1, 'nom de produit du paquet : refusé (sans tenir compte des majuscules)');
+  ok(essai('un bolus au vêlage') === 1 && essai('voir Zorgo') === 1, 'bolus, nom entre parenthèses : refusés');
+  ok(essai('résistants aux pénicillines') === 1 && essai('céphalosporines') === 1, 'famille d\'antibiotique : refusée');
+  ok(essai('prélèvement pour culture') === 0 && essai('') === 0 && essai('rumination basse') === 0, 'texte sans médicament : accepté');
+});
+
 const P = O.entier(O.brut()), C = O.complements();
 if (!P || !C) t.sauter('vrais arbres (ARVORIK_V6_DIR absent)');
 else t.essai('vrais arbres', () => {
   const arbres = Object.keys(P.arbres).filter(a => PRIORITAIRES.test(a));
   ok(arbres.length === 55, arbres.length + ' arbres prioritaires');
   ok(C.paquet === P.version, 'compléments faits pour ce paquet');
+  t.essai('extraits', () => { const x = controle()(P, C); ok(!x.length, 'aucun extrait ne nomme un produit du paquet ni une famille d\'antibiotique', x.map(e => e.ou + ' (' + e.mots.join(', ') + ')').join(' ; ')); });
   const mal = [], inconnus = [];
   let n = 0, sans = 0;
   arbres.forEach(a => Object.values(P.arbres[a].cases).forEach(c => S6.sources.pour(C, P, c).reponses.forEach(x => {

@@ -189,6 +189,34 @@ function retoucher(origine) {
   return {paquet: P, pourquoi};
 }
 
+/* ---------- contrôle des compléments : un extrait de source est visible des salariés, il ne nomme aucun médicament ---------- */
+const FAMILLES_ATB = ('penicillin cephalosporin aminoside aminoglycoside macrolide tetracyclin sulfamid quinolon colistin polymyxin lincosamid phenicole ' +
+  'amoxicillin ampicillin cloxacillin nafcillin penethamate cefalexin cefazolin cefquinom ceftiofur lincomycin neomycin streptomycin kanamycin gentamicin ' +
+  'novobiocin tylosin tilmicosin tulathromycin spiramycin florfenicol oxytetracyclin enrofloxacin marbofloxacin rifaximin').split(' ');
+/* familles du paquet qui ne sont pas des médicaments : leur nom est un mot courant (« prélèvement », « colostrum ») */
+const PAS_MEDICAMENT = ['Prélèvement de mammite', 'Colostrum', 'Matériel', 'Pieds (matériel)'];
+const sansAccents = x => String(x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/* → [{ou, mots}] : extraits (champ « x ») qui contiennent un nom de produit du paquet ou une famille d'antibiotique */
+function extraitsInterdits(P, compl) {
+  const mots = new Set(FAMILLES_ATB);
+  Object.values((P && P.produits) || {}).forEach(p => {
+    if (PAS_MEDICAMENT.includes(p.famille)) return;
+    const nom = String(p.nom || '').replace(/\(.*?\)|\[.*?\]/g, ' ').trim();
+    const entre = (String(p.nom || '').match(/\((.*?)\)/g) || []).map(x => x.slice(1, -1).replace(/^type\s+/i, '')).filter(x => !/[\[]|ligne|bolus$|oblets|souche/i.test(x));
+    [nom, nom.split(/\s+/)[0], p.code].concat(entre).forEach(m => { const x = sansAccents(m || '').trim(); if (x.length > 2) mots.add(x); });
+  });
+  const res = [...mots].map(m => [m, new RegExp('(^|[^a-z])' + m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))]);
+  const out = [];
+  (function voir(o, ou) {
+    if (!o || typeof o !== 'object') return;
+    Object.keys(o).forEach(k => {
+      if (k === 'x' && typeof o[k] === 'string') { const t = sansAccents(o[k]), vus = res.filter(r => r[1].test(t)).map(r => r[0]); if (vus.length) out.push({ou, mots: vus}); }
+      else voir(o[k], ou ? ou + ' ' + k : k);
+    });
+  })(compl, '');
+  return out;
+}
+
 /* ---------- compléments : sources par branche, hypothèses, prélèvement ---------- */
 function complements(P, fichiers) {
   const lire = f => fs.readFileSync(path.join(fichiers, f), 'utf8');
@@ -212,6 +240,8 @@ function complements(P, fichiers) {
   const corps = {format: 'arvorik-sante6-complements-1', paquet: P.version, ouvrages: S.ouvrages, sources,
     differentiels: {regles_communes: D.regles_communes || [], tableaux},
     prelevement: {procedure: lire('procedure_prelevement.md'), champs}};
+  const nomment = extraitsInterdits(P, corps);
+  if (nomment.length) throw new Error('Extraits qui nomment un médicament, à vider dans sources_par_branche.json : ' + nomment.map(e => e.ou + ' (' + e.mots.join(', ') + ')').join(' ; '));
   const version = '2026-12-25-' + crypto.createHash('sha256').update(JSON.stringify(corps)).digest('hex').slice(0, 8);
   return Object.assign({format: corps.format, version}, corps);
 }
@@ -264,5 +294,5 @@ function principal(argv) {
   return 0;
 }
 
-module.exports = {retoucher, complements, differences, AJOUT};
+module.exports = {retoucher, complements, extraitsInterdits, differences, AJOUT};
 if (require.main === module) { try { process.exit(principal(process.argv.slice(2))); } catch (e) { console.error(e.message); process.exit(1); } }
