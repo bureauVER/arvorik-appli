@@ -652,10 +652,19 @@ else {
     let x = M.demarrer(P, {animal: v, maintenant: T0, prerempli: 'sauter'});
     ok(x.case === 'A-0/01', 'A-0/01 : rien de sauté au départ');
     M.repondre(P, x, {r: '', t: heure(1)});
-    ok(x.case === 'A-0/02' && M.courant(P, x).propose === null, 'A-0 case 2 (urgence) : toujours demandée');
-    M.repondre(P, x, {r: 'Non', t: heure(2)}); M.repondre(P, x, {r: 'Non', t: heure(3)});
-    ok(x.case === 'A-0/05' && M.courant(P, x).propose.r === 'Vache', '« Quel animal ? » : proposé « Vache », pas sauté (vêlage en cours possible)');
-    M.repondre(P, x, {r: 'Vache', src: 'horizon_confirme', t: heure(4)}); M.choisir(P, x, 'A-0.1', {t: heure(5)});
+    if (ix.cases['A-0/06']) {                        // paquet du 25/12 : quel animal d'abord, puis ses urgences à elle
+      ok(x.case === 'A-0/05' && M.courant(P, x).propose.r === 'Vache', '« Quel animal ? » : proposé « Vache », pas sauté (jours de lait sans « tarie » : à confirmer)');
+      M.repondre(P, x, {r: 'Vache', src: 'horizon_confirme', t: heure(2)});
+      ok(x.case === 'A-0/06' && M.courant(P, x).propose === null, '« Couchée ? » : demandée quand la dernière traite est inconnue');
+      M.repondre(P, x, {r: 'Non', t: heure(3)});
+      ok(x.case === 'A-0/02' && M.courant(P, x).propose === null, 'A-0 case 2 (urgence) : toujours demandée');
+      M.repondre(P, x, {r: 'Non', t: heure(4)}); M.repondre(P, x, {r: 'Non', t: heure(4)}); M.choisir(P, x, 'A-0.1', {t: heure(5)});
+    } else {
+      ok(x.case === 'A-0/02' && M.courant(P, x).propose === null, 'A-0 case 2 (urgence) : toujours demandée');
+      M.repondre(P, x, {r: 'Non', t: heure(2)}); M.repondre(P, x, {r: 'Non', t: heure(3)});
+      ok(x.case === 'A-0/05' && M.courant(P, x).propose.r === 'Vache', '« Quel animal ? » : proposé « Vache », pas sauté (vêlage en cours possible)');
+      M.repondre(P, x, {r: 'Vache', src: 'horizon_confirme', t: heure(4)}); M.choisir(P, x, 'A-0.1', {t: heure(5)});
+    }
     ok(x.case === 'A-0.1/01' && (M.courant(P, x).mesures || []).length === 2, 'A-0.1/01 : les deux températures demandées');
     M.repondre(P, x, {r: '', v: {temperature_rectale: 38.7, temperature_vaginale: 38.8}, t: heure(6)});
     M.repondre(P, x, {r: 'Non', t: heure(7)});
@@ -716,8 +725,8 @@ else {
     ok(pMM(370, 60) && pMM(370, 60).r === 'Oui' && pMM(380, 60) === null && pMM(450, 44.4) && pMM(450, 44.4).r === 'Oui' && pMM(450, 45.6) === null && pMM(375, 45) === null,
       'A-0.1/06 réel : rumination 74 % → « Oui » ; 76 % → question ; ingestion 74 % → « Oui » ; 76 % → question ; 75 % pile → question');
     const regles = Object.keys(t).filter(id => t[id].usage === 'regle');
-    ok(regles.length >= 1 && regles.every(id => t[id].reglage === 'sante.v6.mastigram_pour' && /Mastigram\+/.test(ix.cases[id].texte) && /sans test/i.test((ix.cases[(ix.cases[id].sorties.filter(so => so.r === t[id].non)[0] || {}).vers] || {}).texte || '')),
-      'Mastigram+ (QK-09) : ' + regles.join(', ') + ' → réglage sante.v6.mastigram_pour, réponse d\'office vers la branche « sans test »');
+    ok((regles.length >= 1 || !!ix.cases['A-0/06']) && regles.every(id => t[id].reglage === 'sante.v6.mastigram_pour' && /Mastigram\+/.test(ix.cases[id].texte) && /sans test/i.test((ix.cases[(ix.cases[id].sorties.filter(so => so.r === t[id].non)[0] || {}).vers] || {}).texte || '')),
+      'Règle par personne (paquet d\'avant le 25/12 ; 0 ensuite) : ' + regles.join(', ') + ' → réglage sante.v6.mastigram_pour, réponse d\'office vers la branche « sans test »');
     ok(Object.keys(ix.cases).filter(id => ix.cases[id].t === 'question' && /test mastigram\+? possible/i.test(ix.cases[id].texte)).every(id => regles.indexOf(id) >= 0),
       'Mastigram+ : chaque question « test possible ? » de l\'arbre est marquée');
     regles.forEach(id => {

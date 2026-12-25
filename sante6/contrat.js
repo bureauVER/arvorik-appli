@@ -19,7 +19,8 @@
     /* source d'une réponse dans la trace (Etape.src) */
     SRC: {SALARIE: 'salarie', HORIZON_CONFIRME: 'horizon_confirme', HORIZON_CORRIGE: 'horizon_corrige', MESURE: 'mesure', AUTO: 'auto',
       ROBOT: 'robot',    // robot : case sautée, répondue par une donnée du robot de moins de 24 h (décision G1 de Kevin, 20/12)
-      REGLE: 'regle'},   // regle : case répondue d'office par une règle de Kevin selon la personne (ex. Mastigram+ : seulement Xavier, 20/12)
+      REGLE: 'regle',
+      HYPOTHESE: 'hypothese'},   // hypothese : on va droit à la case donnée par l'examen qui tranche (25/12)   // regle : case répondue d'office par une règle de Kevin selon la personne (ex. Mastigram+ : seulement Xavier, 20/12)
     /* valeurs à saisir sur une case (Case.mesures) : clé → {unite, min, max} (bornes de saisie seulement, pas des seuils médicaux) */
     MESURES: {
       temperature_rectale: {titre: 'Température rectale', unite: '°C', min: 30, max: 44},
@@ -49,7 +50,7 @@
 
     /* actions de l'API (noms exacts, voir docs/sante_v6.md § API) */
     ACTIONS: {
-      PAQUET: 'sante.v6_paquet', ANIMAL: 'sante.v6_animal', TRACE: 'sante.v6_trace', VALIDER: 'sante.v6_valider',
+      PAQUET: 'sante.v6_paquet', COMPLEMENTS: 'sante.v6_complements', ANIMAL: 'sante.v6_animal', TRACE: 'sante.v6_trace', VALIDER: 'sante.v6_valider',
       ADMINISTRATION: 'sante.v6_administration', ARRETER: 'sante.v6_arreter', EN_COURS: 'sante.v6_en_cours',
       REGISTRE: 'sante.v6_registre', ALERTES: 'sante.v6_alertes',
       TROUPEAU_ETAT: 'troupeau.etat', TROUPEAU_SUIVI: 'troupeau.suivi', TROUPEAU_ALERTES: 'troupeau.alertes',
@@ -72,7 +73,8 @@
       'sante.v6.reprise_h': 24,
       'sante.v6.prerempli': 'sauter',                 // décision de Kevin du 20/12 (G1) : sauter | confirmer | calendrier
       'sante.v6.securite_robot': 'confirmer',         // questions de SÉCURITÉ : le robot bloque seul, ne débloque jamais seul (Kevin, 20/12) ; « sauter » possible
-      'sante.v6.mastigram_pour': 'Xavier',             // décision de Kevin du 20/12 (QK-09) : seul Xavier fait le Mastigram+ ; les autres : arbre « sans test »
+      'sante.v6.mastigram_pour': 'Xavier',             // plus utilisée depuis le 25/12 (test retiré) ; gardée pour les paquets d'avant
+      'sante.v6.traite_recente_h': 12,                 // traite au robot depuis moins de n heures : « est-elle couchée ? » déjà répondue
       'troupeau.passages': '05:00 ; 13:00 ; 17:00',
       'troupeau.seuils': ''
     },
@@ -80,7 +82,7 @@
     /* onglets de la base (créés au premier usage) et propriétés de script */
     ONGLETS: {TRACES: 'Sante6_traces', SOINS: 'Sante6_soins', REGISTRE: 'Sante6_registre', ORDONNANCES: 'Sante6_ordonnances',
       TROUPEAU: 'Sante6_troupeau', CORRECTIONS: 'Sante6_corrections'},
-    PROPRIETES: {PAQUET: 'SANTE6_PAQUET_FICHIER', ORDONNANCES: 'SANTE6_ORDONNANCES_DOSSIER'},
+    PROPRIETES: {PAQUET: 'SANTE6_PAQUET_FICHIER', ORDONNANCES: 'SANTE6_ORDONNANCES_DOSSIER', COMPLEMENTS: 'SANTE6_COMPLEMENTS_FICHIER'},
     /* stockage sur le téléphone */
     STOCKAGE: {BASE_IDB: 'arvorik_sante6', MAGASIN: 'paquet', SESSION: 'arvorik_s6_session_', SOINS: 'arvorik_s6_soins'},
     CACHE_MORCEAU: 90000

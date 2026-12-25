@@ -461,6 +461,7 @@ function sante6Animal_(numero, categorie) {
   }
   if (!a.categorie) a.categorie = sante6Categorie_(categorie) || "";
   a.trouve = trouve;
+  if (typeof santePrelevementAnimal_ === "function") santePrelevementAnimal_(a);   // résultat du laboratoire (lot S)
   return a;
 }
 
