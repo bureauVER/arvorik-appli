@@ -233,6 +233,7 @@ async function api(action, donnees = {}, nomModule) {
   const id = donnees._id || uid();
   const d = {...donnees, _id: id, _ecriture: true, _cree: donnees._cree || Date.now()}; delete d._file;   // v0.6.0 : _cree = heure du geste
   const it = {_id: id, action, donnees: d, cree: Date.now(), qui: U.prenom, module: nomModule || ''};
+  if (donnees._direct) { delete d._direct; return transport(action, d); }   // santé 2 : jamais mis en file (relance de la mise à jour)
   if (donnees._file || !navigator.onLine || nAttente > 0) {
     try { await fileAttente.ajouter(it); }
     catch (e) {
@@ -612,6 +613,7 @@ function ctxPour(nom, params) {
     utilisateur: {prenom: U.prenom, role: U.role, responsable: !!U.responsable, droits: visibles()},
     params: params || {},
     api: (action, donnees) => api(action, donnees, nom),
+    lecturesFraiches: () => apresEcriture(),   // santé 2 : les prochaines lectures attendent le serveur (pas la réponse gardée)
     esc, fr, num, heure, aujourdhui: aujourdhui(),
     bandeau: (msg, niveau) => bandeau(msg, niveau),
     aller: (n, p) => aller(n, p),
