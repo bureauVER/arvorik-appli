@@ -6,8 +6,9 @@
    4. corriger, annuler, repeser : le reste recalculé, action melangeuse.corriger du contrat ; plus possible après « Terminé » ;
    5. fin : l'état de l'auge en un toucher ; 6. chargement de la 0.6.3 repris ; 7. serveur encore en 0.6.1 ;
    8. réseau coupé du début à la fin ; 9. page rechargée en pleine correction ; 10. mode démo (tests/alim.html) ;
-   11. petit écart après un trop : aucun écran ; vrai 2e trop ; « Appelle Kevin » après un premier message."""
-import copy, os, pathlib, re, sys, traceback
+   11. petit écart après un trop : aucun écran ; vrai 2e trop ; « Appelle Kevin » après un premier message ;
+   12. analyses de matière sèche pas lues (ms_alerte) : dit au-dessus du bouton, pendant tout le chargement, sur « Ration » de Kevin."""
+import copy, json, os, pathlib, re, sys, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pesee_v063_playwright as Q
 from pesee_v063_playwright import Tel, lisse, serveur
@@ -212,6 +213,40 @@ def recharge(T):
     t.ouvrir(6); note("J'ai lu 315 kg" in t.lu() and t.pese(FOIN).startswith('✔ 355'), '9. rechargée : photo et correction encore là'); note(not t.err, f'9. aucune erreur de page {t.err[:2]}')
 
 
+MS_AL = {'cause': 'absente', 'aliments': [{'nom': 'Maïs Plémy', 'ms_utilisee': 35, 'origine': 'Ration_100', 'vl': True}, {'nom': 'Herbe silo 2', 'ms_utilisee': 30.5, 'origine': 'Ration_100', 'vl': True}, {'nom': 'Foin Plémy', 'ms_utilisee': 88, 'origine': 'Réglage Plémy', 'vl': False}]}
+MS_TXT = 'Analyse des matières sèches pas lue. La ration est calculée avec les valeurs de base : Maïs Plémy 35 %, Herbe silo 2 30,5 %. '
+
+
+def ms_pas_lue(T):
+    pl = copy.deepcopy(PLAN); pl['ms_alerte'] = MS_AL; pl['vl'] = {'mode': 'semaine', 'cap': 10000, 'vaches': 50, 'melangeuses': [{'num': 1, 'total': 10000}], 'base': [], 'ordre': [], 'semaine': []}
+    pl['tournees'].append({'id': 'PLEMY', 'titre': 'Plémy', 'court': 'Plémy', 'lots': ['GEN_PLEMY'], 'jours': 1, 'repartition': {'GEN_PLEMY': 1}, 'lignes': [{'code': 'A', 'aliment': 'Foin', 'cible': 300, 'ms': 85}]})
+    al = lambda t: [lisse(x) for x in t.p.locator('.mg-msal').all_inner_texts()]; vu = lambda t: t.p.locator('.mg-msal').count() == 1 and t.p.locator('.mg-msal').is_visible() and al(t) == [MS_TXT + 'Préviens Kevin.']
+    t = T(plan=pl); p = t.p; b, a = p.locator('#mg-go').bounding_box(), p.locator('.mg-msal').bounding_box()
+    note(al(t) == [MS_TXT + 'Préviens Kevin.'] and 0 <= b['y'] - a['y'] - a['height'] < 30 and p.inner_text('#mg-go') == 'Préparer la mélangeuse', f"12. juste au-dessus de « Préparer la mélangeuse » : {al(t)}")
+    p.locator('#mg-go').scroll_into_view_if_needed(); t.image('12_bouton.png'); p.click('[data-t=PLEMY]'); note(al(t) == [], '12. tournée de Plémy (cibles de la feuille) : pas d\'avertissement'); p.click('[data-t=VL]')
+    p.click('#mg-avant'); p.wait_for_selector('#av-go'); note(al(t) == [MS_TXT + 'Préviens Kevin.'], '12. aussi sur la page « Avant la mélangeuse »'); p.click('[data-o=chargement]')
+    t.commencer(); note(vu(t) and p.locator('.mg-msal').bounding_box()['y'] < 200, '12. « Je charge » : en haut, sans toucher de plus'); t.image('12_charge.png')
+    p.wait_for_timeout(200); b = p.locator('.pe-prendre').bounding_box(); note(b['y'] + b['height'] <= 844, '12. le bouton photo reste visible')
+    t.lire(360); t.photo(); t.attendre_lu("J'ai lu"); note(vu(t), '12. photo prise : encore là'); p.click('#mg-bon'); p.wait_for_timeout(200)
+    t.peser(235); note(p.is_visible('#mg-compris') and vu(t), '12. écran « trop chargé » : encore là'); p.click('#mg-compris')
+    p.click('#mg-stop'); note(vu(t), '12. en pause : encore là')
+    del t.plan['ms_alerte']; t.ouvrir(7); note(vu(t), '12. page rechargée, onglet réparé entre-temps : ce chargement garde l\'avertissement (ses cibles n\'ont pas changé)')
+    t = T(plan=pl); p = t.p; t.commencer(); [t.peser(k) for _, k in NOMS]; p.wait_for_selector('#mg-melok'); m = vu(t); p.click('#mg-melok'); p.wait_for_selector('[data-auge]'); note(m and vu(t) and not t.err, f'12. mélange et distribution : encore là {t.err[:2]}')
+    k = T(plan=pl, prenom='Kevin', role='kevin'); p = k.p; note(al(k) == [MS_TXT + "Vérifie l'onglet Analyse MS."], f'12. le chauffeur est Kevin : {al(k)}')
+    def etat(route):
+        d = json.loads(route.request.post_data or '{}')
+        if d.get('action') != 'ration.etat': return route.fallback()
+        route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(dict({'ok': True, 'version': '0.6.4', 'kevin': True, 'rationJour': {}, 'propositions': []}, **etat.plus)))
+    p.route(Q.API + '**', etat); etat.plus = {'ms_alerte': MS_AL}
+    p.goto(k.base + 'index.html?x=8#m/ration'); p.wait_for_selector('.ra .mg-tete')
+    note(al(k) == [(MS_TXT + "Vérifie l'onglet Analyse MS.").replace('30,5 %.', '30,5 %, Foin Plémy 88 %.')] and p.locator('.mg-msal').bounding_box()['y'] < 400, f"12. écran « Ration » de Kevin, en haut : {al(k)}"); k.image('12_ration.png')
+    etat.plus = {}; p.evaluate("Object.keys(localStorage).filter(k => k.startsWith('arvorik_c1_')).forEach(k => localStorage.removeItem(k))"); p.goto(k.base + 'index.html?x=9#m/ration'); p.wait_for_selector('.ra .mg-tete'); note(al(k) == [] and not k.err, f'12. écran « Ration », serveur plus ancien : rien {k.err[:2]}')
+    # vieux serveur (pas de champ), tout va bien (null), aliments inconnus (liste vide)
+    t = T(version='0.6.3'); v = al(t); t.commencer(); note(v == [] and al(t) == [] and not t.err, f'12. serveur plus ancien : rien ne s\'affiche, aucune erreur {t.err[:2]}')
+    pl['ms_alerte'] = None; t = T(plan=pl); v = al(t); t.commencer(); note(v == [] and al(t) == [] and not t.err, '12. analyses lues (null) : rien')
+    pl['ms_alerte'] = {'cause': 'vide', 'aliments': []}; t = T(plan=pl); note(al(t) == ['Analyse des matières sèches pas lue. La ration est calculée avec les valeurs de base. Préviens Kevin.'], f'12. aliments inconnus : l\'avertissement reste {al(t)}')
+
+
 def demo(nav):
     c = nav.new_context(viewport={'width': 390, 'height': 844}, timezone_id='Europe/Paris', locale='fr-FR'); c.set_default_timeout(5000); p = c.new_page(); err = []
     p.on('pageerror', lambda e: err.append(str(e))); p.on('dialog', lambda d: d.accept())
@@ -234,7 +269,7 @@ def main():
             except Exception as e: note(False, f'{nom} : arrêté ({str(e).splitlines()[0][:160]})'); os.environ.get('DETAIL') and traceback.print_exc()
             for t in ts: t.ctx.close()
         for nom, f in (('ordre libre', ordre_libre), ('touchers, petit écart, manque', touchers), ('trop d\'un aliment', trop), ('petit écart après un trop', tolere_apres_plafond), ('corriger, annuler', corriger), ('fin et auge', fin), ('chargement de la 0.6.3', reprise_063),
-                       ('serveur encore en 0.6.1', vieux_serveur), ('sans réseau', sans_reseau), ('page rechargée', recharge)): partie(nom, f)
+                       ('serveur encore en 0.6.1', vieux_serveur), ('sans réseau', sans_reseau), ('page rechargée', recharge), ('matières sèches pas lues', ms_pas_lue)): partie(nom, f)
         partie('mode démo', demo, nav)
         nav.close()
     srv.shutdown()

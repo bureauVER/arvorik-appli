@@ -372,6 +372,16 @@ function dessiner() {
   dessinerChargement(c);
 }
 
+/* v0.6.4 : analyses de matière sèche pas lues par le serveur (ms_alerte ; absent avant la 0.6.4 : rien). vl : écran des vaches, on ne dit
+   que les aliments de leur ration. La ration des génisses vient telle quelle de la feuille : pas d'avertissement sur leurs tournées. */
+function msAlerteHtml(A, kev, vl) {
+  if (!A) return '';
+  const tous = A.aliments || [], al = tous.filter(a => !vl || a.vl !== false);
+  if (tous.length && !al.length) return '';
+  const liste = al.map(a => `${a.nom} ${Number(a.ms_utilisee).toLocaleString('fr-FR', {maximumFractionDigits: 1})} %`).join(', ');
+  return `<div class="mg-note w mg-msal" role="status"><b>Analyse des matières sèches pas lue.</b> La ration est calculée avec les valeurs de base${liste ? ' : ' + esc0(liste) : ''}. <b>${kev ? 'Vérifie l\'onglet Analyse MS.' : 'Préviens Kevin.'}</b></div>`;
+}
+
 /* bandeau de validation de la ration */
 function bandeauValidation(P, s) {
   const v = P.validation || {};
@@ -413,6 +423,7 @@ function dessinerChargement(c) {
         ${ch.phase === 'pesee' || ch.phase === 'melange' || ch.phase === 'avant' ? `<button class="mg-mode-reduire mg-stop" id="mg-stop" type="button">${ch.pauseDebut ? '⏸️ En pause' : '⏸️ Stop'}</button>` : ''}
         <button class="mg-mode-reduire" id="mg-reduire" type="button">Réduire</button></div>
       <div class="mg-compte" id="mg-compte"><span>Chargé <b>${kg(comp.charge)} kg</b></span><span>Reste <b>${kg(comp.reste)} kg</b></span></div>
+      ${msAlerteHtml(ch.msAlerte, kevin(CTX), true)}
       ${infoHtml()}${seul ? '' : recalculHtml(comp)}
       ${seul ? '' : blocDix(ch.dix)}${seul ? '' : annulerDixHtml(ch)}
       <details class="mg-plan mg-mode-plan" open><summary>Plan : ${t.lignes.length} aliments · ${kg(comp.charge + comp.reste)} kg</summary>
@@ -450,7 +461,7 @@ function dessinerChargement(c) {
   else if (facteur !== 1 && appli && P.vl && P.vl.mode === 'semaine') html += `<div class="mg-note i"><b>Aperçu : ${hSigne((Number(E.ajust) || 0) - (Number(P.vl.ajustH) || 0))} sur cette mélangeuse (${pct1((facteur - 1) * 100)})</b>. Il part avec « Préparer la mélangeuse ».</div>`;
   else if (facteur !== 1) html += `<div class="mg-note i"><b>Ration ajustée toute seule aux refus : ${pct1((facteur - 1) * 100)}</b>${fr ? ` (les refus VL finissent vers ${hFr(fr.finRefus)} au lieu de ${hFr(fr.augeFeuille)})` : ''}.</div>`;
   if (appli && !ch) html += carteVL(P, t);
-  if (ch) html += infoHtml() + recalculHtml(comp);
+  if (ch) html += (enCours ? msAlerteHtml(ch.msAlerte, kevin(CTX), true) : '') + infoHtml() + recalculHtml(comp);
 
   if (enCours && E.reduit) html += `<button class="mg-grand" id="mg-agrandir" type="button">Revenir au chargement en grand</button>`;
   html += `<div class="mg-chrono"><div><div class="mg-mut">Chrono du chargement</div><div class="mg-big" id="mg-chrono">${ch ? mmss(chronoMs(ch)) : '00:00'}</div></div>
@@ -488,8 +499,9 @@ function dessinerChargement(c) {
   if (!ch && !t.lignes.length) { zone.innerHTML = fait ? '' : '<div class="mg-note">Rien à charger pour cette mélangeuse.</div>'; return; }
   if (!ch) {
     const semaine = appli && P.vl && P.vl.mode === 'semaine';
-    zone.innerHTML = fait ? `<button class="mg-grand gris" id="mg-go">Recommencer un chargement</button>`
-      : (semaine ? `<button class="mg-lien2" id="mg-avant" type="button">Avant la mélangeuse : vaches, heures, refus visés ›</button>` : '')
+    const alMS = estVL(t) ? msAlerteHtml(P.ms_alerte, kevin(CTX), true) : '';
+    zone.innerHTML = fait ? alMS + `<button class="mg-grand gris" id="mg-go">Recommencer un chargement</button>`
+      : (semaine ? `<button class="mg-lien2" id="mg-avant" type="button">Avant la mélangeuse : vaches, heures, refus visés ›</button>` : '') + alMS
       + `<button class="mg-grand${br.attendre ? ' orange' : ''}" id="mg-go" ${bloque ? 'disabled' : ''}>${semaine ? 'Préparer la mélangeuse' : br.attendre ? 'Commencer quand même (avant ' + hFr(br.pasAvant) + ')' : 'Commencer le chargement'}</button>`
       + (semaine ? `<button class="mg-grand noir" id="mg-10t" type="button" ${bloque ? 'disabled' : ''}>Mélangeuse de ${tonnes(P.vl.cap || s.cap)}</button>` : '');
     zone.querySelector('#mg-avant')?.addEventListener('click', () => { E.onglet = 'avant'; E.av = null; dessiner(); window.scrollTo(0, 0); });
@@ -916,6 +928,7 @@ function dessinerAvant(c) {
       ${champAv('prepa', '<span id="av-ph"></span>')}
     </div>
     <div class="av-res" id="av-res" aria-live="polite"></div>
+    ${msAlerteHtml((E.plan || {}).ms_alerte, kevin(CTX), true)}
     <button class="mg-grand" id="av-go" type="button">Préparer la mélangeuse</button>
     <button class="mg-grand noir" id="av-10t" type="button">Mélangeuse de ${tonnes(e.cap)}</button>
     <button class="mg-lien2" id="av-auto" type="button">Remettre le calcul de l'appli</button>
@@ -1142,7 +1155,7 @@ function demarrer(t, facteur, noteRefus) {
   const v = (E.plan.validation || {}).etat;
   E.ch = {date: aujourdhui(), tournee: t.id, id: 'C' + Date.now().toString(36) + '-' + t.id, debut: Date.now(), i: 0, phase: 'pesee', facteur: facteur || 1,
     noteRefus: noteRefus || '', ration: v === 'validee' ? 'validée' : v === 'veille' ? 'veille' : v === 'attente' ? 'pas encore validée' : (v || ''),
-    lignes: t.lignes.map(() => null), seq: 0, nCorr: {}, annul: {}, etapes: [], fini: false, avantFait: {}, t: JSON.parse(JSON.stringify(t))};
+    lignes: t.lignes.map(() => null), seq: 0, nCorr: {}, annul: {}, etapes: [], fini: false, avantFait: {}, msAlerte: estVL(t) && E.plan.ms_alerte || null, t: JSON.parse(JSON.stringify(t))};
   E.ordreEdit = false; E.reduit = false; E.info = null;
   store.ecrire(E.ch); dessiner(); window.scrollTo(0, 0);
 }
@@ -2044,6 +2057,7 @@ function raJour(c) {
   const msParCode = {}; (rj.ms || []).forEach(x => { msParCode[x.code] = x; });
   const fourrages = (rj.ms || []);
   c.innerHTML = `<div class="mg-tete"><div class="mg-mut">Réservé à Kevin · validation au plus tard ${hFr(E.limite || '08:30')}</div><h2>Ration du jour</h2></div>
+    ${msAlerteHtml(E.ms_alerte, true)}
     <div class="ra-bord ${v ? (v.decision === 'Validée' ? 'vert' : 'orange') : 'jaune'}">${v ? `<b>${esc0(v.decision)}</b> par ${esc0(v.par)} à ${hFr(v.a)}${v.calculee ? ' (ration calculée)' : ''}.` : '<b>Pas encore validée aujourd\'hui.</b>'}</div>
     <div class="ra-grille">
       <div class="mg-carte"><div class="mg-q">Effectif</div><div class="mg-kv"><span>Feuille mélangeuse</span><b>${esc0(ef.feuille ?? '—')} VL</b>
