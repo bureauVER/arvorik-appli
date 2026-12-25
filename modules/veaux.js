@@ -18,6 +18,12 @@ const G = typeof globalThis !== 'undefined' ? globalThis : window;
 G.ARVORIK = G.ARVORIK || {};
 G.ARVORIK.modules = G.ARVORIK.modules || {};
 
+/* INTERRUPTEUR (SD-4, 25/12/2026) : true = « Fiche suivie » n'affiche que le nom de la fiche : aucune dose, aucun produit, aucun rythme,
+   aucun délai de l'ancienne base santé (jamais validée ; ces chiffres viennent seulement des cartes de la santé v6). false = comme avant.
+   (Même interrupteur dans modules/sante.js.) */
+const MASQUER_ANCIENNES_DOSES = true;
+const CONSIGNE_TRAITEMENT = 'Pour le traitement : passe par Diagnostic (cartes validées) ou appelle Xavier.';
+
 const escH = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const numF = s => { if (typeof s === 'number') return isFinite(s) ? s : null; const v = parseFloat(String(s ?? '').replace(/\s/g, '').replace(',', '.')); return isNaN(v) ? null : v; };
 const deux = n => String(n).padStart(2, '0');
@@ -458,6 +464,7 @@ async function fichesVeau(ctx) {
 function htmlFiche(F, id) {
   const p = F.liste.find(x => x.id === id) || (F.base._fiches || {})[id];
   if (!p) return '';
+  if (MASQUER_ANCIENNES_DOSES) return `<div class="vx-fiche-soin"><b>Fiche ${escH(p.id)} « ${escH(p.titre)} »</b><div class="alert w">${escH(CONSIGNE_TRAITEMENT)}</div></div>`;
   const ph = F.base.pharmacie || {}, nomPh = k => (ph[k] && ph[k].nom) || k, val = p.validation || {};
   let h = `<div class="vx-fiche-soin"><b>Fiche ${escH(p.id)} « ${escH(p.titre)} »</b>${val.statut ? `<div class="mut">${escH(val.statut)}${val.par ? ' par ' + escH(val.par) : ''}${val.date ? ' le ' + escH(val.date) : ''}</div>` : ''}`;
   (p.etapes || []).forEach((e, i) => {
@@ -711,7 +718,7 @@ function vueNiches(zone, ctx, veauDirect) {
   function carteMalade(v) {
     const a = auj();
     return `<div class="card vx-malade"><h3>Malade depuis le ${escH(dateFr(v.maladeDepuis))}</h3>
-      <p>Signes : <b>${escH(v.signes || '—')}</b></p><p>Fiche suivie : ${escH(v.ficheSoin || 'aucune (pas de médicament)')}</p>
+      <p>Signes : <b>${escH(v.signes || '—')}</b></p><p>Fiche suivie : ${escH(v.ficheSoin || 'aucune (pas de médicament)')}</p>${MASQUER_ANCIENNES_DOSES ? `<p class="vx-masque"><b>${escH(CONSIGNE_TRAITEMENT)}</b></p>` : ''}
       ${v.traitDebut ? `<p>Traitement : du ${escH(dateFr(v.traitDebut))} au ${escH(dateFr(v.traitFin) || '?')}${traitementEnCours(v, a) ? ' (en cours)' : ' (fini)'}</p>` : ''}
       ${v.rehydDebut ? `<p>Réhydratant : du ${escH(dateFr(v.rehydDebut))} au ${escH(dateFr(v.rehydFin))}${rehydActif(v, a) ? ` (jour ${rehydJour(v, a)}/3)` : ''}</p>` : ''}
       <p>À revoir le : <b>${escH(dateFr(v.revoirLe) || '—')}</b>${v.dernierSuivi ? ' · dernier contrôle : ' + escH(datesFr(v.dernierSuivi)) : ''}</p>
@@ -829,7 +836,8 @@ function vueNiches(zone, ctx, veauDirect) {
       <div class="vx-faire"><h4>Ce qu'il faut faire</h4>
         ${ctx.voit && ctx.voit('sante') ? '<div class="btns"><button type="button" class="btn" data-a="sante">Consigne guidée (module Santé)</button>' + boutonDiag6() + '</div>' : ''}
         ${consignesValidees()}
-        <label for="vxMf">Fiche suivie (fiches validées de la base santé)</label><select id="vxMf"><option value="">Chargement des fiches…</option></select>
+        ${MASQUER_ANCIENNES_DOSES ? `<p class="vx-masque"><b>${escH(CONSIGNE_TRAITEMENT)}</b></p>` : ''}
+        <label for="vxMf">Fiche suivie ${MASQUER_ANCIENNES_DOSES ? '(le nom seulement)' : '(fiches validées de la base santé)'}</label><select id="vxMf"><option value="">Chargement des fiches…</option></select>
         <div class="vx-mf-detail"></div></div>
       <div class="veaux-deux"><div><label for="vxMd">Traitement : début</label><input id="vxMd" type="date" value="${escH(v.traitDebut || a)}"></div>
         <div><label for="vxMe">Fin</label><input id="vxMe" type="date" value="${escH(v.traitFin || '')}"></div></div>
