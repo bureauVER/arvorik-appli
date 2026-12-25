@@ -159,41 +159,34 @@ with sync_playwright() as pw:
     assert cl[0] == "rouge" and "orange" in cl and "vert" in cl, cl
     assert not p.query_selector('[data-o="couts"]'), "coûts : Kevin seul"
     cap(p, "pharmacie_stock_xavier")
-    # v0.5.6e : inventaire en photos (une photo par médicament, à la chaîne ; nom et contenu lus ; flacon entamé)
+    # inventaire V1 « Rien de faux » : la lecture propose, la personne dit « Oui, c'est lui » (détail : tests/inv1_pharmacie_playwright.py)
     img = str(CAPT / "flacon_essai.png")
     pathlib.Path(img).write_bytes(__import__("base64").b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAACNklEQVR4XmOsWNXEMJQB01B2PAiMemCgwWgMDDQYjYGBBqMxMNBgNAYGGozGwECD0RgYaDAaAwMNhnUMvH365sTGwz+//RjoUMYH8MXAup5lLGysTMxM/Qltg9YPLHhc9vXDFxNPi0HrdAjA6YHzu079/P5rWcO8kIoYiNI3j1/tmLXpx7cf+k5Gpt5W3z9/2z5z448v35lYmP1yQ/7//791+vrfP36xcrB5ZwZyC/D0J7QZuZs9ufHo57fvNqFOamaatAgLnB4wdDM7sGxPVEMS3NazO07aR7mKyorNKZ5i6m21d9EODUsdLWvdS/vPH1617+f3n1rWejp2+lcOXdy3eIdvbsjfP3+5+LiiG5M+vHy/rGEejTxAQinkGOP29hkkW/9kYGB4ePmeurkWAwODrr2+Q7Tro6v3NS21GRgYNC21H165z8DA8P//f10HIwYGBgFxQdqVBCR4YH3fSgYGBmMPC0YmRgYGhn///jH8/8/AwMDIxMTOxYGZPJhZmDm4YeKMIC20ACR44MW9Z5qW2n9+//n7+w8DA4OUisztMzcYGBgu7j17YNluOW3FGyeuMTAw3DhxTU5bEeQxmjkaGeArheBAUFL4+PpDRm5mi2tmi8lLsHNz/P39xzneY9v0DWd3nGLnYvfJCf7z6/e26Rsu7DnNys7mlRlAi8DGChhHx0YHGJCQBwYnGPXAQIPRGBhoMBoDAw1GY2CgwWgMDDQYjYGBBqMxMNBgNAYGGgz5GAAAZFuysNEqRToAAAAASUVORK5CYII="))
-    p.click('[data-o="inventaire"]'); p.wait_for_selector('[data-act="photo-med"]')
-    assert "Inventaire en photos" in p.inner_text(".ph-tete")
+    p.click('[data-o="inventaire"]'); p.wait_for_selector('[data-inv="photo"]')
     p.evaluate("window.TEXTES_LUS = ['PNEUMOVAC suspension injectable 100 ml', 'TOLF1NE 40 mg/ml flacon 50 ml']")
-    p.set_input_files("#ph-fichier", img); p.wait_for_selector(".ph-it")
-    p.wait_for_function("document.querySelector('.ph-it [data-f=nom]').value.includes('Pneumovac')")
-    assert p.input_value('.ph-it [data-f="contenance"]') == "100", "contenance lue : 100 ml"
-    p.click('.ph-it [data-pm="1"]'); p.click('.ph-it [data-pm="1"]'); p.click('.ph-it [data-pct="7"]')
-    assert p.input_value('.ph-it [data-f="nb"]') == "3" and "= 2,5 flacons" in p.inner_text(".ph-it .ph-tot"), p.inner_text(".ph-it .ph-tot")
+    p.set_input_files("#ph-fichier", img); p.wait_for_selector(".ph-prop")
+    assert not p.query_selector("#ph-nb"), "rien n'est choisi d'avance"
+    p.click('.ph-prop:has-text("Pneumovac") [data-inv="oui"]'); assert p.input_value("#ph-nb") == "", "nombre vide"
+    p.fill("#ph-nb", "2"); p.click('[data-inv="pct"][data-n="7"]')
+    assert "= 1,5 flacon" in p.inner_text("#ph-tot"), p.inner_text("#ph-tot")
     assert p.evaluate("document.documentElement.scrollWidth <= innerWidth"), "inventaire : pas de défilement de gauche à droite"
     cap(p, "pharmacie_inventaire_photo")
-    # l'appli se recharge pendant la photo suivante : rien de perdu (brouillon sur le téléphone)
-    p.reload(); p.wait_for_selector(".ph-prod"); p.click('[data-o="inventaire"]'); p.wait_for_selector(".ph-it-r")
-    assert "Inventaire commencé repris (1 photo)" in p.inner_text(".ph") and "2,5 flacons" in p.inner_text(".ph-it-r")
+    # l'appli se recharge : rien de perdu (brouillon sur le téléphone)
+    p.reload(); p.wait_for_selector(".ph-prod"); p.click('[data-o="inventaire"]'); p.wait_for_selector("#ph-nb")
+    assert p.input_value("#ph-nb") == "2" and "= 1,5 flacon" in p.inner_text("#ph-tot")
+    p.click('[data-inv="enregistrer"]'); p.wait_for_selector("#ph-lignes")
+    assert "Parti" in p.inner_text("#ph-lignes") and "1,5 flacon" in p.inner_text("#ph-lignes")
     p.evaluate("window.TEXTES_LUS = ['TOLF1NE 40 mg/ml flacon 50 ml']")
-    p.set_input_files("#ph-fichier", img); p.wait_for_selector(".ph-it")
-    p.wait_for_function("document.querySelector('.ph-it [data-f=contenance]').value === '50'")
-    assert p.input_value('.ph-it [data-f="nom"]') == "Tolf1ne", "pas dans la liste : la marque lue est proposée (à corriger)"
-    p.fill('.ph-it [data-f="nom"]', "Tolfine"); p.dispatch_event('.ph-it [data-f="nom"]', "change")
-    assert "Nouveau" in p.inner_text(".ph-it .ph-nouv")
-    rec = p.inner_text("#ph-recap")
-    assert "Pneumovac (démo)" in rec and "2,5" in rec and "Tolfine" in rec and "nouveau" in rec, rec
-    p.click('[data-zero="PH003"]')
-    p.click(".ph-plus summary"); p.fill('[data-manuel="PH001"]', "5")
+    p.set_input_files("#ph-fichier", img); p.wait_for_function("/pas reconnu/.test((document.querySelector('#ph-props') || {}).innerText)")
+    p.click('[data-inv="sais-pas"]'); p.wait_for_selector("#ph-lignes")
     cap(p, "pharmacie_inventaire_recap")
-    p.click('[data-act="inventaire"]'); p.wait_for_selector("#ph-msg .alert.o")
-    m = p.inner_text("#ph-msg")
-    assert "Ajouté à la liste : Tolfine" in m and "Écarts" in m and "4 produits" in m, m
+    p.click('[data-inv="fini"]'); p.click('[data-inv="fini-oui"]'); p.wait_for_selector(".alert.o")
+    assert "Inventaire fini : 1 médicament" in p.inner_text(".ph")
     j = journal(p)
-    assert any("écriture pharmacie.inventaire" in x for x in j) and sum("écriture photos.enregistrer" in x for x in j) == 2, j[:4]
+    assert sum("écriture pharmacie.inventaire" in x for x in j) == 3 and sum("écriture photos.enregistrer" in x for x in j) == 2, j[:4]
     p.click('[data-o="stock"]'); p.wait_for_selector(".ph-prod")
-    assert "Tolfine" in p.inner_text(".ph") and p.evaluate("!localStorage.getItem('arvorik_pharmacie_inventaire_photos')"), "brouillon effacé après l'enregistrement"
+    assert "Tolf" not in p.inner_text(".ph"), "un nom lu sur une étiquette ne devient jamais un produit"
     p.click('[data-o="commande"]'); p.wait_for_selector("[data-cmd]")
     p.fill('[data-qte="PH003"]', "12"); p.click('[data-act="commander"]'); p.wait_for_selector(".ph-pre")
     assert "Calcibol (démo) : 12 bolus" in p.inner_text(".ph-pre")
