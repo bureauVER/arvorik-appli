@@ -302,6 +302,8 @@ Une image rangée directement sous le nom demandé est toujours prise aussi. Cat
 - `action = "<module>.<action>"` → `mod_<module>_<action>_(u, p)`. `u = {prenom, role, droits}` ; `p` = données (sans la clé).
   Retourner un objet (un tableau est rangé dans `donnees`). Lever une `Error("phrase courte")` pour refuser : le salarié la lit.
 - Écritures (`p._ecriture`) : verrou de script (15 s) ; `p._id` déjà reçu dans les 6 h → `{ok:true, doublon:true}` sans rien refaire.
+- v0.6.5 : `p._qui` = prénom de l'auteur, mis par le socle du téléphone. Différent de la personne connectée : refusé, rien n'est écrit. Absent (téléphone d'avant la 0.6.5) : accepté comme avant.
+- v0.6.5 : textes du journal gardés comme textes (`celluleApi_`) ; `API_APPAREILS` écrit seulement par `ecrireAppareilsApi_`, sous verrou ; Kevin prévenu à 70 % de la taille permise.
 - Si le verrou est pris : « Une opération est en cours, réessaie dans un instant. » → l'appli garde la saisie et réessaie.
 - Outils pour les fichiers des modules :
   - `ongletApi_(nom, entetes)` : crée l'onglet s'il manque ;
