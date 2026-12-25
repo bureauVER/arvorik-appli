@@ -509,7 +509,8 @@ function santeAttentionPour_(L, u) {
     if (!sg) a.ligne = santeAttentionLigne_(a);
     else santeSignesAppliquer_(v, a, { st: st, expl: expl, R: S, perime: perime, preleve: preleves[k], direction: dir, genere: out.genere, signale: !!sig[k] });
     v.attention = a;
-    if (st.etat === "vue" || st.etat === "sortie") {
+    /* santé 2 : la note n'enlève pas « à pousser » : la vache qui apprend le robot reste sur la liste des vaches à ramener */
+    if ((st.etat === "vue" && a.bloc !== "a_pousser") || st.etat === "sortie") {
       var der = dn || {}; if (st.etat === "sortie" && st.depart) der.date_depart = st.depart;
       vues.push({ numero: String(v.numero), etat: st.etat, derniere: der, notes: a.notes });
     }

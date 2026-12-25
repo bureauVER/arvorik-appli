@@ -18,8 +18,10 @@ bloc('A1 : le retard déjà connu', () => {
   ok(() => { const a = suite(h(14), h(26)); return a && a.etat === 'aggrave'; }, '14 h puis 26 h (+12) : nettement pire, elle revient');
   ok(() => suite(h(14), h(25.9)) === null, '14 h puis 25,9 h : non');
   const appr = n => h(n, {jours: 3, v6: {heures_sans_robot: n, apprend_robot: true}});
-  ok(() => { const a = suite(appr(14), appr(26)); return a === null; }, 'elle apprend le robot : 14 puis 26 h ne fait pas « s\'aggrave »');
-  ok(() => suite(appr(2), h(14, {jours: 3, v6: {heures_sans_robot: 14, apprend_robot: true}, criteres: ["Temps d'absence"]})) === null, '… ni une « nouvelle alerte » de temps d\'absence');
+  /* ARCH § A1 : « non, mais elle passe en tête de « À pousser » » : elle reste dans la liste, sans retour en alerte */
+  const pousser = a => !!a && a.etat === 'vue' && a.bloc === 'a_pousser' && !a.diagnostic_obligatoire;
+  ok(() => pousser(suite(appr(14), appr(26))), 'elle apprend le robot : 14 puis 26 h ne fait pas « s\'aggrave », elle reste « à pousser »');
+  ok(() => pousser(suite(appr(2), h(14, {jours: 3, v6: {heures_sans_robot: 14, apprend_robot: true}, criteres: ["Temps d'absence"]}))), '… ni une « nouvelle alerte » de temps d\'absence');
   ok(() => { const a = suite(appr(2), h(14, {jours: 3, v6: {heures_sans_robot: 14, apprend_robot: true}, criteres: ['Mammite AvG']})); return a && a.etat === 'aggrave' && /mammite/.test(a.aggrave.raisons.join()); },
     '… mais une alerte « Mammite » nouvelle la fait revenir (une explication n\'enlève que son motif)');
 });

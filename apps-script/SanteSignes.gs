@@ -358,6 +358,9 @@ function santeSignesAppliquer_(v, a, o) {
     (preleve.resultat ? preleve.resultat === "germe" ? ", germe trouvé : voir le prélèvement" : ", résultat reçu : voir le prélèvement" : ", résultat attendu");
   else {
     ligne = santeAttentionLigne_(a);
+    /* la ligne dit le même niveau que le groupe ; « grave » tout seul dit pourquoi */
+    if (bloc === "a_surveiller" || bloc === "en_traitement") ligne = ligne.replace(/^À examiner/, bloc === "a_surveiller" ? "À surveiller" : "En traitement");
+    else if (ligne === "grave") ligne = ["À examiner"].concat((graves.length ? graves : simples).slice(0, 2).map(function (x) { return x.txt; }), "grave").join(" · ");
     if (revoir) ligne = "À revoir (" + baisses.join(", ") + ") · " + ligne;
     if (bloc === "a_surveiller" && a.fraiche && a.fraiche.retard_h && !explique) ligne += " · la ramener et la regarder";
   }
