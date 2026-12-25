@@ -88,31 +88,37 @@ egal([essai([t1], {}, 'Léa', R, {etat: 'refusee'}), essai([t1], {}, 'Léa', R, 
 egal([['auto', null], ['attente', null], ['attente', R], ['auto', R]].map(([etat, r]) => { const y = essai([t1], {}, 'Léa', r, {etat}); return [y.sure, y.cause]; }), [[false, 'refus'], [false, 'refus'], [false, 'validation'], [true, null]], 'cause : refus d\'abord, puis validation');
 
 /* ---------- 5. pret(ctx) sur le téléphone ---------- */
-/* rep : réponse du serveur, ou une suite de réponses (la dernière reste) ; l'horloge avance à chaque attente */
-async function tel(rep, prenom, prep, enLigne = true) {
-  const mem = {}, evts = [], suite = Array.isArray(rep) ? rep.slice() : [rep], t0 = T.v, c = {console, localStorage: {getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; }}};
-  c.window = c; c.setTimeout = (f, ms) => { T.v += ms; setImmediate(f); }; c.clearTimeout = () => {}; c.navigator = {onLine: enLigne};
+/* rep : le plan gardé sur le téléphone puis celui du serveur ([gardé, serveur]), ou un seul pour les deux ; l'horloge avance à chaque attente finie */
+async function tel(rep, prenom, prep, enLigne = true, lent = 0) {
+  const mem = {}, evts = [], [garde, neuf] = Array.isArray(rep) ? rep : [rep, rep], t0 = T.v, c = {console, localStorage: {getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; }}};
+  c.window = c; const min = {}; let nm = 0; c.setTimeout = (f, ms) => { const k = ++nm; min[k] = 1; setImmediate(() => { if (min[k]) { T.v += ms; f(); } }); return k; }; c.clearTimeout = k => { delete min[k]; }; c.navigator = {onLine: enLigne};
   c.CustomEvent = function (t, o) { this.type = t; this.detail = o.detail; }; c.document = {addEventListener() {}, dispatchEvent: e => evts.push(e), body: {contains: () => false}};
   vm.createContext(c); c.Date = figer(vm.runInContext('Date', c), T);
   vm.runInContext(fs.readFileSync(path.join(F.RACINE, 'modules/melangeuse.js'), 'utf8'), c);
   if (prep) prep(mem);
   const appels = [], allers = [], ctx = {utilisateur: {prenom, role: 'chauffeur'}, reglage: (k, d) => d, aller: (...a) => allers.push(a),
-    api: async a => { appels.push(a); const x = suite.length > 1 ? suite.shift() : suite[0]; if (x instanceof Error) throw x; return JSON.parse(JSON.stringify(x)); }};
+    api: async (a, d) => { appels.push(d && d._frais ? 'neuf' : 'garde'); const x = d && d._frais ? (enLigne ? neuf : new Error('Pas de réseau')) : garde;
+      if (d && d._frais) for (let i = 0; i < lent; i++) await new Promise(ok => setImmediate(ok)); if (x instanceof Error) throw x; return JSON.parse(JSON.stringify(x)); }};
   const r = await c.ARVORIK.modules.melangeuse.pret(ctx), attente = T.v - t0; T.v = t0;
   return {r, appels, allers, evts, attente};
 }
 (async () => {
   let x = await tel(NP, 'Léa');
-  ok(x.appels.length === 1 && x.attente === 0, 'plan frais : lu une fois, sans attendre');
+  ok(x.appels.join() === 'neuf' && x.attente === 0 && x.r.aJour === true, 'un plan neuf est demandé, une seule fois ; à jour');
   ok(x.r && x.r.pour === 'Léa' && x.r.sure === true && x.r.tournee === NP.prete.tournee, 'bon chauffeur : la mélangeuse, sûre');
   egal(x.r && x.r.aliments.map(a => [a.nom, a.kg]), NP.tournees[0].lignes.map(l => [l.aliment, Math.round(l.cible)]), 'les aliments et les kilos du plan, sans cumul');
   egal(x.r && x.r.total, Math.round(NP.tournees[0].lignes.reduce((a, l) => a + l.cible, 0)), 'le total');
-  x.r.ouvrir(); ok(x.allers[0][0] === 'melangeuse' && x.allers[0][1].page === 'charger' && x.allers[0][1].tournee === NP.prete.tournee && x.allers[0][1].t > 0, 'ouvrir() : ce chargement');
+  x.r.ouvrir(); ok(x.allers[0][0] === 'melangeuse' && x.allers[0][1].page === 'charger' && x.allers[0][1].direct === true && x.allers[0][1].tournee === NP.prete.tournee && x.allers[0][1].t > 0, 'ouvrir() : ce chargement');
   ok((await tel(NP, 'lea ')).r !== null, 'prénom sans accent ni majuscule : reconnu');
   ok((await tel(NP, 'Tom')).r === null, 'autre salarié : rien');
   ok((await tel({...NP, date: '2026-12-23'}, 'Léa')).r === null, 'plan d\'hier : rien');
   x = await tel([{...NP, date: '2026-12-23'}, NP], 'Léa'); ok(x.r && x.attente <= 2000, 'plan d\'hier gardé, puis le frais arrive : la carte vient');
   x = await tel([{...NP, heure: '05:50', prete: {...NP.prete, sure: false}}, NP], 'Léa'); ok(x.r && x.r.sure === true, 'plan de 5 h 50 (provisoire), puis le frais : sûre');
+  x = await tel([{...NP, prete: {...NP.prete, sure: false}}, NP], 'Léa'); ok(x.r && x.r.sure === true, 'plan gardé de la même minute (provisoire), puis le frais : sûre');
+  x = await tel([{...NP, prete: {...NP.prete, sure: false, cause: 'refus'}}, NP], 'Léa', null, true, 5); ok(x.r.aJour === false && x.r.sure === false && x.r.heure === '7 h 00' && x.attente === 8000, 'serveur lent : après 8 s, la carte gardée, « pas à jour »');
+  const y = await x.r.suite; ok(y && y.aJour === true && y.sure === true, 'puis la réponse arrive : la carte à jour');
+  const MS = a => ({aliments: a}); x = await tel({...NP, ms_alerte: MS([{nom: 'Maïs', ms_utilisee: 35}])}, 'Léa'); ok(x.r.alerte === 'Analyse des matières sèches pas lue.', 'analyses pas lues : la carte le dit');
+  x = await tel({...NP, ms_alerte: MS([{nom: 'Foin', ms_utilisee: 85, vl: false}])}, 'Léa'); ok(x.r.alerte === '', 'aliment qui n\'est pas pour les vaches : rien');
   ok((await tel({...NP, date: undefined}, 'Léa')).r === null, 'plan sans date : rien');
   ok((await tel({...NP, faits: {[NP.prete.tournee]: {chauffeur: 'Léa'}}}, 'Léa')).r === null, 'déjà faite : rien');
   const faitIci = {date: '2026-12-24', l: [{finId: 'f', tournee: NP.prete.tournee, chauffeur: 'Léa', fin: '08:00', total: 9000, env: 'garde'}]};
@@ -120,9 +126,9 @@ async function tel(rep, prenom, prep, enLigne = true) {
   ok((await tel(NP, 'Léa', m => { m.arvorik_mel_v03 = JSON.stringify({date: '2026-12-24', tournee: 'VL', fini: false, lignes: []}); })).r === null, 'chargement déjà commencé : rien');
   x = await tel({...NP, prete: {...NP.prete, sure: false}}, 'Léa'); ok(x.r && x.r.sure === false, 'refus pas notés : « provisoire »');
   const { prete, ...vieux } = NP; ok((await tel(vieux, 'Léa')).r === null, 'serveur d\'avant la 0.6.5 : rien');
-  x = await tel({...NP, heure: '05:50'}, 'Léa', null, false); ok(x.r && x.attente === 0, 'sans réseau, plan du jour gardé : la carte, sans attendre');
+  x = await tel({...NP, heure: '05:50'}, 'Léa', null, false); ok(x.r && x.attente === 0 && x.r.aJour === false && !x.r.suite, 'sans réseau, plan du jour gardé : la carte, sans attendre, « pas à jour »');
   x = await tel({...NP, date: '2026-12-23'}, 'Léa', null, false); ok(x.r === null, 'sans réseau, plan d\'hier gardé : rien');
-  x = await tel(new Error('Pas de réseau'), 'Léa'); ok(x.r === null && x.appels.length === 1, 'sans réseau et sans plan gardé : rien, aucune erreur');
+  x = await tel(new Error('Pas de réseau'), 'Léa'); ok(x.r === null && x.appels.length === 2, 'sans réseau et sans plan gardé : rien, aucune erreur');
   console.log(`semaine_gs_test : ${nOk} OK, ${nKo} ECHEC`);
   process.exit(nKo ? 1 : 0);
 })();

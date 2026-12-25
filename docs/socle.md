@@ -113,7 +113,7 @@ photos et images santé jamais sur GitHub (servies par l'API, Drive).
 - iPhone : l'écran dit « 1. Ajoute l'icône. 2. Ouvre-la. 3. Tape le code. » (la mémoire de Safari n'est sans doute pas celle de l'icône).
 - Serveur d'avant la 0.6.5 : « Le serveur n'est pas encore à jour, préviens Kevin » ; le mail marche.
 - « Retirer » un téléphone efface aussi les chiffres gardés par les modules ; les saisies en attente restent.
-- Carte « Ta mélangeuse est prête » : à l'ouverture (et après 10 min d'absence), le socle appelle `await pret(ctx)` du module mélangeuse
+- Carte « Ta mélangeuse est prête » : à l'ouverture, au retour au premier plan (si elle a été écartée : après 10 min d'absence) et après les refus des vaches laitières, le socle appelle `await pret(ctx)` du module mélangeuse
   et n'affiche la carte que si `pour` est la personne connectée (voir `docs/melangeuse.md`).
 
 ### Connexion par code reçu par mail
