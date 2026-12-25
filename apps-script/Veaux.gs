@@ -38,14 +38,19 @@ function mod_veaux_liste_(u, p) {
     });
     out.naissances.sort(function (a, b) { return (b.date + b.heure) < (a.date + a.heure) ? -1 : 1; });
   }
-  var sb = ss.getSheetByName(VEAUX_BUVEES);
-  if (sb && sb.getLastRow() > 1) {
-    var m = Math.min(sb.getLastRow() - 1, 60);
-    sb.getRange(sb.getLastRow() - m + 1, 1, m, VEAUX_ENT_BUVEES.length).getValues().forEach(function (r) {
-      if (veauxJour_(r[1], tz) === auj) out.buvees.push({ moment: r[2], par: r[3], heure: Utilities.formatDate(r[0], tz, "HH:mm"), tous: r[4] });
-    });
-  }
+  out.buvees = veauxBuveesDuJour_(auj, tz);
   try { out.attendus = reproAttendus_(10); } catch (e) { out.attendusErreur = String(e.message || e); }
+  return out;
+}
+
+/* buvées d'un jour, avec les n° des veaux qui n'ont pas bu (SD-12) et la date (une réponse gardée de la veille ne compte pas pour aujourd'hui) */
+function veauxBuveesDuJour_(auj, tz) {
+  var sb = SpreadsheetApp.getActive().getSheetByName(VEAUX_BUVEES), out = [];
+  if (!sb || sb.getLastRow() < 2) return out;
+  var m = Math.min(sb.getLastRow() - 1, 60);
+  sb.getRange(sb.getLastRow() - m + 1, 1, m, VEAUX_ENT_BUVEES.length).getValues().forEach(function (r) {
+    if (veauxJour_(r[1], tz) === auj) out.push({ date: auj, moment: r[2], par: r[3], heure: Utilities.formatDate(r[0], tz, "HH:mm"), tous: r[4], pasBu: String(r[5] === null || r[5] === undefined ? "" : r[5]).trim() });
+  });
   return out;
 }
 
@@ -93,8 +98,11 @@ function mod_veaux_naissance_(u, p) {
 function mod_veaux_buvee_(u, p) {
   if (["matin", "soir"].indexOf(p.moment) < 0) throw new Error("Matin ou soir ?");
   if (["oui", "non"].indexOf(p.tous) < 0) throw new Error("Dis si tous les veaux ont bu.");
-  var tz = veauxTz_(), date = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
-  ongletApi_(VEAUX_BUVEES, VEAUX_ENT_BUVEES).appendRow([new Date(), date, p.moment, u.prenom, p.tous, String(p.pasBu || "").slice(0, 300),
+  var tz = veauxTz_(), auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+  /* saisie gardée sans réseau : le jour où elle a été notée (7 jours au plus), pas celui de l'envoi */
+  var date = veauxDateOk_(p.date) && p.date < auj && veauxEcart_(p.date, auj) <= 7 ? p.date : auj;
+  /* « ; » entre les n° : « 5210,5214 » serait lu par Sheets comme un nombre à virgule */
+  ongletApi_(VEAUX_BUVEES, VEAUX_ENT_BUVEES).appendRow([new Date(), date, p.moment, u.prenom, p.tous, String(p.pasBu || "").replace(/\s*[,;]\s*/g, " ; ").slice(0, 300),
     veauxPhoto_(p.photo, date + "_buvee_" + p.moment), String(p.remarque || "").slice(0, 500)]);
   if (typeof journalApi_ === "function") journalApi_(u, "buvée", p.moment + " · tous : " + p.tous + (p.pasBu ? " · pas bu : " + p.pasBu : ""));
   return mod_veaux_liste_(u, {});
@@ -496,7 +504,7 @@ function mod_veaux_niches_(u, p) {
   var resp = veauxResponsable_(u);
   /* consignes de l'Excel : les salariés ne reçoivent QUE celles validées par le vétérinaire (texte jamais envoyé avant) */
   var consignes = veauxConsignes_().filter(function (c) { return resp || c.statut === "validée"; });
-  return { aujourdhui: auj, majLe: majLe, allee: veauxAlleeLire_(), veaux: veaux, plan: veauxPlan_(), consignes: consignes, responsable: resp, kevin: veauxEstKevin_(u) };
+  return { aujourdhui: auj, majLe: majLe, buvees: veauxBuveesDuJour_(auj, veauxTz_()), allee: veauxAlleeLire_(), veaux: veaux, plan: veauxPlan_(), consignes: consignes, responsable: resp, kevin: veauxEstKevin_(u) };
 }
 
 /* ---------- veaux.veau : fiche + historique complet d'un veau ---------- */
