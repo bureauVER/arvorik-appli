@@ -1830,6 +1830,7 @@ function ecranSemaineTest(msg) {
    null, erreur ou carte d'un autre : rien. Elle part au premier changement d'écran. */
 let preteVue = 0;                          // numéro de la dernière demande : une réponse en retard ne s'affiche pas
 function cartePreteFermer() { preteVue++; const z = $('#cartePrete'); if (z) z.innerHTML = ''; }
+const CAUSE_PRETE = {refus: 'Les refus ne sont pas encore notés : poids provisoires.', validation: 'Kevin n\'a pas encore validé la ration : poids provisoires.'};
 async function cartePrete() {
   const z = $('#cartePrete'), m = MODS.melangeuse;
   cartePreteFermer();
@@ -1838,7 +1839,7 @@ async function cartePrete() {
   try { c = await m.pret(ctxPour('melangeuse')); } catch (e) { if (!actionAbsente(e)) console.warn('Mélangeuse prête :', e); return; }
   if (n !== preteVue || !c || !Array.isArray(c.aliments) || !c.aliments.length || typeof c.ouvrir !== 'function' || nrmPrenom(c.pour) !== nrmPrenom(U.prenom)) return;
   z.innerHTML = `<div class="card prete${c.sure ? '' : ' provisoire'}"><h2>${c.sure ? 'Ta mélangeuse est prête' : 'Ta mélangeuse : provisoire'}</h2>
-    ${c.titre || c.tournee ? `<div class="mut">${esc(c.titre || c.tournee)}</div>` : ''}${c.sure ? '' : '<div class="alert w">Les refus ne sont pas encore notés : les kilos peuvent changer.</div>'}
+    ${c.titre || c.tournee ? `<div class="mut">${esc(c.titre || c.tournee)}</div>` : ''}${c.sure ? '' : `<div class="alert w">${CAUSE_PRETE[c.cause] || 'Poids provisoires.'}</div>`}
     <div class="kv">${c.aliments.map(a => `<span>${esc(a.nom)}</span><b>${esc(fr(a.kg))} kg</b>`).join('')}<span class="tot">Total</span><b class="tot">${esc(fr(c.total))} kg</b></div>
     <div class="btns deux"><button class="btn p" type="button" id="preteOuvrir">Commencer</button><button class="btn" type="button" id="preteFermer">Plus tard</button></div></div>`;
   $('#preteFermer').addEventListener('click', cartePreteFermer);
