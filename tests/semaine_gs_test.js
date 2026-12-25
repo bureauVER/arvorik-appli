@@ -77,13 +77,15 @@ T.v = new VraieDate('2026-12-24T07:00:00').getTime(); g = base();
 const plan = () => g.appel(L, 'melangeuse.plan', {});
 egal(plan().prete, null, 'pas de chauffeur connu : null');
 g.appel(L, 'melangeuse.chauffeur', {prenom: 'Léa', _ecriture: true, _id: 'c1'});
-let p = plan(); egal(p.prete, {pour: 'Léa', tournee: p.tournees[0].id, sure: false}, 'refus pas notés : sure = false');
+let p = plan(); egal(p.prete, {pour: 'Léa', tournee: p.tournees[0].id, sure: false, cause: 'refus'}, 'refus pas notés : sure = false, cause = refus');
 g.G.refus_duJour_ = () => ({VL_BREHAND: {prenom: 'Tom', heure: '06:30', fin: '10:00', resteMin: 180, chauffe: '', paille: ''}});
-p = plan(); ok(p.prete.sure === true, 'refus VL notés : sure = true');
+p = plan(); ok(p.prete.sure === true && p.prete.cause === null, 'refus VL notés : sure = true, pas de cause');
 const NP = p, essai = (...a) => { g.G.__a = JSON.stringify(a); return JSON.parse(JSON.stringify(g.executer('mel_prete_.apply(null, JSON.parse(__a))'))); };
 const t1 = {id: 'VL1', lignes: [{}]}, t2 = {id: 'VL2', lignes: [{}]}, gen = {id: 'PREMIX', lignes: [{}]}, R = {VL_BREHAND: {}};
 egal([essai([t1, t2], {VL1: {}}, 'Léa', R, {etat: 'auto'}).tournee, essai([t1, gen], {VL1: {}}, 'Léa', R, {etat: 'auto'})], ['VL2', null], 'la 1re est faite : la 2e ; plus de VL : null');
 egal([essai([t1], {}, 'Léa', R, {etat: 'refusee'}), essai([t1], {}, 'Léa', R, {etat: 'attendre'}), essai([t1], {}, 'Léa', R, {etat: 'auto'}, {erreur: 'x'}), essai([t1], {}, 'Léa', R, {etat: 'attente'}).sure], [null, null, null, false], 'Kevin demande d\'attendre, ou ration pas calculée : null ; pas encore validée : provisoire');
+
+egal([['auto', null], ['attente', null], ['attente', R], ['auto', R]].map(([etat, r]) => { const y = essai([t1], {}, 'Léa', r, {etat}); return [y.sure, y.cause]; }), [[false, 'refus'], [false, 'refus'], [false, 'validation'], [true, null]], 'cause : refus d\'abord, puis validation');
 
 /* ---------- 5. pret(ctx) sur le téléphone ---------- */
 /* rep : réponse du serveur, ou une suite de réponses (la dernière reste) ; l'horloge avance à chaque attente */

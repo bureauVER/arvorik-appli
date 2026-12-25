@@ -121,13 +121,15 @@ function mod_melangeuse_plan_(u, p) {
 }
 
 /* v0.6.5 : « Ta mélangeuse est prête » : la prochaine mélangeuse des vaches laitières, pour le chauffeur du jour.
-   sure = false (« provisoire ») tant que les refus des vaches laitières ne sont pas notés ou que la ration attend Kevin.
+   sure = false (« provisoire ») tant que les refus des vaches laitières ne sont pas notés ou que la ration attend Kevin ;
+   cause = "refus" | "validation" (les deux manquent : "refus", à faire en premier), null si sure.
    null : rien à charger, déjà faite, chauffeur inconnu, ration pas calculée, ou Kevin a demandé d'attendre. */
 function mel_prete_(tournees, faits, chauffeur, refus, validation, vl) {
   var etat = (validation || {}).etat, t = null;
   if (!chauffeur || etat === "attendre" || etat === "refusee" || (vl && vl.erreur)) return null;
   (tournees || []).forEach(function (x) { if (!t && /^VL/.test(String(x.id)) && !x.faitAilleurs && !(faits || {})[x.id] && (x.lignes || []).length) t = x; });
-  return t ? { pour: String(chauffeur), tournee: t.id, sure: !!(refus && refus.VL_BREHAND) && etat !== "attente" } : null;
+  var cause = !(refus && refus.VL_BREHAND) ? "refus" : etat === "attente" ? "validation" : null;
+  return t ? { pour: String(chauffeur), tournee: t.id, sure: !cause, cause: cause } : null;
 }
 
 /* v0.6.5 : la semaine de Kevin : une étiquette par mélangeuse finie (ligne « fin » de Chargements, toutes tournées). Lecture seule. */
