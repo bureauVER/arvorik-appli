@@ -245,7 +245,7 @@ function stocksCalculer_(B, R, auj) {
     var o = {id: s.id, nom: s.nom, codes: codes, lieu: s.lieu || '', capacite_kg: s.capacite_kg || null, capacite_a_confirmer: !!s.capacite_a_confirmer,
              mesure: s.mesure || 'kg', poids_sac_kg: s.poids_sac_kg || null, poids_bigbag_kg: s.poids_bigbag_kg || null, poids_botte_kg: s.poids_botte_kg || null, dernierCompte: null, conso: s.conso || 'melangeuse',
              fournisseur: s.fournisseur || '', delai_livraison_j: s.delai_livraison_j === null || s.delai_livraison_j === undefined || s.delai_livraison_j === '' || isNaN(Number(s.delai_livraison_j)) ? null : Number(s.delai_livraison_j),
-             stockCalcule: null, consoJour: null, joursRestants: null, rupture: null, commanderAvant: null, niveau: 'inconnu', dernierReleve: null, releveSemaine: false};
+             stockCalcule: null, consoJour: null, joursRestants: null, rupture: null, commanderAvant: null, niveau: 'inconnu', dernierReleve: null, releveSemaine: false, compteSemaine: false};
     o.delaiSource = o.delai_livraison_j !== null ? 'silo' : null;
     if (o.delai_livraison_j === null && o.fournisseur && R.delais_fournisseurs[o.fournisseur] !== undefined) { o.delai_livraison_j = Number(R.delais_fournisseurs[o.fournisseur]); o.delaiSource = 'fournisseur'; }
     /* comptage en sacs sans poids connu : kg vide. Il sera converti le jour où Kevin saisit le poids. */
@@ -260,10 +260,11 @@ function stocksCalculer_(B, R, auj) {
       var brut = vu.valeur !== null && vu.valeur !== undefined && vu.valeur !== '' && vu.unite;
       o.dernierCompte = {date: vu.date, heure: vu.heure || '', valeur: brut ? Number(vu.valeur) : Number(vu.kg), unite: brut ? vu.unite : 'kg', entame: Number(vu.entame) || 0,
                          kg: vu.kg === null ? null : Number(vu.kg), par: vu.par || '', photo: !!vu.photo};
-      o.releveSemaine = vu.date >= mercredi;
+      o.compteSemaine = vu.date >= mercredi;
     }
     /* le dernier comptage n'a pas de kilos : l'ancien relevé en kilos ne vaut plus rien, on ne calcule pas */
     var dernier = rs.length && rs[rs.length - 1] === vu ? vu : null;
+    o.releveSemaine = o.compteSemaine && !!dernier;   // lu par les téléphones pas à jour, qui tombent en erreur si « relevé » n'a pas de kilos
     var avant = dernier ? rs.filter(function (r) { return r.date < dernier.date; }).pop() : null;
     o.livraisons7j = somme(liv, codes, stocksJour_(auj, -7), demain);
     o.consoSource = null;
@@ -396,7 +397,7 @@ function stocksCalculer_(B, R, auj) {
   });
 
   return {aujourdhui: auj, mercredi: mercredi, joursConso: joursConnus.length, silos: silos, couloirs: couloirs, report: report, alertes: alertes, prevision: P,
-          releveAFaire: silos.filter(function (s) { return !s.releveSemaine; }).length + couloirs.filter(function (c) { return !c.ferme && !c.releveSemaine; }).length};
+          releveAFaire: silos.filter(function (s) { return !s.compteSemaine; }).length + couloirs.filter(function (c) { return !c.ferme && !c.releveSemaine; }).length};
 }
 /* MOTEUR-FIN */
 
