@@ -174,7 +174,7 @@ if (typeof document !== 'undefined' && typeof addEventListener === 'function') {
    Photo (ou liste) → « Oui, c'est lui » → combien, part du flacon entamé, « périme le », « ouvert le » → Enregistrer : ça part tout de suite.
    La lecture de l'étiquette (ctx.lireTexte) ne sert qu'à montrer 3 ressemblances au plus : elle ne choisit rien et ne remplit rien.
    Compté = (nombre − 1) + part de celui qui est entamé. La contenance vient de la fiche du produit, jamais de la photo.
-   Plusieurs comptes du même produit : « Ajouter » ou « Remplacer » ; le téléphone envoie toujours le TOTAL (une ligne = tout le produit).
+   Plusieurs comptes du même produit LE MÊME JOUR : « Ajouter » ou « Remplacer » ; un autre jour, on recompte tout ; le téléphone envoie toujours le TOTAL (une ligne = tout le produit).
    Brouillon et suite des comptages gardés sur le téléphone, par personne ; photo entière dans le coffre du module. */
 const CLE_INV = 'arvorik_pharmacie_inventaire_v1_';
 const PCTS = [{v: null, t: 'Aucun entamé'}, {v: 90, t: '90 %'}, {v: 80, t: '80 %'}, {v: 75, t: '¾'}, {v: 70, t: '70 %'}, {v: 200 / 3, t: '⅔'}, {v: 60, t: '60 %'},
@@ -209,7 +209,8 @@ function devinerProduit(texte, cands) {
 const isoJour = d => { const x = d || new Date(), z = n => String(n).padStart(2, '0'); return x.getFullYear() + '-' + z(x.getMonth() + 1) + '-' + z(x.getDate()); };
 const jourFr = d => String(d || '').split('-').reverse().join('/');
 const rondP = n => Math.round(n * 1000) / 1000;
-const pluriel = (u, n = 2) => n > 1 && !/[sx]$/.test(u) ? u + 's' : u;
+/* pluriel à partir de 2 (même règle que le serveur : pharmaPluriel_) ; ml, kg… ne changent pas ; seau → seaux */
+const pluriel = (u, n = 2) => !(n >= 2) || /[sxz]$/.test(u) || /^(ml|cl|l|mg|g|kg|ui)$/i.test(u) ? u : u + (/au$/.test(u) ? 'x' : 's');
 /* un produit compté en ml, L, g ou kg : en flacons si sa fiche dit la contenance, sinon directement dans son unité (jamais une contenance devinée) */
 const enMesure = p => !!p && /^(ml|l|g|kg)$/i.test(p.unite || '');
 const direct = p => enMesure(p) && !(numP(p.contenance) > 0);
@@ -357,7 +358,7 @@ ARV.modules.pharmacie = {
     return c ? 'Inventaire : ' + (c.nom || 'médicament pas reconnu') + (c.confirme ? ' · ' + (c.remarque || c.quantite) : '') : 'Inventaire de la pharmacie : j\'ai fini';
   },
   demo: {},
-  _outils: {coutsPharmacie, estValideur, estCompteur, DEMO_API, devinerProduit, quantiteItem, detailItem, erreurItem, grosEcart, totalGroupes, estPerime, DEMO}
+  _outils: {coutsPharmacie, estValideur, estCompteur, DEMO_API, devinerProduit, quantiteItem, detailItem, pluriel, erreurItem, grosEcart, totalGroupes, estPerime, DEMO}
 };
 Object.keys(DEMO_API).forEach(k => { const f = (d, c) => DEMO_API[k](d || {}, c || CTX_DEMO); ARV.modules.pharmacie.demo[k] = f; ARV.modules.pharmacie.demo['pharmacie.' + k] = f; });
 
@@ -424,6 +425,9 @@ function vue(el, ctx) {
   const produit = id => tous().find(p => p.id === id) || null;
   const taille = p => numP(p.contenance) > 0 ? uniteNb(p) + ' de ' + frP(numP(p.contenance)) + ' ' + (p.unite_contenance || '') : p.cond_texte || p.unite || '';
   const nomListe = p => `<b>${esc(p.nom)}</b><small>${esc(taille(p))}</small>${p.retire ? `<small class="ph-ret"><em class="ph-nv gris">Retiré</em> ${esc(String(p.texte || '').replace(/^«[^»]*» est retiré\.\s*/, ''))}</small>` : ''}`;
+  /* « Ajouter » : seulement à un comptage d'aujourd'hui (entre deux jours, des flacons ont pu servir) */
+  const ligneDuJour = id => { const l = ligneDe(id); return l && isoJour(new Date(l.quand)) === isoJour() ? l : null; };
+  const texteAutreJour = l => 'Ce comptage date du ' + jourFr(isoJour(new Date(l.quand))).slice(0, 5) + '. Recompte tout ce produit.';
   const ligneDe = id => INV.lignes.find(l => l.id === id) || null;
   const vignette = en => { const m = en.mini || urlDe(en.photo); return m ? `<img class="ph-mini grand" src="${esc(m)}" alt="Photo du médicament">` : ''; };
   const coffre = () => ctx.coffre || {ecrire: async () => {}, lire: async () => null, effacer: async () => {}};
@@ -433,7 +437,7 @@ function vue(el, ctx) {
     if (en && en.etape === 'compte' && !produit(en.id)) en.etape = 'choix';
     const corps = !en ? accueilInv() : en.etape === 'liste' ? listeInv(en) : en.etape === 'compte' ? compteInv(en) : choixInv(en);
     el.innerHTML = `<div class="ph ph-inv">${tete('Inventaire des médicaments')}
-      ${ETAT && ETAT.erreur ? `<div class="alert w">${esc(ETAT.erreur)}</div>` : ''}${corps}<div id="ph-msg">${MSG_INV}</div></div>`;
+      ${ETAT && ETAT.erreur ? `<div class="alert w">${esc(ETAT.erreur)}</div>` : ''}${corps}${en && en.etape === 'compte' ? '' : `<div id="ph-msg">${MSG_INV}</div>`}</div>`;
     MSG_INV = '';
     brancher(); fichierPhoto();
     if (en && en.photoId && !en.photo && !en.photoPerdue) reprendrePhoto(en);
@@ -490,7 +494,7 @@ function vue(el, ctx) {
   }
   function choixListe(en) {
     const q = normP(en.cherche || ''), l = tous().filter(p => !q || [p.nom, ...String(p.alias || '').split(/\s*;\s*/)].some(n => normP(n).includes(q))).sort((a, b) => !!a.retire - !!b.retire || a.nom.localeCompare(b.nom));
-    return l.map(p => { const f = ligneDe(p.id); return `<button type="button" class="ph-choix${p.retire ? ' gris' : ''}" data-inv="oui" data-id="${esc(p.id)}">${nomListe(p)}${f ? '<small class="ph-ok">déjà compté</small>' : ''}</button>`; }).join('') || '<div class="mut">Aucun médicament de la liste ne porte ce nom.</div>';
+    return l.map(p => { const f = ligneDe(p.id); return `<button type="button" class="ph-choix${p.retire ? ' gris' : ''}" data-inv="oui" data-id="${esc(p.id)}">${nomListe(p)}${f ? `<small class="ph-ok">${ligneDuJour(p.id) ? 'déjà compté' : 'compté le ' + jourFr(isoJour(new Date(f.quand))).slice(0, 5)}</small>` : ''}</button>`; }).join('') || '<div class="mut">Aucun médicament de la liste ne porte ce nom.</div>';
   }
   function listeInv(en) {
     return `<div class="card ph-tenir">${vignette(en)}<div><h3>C'est lequel ?</h3></div></div>
@@ -499,22 +503,23 @@ function vue(el, ctx) {
       <div id="ph-liste">${choixListe(en)}</div>`;
   }
   function totalInv(en, p) {
-    const q = quantiteItem(en, p), l = ligneDe(p.id);
+    const q = quantiteItem(en, p), l = ligneDuJour(p.id);
     if (q === null) return '';
     const per = estPerime(en.perime);
     return (per ? 'Périmé : compté à part, pas dans le stock.' : '= ' + frP(q, 3) + ' ' + pluriel(p.unite, q)) + (l ? ' · déjà compté dans cet inventaire : ' + frP(l.total, 3) + ' ' + pluriel(p.unite, l.total) : '');
   }
   function boutonsInv(en, p) {
-    const l = ligneDe(p.id), q = quantiteItem(en, p);
+    const l = ligneDuJour(p.id), q = quantiteItem(en, p);
     if (!l) return '<button type="button" class="btn p ph-gros" data-inv="enregistrer">Enregistrer</button>';
     const t = q === null ? null : totalGroupes([...l.groupes, {quantite: q, perime: estPerime(en.perime)}]).total;
     return `<button type="button" class="btn p ph-gros" data-inv="enregistrer" data-mode="ajouter">Ajouter${t === null ? '' : ' (en tout : ' + esc(frP(t, 3)) + ')'}</button>
-      <button type="button" class="btn ph-gros" data-inv="enregistrer" data-mode="remplacer">Remplacer l'ancien compte</button>`;
+      <button type="button" class="btn ph-gros" data-inv="enregistrer" data-mode="remplacer">Remplacer</button>`;
   }
   function compteInv(en) {
-    const p = produit(en.id), un = direct(p) ? p.unite : uniteNb(p), autre = !ligneDe(p.id) && p.inventaire && p.inventaire.date === isoJour() && p.inventaire.prenom && clePrenom(p.inventaire.prenom) !== clePrenom(u.prenom);
+    const p = produit(en.id), un = direct(p) ? p.unite : uniteNb(p), vieux = !ligneDuJour(p.id) && ligneDe(p.id), autre = !ligneDuJour(p.id) && p.inventaire && p.inventaire.date === isoJour() && p.inventaire.prenom && clePrenom(p.inventaire.prenom) !== clePrenom(u.prenom);
     return `<div class="card ph-tenir">${vignette(en)}<div class="ph-lui"><span class="mut">Tu comptes :</span>${nomListe(p)}</div></div>${photoPerdue(en)}
       ${autre ? `<div class="alert w">Déjà compté aujourd'hui par ${esc(p.inventaire.prenom)} : ${esc(frP(p.inventaire.quantite, 3))} ${esc(pluriel(p.unite, p.inventaire.quantite))}. Ton compte le remplacera : compte tout.</div>` : ''}
+      ${vieux ? `<div class="alert w" role="status" id="ph-autre-jour"><b>${esc(texteAutreJour(vieux))}</b></div>` : ''}
       ${en.recompte ? '<div class="alert w" role="status"><b>Recompte.</b> C\'est loin du stock calculé. Regarde aussi dans les autres endroits, puis tape le nombre.</div>' : ''}
       <div class="card ph-champ"><label for="ph-nb">Combien de ${esc(direct(p) ? p.unite : pluriel(un))} ?${avecPct(p) ? ' <span class="mut">(avec celui qui est entamé)</span>' : ''}</label>
         <div class="ph-pm"><button type="button" class="btn" data-inv="pm" data-n="-1" aria-label="Un de moins">−</button><input class="champ" id="ph-nb" data-ph="nb" inputmode="decimal" autocomplete="off" value="${esc(en.nb)}"><button type="button" class="btn" data-inv="pm" data-n="1" aria-label="Un de plus">+</button></div></div>
@@ -522,9 +527,8 @@ function vue(el, ctx) {
         <label class="ph-champ" id="ph-ouvert"${en.pct === null || en.pct === undefined ? ' hidden' : ''}>Ouvert le <span class="mut">(si c'est écrit)</span><input class="champ" type="date" data-ph="ouvert" max="${isoJour()}" value="${esc(en.ouvert || '')}"></label></div>` : ''}
       <div class="card ph-champ"><label for="ph-per">Périme le</label><input class="champ" id="ph-per" type="date" data-ph="perime" value="${esc(en.perime || '')}">
         <span class="mut">Seulement le mois sur l'étiquette ? Mets le dernier jour du mois. Dates différentes ? Compte-les en deux fois, puis « Ajouter ».</span></div>
-      <div class="ph-tot" id="ph-tot" role="status">${esc(totalInv(en, p))}</div>
-      <div id="ph-enr">${boutonsInv(en, p)}</div>
-      <div class="ph-barre"><button type="button" class="btn petit" data-inv="pas-lui">Ce n'est pas lui</button><button type="button" class="btn petit" data-inv="annuler">Annuler ce médicament</button></div>`;
+      <div class="ph-barre"><button type="button" class="btn petit" data-inv="pas-lui">Ce n'est pas lui</button><button type="button" class="btn petit" data-inv="annuler">Annuler ce médicament</button></div>
+      <div class="ph-pied"><div id="ph-msg">${MSG_INV}</div><div class="ph-tot" id="ph-tot" role="status">${esc(totalInv(en, p))}</div><div id="ph-enr">${boutonsInv(en, p)}</div></div>`;
   }
   const nouveau = plus => {
     if (INV.fini) { const gardees = [...INV.lignes, ...(INV.avant || [])].filter(l => l.etat !== 'parti'); INV = Object.assign(invNeuf(u.prenom), {avant: gardees}); }
@@ -575,8 +579,9 @@ function vue(el, ctx) {
   async function enregistrer(mode, sansPhoto) {
     const en = INV.en, p = produit(en.id), err = p ? erreurItem(en, p) : 'Choisis d\'abord le médicament.';
     if (err) return dire(esc(err));
-    const l = ligneDe(p.id), q = quantiteItem(en, p), g = {nb: nbTape(en.nb), entame: entame(en, p), quantite: q, perime_le: en.perime || '', perime: estPerime(en.perime), ouvert_le: entame(en, p) !== null ? en.ouvert || '' : '',
+    const l = ligneDuJour(p.id), ancienne = ligneDe(p.id), q = quantiteItem(en, p), g = {nb: nbTape(en.nb), entame: entame(en, p), quantite: q, perime_le: en.perime || '', perime: estPerime(en.perime), ouvert_le: entame(en, p) !== null ? en.ouvert || '' : '',
       photo: sansPhoto || en.photoPerdue ? '' : en.photoId || '', source: en.photoId ? 'photo' : 'sans photo', texte: detailItem(en, p)};
+    if (mode && !l) { ecranInventaire(); return dire(esc(ancienne ? texteAutreJour(ancienne) : 'Recompte tout ce produit.')); }   // minuit est passé pendant la saisie
     if (l && !mode) return;
     const groupes = mode === 'ajouter' ? [...l.groupes, g] : [g], t = totalGroupes(groupes);
     /* comparé au stock calculé AVANT cet inventaire ; un retiré n'est plus décompté : pas de comparaison ; jamais compté : pas de comparaison */
@@ -587,10 +592,11 @@ function vue(el, ctx) {
       try { await envoyerPhoto(en, 'inventaire_medicament', p.nom + ' · ' + g.texte, q); }
       catch (e) { return dire(`La photo n'a pas pu être gardée : ${esc(e.message || e)} Rien n'est enregistré. <button type="button" class="btn petit" data-inv="enregistrer" data-mode="${esc(mode || '')}">Réessayer</button> <button type="button" class="btn petit" data-inv="enregistrer" data-mode="${esc(mode || '')}" data-sans="1">Enregistrer sans la photo</button>`); }
     }
-    const r = await envoyerInv({_id: en.envoi, comptes: [{id: p.id, nom: p.nom, confirme: true, quantite: t.total, perimes: t.perimes, recompte: !!en.recompte, remarque: remarque.slice(0, 500), detail: groupes.map(x => { const o = Object.assign({}, x); delete o.texte; return o; })}]});
+    const r = await envoyerInv({_id: en.envoi, comptes: [{id: p.id, nom: p.nom, confirme: true, quantite: t.total, perimes: t.perimes, recompte: !!en.recompte, remarque: remarque.slice(0, 500), detail: groupes.map(x => { const o = Object.assign({}, x); delete o.texte; return o; }),
+      ...(mode === 'ajouter' ? {ajoute: true, compte_envoi: l.envoi, compte_le: l.quand} : {})}]});
     const ligne = {id: p.id, nom: p.nom, unite: p.unite, total: t.total, perimes: t.perimes, groupes, calcule, gros, avertir: valideurs(ctx).filter(x => clePrenom(x) !== clePrenom(u.prenom)).join(', '), etat: 'attente', envoi: en.envoi, quand: Date.now()};
     if (!r || !r.enAttente || RECUS.has(ligne.envoi)) marquerParti(ligne, RECUS.get(ligne.envoi) || r);
-    INV.lignes = INV.lignes.filter(x => x !== l).concat(ligne); INV.en = null;
+    INV.lignes = INV.lignes.filter(x => x !== ancienne).concat(ligne); INV.en = null;
     if (!invSauver()) MSG_INV = '<div class="alert w">La mémoire du téléphone est pleine : ne ferme pas l\'appli avant « Parti ».</div>';
     ecranInventaire(); scrollHaut();
   }
