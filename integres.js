@@ -115,7 +115,7 @@ async function bovins(ctx, force) {
         derniere_note: as.note ? {quand: '', quand_txt: as.note.quand || '', prenom: as.note.par || '', texte_propre: as.note.texte || '', statut: as.note.statut} : null});
     }
     ajoute({type: 'horizon', numero: String(v.numero), cat: CAT_TXT(v.categorie), nom: v.nom || '', dim: v.jours, lactation: v.lactation, robot: v.robot,
-      niveau: v.niveau || 0, changement: v.changement || '', pourquoi: v.pourquoi || [], prediag: p, revoir: rv, vueMatin: !!v.vueMatin, att,
+      niveau: v.niveau || 0, changement: v.changement || '', pourquoi: v.pourquoi || [], prediag: p, revoir: rv, vueMatin: !!v.vueMatin, att, traitement: v.traitement || null,
       ...(P6 ? {ligne: v, piste: p6 && p6.piste ? p6.piste : null} : {}),
       tags: rv ? ['examinée ce matin · à revoir (passage de ' + pass + ') : ' + rv0.raisons.join(', ')]
         : rv0 ? ['pas encore examinée · va moins bien (passage de ' + pass + ') : ' + rv0.raisons.join(', ')] : v.vueMatin ? ['examinée ce matin'] : [],
@@ -193,6 +193,7 @@ A.integres.vaches_voir = {
       /* v6 ouverte : la ligne seule (sans badge « attention », sans « premier diagnostic », sans alerte du robot en double) */
       const haut = court ? '' : b.niveau ? `<span class="badge ${b.niveau >= 40 ? 'b' : b.niveau >= 15 ? 'w' : ''}">attention ${esc(b.niveau)}${b.changement ? ' · ' + esc(String(b.changement).toLowerCase()) : ''}</span>` : '';
       return `<div class="vache bv ${urgent ? 'bv-urgent' : ''}${a.gravite === 'grave' ? ' bv-grave' : ''}" data-n="${esc(b.numero)}"><div class="h"><span class="n">${esc(b.numero)}</span>${haut}</div>
+        ${dejaTraitee(b.traitement)}
         ${court ? ligneAttention(a, esc) : ''}
         <div class="mut" style="font-size:13px">${esc(info)}</div>
         ${court ? '' : p && p.titre ? `<div class="bv-susp"><b>Premier diagnostic de Claude</b> · ${esc(p.titre)}${p.candidats && p.candidats[0] && p.candidats[0].raisons.length ? ' — ' + esc(p.candidats[0].raisons.join(', ')) : ''}</div>` : ''}${B.v6 && b.type === 'horizon' && !court ? robotPiste(b, esc) : ''}
@@ -241,6 +242,12 @@ A.integres.vaches_voir = {
     }));
   }
 };
+/* santé 1 (SD-5) : traitement déjà noté dans Horizon : dit en tête de la carte, pour ne pas traiter deux fois. Ni produit ni dose. */
+function dejaTraitee(t) {
+  if (!t || !(t.debut || t.maladie)) return '';
+  const d = jj(t.debut), m = /^\d{2}\/\d{2}/.exec(d);
+  return `<div class="bv-traitee" style="margin:6px 0 4px;padding:8px 10px;border-radius:10px;background:var(--warnbg);color:var(--warnink);font-size:17px;font-weight:800">Déjà traitée${m ? ' le ' + m[0] : ''} (noté dans Horizon).</div>`;
+}
 /* v0.6.0 : « 🤖 Le robot dit : … » (ce que montre Horizon) et « Piste : … » (l'arbre de l'encyclopédie que les données désignent) */
 function robotPiste(b, esc) {
   const pi = b.piste, dit = pi && (pi.dit || []).length ? pi.dit : (b.pourquoi || []).slice(0, 2);
