@@ -59,7 +59,7 @@ var SANTE6_RETARD_FILE_MIN = 5;      // plus de 5 min entre le geste et l'envoi 
 var SANTE6_FRAIS_MIN = 10;           // la date du fichier du paquet est relue dans Drive au plus toutes les 10 min
 var SANTE6_JOURS_EN_COURS = 14;      // traitements récents passés aux contrôles de sécurité (contrat D.3)
 var SANTE6_NB_LEGER = 16;            // colonnes « légères » de Sante6_soins (les 3 dernières sont du JSON)
-var SANTE6_ACTIFS = { ok: 1, texte: 1, reserve: 1 };   // lignes prescrites qui seront données (les autres : à compléter, hors condition)
+var SANTE6_ACTIFS = Object.assign(Object.create(null), { ok: 1, texte: 1, reserve: 1 });   // lignes prescrites qui seront données (les autres : à compléter, hors condition)
 var SANTE6_ROBOT = "répondu par le robot";             // case sautée : le robot connaît la réponse (G1)
 var SANTE6_MEMO = {};                // mémoire d'UNE exécution (vidée au début de chaque action)
 
@@ -773,7 +773,7 @@ function sante6Bloquants_(v, ctx, P) {
   });
   return out;
 }
-function sante6Actives_(presc) { var o = {}; ((presc && presc.lignes) || []).forEach(function (l) { if (SANTE6_ACTIFS[l.etat]) o[l.ligne] = l; }); return o; }
+function sante6Actives_(presc) { var o = Object.create(null); ((presc && presc.lignes) || []).forEach(function (l) { if (SANTE6_ACTIFS[l.etat]) o[l.ligne] = l; }); return o; }
 /* différences entre le calcul du téléphone et celui du serveur */
 function sante6Ecarts_(tel, srv, vTelTel, bloq, P, C, telAnimal, fiche) {
   var e = [], horizon = C.horizon, fr = function (x) { var s = sante6S6_(); return s ? s.outils.fr(x) : String(x); };
