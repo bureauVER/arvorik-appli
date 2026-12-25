@@ -96,6 +96,7 @@ const DERNIER = {};                       // dernier module ouvert par groupe
 
 /* ---------- erreurs ---------- */
 class ErreurReseau extends Error {}
+class ErreurMemoire extends Error { constructor(m) { super(m); this.memoire = true; } }   // v0.6.3 : le téléphone ne peut plus rien garder
 class ErreurApi extends Error { constructor(m, r) { super(m); this.reponse = r; } }
 const occupee = e => /op[ée]ration est en cours|en cours, r[ée]essa/i.test(String(e && e.message));
 /* v0.5 : l'appli peut être en ligne AVANT que Kevin recopie les nouveaux fichiers .gs (API encore v0.4).
@@ -119,12 +120,24 @@ const IDB = (() => {
     r.onupgradeneeded = () => { const db = r.result; if (!db.objectStoreNames.contains('file')) db.createObjectStore('file', {keyPath: '_id'}); if (!db.objectStoreNames.contains('images')) db.createObjectStore('images'); };
     r.onsuccess = () => res(r.result); r.onerror = () => { dbp = null; rej(r.error); };
   }));
-  const tx = async (nom, mode, fn) => { const db = await ouvrir(); return new Promise((res, rej) => {
+  /* v0.6.3 : mémoire qui ne répond plus : après le délai, on passe au secours au lieu d'attendre sans fin. « muet » retombe si elle se réveille. */
+  let muet = false;
+  const tx = (nom, mode, fn) => {
+    if (muet) return Promise.reject(new Error('mémoire du téléphone muette'));
+    const p = tx0(nom, mode, fn);
+    p.then(() => { muet = false; }, () => {});
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => { muet = true; rej(new Error('mémoire du téléphone muette')); }, mode === 'readonly' ? 8000 : 3000);
+      p.then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); });
+    });
+  };
+  const tx0 = async (nom, mode, fn) => { const db = await ouvrir(); return new Promise((res, rej) => {
     const t = db.transaction(nom, mode), req = fn(t.objectStore(nom)); let out;
     if (req) req.onsuccess = () => { out = req.result; };
     t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
   }); };
   return {
+    muet: () => muet,
     tout: n => tx(n, 'readonly', s => s.getAll()),
     lire: (n, k) => tx(n, 'readonly', s => s.get(k)),
     ecrire: (n, v, k) => tx(n, 'readwrite', s => k === undefined ? s.put(v) : s.put(v, k)),
@@ -144,7 +157,7 @@ const fileAttente = {
     try { await IDB.ecrire('file', it); }
     catch (e) {
       try { localStorage.setItem('arvorik_file_v3', JSON.stringify(lsFile().filter(x => x._id !== it._id).concat(it))); }
-      catch (x) { throw new Error('la mémoire du téléphone est pleine, cette saisie n\'est pas gardée'); }
+      catch (x) { throw new ErreurMemoire('la mémoire du téléphone est pleine ou ne répond plus'); }
     }
   },
   async ajouter(it) { await fileAttente.garder(it); await majCompteur(); },
@@ -221,7 +234,13 @@ async function api(action, donnees = {}, nomModule) {
   const d = {...donnees, _id: id, _ecriture: true, _cree: donnees._cree || Date.now()}; delete d._file;   // v0.6.0 : _cree = heure du geste
   const it = {_id: id, action, donnees: d, cree: Date.now(), qui: U.prenom, module: nomModule || ''};
   if (donnees._file || !navigator.onLine || nAttente > 0) {
-    await fileAttente.ajouter(it); viderFile();
+    try { await fileAttente.ajouter(it); }
+    catch (e) {
+      /* v0.6.3 : rien ne peut être gardé ici : avec du réseau, la saisie part directement (même _id : jamais comptée deux fois) */
+      if (!navigator.onLine) throw e;
+      try { return await transport(action, d); } catch (x) { throw x instanceof ErreurReseau || occupee(x) ? e : x; }
+    }
+    viderFile();
     return {ok: true, enAttente: true, _id: id};
   }
   try { return await transport(action, d); }
@@ -1394,7 +1413,7 @@ document.addEventListener('click', e => { const t = e.target.closest('[data-h2]'
 function rendreFile(l) {
   const z = $('#infoFile'); if (!z) return;
   const refus = l.filter(x => x.refus), att = l.filter(x => !x.refus);
-  z.innerHTML = (refus.length ? `<h3>À corriger : ${refus.length}</h3>` + refus.map(it => `<div class="alert w" data-saisie-refus="${esc(it._id)}"><b>À corriger · ${esc(libelleSaisie(it))}</b>
+  z.innerHTML = (IDB.muet() ? '<div class="alert w">La mémoire du téléphone ne répond plus : la liste peut être incomplète. Ferme l\'appli et rouvre-la.</div>' : '') + (refus.length ? `<h3>À corriger : ${refus.length}</h3>` + refus.map(it => `<div class="alert w" data-saisie-refus="${esc(it._id)}"><b>À corriger · ${esc(libelleSaisie(it))}</b>
       <div>Saisie à ${esc(heure(new Date(it.cree)))}${it.donnees && it.donnees.photo ? ', avec sa photo' : ''}. Gardée sur le téléphone.</div><div>Le serveur a répondu : « ${esc(it.refus.message)} »</div>
       <div class="btns deux"><button class="btn p" type="button" data-reessayer="${esc(it._id)}">Réessayer</button><button class="btn" type="button" data-abandon="${esc(it._id)}">Je laisse tomber</button></div></div>`).join('') : '')
     + `<h3>Saisies en attente d'envoi : ${att.length}</h3>` + (att.length ? att.map(it => `<div class="kv"><span>${esc(libelleSaisie(it))}</span><b>${esc(heure(new Date(it.cree)))}</b></div>`).join('') + `<div class="btns"><button class="btn p" type="button" id="bRenvoyer">Renvoyer maintenant</button></div>`

@@ -155,7 +155,50 @@ const store = {
 };
 
 /* réponse d'une saisie : un plan complet remplace le plan ; « gardé sur le téléphone » (pas de réseau) ne le remplace jamais */
-const adopter = r => { if (r && r.tournees) E.plan = r; return !!(r && r.enAttente); };
+const adopter = r => { if (r && r.tournees) poserPlan(r); return !!(r && r.enAttente); };
+
+/* ---------- v0.6.3 : mélangeuses finies sur CE téléphone ----------
+   Marquées « faites » tout de suite, même si le serveur ne le sait pas encore (réponse en route, pas de réseau, vieux plan gardé).
+   E.brut = plan reçu ; E.plan = le même, avec ces mélangeuses faites. Une marque partie s'efface devant un plan plus récent qu'elle. */
+const CLE_FAITS = 'arvorik_mel_faits_v1';
+function faitsLocaux() {
+  if (!E.faits) { try { E.faits = JSON.parse(localStorage.getItem(CLE_FAITS) || 'null'); } catch (e) {} }
+  if (!E.faits || E.faits.date !== aujourdhui()) E.faits = {date: aujourdhui(), l: []};
+  return E.faits.l;
+}
+const garderFaits = () => { try { localStorage.setItem(CLE_FAITS, JSON.stringify(E.faits)); } catch (e) {} };
+const nbFaits = P => Object.keys((P && P.faits) || {}).length;
+const planDuJour = P => P && P.heure && (!P.date || P.date === aujourdhui());
+/* la fin est arrivée au serveur : son plan (heure du serveur) la compte ; tout plan plus vieux ne la compte pas */
+const faitParti = (f, plan) => { f.env = 'parti'; f.planH = plan && plan.heure || hm(new Date()); f.planN = plan && plan.heure ? nbFaits(plan) : 0; };
+function noterFait(ch, t, env, plan) {
+  const l = faitsLocaux(), f = {finId: ch.finId, tournee: t.id, chauffeur: prenom(), fin: hm(new Date(ch.fin)), duree: Math.round(((ch.finChargementIngr || ch.fin) - ch.debut - (ch.pauseMs || 0)) / 60000),
+    hors: ch.lignes.filter(x => x && x.hors).length, total: ch.lignes.reduce((a, x) => a + (x ? x.net : 0), 0), prepa: t.autreLot ? Math.round(Number(ch.autreKg) || 0) : 0, env, refus: ''};
+  if (env === 'parti') faitParti(f, plan);
+  if (!l.some(x => x.finId === f.finId)) l.push(f);
+  garderFaits();
+}
+function poserPlan(P) {
+  E.brut = P; E.plan = P;
+  if (!P || !P.tournees) return;
+  const manque = faitsLocaux().filter(f => {
+    if ((P.faits || {})[f.tournee] || !P.tournees.some(t => t.id === f.tournee)) return false;
+    return f.env !== 'parti' || !planDuJour(P) || P.heure < f.planH || (P.heure === f.planH && nbFaits(P) < f.planN);
+  });
+  if (!manque.length) return;
+  const Q = E.plan = JSON.parse(JSON.stringify(P)); Q.faits = Q.faits || {};
+  manque.forEach(f => {
+    if (Q.faits[f.tournee]) return;
+    Q.faits[f.tournee] = Object.assign({local: true}, f);
+    /* page « Avant la mélangeuse » et 10 t : cette mélangeuse est déjà à l'auge */
+    const V = Q.vl, t = Q.tournees.find(x => x.id === f.tournee), m = V && t.calcul === 'appli' && (V.melangeuses || []).find(x => !x.fait && x.num === (Number(String(t.id).replace(/\D/g, '')) || 1));
+    if (!m) return;
+    m.fait = true; m.total = f.total; m.chauffeur = f.chauffeur;
+    V.resteACharger = Math.max(0, (Number(V.resteACharger) || 0) - f.total);
+    if (f.prepa) V.prepaJour = 0;
+    if (V.stock) V.stock.kg = (Number(V.stock.kg) || 0) + Math.max(0, f.total - f.prepa);
+  });
+}
 const GARDE_TXT = 'Gardé sur le téléphone : ça partira tout seul au retour du réseau.';
 
 /* ---------- v0.6.3 : pesée en cours (photo, chiffre lu, chiffre tapé) ----------
@@ -202,6 +245,7 @@ function recevoirPhoto(id, i, zone, r) {
     else { S.etat = 'pas_lu'; S.essais = (S.essais || 0) + 1; if (S.essais >= 2) S.tape = true; }   // 2e photo illisible : on tape
   }
   store.ecrire(ch);
+  if (EL && !dixAnnulable(ch)) EL.querySelectorAll('#mg-annuler10').forEach(b => b.remove());   // photo prise : plus d'annulation, donc plus de bouton
   if (E.zone && E.zone === zone && E.peindre) E.peindre(); else if (E.zone) dessiner();
 }
 const photoObligatoire = () => { const s = reglages(CTX); return s.photosPesee !== 'non' && s.photos !== 'non'; };
@@ -209,24 +253,40 @@ const photoObligatoire = () => { const s = reglages(CTX); return s.photosPesee !
 /* ---------- v0.6.3 : où en est chaque envoi (gardé sur le téléphone, parti, à corriger) ---------- */
 function suivreEnvoi(d, etat) {
   if (!d || !/^melangeuse\.(pesee|fin)$/.test(d.action)) return;
-  if (etat === 'parti' && d.action === 'melangeuse.fin' && d.reponse && d.reponse.tournees) { E.plan = d.reponse; signaler(); }
-  const ch = E.ch || store.lire(); if (!ch) return;
-  const x = ch.finId && ch.finId === d._id ? ch : (ch.lignes || []).find(l => l && l._id === d._id); if (!x) return;
-  x.env = etat; x.refus = etat === 'refus' ? String(d.erreur || '') : '';
-  store.ecrire(ch);
-  if (!E.ch || !EL || !document.body.contains(EL)) return;
-  if (x === ch && E.onglet === 'chargement') dessiner(); else majEtats();
+  const fin = d.action === 'melangeuse.fin', plan = fin && etat === 'parti' && d.reponse && d.reponse.tournees ? d.reponse : null;
+  if (fin) {
+    const l = faitsLocaux(), f = l.find(x => x.finId === d._id);
+    if (f) {
+      if (etat === 'laisse') l.splice(l.indexOf(f), 1);
+      else if (etat === 'parti') faitParti(f, plan);
+      else { f.env = etat; f.refus = String(d.erreur || ''); }
+      garderFaits();
+    }
+    if (plan || E.brut) poserPlan(plan || E.brut);
+    signaler();
+  }
+  const ch = E.ch || store.lire(), x = ch && (ch.finId && ch.finId === d._id ? ch : (ch.lignes || []).find(l => l && l._id === d._id));
+  if (x) { x.env = etat; x.refus = etat === 'refus' ? String(d.erreur || '') : ''; store.ecrire(ch); }
+  if (!EL || !document.body.contains(EL) || !E.plan) return;
+  if (E.ch && !E.ch.fini) { majEtats(); return; }                       // un chargement est en cours : on ne redessine pas sous les doigts
+  if (fin && !(EL.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) && /^(chargement|avant)$/.test(E.onglet)) dessiner();
+  else majEtats();
 }
 if (typeof document !== 'undefined' && document.addEventListener)
   [['envoye', 'parti'], ['refuse', 'refus'], ['reessai', 'garde'], ['abandon', 'laisse']].forEach(([ev, etat]) => document.addEventListener('arvorik:' + ev, e => suivreEnvoi(e.detail, etat)));
 /* à l'ouverture : l'état affiché suit ce qui est vraiment encore dans le téléphone */
 async function verifierEnvois() {
-  const ch = E.ch; if (!ch || !CTX || !CTX.saisiesGardees) return;
+  if (!CTX || !CTX.saisiesGardees) return;
   try {
-    const m = new Map((await CTX.saisiesGardees()).map(x => [x._id, x]));
-    [ch].concat(ch.lignes || []).forEach(x => { const id = x && (x === ch ? ch.finId : x._id); if (!id || !x.env || x.env === 'laisse') return;
-      const g = m.get(id); x.env = !g ? (x.env === 'refus' ? 'laisse' : 'parti') : g.refus ? 'refus' : 'garde'; x.refus = g ? g.refus : ''; });
-    store.ecrire(ch);
+    const m = new Map((await CTX.saisiesGardees()).map(x => [x._id, x])), ch = E.ch;
+    const suivre = (x, id) => {
+      if (!id || !x.env || x.env === 'laisse' || x.env === 'parti') return;
+      const g = m.get(id); x.env = !g ? (x.env === 'refus' ? 'laisse' : 'parti') : g.refus ? 'refus' : 'garde'; x.refus = g ? g.refus : '';
+    };
+    if (ch) { suivre(ch, ch.finId); (ch.lignes || []).forEach(l => l && suivre(l, l._id)); store.ecrire(ch); }
+    const l = faitsLocaux(); l.forEach(f => { const avant = f.env; suivre(f, f.finId); if (f.env === 'parti' && avant !== 'parti') faitParti(f, null); });
+    E.faits.l = l.filter(f => f.env !== 'laisse'); garderFaits();
+    if (E.brut) poserPlan(E.brut);
   } catch (e) {}
 }
 const envTxt = x => x.env === 'parti' ? 'Parti' : x.env === 'garde' ? 'Gardé sur le téléphone' + (navigator.onLine ? ', envoi en cours' : ', partira au retour du réseau')
@@ -248,11 +308,18 @@ const ENTETE_GRILLE = '<div class="mg-h">#</div><div class="mg-h">Aliment</div><
 
 async function charger() {
   E.chargeA = Date.now();
-  try { E.plan = await api('plan'); }
+  try { poserPlan(await api('plan')); }
   catch (e) { if (CTX.bandeau) CTX.bandeau('Mélangeuse : ' + e.message); }
   signaler();
   return E.plan;
 }
+
+/* v0.6.3 : la garde ou l'envoi traîne : on le dit (l'écran n'est jamais figé sans un mot) */
+const patienter = () => { const m = setTimeout(() => msg('Un instant : je garde et j\'envoie…', 'i'), 900); return () => clearTimeout(m); };
+/* saisie ni gardée ni envoyée : ce qui est à l'écran reste, et on dit quoi faire */
+const echecTxt = (e, quoi, papier, refaire) => e && e.memoire
+  ? `${quoi} ni gardé ni envoyé : ${e.message}, et le réseau ne passe pas. Note sur un papier : ${papier}. Libère de la place dans le téléphone (vieilles vidéos, photos) ou attends le réseau, puis ${refaire}. Ne ferme pas l'appli.`
+  : `${quoi} pas envoyé : ${String(e.message).replace(/[.\s]+$/, '')}. Rien n'est perdu, tout est encore à l'écran : ${refaire}.`;
 
 /* prévient le socle que la tuile d'accueil peut changer (tuile() est synchrone) */
 function signaler() { try { document.dispatchEvent(new CustomEvent('arvorik:tuile', {detail: {module: 'melangeuse'}})); } catch (e) {} }
@@ -387,7 +454,7 @@ function dessinerChargement(c) {
   html += `</div>${t.lignes.length ? `<div class="mg-kv"><span>Total ${ch ? 'à charger' : 'prévu'}</span><b>${kg(totCible)} kg</b></div>` : ''}</div>${enCours ? annulerDixHtml(ch) : ''}<div id="mg-action"></div><div id="mg-msg"></div>${ch ? `<div id="mg-etats" aria-live="polite">${etatsHtml(t, ch)}</div>` : ''}`;
   if (fait && !ch) html = (fait.source === 'feuille'
     ? `<div class="mg-note ok"><b>Mélangeuse faite dans l'ancienne feuille</b>${fait.chauffeur ? ' par ' + esc0(fait.chauffeur) : ''}${fait.fin ? ' (' + hFr(fait.fin) + ')' : ''} : ${kg(fait.total)} kg. L'appli en tient compte.</div>`
-    : `<div class="mg-note ok"><b>Chargement fait</b> par ${esc0(fait.chauffeur)} : fini à ${hFr(fait.fin)}, ${fait.duree} min, ${fait.hors ? fait.hors + ' écart(s) hors tolérance' : 'écarts dans la tolérance'}${fait.total ? ', ' + kg(fait.total) + ' kg' : ''}.</div>`) + html;
+    : `<div class="mg-note ok"><b>Chargement fait</b> par ${esc0(fait.chauffeur)} : fini à ${hFr(fait.fin)}, ${fait.duree} min, ${fait.hors ? fait.hors + ' écart(s) hors tolérance' : 'écarts dans la tolérance'}${fait.total ? ', ' + kg(fait.total) + ' kg' : ''}.${fait.local ? ` <span class="mg-envoi">${esc0(envTxt(fait))}.</span>` : ''}</div>`) + html;
   c.innerHTML = html;
 
   c.querySelector('.mg-puces').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; if (E.ch && !E.ch.fini && E.ch.tournee !== b.dataset.t) { msg('Finis d\'abord le chargement en cours (' + E.ch.tournee + ').', 'w'); return; } E.tournee = b.dataset.t; dessiner(); });
@@ -415,13 +482,14 @@ function dessinerChargement(c) {
     zone.querySelector('#mg-avant')?.addEventListener('click', () => { E.onglet = 'avant'; E.av = null; dessiner(); window.scrollTo(0, 0); });
     zone.querySelector('#mg-10t')?.addEventListener('click', () => lancerDix(false));
     zone.querySelector('#mg-go').addEventListener('click', async ev => {
+      if (fait && !confirm(`${t.court || t.titre} : déjà faite${fait.fin ? ' à ' + hFr(fait.fin) : ''}. Recommencer un chargement ? Il sera compté en plus.`)) return;
       if (E.ordreEdit) enregistrerOrdre(t);
       let tt = t, fac = fr && s.ajusterRefus === 'oui' ? fr.facteur : (E.frChoix === 'oui' ? E.frFacteur : 1), note = fr ? (s.ajusterRefus === 'oui' || E.frChoix === 'oui' ? 'ajusté aux refus' : 'mélangeuse gardée') : (appli ? 'calculée par l\'appli (refus ' + ((P.vl || {}).refus ? 'notés' : 'pas encore notés') + ')' : '');
       if (semaine && !fait) {
         const d = (Number(E.ajust) || 0) - (Number(P.vl.ajustH) || 0);
         if (d) {
           ev.target.disabled = true; ev.target.textContent = 'Recalcul…';
-          try { const np = await api('vljour', {_ecriture: true, ajustH: E.ajust === 0 ? 'auto' : E.ajust}); if (np && np.tournees) { E.plan = np; tt = np.tournees.find(x => x.id === t.id) || np.tournees.find(x => x.calcul === 'appli' && !x.faitAilleurs && !(np.faits || {})[x.id]) || t; fac = 1; } else fac = ajFac(t); }
+          try { const np = await api('vljour', {_ecriture: true, ajustH: E.ajust === 0 ? 'auto' : E.ajust}); if (np && np.tournees) { poserPlan(np); tt = np.tournees.find(x => x.id === t.id) || np.tournees.find(x => x.calcul === 'appli' && !x.faitAilleurs && !(np.faits || {})[x.id]) || t; fac = 1; } else fac = ajFac(t); }
           catch (e) { fac = ajFac(t); msg('Ajustement pas enregistré (' + e.message + ') : appliqué à cette mélangeuse seulement.', 'w'); }
           note += ' · ' + hSigne(E.ajust);
         }
@@ -858,7 +926,7 @@ function dessinerAvant(c) {
   c.querySelector('#av-auto').addEventListener('click', async ev => {
     ev.target.disabled = true;
     try { const np = await api('vljour', {_ecriture: true, vaches: 'auto', margePct: 'auto', prepaVaches: 'auto', heures: 'auto', jusqua: 'auto', nb: 'auto', mel1: 'auto', mel2: 'auto', dixT: 'auto', ...(peutChoisirMel2(CTX) ? {mel2Quand: 'auto'} : {})});   // mel2Quand « auto » efface aussi l'heure choisie
-      if (np && np.tournees) E.plan = np; E.av = null; dessiner(); msg('Calcul de l\'appli remis.', 'ok'); }
+      if (np && np.tournees) poserPlan(np); E.av = null; dessiner(); msg('Calcul de l\'appli remis.', 'ok'); }
     catch (x) { ev.target.disabled = false; msg(x.message); }
   });
 }
@@ -909,7 +977,7 @@ async function avantPreparer() {
   E.onglet = 'chargement'; E.tournee = tt.id;
   demarrer(tt, 1, change ? 'page « Avant la mélangeuse »' : 'calculée par l\'appli');
   if (!change) return;
-  try { const np = await api('vljour', Object.assign({_ecriture: true}, valeursAvant(e))); if (np && np.tournees) E.plan = np; }
+  try { const np = await api('vljour', Object.assign({_ecriture: true}, valeursAvant(e))); if (np && np.tournees) poserPlan(np); }
   catch (x) { msg('Réglages pas enregistrés : ' + x.message + ' (la mélangeuse part quand même).', 'w'); }
 }
 /* « Mélangeuse de 10 t » : tout de suite 10 000 kg (même chemin que « Préparer la mélangeuse ») ; puis : faut-il une 2e mélangeuse ? */
@@ -924,11 +992,11 @@ async function lancerDix(depuisAvant) {
   demarrer(tt, 1, 'mélangeuse de ' + tonnes(e.cap));
   E.ch.dix = dix; store.ecrire(E.ch); dessiner();
   const envoi = Object.assign({_ecriture: true, dixT: dix.num}, depuisAvant && avantChange(e) ? valeursAvant(e) : {});
-  dix.change = Object.keys(envoi); store.ecrire(E.ch); E.planAvant10 = P;
+  dix.change = Object.keys(envoi); store.ecrire(E.ch); E.planAvant10 = E.brut;
   try {
     const np = await (E.dixEnvoi = api('vljour', envoi));
     if (np && np.vl && !np.vl.erreur && np.tournees) {
-      E.plan = np; const d2 = np.vl.deuxieme;
+      poserPlan(np); const d2 = np.vl.deuxieme;
       if (d2 && E.ch && E.ch.dix === dix && dix.num === 1) { dix.faut = !!d2.faut; dix.kg2 = d2.kg || 0; dix.heure2 = d2.heure || ''; dix.serveur = true; if (d2.quand) { dix.quand = d2.quand; dix.hSoir = minutesDe(d2.heureChoisie); } store.ecrire(E.ch); }
       dessiner();
     }
@@ -953,16 +1021,18 @@ function retourAvant10(a, change) {
 const dixAnnulable = ch => !!(ch && ch.dix && ch.dix.avant && !ch.fini && !(ch.lignes || []).some(Boolean) && !(ch.sais && ch.sais.ph));
 const annulerDixHtml = ch => dixAnnulable(ch) ? '<button class="mg-btn" id="mg-annuler10" type="button">Annuler la ' + esc0(ch.dix.t) + '</button>' : '';
 async function annulerDix() {
-  const ch = E.ch; if (!dixAnnulable(ch)) return;
+  const ch = E.ch; if (E.enEnvoi) return;
+  if (!dixAnnulable(ch)) { dessiner(); msg('Une photo ou une pesée est déjà prise : la mélangeuse continue.', 'w'); return; }
+  E.enEnvoi = true; if (E.zone) E.zone.inert = true;                   // pas de pesée pendant qu'on annule
   EL.querySelectorAll('#mg-annuler10').forEach(b => { b.disabled = true; b.textContent = 'J\'annule…'; });
   const envoi = Object.assign({_ecriture: true}, retourAvant10(ch.dix.avant, ch.dix.change || ['dixT']));
   let garde;
   try {
     try { await E.dixEnvoi; } catch (x) {}                             // l'annulation part toujours après le lancement
     garde = adopter(await api('vljour', envoi));
-  } catch (x) { dessiner(); msg('Pas annulé : ' + x.message, 'w'); return; }
-  if (E.ch !== ch || !dixAnnulable(ch)) { dessiner(); msg('Un aliment est déjà pesé : la mélangeuse continue.', 'w'); return; }
-  if (garde && E.planAvant10) E.plan = E.planAvant10;                  // sans réseau : le plan connu avant le lancement
+  } catch (x) { E.enEnvoi = false; dessiner(); msg('Pas annulé : ' + x.message, 'w'); return; }
+  E.enEnvoi = false;
+  if (garde && E.planAvant10) poserPlan(E.planAvant10);                  // sans réseau : le plan connu avant le lancement
   E.ch = null; store.ecrire(null); E.tournee = null; E.dixEnvoi = null; E.planAvant10 = null; dessiner(); window.scrollTo(0, 0);
   msg(garde ? 'Mélangeuse de ' + ch.dix.t + ' annulée sur ce téléphone. ' + GARDE_TXT : 'Mélangeuse de ' + ch.dix.t + ' annulée : le plan d\'avant est revenu.', garde ? 'w' : 'ok');
 }
@@ -975,7 +1045,7 @@ async function choisirMel2(quand, deja, heureMin) {
   if (E.ch && E.ch.dix) { E.ch.dix.quand = quand; E.ch.dix.hSoir = h; E.ch.dix.change = [...new Set((E.ch.dix.change || []).concat('mel2Quand', 'nb'))]; store.ecrire(E.ch); }
   if (E.av) { E.av.quand = quand; E.av.hSoir = h; E.av.nb = Math.max(2, E.av.nb); }
   dessiner();
-  try { const np = await api('vljour', {_ecriture: true, mel2Quand: quand, ...(h !== null ? {mel2Heure: hhmmMin(h)} : {}), nb: Math.max(2, Number(deja) || 0)}); if (np && np.tournees) { E.plan = np; if (!(E.ch && !E.ch.fini)) dessiner(); } }   // la 2e mélangeuse du jour : 2 en tout
+  try { const np = await api('vljour', {_ecriture: true, mel2Quand: quand, ...(h !== null ? {mel2Heure: hhmmMin(h)} : {}), nb: Math.max(2, Number(deja) || 0)}); if (np && np.tournees) { poserPlan(np); if (!(E.ch && !E.ch.fini)) dessiner(); } }   // la 2e mélangeuse du jour : 2 en tout
   catch (x) { msg('Choix pas enregistré : ' + x.message, 'w'); }
 }
 /* bloc « 2e mélangeuse » : après une mélangeuse de 10 t (chargement en cours ou fini) */
@@ -1148,10 +1218,10 @@ function dessinerPesee(zone, t, ch, cibles, s) {
       photo: photo || null, raison: ligne.raison, exemple: marque ? 'poids ' + marque : '', ration: ch.ration, chauffeur: prenom()};
     store.ecrire(ch);
     E.enEnvoi = true; zone.inert = true;
-    let rep;
+    const stop = patienter(); let rep;
     try { rep = await api('pesee', envoi); }
-    catch (e) { E.enEnvoi = false; dessiner(); msg('Pesée pas gardée et pas envoyée : ' + e.message + '. Elle reste à l\'écran : valide à nouveau.', 'w'); return; }
-    E.enEnvoi = false;
+    catch (e) { stop(); E.enEnvoi = false; dessiner(); msg(echecTxt(e, 'Poids', `${l.aliment}, ${kg(ligne.net)} kg`, 'valide à nouveau'), 'w'); return; }
+    stop(); E.enEnvoi = false;
     const C = E.ch && E.ch.id === ch.id ? E.ch : ch;                   // l'écran a pu être rouvert pendant ce temps
     ligne.env = rep && rep.enAttente ? 'garde' : 'parti';
     C.lignes[i] = ligne; C.sais = null; C.i = i + 1; E.photo = null;
@@ -1235,12 +1305,13 @@ async function terminer(t, ch) {
     repartition: t.repartition || {}, animauxLots: t.animauxLots || {}, jours: t.jours || 1};
   /* v0.6.3 : gardée dans le téléphone d'abord ; « fini » ne s'affiche qu'ensuite, avec l'état vrai de l'envoi */
   E.enEnvoi = true;
-  let garde;
-  try { garde = adopter(await api('fin', envoi)); }
-  catch (e) { E.enEnvoi = false; ch.fin = null; store.ecrire(ch); dessiner(); msg('Fin pas gardée et pas envoyée : ' + e.message + '. Touche à nouveau « J\'ai fini de distribuer ».', 'w'); return; }
-  E.enEnvoi = false;
+  const stop = patienter(); let garde, rep;
+  try { rep = await api('fin', envoi); garde = adopter(rep); }
+  catch (e) { stop(); E.enEnvoi = false; ch.fin = null; store.ecrire(ch); dessiner(); msg(echecTxt(e, 'Fin du chargement :', `${t.court || t.titre}, ${kg(nets.reduce((a, x) => a + x, 0))} kg, finie à ${hFr(envoi.fin)}`, 'touche à nouveau « J\'ai fini de distribuer »'), 'w'); return; }
+  stop(); E.enEnvoi = false;
   const C = E.ch && E.ch.id === ch.id ? E.ch : ch;
   C.fin = ch.fin; C.finId = ch.finId; C.phase = 'fini'; C.fini = true; C.env = garde ? 'garde' : 'parti';
+  noterFait(C, t, C.env, rep && rep.tournees ? rep : null); poserPlan(E.brut);
   store.ecrire(C); signaler(); dessiner();
 }
 

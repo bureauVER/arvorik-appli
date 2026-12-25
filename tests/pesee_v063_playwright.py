@@ -7,8 +7,10 @@
    5. pesée refusée au retour du réseau, ou refusée en ligne : gardée, « À corriger », « Réessayer », « Je laisse tomber » ;
    6. « Mélangeuse de 10 t » : rien ne part avant le oui ; « Annuler la 10 t » remet les réglages d'avant ;
    7. cas normal : photo lue du premier coup = 2 touchers par aliment, comme avant.
+   8. mélangeuse finie : « faite » tout de suite (réponse en route, sans réseau, vieux plan, page rechargée), pas relancée sans confirmation ;
+   9. téléphone qui ne peut plus rien garder (plein, ou mémoire muette) : envoi direct avec du réseau ; sans réseau, on dit quoi faire.
    Chaque partie est indépendante : un échec n'arrête pas les autres."""
-import json, os, pathlib, re, sys, traceback
+import copy, datetime, json, os, pathlib, re, sys, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_socle import serveur, png_chiffres
 from playwright.sync_api import sync_playwright, expect
@@ -40,16 +42,21 @@ class Tel:
     """un téléphone : page, appels reçus par le serveur imité, refus voulus"""
     def __init__(self, nav, base):
         self.appels, self.refuse, self.err, self.base = [], {}, [], base
+        self.plan, self.faits, self.retenir, self.retenus, self.coupe = copy.deepcopy(PLAN), {}, set(), [], False
         profil = {'utilisateur': {'prenom': 'Matteo', 'role': 'chauffeur'}, 'droits': {}, 'reglages': {'acces.semaine_test': 'non', 'melangeuse.temps_melange_min': '0'}, 'personnes': []}
 
         def api(route):
+            if self.coupe: return route.abort()
             d = json.loads(route.request.post_data or '{}'); a = d.get('action'); self.appels.append(d)
+            if a == 'melangeuse.fin' and a not in self.refuse: self.finie(d)
             if a in self.refuse: r = {'ok': False, 'erreur': self.refuse[a]}
             elif a == 'socle.demarrer': r = dict(profil, ok=True)
-            elif a in ('melangeuse.plan', 'melangeuse.fin'): r = dict(PLAN, ok=True)
+            elif a in ('melangeuse.plan', 'melangeuse.fin'): r = dict(self.plan, ok=True, heure=datetime.datetime.now().strftime('%H:%M'), faits=dict(self.faits))
             else: r = {'ok': True, 'recu': True}
             r['version'] = '0.6.2'
-            route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(r))
+            rep = lambda: route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(r))
+            if a in self.retenir: self.retenus.append(rep)
+            else: rep()
         self.ctx = c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', timezone_id='Europe/Paris', locale='fr-FR')
         c.set_default_timeout(5000)
         conf = re.sub(r'apiUrl: "[^"]*"', f'apiUrl: "{API}"', (RACINE / 'config.js').read_text(encoding='utf8'))
@@ -66,6 +73,17 @@ class Tel:
         p.goto(base + 'manifest.webmanifest')
         p.evaluate('g => Object.entries(g).forEach(([k, v]) => localStorage.setItem(k, v))', {'arvorik_jeton': 'ap_test', 'arvorik_profil': json.dumps(profil)})
         self.ouvrir()
+
+    def replanifier(self, plan, n):      # nouveau plan du serveur : le téléphone oublie l'ancien et se rouvre
+        self.plan = plan; self.p.evaluate("Object.keys(localStorage).filter(k => k.startsWith('arvorik_c1_')).forEach(k => localStorage.removeItem(k))"); self.ouvrir(n)
+    def finie(self, d): self.faits[d['tournee']] = {'chauffeur': 'Matteo', 'fin': d['fin'], 'duree': 1, 'hors': 0}
+    def lacher(self):
+        self.retenir.clear()
+        while self.retenus: self.retenus.pop(0)()
+    def charger(self, *kg):
+        for n in kg: self.lire(n); self.photo(); self.attendre_lu("J'ai lu"); self.p.click('#mg-bon'); self.p.wait_for_timeout(150)
+    def finir(self): self.p.click('#mg-melok'); self.p.click('#mg-distdeb'); self.p.click('#mg-fin'); self.p.wait_for_selector('#mg-suiv')
+    def puces(self): return [lisse(x) for x in self.p.locator('.mg-puce').all_inner_texts()]
 
     def ouvrir(self, n=''):
         self.p.goto(self.base + f'index.html?x={n}#m/melangeuse')
@@ -201,11 +219,86 @@ def refus_en_ligne(T):
     note(not t.err, f'5. aucune erreur de page {t.err[:2]}')
 
 
+PLEIN = "() => { IDBObjectStore.prototype.put = () => { throw new Error('plein'); }; const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'arvorik_file_v3') throw new Error('plein'); return o.call(this, k, v); }; }"
+MUETTE = "() => { const f = () => ({}); IDBDatabase.prototype.transaction = () => ({objectStore: () => ({put: f, get: f, getAll: f, delete: f})}); }"
+LS_PLEIN = "() => { const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'arvorik_file_v3') throw new Error('plein'); return o.call(this, k, v); }; }"
+
+
 def memoire_pleine(T):
-    t = T(); p = t.p; t.commencer(); t.lire(105); t.photo(); t.attendre_lu("J'ai lu")
-    p.evaluate("() => { IDBObjectStore.prototype.put = () => { throw new Error('plein'); }; const o = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'arvorik_file_v3') throw new Error('plein'); return o.call(this, k, v); }; }")
-    p.click('#mg-bon'); p.wait_for_timeout(400); txt = lisse(p.inner_text('.mg-mode'))
-    note('pas gardée' in txt and "J'ai lu 105 kg" in txt and 'Foin test' in p.inner_text('.mg-alim'), '5. mémoire pleine : l\'écran dit « pas gardée » et reste sur l\'aliment')
+    t = T(); p = t.p; t.commencer(); t.ctx.set_offline(True); t.lire(105); t.photo(); t.attendre_lu("J'ai lu"); p.evaluate(PLEIN)
+    p.click('#mg-bon'); p.wait_for_timeout(500); txt = lisse(p.inner_text('.mg-mode')); t.image('9_ni_memoire_ni_reseau.png')
+    note('ni gardé ni envoyé' in txt and 'Note sur un papier : Foin test, 105 kg' in txt and 'Libère de la place' in txt, '9. ni mémoire ni réseau : l\'écran dit quoi faire')
+    note("J'ai lu 105 kg" in txt and 'Foin test' in p.inner_text('.mg-alim') and p.is_visible('.pe-apercu img'), '9. rien de l\'écran n\'est perdu (aliment, photo, chiffre)')
+    t.ctx.set_offline(False); p.wait_for_timeout(200); p.click('#mg-bon'); t.attendre(lambda: t.pesees()); p.wait_for_timeout(300)
+    note(len(t.pesees()) == 1 and 'Herbe test' in p.inner_text('.mg-alim'), '9. le réseau revient : le même poids part au toucher suivant')
+    # avec du réseau : envoi direct, le chauffeur continue jusqu'au bout
+    t.charger(777, 510); t.finir()
+    note([d['saisi'] for d in t.pesees()] == [105, 777, 510] and all(d['photo'] for d in t.pesees()) and 'VL' in t.faits, f"9. mémoire pleine, avec du réseau : pesées et fin parties directement ({[d['saisi'] for d in t.pesees()]})")
+    note('Chargement enregistré' in p.inner_text('#mg-action') and 'Parti' in p.inner_text('#mg-etats'), '9. et l\'écran dit « Parti »')
+    note(not t.err, f'9. aucune erreur de page {t.err[:2]}')
+
+
+def memoire_muette(T):
+    for nom, js, secours in (('localStorage bon', MUETTE, True), ('localStorage plein', MUETTE, False)):
+        t = T(); p = t.p; t.commencer(); t.lire(105); t.photo(); t.attendre_lu("J'ai lu"); p.evaluate(js)
+        if not secours: p.evaluate(LS_PLEIN)
+        p.click('#mg-bon'); p.wait_for_timeout(1300)
+        note('Un instant' in p.inner_text('#mg-msg'), f'9. mémoire muette ({nom}) : l\'écran dit d\'attendre')
+        t.attendre(lambda: t.pesees() and 'Herbe test' in p.inner_text('.mg-alim'), 6000)
+        note(len(t.pesees()) == 1 and 'Herbe test' in p.inner_text('.mg-alim'), f'9. mémoire muette ({nom}) : la pesée part et on continue')
+        t.charger(777); note(t.attendre(lambda: len(t.pesees()) == 2, 3000), f'9. mémoire muette ({nom}) : la suivante sans attendre')
+        note(not t.err, f'9. aucune erreur de page {t.err[:2]}')
+
+
+GEN = {'id': 'GEN', 'titre': 'Génisses test', 'court': 'Génisses', 'lots': ['GEN_HANGAR'], 'jours': 1, 'animaux': 20, 'repartition': {'GEN_HANGAR': 1}, 'lignes': [{'code': 'T1', 'aliment': 'Foin test', 'cible': 200, 'ms': 85}]}
+
+
+def deja_faite(T):
+    def tel():
+        t = T(); t.replanifier(dict(PLAN, tournees=PLAN['tournees'] + [GEN]), 'g'); t.p.wait_for_selector('.mg-puce >> nth=1'); return t
+    # a. « Tournée suivante » avant la réponse du serveur
+    t = tel(); p = t.p; t.commencer(); t.charger(105, 777, 510); t.retenir.add('melangeuse.fin'); t.finir()
+    note(t.puces() == ['✓ VL', 'Génisses'], f'8. finie : ✓ tout de suite, réponse encore en route ({t.puces()})')
+    p.click('#mg-suiv'); p.wait_for_timeout(200)
+    note(t.puces() == ['✓ VL', 'Génisses'] and 'Génisses test' in p.inner_text('.mg-tete'), f'8. « Tournée suivante » avant la réponse : ✓ reste ({t.puces()})')
+    p.locator('.mg-puce').first.click(); txt = lisse(p.inner_text('.mg-corps')); t.image('8_faite_gardee.png')
+    note('Chargement fait' in txt and 'Gardé sur le téléphone' in txt, '8. elle est dite faite, « Gardé sur le téléphone »')
+    t.lacher(); p.wait_for_timeout(600); txt = lisse(p.inner_text('.mg-corps'))
+    note(t.puces() == ['✓ VL', 'Génisses'] and 'Chargement fait' in txt and 'Gardé sur le téléphone' not in txt, '8. la réponse arrive : l\'écran suit tout seul, sans toucher')
+    # b. réseau coupé, page rechargée avec le vieux plan gardé
+    t = tel(); p = t.p; t.commencer(); t.charger(105, 777, 510); t.attendre(lambda: len(t.pesees()) == 3); t.ctx.set_offline(True); t.finir(); p.click('#mg-suiv'); p.wait_for_timeout(200)
+    note(t.puces() == ['✓ VL', 'Génisses'], f'8. sans réseau : ✓ ({t.puces()})')
+    p.locator('.mg-puce').first.click(); t.reponse = False; n = len(t.dialogues)
+    note(lisse(p.inner_text('#mg-go')) == 'Recommencer un chargement', f"8. sans réseau, sur la faite : {p.inner_text('#mg-go')!r}")
+    p.click('#mg-go'); p.wait_for_timeout(200)
+    note(len(t.dialogues) == n + 1 and 'déjà faite' in t.dialogues[-1] and p.locator('.mg-mode').count() == 0, f'8. la relancer demande un oui ; non = rien ({t.dialogues[-1:]})')
+    t.coupe = True; t.ctx.set_offline(False); t.ouvrir(7); p.wait_for_timeout(400)
+    note(t.puces() == ['✓ VL', 'Génisses'], f'8. page rechargée, serveur muet, vieux plan : toujours ✓ ({t.puces()})')
+    t.coupe = False; p.evaluate('ARVORIK.socle.viderFile()'); t.attendre(lambda: 'VL' in t.faits); p.wait_for_timeout(500)
+    note(t.puces() == ['✓ VL', 'Génisses'] and t.file() == [], '8. réseau revenu : partie, toujours ✓')
+    # c. fin refusée puis laissée tomber : à refaire
+    t = tel(); p = t.p; t.refuse['melangeuse.fin'] = 'Non.'; t.commencer(); t.charger(105, 777, 510); t.finir(); p.wait_for_timeout(400); p.click('#mg-suiv'); p.locator('.mg-puce').first.click()
+    note('À corriger' in p.inner_text('.mg-corps') and t.puces()[0] == '✓ VL', '8. fin refusée : faite, « À corriger »')
+    p.evaluate("ARVORIK.socle.aller('appli')"); p.click('[data-abandon]'); p.wait_for_timeout(300); p.evaluate("ARVORIK.socle.aller('melangeuse')"); p.wait_for_timeout(500)
+    note(t.puces() == ['VL', 'Génisses'], f'8. laissée tomber : à faire de nouveau ({t.puces()})')
+    # d. la 2e VL chargée d'abord : le serveur renumérote (faite = VL1) ; la marque du téléphone ne cache pas celle qui reste
+    t = T(); p = t.p; v = t.plan['tournees'][0]; t.replanifier(dict(PLAN, tournees=[dict(v, id='VL1', court='VL 1'), dict(v, id='VL2', court='VL 2')]), 'd')
+    t.finie = lambda d: t.faits.update(VL1={'chauffeur': 'Matteo', 'fin': d['fin'], 'duree': 1, 'hors': 0})
+    p.locator('.mg-puce').nth(1).click(); t.commencer(); t.charger(105, 777, 510); t.finir(); p.wait_for_timeout(500); p.click('#mg-suiv'); p.wait_for_timeout(200)
+    note(t.puces() == ['✓ VL 1', 'VL 2'], f'8. renumérotée par le serveur : l\'autre reste à faire ({t.puces()})')
+    note(not t.err, f'8. aucune erreur de page {t.err[:2]}')
+    # e. page « Avant la mélangeuse » : la mélangeuse finie sans réseau est comptée
+    t = T(); p = t.p
+    c = t.ctx.new_page(); c.goto((RACINE / 'tests' / 'alim.html').as_uri() + '?melangeuse.vl_calcul=appli&melangeuse.vl_planning=semaine&melangeuse.vl_max_kg=10000&qui=Kevin&vue=melangeuse'); c.wait_for_selector('#mg-10t')
+    plan = c.evaluate("ARVORIK.modules.melangeuse.demo.vljour({vaches: 200})"); c.close(); t.replanifier(plan, 'e')
+    p.click('#mg-avant'); av = lisse(p.inner_text('.av-tot b')); p.click('.mg-onglets [data-o=chargement]')
+    p.click('#mg-go'); p.wait_for_selector('#mg-val'); t.attendre(lambda: any(d.get('action') == 'melangeuse.plan' for d in t.appels)); t.ctx.set_offline(True)
+    while p.locator('#mg-val').count():
+        n = int(re.sub(r'\D', '', p.inner_text('.mg-kg'))); t.charger(n)
+        if p.locator('#mg-bon').count(): p.click('#mg-ok'); p.wait_for_timeout(150)
+    t.finir(); p.click('.mg-onglets [data-o=avant]'); ap = lisse(p.inner_text('.av-tot b')); txt = lisse(p.inner_text('.mg-corps')); t.image('8_avant_hors_reseau.png')
+    k = lambda x: int(re.sub(r'\D', '', x))
+    note('1 mélangeuse déjà faite' in txt and k(ap) < k(av) - 1000, f'8. page « Avant », sans réseau : 1 déjà faite, reste {ap} (avant {av})')
 
 
 def cas_normal(T):
@@ -240,7 +333,9 @@ def dix_tonnes(nav):
     if p.locator('.mg-mode [data-q2=matin]').count(): p.click('.mg-mode [data-q2=matin]'); p.wait_for_timeout(300)
     p.click('#mg-annuler10'); p.wait_for_selector('#mg-10t'); p.wait_for_timeout(300)
     note(plan() == avant, f'6. annulée : 90 vaches et 2e mélangeuse à 15 h reviennent')
-    p.click('#mg-10t'); p.wait_for_selector('.mg-mode'); p.click('[data-photo] .t-demo-ph'); p.click('#mg-bon'); p.wait_for_timeout(500)
+    p.click('#mg-10t'); p.wait_for_selector('.mg-mode'); p.click('[data-photo] .t-demo-ph'); p.wait_for_selector('#mg-bon')
+    note(p.locator('#mg-annuler10').count() == 0, '6. photo prise, pas encore validée : plus de bouton « Annuler la 10 t » (jamais un bouton sans effet)')
+    p.click('#mg-bon'); p.wait_for_timeout(500)
     if p.is_visible('#mg-ok') and 'Garder' in p.inner_text('#mg-ok'): p.click('#mg-ok'); p.wait_for_timeout(400)
     note(p.locator('#mg-annuler10').count() == 0, '6. après une pesée : plus de « Annuler la 10 t »')
     c.close()
@@ -265,6 +360,8 @@ def main():
         partie('refus du serveur au retour du réseau', refus_serveur)
         partie('refus en ligne', refus_en_ligne)
         partie('mémoire du téléphone pleine', memoire_pleine)
+        partie('mémoire du téléphone muette', memoire_muette)
+        partie('mélangeuse déjà faite', deja_faite)
         partie('cas normal', cas_normal)
         partie('mélangeuse de 10 t', dix_tonnes, nav)
         nav.close()
