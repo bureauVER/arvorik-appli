@@ -27,25 +27,34 @@
   <div id="bandeau"><div id="bDemo"></div><div id="bReseau"></div><div id="bMaj"></div><div id="bMsg"></div></div>
   <div id="sousNav" class="subnav hide" role="navigation" aria-label="Onglets"></div>
 </div>
+<div id="cartePrete" aria-live="polite"></div>
 <main id="vues">
 
 <section class="view hide" id="v-cle">
   <h2>Connexion</h2>
-  <div class="card" id="cxEtape1"><p>Première fois sur ce téléphone : tape ton adresse mail. Tu reçois un code à 6 chiffres par mail.</p>
+  <div id="cxMsg"></div>
+  <!-- v0.6.5 : le code donné par Kevin d'abord ; le mail et l'ancien lien en secours, dessous -->
+  <div class="card cx-iphone hide" id="cxIphone"><h3>Sur iPhone, dans cet ordre</h3>
+    <ol><li><b>Ajoute l'icône.</b> Dans Safari : Partager, puis « Sur l'écran d'accueil ».</li><li><b>Ouvre-la.</b> Ferme Safari et touche l'icône Arvorik.</li><li><b>Tape le code.</b> Dans l'icône, pas ici.</li></ol>
+    <p class="mut">Le code ne sert qu'une fois : tapé ici, dans Safari, il serait perdu pour l'icône.</p></div>
+  <div class="card" id="cxKevin"><p>Demande un code à Kevin. Il marche 15 minutes, une seule fois.</p>
+    <label for="cxEntree">Code de Kevin (6 chiffres)</label>
+    <input id="cxEntree" inputmode="numeric" autocomplete="off" maxlength="6" class="champ cx-code" placeholder="••••••">
+    <div class="btns"><button class="btn p" id="cxEntrer" type="button">Entrer</button></div></div>
+  <div class="card" id="cxEtape1"><h3>Pas de code de Kevin ?</h3><p>Tape ton adresse mail : tu reçois un autre code à 6 chiffres par mail.</p>
     <label for="cxMail">Ton adresse mail</label>
     <input id="cxMail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" class="champ" placeholder="prenom@exemple.fr">
-    <div class="btns"><button class="btn p" id="cxDemander" type="button">Recevoir mon code</button></div></div>
+    <div class="btns"><button class="btn" id="cxDemander" type="button">Recevoir mon code</button></div></div>
   <div class="card hide" id="cxEtape2"><p id="cxEnvoye">Code envoyé. Regarde tes mails (et le dossier spam).</p>
     <label for="cxCode">Code reçu par mail (6 chiffres)</label>
     <input id="cxCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="champ cx-code" placeholder="••••••">
     <div class="btns"><button class="btn p" id="cxValider" type="button">Valider</button></div>
     <div class="btns deux"><button class="btn petit" id="cxRenvoyer" type="button">Renvoyer un code</button><button class="btn petit" id="cxChanger" type="button">Changer d'adresse</button></div></div>
-  <div id="cxMsg"></div>
   <details class="card cx-secours"><summary>J'ai un ancien lien personnel</summary>
     <p class="mut">En secours, pendant le changement : colle le lien reçu de Kevin.</p>
     <input id="cleIn" type="url" autocomplete="off" aria-label="Ton lien personnel" placeholder="Colle ton lien ici" class="champ">
     <div class="btns"><button class="btn" id="cleOk" type="button">Valider le lien</button></div><div id="cleMsg"></div></details>
-  <p class="mut cx-aide">Ensuite, ajoute l'appli à l'écran d'accueil. iPhone : Safari, Partager, « Sur l'écran d'accueil ». Android : menu ⋮ de Chrome, « Installer l'application ».</p>
+  <p class="mut cx-aide" id="cxAide">Ensuite, ajoute l'appli à l'écran d'accueil. iPhone : Safari, Partager, « Sur l'écran d'accueil ». Android : menu ⋮ de Chrome, « Installer l'application ».</p>
 </section>
 
 <section class="view hide" id="v-accueil">

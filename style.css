@@ -204,6 +204,13 @@ button.tuile{appearance:none}
 .cx-code{font-size:28px;letter-spacing:8px;text-align:center;font-variant-numeric:tabular-nums}
 .cx-secours summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
 .cx-aide{margin:8px 4px}
+/* v0.6.5 : entrée par le code de Kevin, et carte « Ta mélangeuse est prête » (au-dessus de l'écran d'ouverture) */
+.cx-iphone{border:2px solid var(--act)}.cx-iphone ol{margin:8px 0;padding-left:24px}.cx-iphone li{margin:8px 0}
+.adm-code{font-size:40px;font-weight:800;letter-spacing:8px;text-align:center;font-variant-numeric:tabular-nums;margin:6px 0}
+.adm-pers .adm-entrer{width:100%;margin:4px 0}
+#cartePrete:empty{display:none}#cartePrete{padding:12px 12px 0}
+.prete{border:2px solid var(--ok);margin-bottom:0}.prete.provisoire{border-color:var(--warn)}
+.prete h2{margin:0 0 4px}.prete .kv{margin:8px 0}.prete .tot{font-weight:800}
 .adm-pers{padding:10px 0;border-top:1px solid var(--line)}.adm-pers:first-of-type{border-top:0}
 .adm-pers .adm-ligne{border-top:0;padding:0 0 6px}
 .adm-mail{display:grid;grid-template-columns:1fr auto;gap:8px;margin:4px 0}
@@ -304,6 +311,7 @@ nav#barre button:focus-visible{outline:3px solid #fff;outline-offset:-3px}
   .tiroir-tete button{display:none}
   .voile{display:none}
   nav#barre{display:none}
+  #cartePrete{max-width:1240px;padding:16px 24px 0}
   main{max-width:1240px;padding:16px 24px}
   header{padding:12px 24px}
   .subnav{padding:4px 24px 10px}
