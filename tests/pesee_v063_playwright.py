@@ -1,4 +1,5 @@
 """v0.6.3 – La pesée ne trompe plus et rien ne se perd (390 × 844, vrai socle HORS démo, API et lecteur de photo imités, données INVENTÉES).
+   v0.6.4 : écran « Je charge » en liste (liste toujours ouverte, « Vide » au lieu de « Je commence la distribution », plus de « Garder quand même »).
    python3 tests/pesee_v063_playwright.py [dossier des captures]        (navigateur : CHROME=… si Chromium n'est pas trouvé)
    1. photo lue 105, reprise illisible : rien à confirmer, case vide ; 2e photo illisible : on tape, marqué « tapé », photo gardée ;
    2. pendant la lecture « Je lis la photo… » et rien d'autre ; « Non, je tape » 510, photo reprise lue 777 : l'appli propose 777 ;
@@ -40,10 +41,11 @@ window.lireAfficheur7.reduire = x => x;'''
 
 class Tel:
     """un téléphone : page, appels reçus par le serveur imité, refus voulus"""
-    def __init__(self, nav, base):
+    def __init__(self, nav, base, plan=None, prenom='Matteo', role='chauffeur', version='0.6.2'):
         self.appels, self.refuse, self.err, self.base = [], {}, [], base
-        self.plan, self.faits, self.retenir, self.retenus, self.coupe = copy.deepcopy(PLAN), {}, set(), [], False
-        profil = {'utilisateur': {'prenom': 'Matteo', 'role': 'chauffeur'}, 'droits': {}, 'reglages': {'acces.semaine_test': 'non', 'melangeuse.temps_melange_min': '0'}, 'personnes': []}
+        self.version = version
+        self.plan, self.faits, self.retenir, self.retenus, self.coupe = copy.deepcopy(plan or PLAN), {}, set(), [], False
+        profil = {'utilisateur': {'prenom': prenom, 'role': role}, 'droits': {}, 'reglages': {'acces.semaine_test': 'non', 'melangeuse.temps_melange_min': '0'}, 'personnes': []}
 
         def api(route):
             if self.coupe: return route.abort()
@@ -53,7 +55,7 @@ class Tel:
             elif a == 'socle.demarrer': r = dict(profil, ok=True)
             elif a in ('melangeuse.plan', 'melangeuse.fin'): r = dict(self.plan, ok=True, heure=datetime.datetime.now().strftime('%H:%M'), faits=dict(self.faits))
             else: r = {'ok': True, 'recu': True}
-            r['version'] = '0.6.2'
+            r['version'] = self.version
             rep = lambda: route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(r))
             if a in self.retenir: self.retenus.append(rep)
             else: rep()
@@ -82,14 +84,14 @@ class Tel:
         while self.retenus: self.retenus.pop(0)()
     def charger(self, *kg):
         for n in kg: self.lire(n); self.photo(); self.attendre_lu("J'ai lu"); self.p.click('#mg-bon'); self.p.wait_for_timeout(150)
-    def finir(self): self.p.click('#mg-melok'); self.p.click('#mg-distdeb'); self.p.click('#mg-fin'); self.p.wait_for_selector('#mg-suiv')
+    def finir(self): self.p.click('#mg-melok'); self.p.click('[data-auge=vide]'); self.p.click('#mg-fin'); self.p.wait_for_selector('#mg-suiv')
     def puces(self): return [lisse(x) for x in self.p.locator('.mg-puce').all_inner_texts()]
 
     def ouvrir(self, n=''):
         self.p.goto(self.base + f'index.html?x={n}#m/melangeuse')
         self.p.wait_for_selector('.mg-corps #mg-action, .mg-mode', timeout=10000)
 
-    def commencer(self): self.p.click('#mg-go'); self.p.wait_for_selector('#mg-val')
+    def commencer(self): self.p.click('#mg-go'); self.p.wait_for_selector('#mg-val', state='attached')
 
     def lire(self, *n, delai=60): self.p.evaluate('([n, d]) => { window.__lit = n; window.__delai = d; }', [list(n), delai])
 
@@ -123,7 +125,7 @@ def reprise_illisible(T):
     p.fill('#mg-val', '104'); p.click('#mg-ok'); expect(p.locator('.mg-alim')).to_contain_text('Herbe test')
     t.attendre(lambda: t.pesees()); d = t.pesees()[0]
     note(d['lu'] is None and d['saisi'] == 104 and bool(d['photo']) and d.get('exemple') == 'poids tapé', f"1 et 3. 2e photo illisible : poids tapé, photo jointe, marqué « tapé » ({d['lu']}, {d['saisi']}, {d.get('exemple')!r})")
-    p.click('.mg-mode-plan summary')
+    expect(p.locator('.mg-mode-plan .mg-liste')).to_be_visible()
     note('104' in p.inner_text('.mg-grille') and p.locator('.mg-grille .mg-marque').first.inner_text() == 'tapé', '3. « tapé » affiché dans la liste des aliments')
     note(not t.err, f'1. aucune erreur de page {t.err[:2]}')
 
@@ -151,7 +153,7 @@ def sans_photo(T):
     p.click('#mg-panne button'); p.click('#mg-panne [data-raison]'); p.fill('#mg-val', '105'); t.image('3_sans_photo.png'); p.click('#mg-ok')
     expect(p.locator('.mg-alim')).to_contain_text('Herbe test'); t.attendre(lambda: t.pesees()); d = t.pesees()[0]
     note(d['photo'] is None and d['raison'].startswith('tapé, sans photo : ') and d['exemple'] == 'poids tapé, sans photo', f"3. appareil en panne : {d['raison']!r}")
-    p.click('.mg-mode-plan summary'); note(p.locator('.mg-grille .mg-marque').first.inner_text() == 'tapé, sans photo', '3. « tapé, sans photo » affiché dans la liste')
+    expect(p.locator('.mg-mode-plan .mg-liste')).to_be_visible(); note(p.locator('.mg-grille .mg-marque').first.inner_text() == 'tapé, sans photo', '3. « tapé, sans photo » affiché dans la liste')
     note(len(lisse(d['raison'])) <= 120 and len(d['exemple']) <= 60, '3. les textes tiennent dans les colonnes du serveur')
 
 
@@ -211,7 +213,7 @@ def refus_en_ligne(T):
     t.refuse.clear(); t.refuse['melangeuse.fin'] = 'Fin refusée pour le test.'
     for n in (777, 510):
         t.lire(n); t.photo(); t.attendre_lu(f"J'ai lu {n}"); p.click('#mg-bon'); p.wait_for_timeout(200)
-    p.click('#mg-melok'); p.click('#mg-distdeb'); p.click('#mg-fin'); t.attendre(lambda: any(d.get('action') == 'melangeuse.fin' for d in t.appels)); p.wait_for_timeout(500)
+    p.click('#mg-melok'); p.click('[data-auge=vide]'); p.click('#mg-fin'); t.attendre(lambda: any(d.get('action') == 'melangeuse.fin' for d in t.appels)); p.wait_for_timeout(500)
     txt = lisse(p.inner_text('#mg-action'))
     note('Chargement enregistré' not in txt and 'À corriger' in txt and len(t.file()) == 2, f'5. fin de chargement refusée : gardée, pas dite « enregistrée » ({txt[:90]!r})')
     t.ouvrir(1); p.evaluate("ARVORIK.socle.aller('appli')"); p.wait_for_selector('[data-abandon]'); p.locator('[data-abandon]').first.click(); p.wait_for_timeout(300)
@@ -292,10 +294,9 @@ def deja_faite(T):
     c = t.ctx.new_page(); c.goto((RACINE / 'tests' / 'alim.html').as_uri() + '?melangeuse.vl_calcul=appli&melangeuse.vl_planning=semaine&melangeuse.vl_max_kg=10000&qui=Kevin&vue=melangeuse'); c.wait_for_selector('#mg-10t')
     plan = c.evaluate("ARVORIK.modules.melangeuse.demo.vljour({vaches: 200})"); c.close(); t.replanifier(plan, 'e')
     p.click('#mg-avant'); av = lisse(p.inner_text('.av-tot b')); p.click('.mg-onglets [data-o=chargement]')
-    p.click('#mg-go'); p.wait_for_selector('#mg-val'); t.attendre(lambda: any(d.get('action') == 'melangeuse.plan' for d in t.appels)); t.ctx.set_offline(True)
+    p.click('#mg-go'); p.wait_for_selector('#mg-val', state='attached'); t.attendre(lambda: any(d.get('action') == 'melangeuse.plan' for d in t.appels)); t.ctx.set_offline(True)
     while p.locator('#mg-val').count():
         n = int(re.sub(r'\D', '', p.inner_text('.mg-kg'))); t.charger(n)
-        if p.locator('#mg-bon').count(): p.click('#mg-ok'); p.wait_for_timeout(150)
     t.finir(); p.click('.mg-onglets [data-o=avant]'); ap = lisse(p.inner_text('.av-tot b')); txt = lisse(p.inner_text('.mg-corps')); t.image('8_avant_hors_reseau.png')
     k = lambda x: int(re.sub(r'\D', '', x))
     note('1 mélangeuse déjà faite' in txt and k(ap) < k(av) - 1000, f'8. page « Avant », sans réseau : 1 déjà faite, reste {ap} (avant {av})')
@@ -336,7 +337,6 @@ def dix_tonnes(nav):
     p.click('#mg-10t'); p.wait_for_selector('.mg-mode'); p.click('[data-photo] .t-demo-ph'); p.wait_for_selector('#mg-bon')
     note(p.locator('#mg-annuler10').count() == 0, '6. photo prise, pas encore validée : plus de bouton « Annuler la 10 t » (jamais un bouton sans effet)')
     p.click('#mg-bon'); p.wait_for_timeout(500)
-    if p.is_visible('#mg-ok') and 'Garder' in p.inner_text('#mg-ok'): p.click('#mg-ok'); p.wait_for_timeout(400)
     note(p.locator('#mg-annuler10').count() == 0, '6. après une pesée : plus de « Annuler la 10 t »')
     c.close()
 

@@ -196,3 +196,56 @@ body.mg-plein .mg-onglets{display:none}
 .mg-gros .mg-lu{font-size:16px}
 .mg-panne:empty{display:none}.mg-panne{display:flex;flex-direction:column;gap:8px}
 .mg-raisons{display:grid;gap:8px}
+/* v0.6.4 – « Je charge » en liste (écrans 3 à 7) : lignes ≥ 48 px, aliment proposé en vert, gros bouton photo sous la liste */
+.mg-compte{display:flex;justify-content:space-between;gap:10px;font-size:16px;color:#3D4A43}
+.mg-compte b{font-size:22px;color:#17211B;font-variant-numeric:tabular-nums}
+.mg-liste{align-items:stretch;gap:0;padding:0;grid-template-columns:30px minmax(0,1fr) auto auto;font-size:17px}
+.mg-liste>div{min-height:48px;display:flex;align-items:center;padding:0 4px;border-top:1px solid #E1E6E2}
+.mg-liste>.mg-h{min-height:28px;border-top:0}
+.mg-liste>div:nth-child(4n+1){padding-left:12px}.mg-liste>div:nth-child(4n){padding-right:12px;flex-wrap:wrap;gap:0 4px;max-width:128px}
+.mg-liste>.d{justify-content:flex-end;font-weight:700}
+.mg-liste>[data-ligne]{cursor:pointer}
+.mg-liste>.fait{background:#F3FAF5}.mg-liste>.fait.d:nth-child(4n+3){color:#4A5650;font-weight:500}
+.mg-liste>.cur{background:#E3F1E8;color:#154D32;font-weight:800}
+.mg-al{background:none;border:0;padding:0;width:100%;min-height:47px;text-align:left;color:inherit;font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.mg-mode{gap:10px}
+.mg-mode-plan summary{padding:8px 12px;min-height:36px}
+.mg-mode .mg-cours{padding:12px 14px}
+.mg-tete3{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.mg-gros .mg-tete3 .mg-alim{font-size:24px;min-width:0}.mg-gros .mg-tete3 .mg-kg{font-size:34px;white-space:nowrap}.mg-gros .mg-tete3 .mg-kg span{font-size:18px}
+.mg-gros .mg-lu:empty,.mg-manque:empty,.mg-mk:empty{display:none}
+.mg-gros .mg-lu{font-size:18px;line-height:1.35}
+.mg-gros .mg-ph .pe-t{display:none}
+.mg-gros .mg-ph .pe-prendre{width:100%;min-height:64px;font-size:19px;overflow-wrap:anywhere}
+.mg-gros .mg-ph .pe{padding:0;border:0;margin:0;background:none}.mg-gros .mg-ph{padding:4px}
+.mg-mode .mg-gros{gap:6px}
+/* le bouton photo reste toujours visible en bas de l'écran, la liste défile derrière */
+.mg-mode:not(.mg-devant):not(.mg-seul)>#mg-action{position:sticky;bottom:0;z-index:2}
+.mg-saisie{display:flex;flex-direction:column;gap:8px}.mg-manque{display:flex;flex-direction:column;gap:8px}
+.mg-haut{min-height:56px;font-size:17px;width:100%}
+.mg-blanc,.mg-grand{overflow-wrap:anywhere}
+/* photo prise, mélange, distribution : la carte passe au-dessus de la liste */
+.mg-mode>*{order:1}.mg-mode.mg-devant>.mg-mode-plan{order:2}
+.mg-mode.mg-seul>.mg-mode-plan{display:none}
+.mg-mode #mg-action{display:flex;flex-direction:column;gap:10px}
+/* écran 4 : la photo en petit, « J'ai lu », puis les trois boutons (« Reprendre la photo » est celui du bloc photo du socle) */
+.mg-mode .mg-e4{gap:8px}
+.mg-e4 .mg-ct,.mg-e4 .mg-lien#mg-zero{display:none}
+.mg-e4 .mg-ph .pe-apercu img{max-height:150px;object-fit:contain}
+.mg-e4 .mg-jailu{font-size:18px;color:#fff;margin-bottom:4px}.mg-e4 .mg-jailu b{font-size:38px;line-height:1.1}
+.mg-e4 .mg-lu{display:contents}.mg-e4 .mg-jailu{order:1}.mg-e4 .mg-ecart{order:2}.mg-e4 .mg-bon{order:3}.mg-e4 #mg-tape{order:4}.mg-e4 .mg-manque,.mg-e4 .mg-panne,.mg-e4 .mg-saisie{order:5}
+.mg-e4 .mg-lu>.mg-note{order:1}
+.mg-gros .mg-bon{background:#fff;color:#154D32;font-size:22px;min-height:68px;border:3px solid #17211B}
+/* écran 5 */
+.mg-kg5{font-size:52px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}.mg-kg5 span{font-size:24px}
+.mg-ct5{font-size:17px;color:#3D4A43}.mg-e5 .mg-q{font-size:24px;font-weight:800}
+.mg-rouge{border-color:#B91C1C;color:#B91C1C}
+/* écran 6 */
+.mg-q6{font-size:24px;font-weight:800;line-height:1.25}.mg-gn{font-size:18px}.mg-mk{font-size:16px;font-weight:700;color:#3D4A43}
+.mg-t6{font-size:17px}.mg-t6 td{padding:8px 4px}.mg-t6 td:nth-child(2){color:#4A5650}
+.mg-tot6{display:flex;justify-content:space-between;align-items:baseline;font-size:18px}.mg-tot6 b:last-child{font-size:28px;font-variant-numeric:tabular-nums}
+/* écran 7 */
+.mg-auge{display:grid;gap:8px}.mg-cours .mg-q2{font-size:18px;font-weight:800;color:#fff}
+.mg-heure{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;gap:8px;align-items:center;text-align:center;font-size:24px}
+.mg-heure .mg-btn{min-height:56px;font-size:26px}
+.mg-etiq{font-size:22px;font-weight:800}

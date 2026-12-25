@@ -1,9 +1,9 @@
 process.env.TZ = 'Europe/Paris';
 /* v0.6.1 (Kevin, 20/12/2026) – MÉLANGEUSE DE 10 T ET PAGE « AVANT LA MÉLANGEUSE ». Usage : node tests/melangeuse_avant_test.js
-   A. Melangeuse.gs seul : 10 000 kg au plus par mélangeuse (défaut du réglage), 11 000 seulement après une erreur de chargement ;
+   A. Melangeuse.gs seul : 10 000 kg au plus par mélangeuse (défaut du réglage), 10 500 seulement après une erreur de chargement ;
       planificateur : mélangeuse de 10 t imposée, 2e mélangeuse le soir, kg donnés à la main (manque dit, pas de planning « tout plein »).
    B. Téléphone (modules/melangeuse.js) : recalculs de la page (vaches, heure, jusqu'à quand, heures, refus visés, prépa, nombre de
-      mélangeuses), 2e mélangeuse après 10 t, plafond 11 000 kg seulement après un aliment trop chargé, saisie des heures au pavé numérique.
+      mélangeuses), 2e mélangeuse après 10 t, plafond 10 500 kg seulement après un aliment trop chargé, saisie des heures au pavé numérique.
    C. Base dans un faux Google (feuille FICTIVE, horloge fixée au mardi 22/12/2026 7 h, Paris) : la base garde les choix de la page
       (VL_jour) et le planning les reprend ; même résultat que le téléphone ; 2e mélangeuse « matin » / « soir » choisie par Kevin
       seulement ; mélangeuse de 10 t ; calcul « jour » (v0.5.6) aussi à 10 000 kg au plus. Valeurs FICTIVES, aucune donnée de la ferme. */
@@ -59,8 +59,8 @@ const H = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
   const M = cB.ARVORIK.modules.melangeuse, calc = e => JSON.parse(JSON.stringify(M.avantCalcul(e)));
   const R = M.reglages;
   egal(R['melangeuse.vl_max_kg'].defaut, 10000, 'réglage déclaré melangeuse.vl_max_kg = 10 000');
-  egal(R['melangeuse.vl_max_ajuste_kg'].defaut, 11000, 'réglage déclaré melangeuse.vl_max_ajuste_kg = 11 000');
-  const s = M.reglagesDe(null); egal(s.cap, 10000); egal(s.capMax, 11000);
+  egal(R['melangeuse.vl_max_ajuste_kg'].defaut, 10500, 'réglage déclaré melangeuse.vl_max_ajuste_kg = 10 500');
+  const s = M.reglagesDe(null); egal(s.cap, 10000); egal(s.capMax, 10500);
   /* 200 vaches × 2,2 kg/VL/h × 1,03 = 453,2 kg/h ; 600 kg à l'auge à 7 h ; distribution 9 h 30 ; prépa 8 vaches × 25 kg × 2 j */
   const e0 = {vaches: 200, cvH: 2.2, margePct: 3, stockKg: 600, tRef: H('07:00'), hD: H('09:30'), prepaVaches: 8, prepaKgVache: 25, prepaJours: 2, prepaAujourdhui: true, cap: 10000, nb: 1};
   const C = 200 * 2.2 * 1.03, resteD = Math.max(0, 600 - C * 2.5);
@@ -101,18 +101,18 @@ const H = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
   vrai(r9.trouSoir && r9.trouSoir.vers < H('17:00'), '600 vaches : la 1re ne tient pas jusqu\'au soir (auge vide vers ' + Math.round(r9.trouSoir.vers) + ')');
   /* saisie au pavé numérique */
   egal(M.lireHeure('9:30'), 570); egal(M.lireHeure('930'), 570); egal(M.lireHeure('10h15'), 615); egal(M.lireHeure('7'), 420); egal(M.lireHeure('25:00'), null); egal(M.lireHeure('9:3'), null);
-  /* plafond 11 000 kg seulement après une erreur de chargement */
+  /* plafond 10 500 kg seulement après une erreur de chargement */
   const t = {calcul: 'appli', lignes: [{aliment: 'Maïs', cible: 6000}, {aliment: 'Herbe', cible: 3000}, {aliment: 'Paille', cible: 1000}]};
   const sans = M.compenser(t, {lignes: [{net: 6000}, null, null]}, [6000, 3000, 1000], s);
   egal(sans.k, 1, 'pesée dans la tolérance : rien ne change (10 000 kg)');
   const trop = M.compenser(t, {lignes: [{net: 7200}, null, null]}, [6000, 3000, 1000], s);
-  proche(7200 + trop.cibles[1] + trop.cibles[2], 11000, 1, 'maïs trop chargé de 20 % : le reste suit, total gardé à 11 000 kg (réglage)');
-  vrai(trop.plafond && trop.plafondKg === 11000, 'plafond après erreur = 11 000 kg');
+  proche(7200 + trop.cibles[1] + trop.cibles[2], 11200, 1, 'maïs trop chargé de 20 % : le reste ne descend pas sous le plan (v0.6.4) ; il ne tient plus sous 10 500 kg'); vrai(trop.appelle, '« Appelle Kevin »');
+  vrai(trop.plafond && trop.plafondKg === 10500, 'plafond après erreur = 10 500 kg');
   /* tournée de 10 t : proportions et ordre de la mélangeuse prévue, part de la prépa gardée */
-  const P = {vl: {cap: 10000, capMax: 11000, vaches: 200, prepa: {vaches: 8, jours: 2}, base: []}, tournees: []};
+  const P = {vl: {cap: 10000, capMax: 10500, vaches: 200, prepa: {vaches: 8, jours: 2}, base: []}, tournees: []};
   const tt = M.tourneeVL(P, {id: 'VL1', titre: 'Vaches laitières · mélangeuse 1 sur 2', lignes: [{aliment: 'Paille', cible: 100, cle: 'A'}, {aliment: 'Maïs', cible: 4000, cle: 'B'}]}, 10000, 400, 'mélangeuse de 10 t');
   proche(tt.lignes.reduce((a, l) => a + l.cible, 0), 10000, 1, 'tournée de 10 t : 10 000 kg'); vrai(tt.lignes.reduce((a, l) => a + l.cible, 0) <= 10000, 'arrondis compris, pas plus de 10 000 kg');
-  vrai(tt.lignes[0].aliment === 'Paille' && tt.autreLot && tt.autreLot.kg === 400 && tt.plafond === 10000 && tt.plafondMax === 11000, 'même ordre, 400 kg gardés pour la prépa, plafonds 10 000 / 11 000');
+  vrai(tt.lignes[0].aliment === 'Paille' && tt.autreLot && tt.autreLot.kg === 400 && tt.plafond === 10000 && tt.plafondMax === 10500, 'même ordre, 400 kg gardés pour la prépa, plafonds 10 000 / 10 500');
   egal(tt.id, 'VL1', 'même tournée (VL1)');
 }
 
