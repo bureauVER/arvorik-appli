@@ -10,7 +10,10 @@
    v0.5.3 (demande de Kevin du 07/12/2026) : le salarié dit pour combien d'HEURES de ration il reste (boutons) ; l'appli
    donne l'équivalent en kg brut et il confirme (« Oui » ou « À modifier ») ; nouvelle question « Les refus sont encore
    mangeables ? » ; si ça chauffe ou si c'est surtout de la paille : TOUT JETER (Bréhand : au hangar à paille, pour les
-   rations de Bréhand ; Plémy et Maguelo taries : jeter) ; plus mangeables sans chauffer : jeter seulement la partie abîmée (v0.5.5). */
+   rations de Bréhand ; Plémy et Maguelo taries : jeter) ; plus mangeables sans chauffer : jeter seulement la partie abîmée (v0.5.5).
+   v0.6.3 : une seule décision par lot (deciderLot) pour l'écran ET l'assistant vocal ; un brouillon par lot (réponses et photos)
+   gardé sur le téléphone jusqu'à la validation ou la fin de la journée ; sans réseau, l'écran dit « Gardé sur le téléphone,
+   pas encore parti » et le lot garde sa coche. */
 (function () {
 'use strict';
 const A = window.ARVORIK = window.ARVORIK || {};
@@ -134,6 +137,22 @@ function decider(e, s) {
   return d;
 }
 
+/* v0.6.3 : la décision complète d'un lot (consigne, imposée ou non, grattage dû, texte noté dans la base).
+   SEULE source pour l'écran Refus et pour l'assistant vocal : la règle n'est écrite nulle part ailleurs.
+   e = celui de decider() + lotCode, gratte ('oui' = auge déjà grattée ce matin) ; jour = réponse de refus.jour (grattages) */
+function deciderLot(e, s, jour) {
+  const d = decider(e, s); if (!d) return null;
+  const g = (((jour && jour.lots) || {})[e.lotCode] || {}).grattage;
+  d.impose = s.lotsRegles.includes(e.lotCode);
+  /* grattage : au jour maximum, la consigne du jour devient « gratte l'auge » */
+  const grattee = d.lameOrange || e.gratte === 'oui';
+  d.gratt = s.lotsGrattage.includes(e.lotCode) ? etatGrattage(grattee ? 0 : g ? g.jours : null, (g ? g.sur7 : 0) + (grattee ? 1 : 0), s) : null;
+  if (!d.lameOrange && d.gratt && d.gratt.niveau === 'consigne') { d.grattage = true; d.detail += " Puis gratte l'auge aujourd'hui, à la lame orange."; }
+  d.consigneNotee = d.consigne + (d.jete === 'partie' ? ' (plus mangeables par endroits)' : !d.jete ? ''
+    : e.chauffe === 'oui' && e.paille === 'oui' ? ' (ça chauffe et surtout de la paille)' : e.chauffe === 'oui' ? ' (ça chauffe)' : ' (surtout de la paille)');
+  return d;
+}
+
 /* Grattage (R4 : 2 fois par semaine) : jours depuis le dernier (null = jamais noté), nombre sur 7 jours → état */
 function etatGrattage(jours, sur7, s) {
   const nb = Number(sur7) || 0, suivi = ` (${nb} sur ${s.parSemaine} ces 7 derniers jours)`;
@@ -162,15 +181,142 @@ function photoEtape(ctx, el, o) {
 }
 
 /* ---------- le module ---------- */
-const etat = {jour: null, onglet: 'refus', lot: null, vue: 'questions', rep: null, dec: null, envoi: null, id: null, fait: false};
+const etat = {jour: null, onglet: 'refus', lot: null, vue: 'questions', rep: null, dec: null};
 let CTX = null, EL = null;
 
 function nouvellesReponses() { return {resteMin: null, kg: null, kgConfirme: false, modifier: false, mangeable: '', chauffe: '', paille: '', gratte: '', photos: {entree: null, fond: null}}; }
 const api = (action, d) => CTX.api('refus.' + action, d || {});
 const kevin = ctx => /^(kevin|admin)$/.test(((ctx && ctx.utilisateur) || {}).role || '');
 
+/* ---------- v0.6.3 : gardé sur le téléphone ----------
+   BR = brouillons du jour, un par lot : réponses dans localStorage, photos dans IndexedDB (trop lourdes pour localStorage).
+   ATT = saisies du jour gardées dans la file d'attente du socle, pas encore reçues par la base : {refus: {lot: …}, gratt: {lot: …}}. */
+const CLE_BR = 'arvorik_refus_brouillons', CLE_ATT = 'arvorik_refus_attente';
+const isoJour = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const lireLS = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+const ecrireLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const monPrenom = () => ((CTX && CTX.utilisateur) || (A.socle && A.socle.utilisateur && A.socle.utilisateur()) || {}).prenom || '';
+const quiSuisJe = () => normPrenom(monPrenom());
+const PHOTOS = (() => {
+  let dbp = null;
+  const ouvrir = () => dbp || (dbp = new Promise((res, rej) => {
+    if (typeof indexedDB === 'undefined') return rej(new Error('IndexedDB absent'));
+    const q = indexedDB.open('arvorik_refus', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('photos', {keyPath: 'cle'});
+    q.onsuccess = () => res(q.result); q.onerror = () => { dbp = null; rej(q.error); };
+  }));
+  const tx = async (mode, fn) => { const db = await ouvrir(); return new Promise((res, rej) => { const t = db.transaction('photos', mode), q = fn(t.objectStore('photos')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error); }); };
+  return {tout: () => tx('readonly', o => o.getAll()), ecrire: v => tx('readwrite', o => o.put(v)), suppr: k => tx('readwrite', o => o.delete(k))};
+})();
+let BR = null, ATT = null;
+function attente() {
+  if (!ATT) ATT = lireLS(CLE_ATT);
+  if (!ATT || ATT.date !== isoJour()) ATT = {date: isoJour(), refus: {}, gratt: {}};
+  return ATT;
+}
+/* brouillon du jour de la personne ; celui des autres jours n'est pas repris */
+function brouillons() {
+  if (BR && BR.date === isoJour() && BR.qui === quiSuisJe()) return BR;
+  BR = {date: isoJour(), qui: quiSuisJe(), lots: {}, photosLues: false};
+  const l = lireLS(CLE_BR + '_' + BR.qui);
+  if (l && l.date === BR.date) Object.keys(l.lots || {}).forEach(k => { BR.lots[k] = Object.assign(nouvellesReponses(), l.lots[k], {photos: {entree: null, fond: null}}); });
+  return BR;
+}
+/* avant le premier affichage : remet les photos dans les brouillons ; efface celles des autres jours */
+async function reprendrePhotos() {
+  const b = brouillons(); if (b.photosLues) return;
+  try {
+    (await Promise.race([PHOTOS.tout(), new Promise(ok => setTimeout(() => ok([]), 3000))])).forEach(x => {
+      if (x.date !== b.date || (x.qui === b.qui && !b.lots[x.lot])) { PHOTOS.suppr(x.cle).catch(() => {}); return; }
+      if (x.qui !== b.qui || b.lots[x.lot].photos[x.cote]) return;
+      const p = x.snap.photo;      // l'aperçu n'est pas gardé (il doublerait la taille) : on le refait
+      if (p && p.base64) Object.defineProperty(p, 'dataUrl', {value: 'data:' + (p.type || 'image/jpeg') + ';base64,' + p.base64, enumerable: false, writable: true, configurable: true});
+      b.lots[x.lot].photos[x.cote] = x.snap;
+    });
+  } catch (e) { /* pas d'IndexedDB : les photos restent en mémoire tant que l'appli est ouverte */ }
+  b.photosLues = true;
+}
+function garderBrouillons() {
+  const b = brouillons(), lots = {};
+  Object.keys(b.lots).forEach(k => { lots[k] = Object.assign({}, b.lots[k], {photos: undefined}); });
+  if (b.qui) ecrireLS(CLE_BR + '_' + b.qui, {date: b.date, lots});
+}
+const clePhoto = (lot, cote) => [quiSuisJe(), lot, cote].join('|');
+/* une réponse ou une photo vient de changer : le brouillon du lot est gardé (cote : la photo à garder aussi) */
+function garder(lot, rep, cote) {
+  rep.valide = null; rep.n = (rep.n || 0) + 1; rep.heure = hm(new Date());
+  brouillons().lots[lot] = rep; garderBrouillons();
+  if (cote && rep.photos[cote]) PHOTOS.ecrire({cle: clePhoto(lot, cote), date: isoJour(), qui: quiSuisJe(), lot, cote, snap: rep.photos[cote]}).catch(() => {});
+}
+/* la base a reçu la saisie du lot : son brouillon ne sert plus */
+function oublierBrouillon(lot) {
+  const b = brouillons(); if (!b.lots[lot]) return;
+  delete b.lots[lot]; garderBrouillons();
+  ['entree', 'fond'].forEach(c => PHOTOS.suppr(clePhoto(lot, c)).catch(() => {}));
+}
+/* les lots tels que l'écran doit les montrer : la base + ce qui attend encore sur le téléphone (attente: true) */
+function lotsVus() {
+  const J = (etat.jour && etat.jour.lots) || {}, a = attente(), out = Object.assign({}, J);
+  Object.keys(a.refus).forEach(k => { out[k] = Object.assign({}, out[k], {dernier: Object.assign({attente: true}, a.refus[k])}); });
+  Object.keys(a.gratt).forEach(k => {
+    const g = (out[k] && out[k].grattage) || {};
+    out[k] = Object.assign({}, out[k], {grattage: {date: jjmm(), jours: 0, sur7: (g.sur7 || 0) + (g.jours === 0 ? 0 : 1), prenom: a.gratt[k].prenom, attente: true}});
+  });
+  return out;
+}
+const jjmm = () => { const d = new Date(); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1); };
+/* réponse d'une écriture : la base a répondu (on prend son état du jour) ou la saisie attend sur le téléphone.
+   → true si elle est encore sur le téléphone. Appelé aussi par l'assistant vocal. */
+function noterReponse(action, d, rep) {
+  const a = attente();
+  if (rep && rep.enAttente) {
+    const x = {id: d.id || '', _id: rep._id || d._id, heure: d.heure, prenom: monPrenom()};
+    if (action === 'enregistrer') a.refus[d.lot] = Object.assign(x, {kgRestant: d.kgRestant, resteMin: d.resteMin, chauffe: d.chauffe, paille: d.paille, mangeable: d.mangeable, fin: d.fin, cas: d.cas, consigne: d.consigne,
+      photos: ['entree', 'fond'].filter(k => d.photos && d.photos[k]).length, raisons: Object.values(d.raisons || {}).filter(Boolean).join(', '), photoIds: [], fait: ''});
+    else if (action === 'grattage' || (action === 'fait' && d.grattage)) a.gratt[d.lot] = x;
+    ecrireLS(CLE_ATT, a); signaler();
+    return true;
+  }
+  if (rep && rep.lots) etat.jour = rep;
+  if (action === 'enregistrer' && a.refus[d.lot]) { delete a.refus[d.lot]; ecrireLS(CLE_ATT, a); }   // refait en ligne : c'est cette saisie qui compte
+  signaler();
+  return false;
+}
+/* la file du socle a envoyé (ou la base a refusé) une saisie gardée */
+function fileATraite(ev) {
+  const x = ev.detail || {}, m = /^refus\.(enregistrer|fait|grattage)$/.exec(x.action || ''), refusee = ev.type === 'arvorik:refuse', d = etat.dec;
+  if (x.action === 'messages.envoyer' && d && d.messageId === x._id) { d.messageId = null; if (refusee) d.messageErreur = x.erreur; else d.messageEnvoye = true; }
+  else if (!m) return;
+  else {
+    const a = attente();
+    if (x.reponse && x.reponse.lots) etat.jour = x.reponse;
+    ['refus', 'gratt'].forEach(t => Object.keys(a[t]).forEach(lot => {
+      if (a[t][lot]._id !== x._id) return;
+      const id = a[t][lot].id; delete a[t][lot];
+      if (t !== 'refus') return;
+      if (d && d.id === id) d.envoi = refusee ? 'Pas envoyé : ' + x.erreur : 'ok';
+      const b = brouillons().lots[lot]; if (!b || !b.valide || b.valide.id !== id) return;   // réponses changées depuis : on les garde
+      if (refusee) { b.valide = null; b.refuse = x.erreur; garderBrouillons(); } else oublierBrouillon(lot);
+    }));
+    ecrireLS(CLE_ATT, a); signaler();
+  }
+  if (!EL || !EL.isConnected) return;
+  if (etat.onglet === 'grattage' || (etat.onglet === 'refus' && etat.vue === 'consigne')) dessiner(); else majEtatLot();   // questions en cours : on ne redessine pas tout
+}
+if (typeof document !== 'undefined' && document.addEventListener) ['arvorik:envoye', 'arvorik:refuse'].forEach(n => document.addEventListener(n, fileATraite));
+
 async function charger() {
-  try { etat.jour = await api('jour'); }
+  try {
+    etat.jour = await api('jour');
+    const J = etat.jour, a = attente();
+    /* sans réseau, le socle rend la dernière réponse gardée : celle d'hier ne coche pas les lots d'aujourd'hui */
+    if (J && J.date && J.date !== isoJour() && J.lots) etat.jour = Object.assign({}, J, {vl: null, lots: Object.keys(J.lots).reduce((o, k) => { o[k] = Object.assign({}, J.lots[k], {dernier: null}); return o; }, {})});
+    else if (J && J.lots) {     // parti pendant que cet écran était fermé
+      Object.keys(a.refus).forEach(k => { const s = J.lots[k] && J.lots[k].dernier; if (!s || s.id !== a.refus[k].id) return;
+        delete a.refus[k]; const b = brouillons().lots[k]; if (b && b.valide && b.valide.id === s.id) oublierBrouillon(k); });
+      ecrireLS(CLE_ATT, a);
+    }
+  }
   catch (e) { if (CTX.bandeau) CTX.bandeau('Refus : ' + e.message); etat.jour = etat.jour || {lots: {}}; }
   signaler();
   return etat.jour;
@@ -181,7 +327,7 @@ function signaler() { try { document.dispatchEvent(new CustomEvent('arvorik:tuil
 
 function lotsActifs(s) { return LOTS.filter(l => s.lots.includes(l.code)); }
 function prochainLot(s) {
-  const L = lotsActifs(s), J = (etat.jour && etat.jour.lots) || {};
+  const L = lotsActifs(s), J = lotsVus();
   return (L.find(l => !(J[l.code] && J[l.code].dernier)) || L[0]).code;
 }
 /* consommation horaire du lot : réglage de Kevin, sinon ration du jour / 24 (calculée par la base) */
@@ -199,7 +345,7 @@ function rendre(el, ctx) {
       <button role="tab" data-o="refus">Refus</button><button role="tab" data-o="grattage">Grattage</button>${kevin(ctx) ? '<button role="tab" data-o="regles">Règles</button>' : ''}
     </div><div class="rf-corps"><p class="rf-mut">Chargement…</p></div>`;
   el.querySelector('.rf-onglets').addEventListener('click', e => { const b = e.target.closest('button[data-o]'); if (b) { etat.onglet = b.dataset.o; dessiner(); } });
-  charger().then(() => { if (!etat.lot) etat.lot = prochainLot(s); dessiner(); });
+  Promise.all([charger(), reprendrePhotos()]).then(() => { if (!etat.lot) etat.lot = prochainLot(s); dessiner(); });
 }
 
 function dessiner() {
@@ -214,22 +360,35 @@ function dessiner() {
 
 /* ---------- écran 1 : les questions ---------- */
 function puces(s) {
-  const J = (etat.jour && etat.jour.lots) || {};
+  const J = lotsVus();
   return `<div class="rf-puces">${lotsActifs(s).map(l => `<button class="rf-puce${l.code === etat.lot ? ' on' : ''}${J[l.code] && J[l.code].dernier ? ' fait' : ''}" data-lot="${l.code}">${J[l.code] && J[l.code].dernier ? '✓ ' : ''}${esc0(l.court)}</button>`).join('')}</div>`;
 }
-function bouton2(q, v, txt) { return `<button class="rf-oui-non" data-q="${q}" data-v="${v}" aria-pressed="false">${txt}</button>`; }
+/* ce que l'écran sait déjà du lot : reçu par la base, gardé sur le téléphone, refusé par la base, ou brouillon repris */
+function etatLot() {
+  const deja = (lotsVus()[etat.lot] || {}).dernier, b = brouillons().lots[etat.lot];
+  if (b && b.refuse) return `<div class="rf-note b">Ta saisie n'est pas partie : ${esc0(String(b.refuse).replace(/[.\s]*$/, '.'))} Tes réponses et tes photos sont encore là : vérifie, puis touche « Voir la consigne ».</div>`;
+  if (deja && deja.attente) return `<div class="rf-note w"><b>Gardé sur le téléphone, pas encore parti.</b> Saisi à ${hFr(deja.heure)} : « ${esc0(deja.consigne)} ». ${b && !b.valide ? 'Tu as changé des réponses depuis : touche « Voir la consigne » pour les envoyer.' : 'Ça partira tout seul avec le réseau : rien à refaire.'}</div>`;
+  const reprise = b ? `<div class="rf-note ok">Tes réponses de ${hFr(b.heure)} sont encore là : continue.</div>` : '';
+  return (deja ? `<div class="rf-info">Déjà fait ce matin par ${esc0(deja.prenom)} à ${hFr(deja.heure)} : « ${esc0(deja.consigne)} ». Tu peux le refaire si ça a changé.</div>` : '') + reprise;
+}
+function majEtatLot() {
+  const p = EL && EL.querySelector('.rf-puces'), z = EL && EL.querySelector('.rf-etatlot'); if (!p || !z) return;
+  const t = document.createElement('div'); t.innerHTML = puces(reglages(CTX));
+  p.innerHTML = t.firstElementChild.innerHTML; z.innerHTML = etatLot();
+}
+function bouton2(q, v, txt) { return `<button class="rf-oui-non" data-q="${q}" data-v="${v}" aria-pressed="${!!etat.rep && etat.rep[q] === v}">${txt}</button>`; }
 
 function dessinerQuestions(c, s) {
   const L = lotsActifs(s), i = L.findIndex(l => l.code === etat.lot), lot = lotDe(etat.lot);
-  const info = ((etat.jour && etat.jour.lots) || {})[lot.code] || {};
-  etat.rep = nouvellesReponses(); etat.dec = null;
+  const info = lotsVus()[lot.code] || {};
+  const rep = etat.rep = brouillons().lots[lot.code] || nouvellesReponses(); etat.dec = null;
   const g = etatGrattage(info.grattage ? info.grattage.jours : null, info.grattage ? info.grattage.sur7 : 0, s);
   const surveille = s.lotsGrattage.includes(lot.code);
-  const deja = info.dernier, consoH = consoDe(lot.code, s);
+  const consoH = consoDe(lot.code, s);
   const roles = (etat.jour && etat.jour.roles) || {};
   c.innerHTML = `<div class="rf-tete"><div class="rf-mut">Refus du matin · lot ${i + 1} sur ${L.length}${roles.refus ? ' · planning : ' + esc0(roleTxt(roles.refus)) : ''}</div><h2>${esc0(lot.nom)}</h2></div>
     ${puces(s)}
-    ${deja ? `<div class="rf-info">Déjà fait ce matin par ${esc0(deja.prenom)} à ${hFr(deja.heure)} : « ${esc0(deja.consigne)} ». Tu peux le refaire si ça a changé.</div>` : ''}
+    <div class="rf-etatlot">${etatLot()}</div>
     <div class="rf-carte" data-bloc="q1"><div class="rf-q">1. Deux photos de l'auge</div>
       <div class="rf-aide">Une photo à chaque bout.${s.photos === 'non' ? ' Facultatives.' : ' Sans photo, choisis pourquoi.'}</div>
       <div class="rf-2 rf-photos"><div><div data-photo="entree"></div><div class="rf-leg">Côté entrée</div></div><div><div data-photo="fond"></div><div class="rf-leg">Côté fond</div></div></div></div>
@@ -253,12 +412,12 @@ function dessinerQuestions(c, s) {
 
   c.querySelector('.rf-puces').addEventListener('click', e => { const b = e.target.closest('[data-lot]'); if (b) { etat.lot = b.dataset.lot; etat.vue = 'questions'; dessiner(); } });
   c.querySelectorAll('.rf-oui-non').forEach(b => b.addEventListener('click', () => {
-    etat.rep[b.dataset.q] = b.dataset.v;
+    rep[b.dataset.q] = b.dataset.v; garder(lot.code, rep);
     c.querySelectorAll(`.rf-oui-non[data-q="${b.dataset.q}"]`).forEach(x => x.setAttribute('aria-pressed', x === b));
     majQuestions(c, s);
   }));
   /* v0.5.3 : heures de ration → kg brut à confirmer */
-  const choisirMin = m => { const r = etat.rep; r.resteMin = Math.max(0, m); r.kg = null; r.kgConfirme = false; r.modifier = false; majQuestions(c, s); };
+  const choisirMin = m => { const r = etat.rep; r.resteMin = Math.max(0, m); r.kg = null; r.kgConfirme = false; r.modifier = false; garder(lot.code, r); majQuestions(c, s); };
   c.querySelectorAll('.rf-h').forEach(b => b.addEventListener('click', () => choisirMin(Number(b.dataset.min))));
   c.querySelectorAll('[data-pasm]').forEach(b => b.addEventListener('click', () => choisirMin((etat.rep.resteMin === null ? 0 : etat.rep.resteMin) + Number(b.dataset.pasm))));
   c.querySelector('#rf-conf').addEventListener('click', e => {
@@ -268,23 +427,30 @@ function dessinerQuestions(c, s) {
     else if (b.dataset.conf === 'modifier') { r.modifier = true; r.kgConfirme = false; if (r.kg === null) r.kg = kg; }
     else if (b.dataset.conf === 'pas') { r.kg = Math.max(0, (r.kg || 0) + Number(b.dataset.v)); recalcHeures(r, s); }
     else if (b.dataset.conf === 'bon') { r.kgConfirme = r.kg !== null; r.modifier = false; }
+    garder(lot.code, r);
     majQuestions(c, s);
   });
-  c.querySelector('#rf-conf').addEventListener('input', e => { if (e.target.id === 'rf-kg') { etat.rep.kg = nombre(e.target.value); recalcHeures(etat.rep, s); majQuestions(c, s, true); } });
+  c.querySelector('#rf-conf').addEventListener('input', e => { if (e.target.id === 'rf-kg') { etat.rep.kg = nombre(e.target.value); recalcHeures(etat.rep, s); garder(lot.code, etat.rep); majQuestions(c, s, true); } });
   const obligatoire = s.photos === 'non' ? 'non' : s.photos === 'oui' ? 'oui' : 'presque';
   [['entree', "Côté entrée de l'auge"], ['fond', "Côté fond de l'auge"]].forEach(([cle, titre]) => {
-    const zone = c.querySelector(`[data-photo="${cle}"]`), lotPhoto = etat.lot;
-    photoEtape(CTX, zone, {cle: `refus_${lot.code}_${cle}`, titre, aide: "Toute la longueur de l'auge, refus bien visibles.", exemples: 'refus_auge', obligatoire, lireChiffre: false,
+    const zone = c.querySelector(`[data-photo="${cle}"]`);
+    /* v0.6.3 : la photo va dans le brouillon de SON lot, même si l'écran a changé entre-temps */
+    const poser = snap => { rep.photos[cle] = snap; garder(lot.code, rep, cle); if (etat.rep === rep && zone.isConnected) majQuestions(c, s); };
+    const demander = () => photoEtape(CTX, zone, {cle: `refus_${lot.code}_${cle}`, titre, aide: "Toute la longueur de l'auge, refus bien visibles.", exemples: 'refus_auge', obligatoire, lireChiffre: false,
       /* v0.5.6b : la photo compte dès qu'elle est prise (plus rapide : pas besoin de toucher « Continuer ») */
-      surChange: snap => { if (snap && snap.photo && etat.lot === lotPhoto && etat.rep) { etat.rep.photos[cle] = snap; majQuestions(c, s); } }})
+      surChange: snap => { if (snap && (snap.photo || snap.raison)) poser(snap); }})
       .then(r => {
-        if (etat.lot !== lotPhoto || !etat.rep) return;
-        etat.rep.photos[cle] = r || {photo: null, raison: 'Autre'};
+        poser(r || {photo: null, raison: 'Autre'});
         /* l'image de comparaison choisie peut remplir « ça chauffe » */
-        const rep = r && r.choixExemple && r.choixExemple.reponse;
-        if (rep && /^(oui|non)$/.test(rep.chauffe || '') && !etat.rep.chauffe) c.querySelector(`.rf-oui-non[data-q="chauffe"][data-v="${rep.chauffe}"]`)?.click();
-        majQuestions(c, s);
+        const ex = r && r.choixExemple && r.choixExemple.reponse;
+        if (etat.rep === rep && ex && /^(oui|non)$/.test(ex.chauffe || '') && !rep.chauffe) c.querySelector(`.rf-oui-non[data-q="chauffe"][data-v="${ex.chauffe}"]`)?.click();
       }).catch(() => {});
+    const g0 = rep.photos[cle];
+    if (!g0) { demander(); return; }
+    /* photo (ou raison) déjà donnée : on la montre au lieu de la redemander */
+    zone.innerHTML = `<div class="rf-garde">${g0.photo ? `<img alt="Photo déjà prise" src="${esc0(g0.photo.dataUrl || (g0.photo.base64 ? 'data:' + (g0.photo.type || 'image/jpeg') + ';base64,' + g0.photo.base64 : ''))}"><b>Photo prise ✓</b>` : `<b>Sans photo : ${esc0(g0.raison || 'Autre')}</b>`}
+      <button class="rf-lien" type="button">${g0.photo ? 'Reprendre la photo' : 'Changer'}</button></div>`;
+    zone.querySelector('button').addEventListener('click', () => { zone.innerHTML = ''; demander(); });
   });
   c.querySelector('#rf-voir').addEventListener('click', () => voirConsigne(s));
   c.querySelector('#rf-passer').addEventListener('click', () => { const L2 = lotsActifs(s), j = L2.findIndex(l => l.code === etat.lot); etat.lot = L2[(j + 1) % L2.length].code; dessiner(); });
@@ -326,27 +492,26 @@ function majQuestions(c, s, saisieKg) {
 /* ---------- écran 2 : la consigne ---------- */
 async function voirConsigne(s) {
   const lot = lotDe(etat.lot), r = etat.rep, now = new Date();
-  const info = ((etat.jour && etat.jour.lots) || {})[lot.code] || {};
-  const d = decider({resteMin: r.resteMin, kg: r.kg, consoH: consoDe(lot.code, s), chauffe: r.chauffe, paille: r.paille, mangeable: r.mangeable, lotCode: lot.code, maintenant: now, nomLot: lot.nom, temps: tempsDe(lot)}, s);
+  /* déjà validé, rien changé, pas encore parti : on remontre la consigne, sans l'enregistrer une 2e fois */
+  if (r.valide) { etat.dec = r.valide; etat.vue = 'consigne'; dessiner(); return; }
+  const d = deciderLot({resteMin: r.resteMin, kg: r.kg, consoH: consoDe(lot.code, s), chauffe: r.chauffe, paille: r.paille, mangeable: r.mangeable, lotCode: lot.code, maintenant: now, nomLot: lot.nom, temps: tempsDe(lot)}, s, {lots: lotsVus()});
   if (!d) return;
-  d.impose = s.lotsRegles.includes(lot.code);
-  /* grattage : au jour maximum, la consigne du jour devient « gratte l'auge » */
-  const jours = d.lameOrange ? 0 : (info.grattage ? info.grattage.jours : null);
-  d.gratt = s.lotsGrattage.includes(lot.code) ? etatGrattage(jours, (info.grattage ? info.grattage.sur7 : 0) + (d.lameOrange ? 1 : 0), s) : null;
-  if (!d.lameOrange && d.gratt && d.gratt.niveau === 'consigne') { d.grattage = true; d.detail += " Puis gratte l'auge aujourd'hui, à la lame orange."; }
-  etat.dec = d; etat.id = 'R' + now.getTime().toString(36) + '-' + lot.code; etat.fait = false;
+  etat.dec = d; d.id = 'R' + now.getTime().toString(36) + '-' + lot.code; d.heure = hm(now); d.fait = false;
   const ph = r.photos;
-  const donnees = {_ecriture: true, id: etat.id, lot: lot.code, nomLot: lot.nom, heure: hm(now),
+  const donnees = {_ecriture: true, _id: d.id, id: d.id, lot: lot.code, nomLot: lot.nom, heure: hm(now),
     kgRestant: Math.round(d.kg || 0), consoKgH: Math.round(d.consoH * 10) / 10, resteMin: d.reste, fin: d.fin, chauffe: r.chauffe, paille: r.paille, gratte: '',
-    cas: d.cas, consigne: d.consigne + (d.jete === 'partie' ? ' (plus mangeables par endroits)' : d.jete ? (r.chauffe === 'oui' && r.paille === 'oui' ? ' (ça chauffe et surtout de la paille)' : r.chauffe === 'oui' ? ' (ça chauffe)' : ' (surtout de la paille)') : ''), impose: d.impose || !!d.jete,
+    cas: d.cas, consigne: d.consigneNotee, impose: d.impose || !!d.jete,
     mangeable: r.mangeable, message: d.chauffeur.texte, pasAvant: d.chauffeur.heure || '', typeChauffeur: d.chauffeur.type,
     photos: {entree: ph.entree && ph.entree.photo || null, fond: ph.fond && ph.fond.photo || null},
     raisons: {entree: ph.entree && ph.entree.raison || '', fond: ph.fond && ph.fond.raison || ''},
     exemples: {entree: ph.entree && ph.entree.choixExemple ? ph.entree.choixExemple.id : '', fond: ph.fond && ph.fond.choixExemple ? ph.fond.choixExemple.id : ''}};
-  etat.vue = 'consigne'; etat.envoi = 'en cours'; dessiner();
+  etat.vue = 'consigne'; d.envoi = 'en cours'; r.refuse = ''; dessiner();
+  const n = r.n;       // si une réponse change pendant l'envoi, le brouillon reste
+  /* le brouillon reste jusqu'à la réponse de la base : si elle refuse la saisie, rien n'est perdu */
   try {
-    etat.jour = await api('enregistrer', donnees) || etat.jour; etat.envoi = 'ok'; signaler();
-  } catch (e) { etat.envoi = 'Pas envoyé : ' + e.message; }
+    if (noterReponse('enregistrer', donnees, await api('enregistrer', donnees))) { d.envoi = 'attente'; if (r.n === n) r.valide = d; garderBrouillons(); }
+    else { d.envoi = 'ok'; if (r.n === n && brouillons().lots[lot.code] === r) oublierBrouillon(lot.code); }
+  } catch (e) { d.envoi = 'Pas envoyé : ' + e.message; r.refuse = e.message; garderBrouillons(); }
   d.messageEnvoye = false;
   /* v0.5 : la même personne fait les refus et la mélangeuse (ex. Kevin le mardi 08/12) : pas de message à soi-même,
      la consigne pour la mélangeuse s'affiche ici et dans le bandeau de la mélangeuse (lu dans la base). */
@@ -354,9 +519,10 @@ async function voirConsigne(s) {
   if (s.lotsMessage.includes(lot.code) && !d.chauffeurSoi && CTX.messages && CTX.messages.envoyer) {
     /* chauffeur du jour : celui du planning (ou choisi dans l'appli) ; sinon le socle prévient « le chauffeur » */
     const ch = etat.jour && etat.jour.chauffeur, a = ch && !CTX.demo ? ch : 'chauffeur';
-    try { await CTX.messages.envoyer({a, texte: d.chauffeur.texte, lien: 'melangeuse'}); d.messageEnvoye = true; } catch (e) { d.messageErreur = e.message; }
+    try { const m = await CTX.messages.envoyer({a, texte: d.chauffeur.texte, lien: 'melangeuse'}); if (m && m.enAttente) d.messageId = m._id; else d.messageEnvoye = true; } catch (e) { d.messageErreur = e.message; }
   }
-  if (etat.vue === 'consigne' && etat.dec === d) dessiner();
+  if (r.valide === d) garderBrouillons();
+  if (etat.vue === 'consigne' && etat.dec === d) dessiner(); else if (etat.vue === 'questions') majEtatLot();
 }
 
 function dessinerConsigne(c, s) {
@@ -372,30 +538,31 @@ function dessinerConsigne(c, s) {
       <div class="rf-cl">${d.impose || d.jete ? 'Consigne pour toi' : 'Conseil (rien d\'imposé pour ce lot : on note seulement)'}</div>
       <div class="rf-ct">${esc0(d.consigne)}</div>
       <div class="rf-cd">${esc0(d.detail)}</div>
-      <button class="rf-fait" id="rf-fait" ${etat.fait ? 'disabled' : ''}>${etat.fait ? "C'est noté ✓" : "C'est fait"}</button>
+      <button class="rf-fait" id="rf-fait" ${d.fait ? 'disabled' : ''}>${d.fait ? "C'est noté ✓" : "C'est fait"}</button>
     </div>
-    ${lot.code === 'VL_BREHAND' ? `<div class="rf-note ok">${d.jete ? `Refus jetés. Ils représentaient ${heuresTxt(d.reste)} de ration. ` : `<b>Il reste de la ration jusqu'à ${hFr(d.fin)}.</b> `}Le planning des mélangeuses de la semaine se recalcule tout seul.</div>` + blocVL() : ''}
+    ${lot.code === 'VL_BREHAND' ? `<div class="rf-note ok">${d.jete ? `Refus jetés. Ils représentaient ${heuresTxt(d.reste)} de ration. ` : `<b>Il reste de la ration jusqu'à ${hFr(d.fin)}.</b> `}${d.envoi === 'attente' ? 'Le planning des mélangeuses se recalculera quand ta saisie sera partie.' : 'Le planning des mélangeuses de la semaine se recalcule tout seul.'}</div>` + blocVL() : ''}
     ${s.lotsMessage.includes(lot.code) ? `<div class="rf-msg"><div class="rf-ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1D4E89" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg></div>
-      <div><div class="rf-mut">${d.chauffeurSoi ? 'Pour toi : c\'est toi qui charges la mélangeuse aujourd\'hui' : d.messageEnvoye ? 'Envoyé tout seul à ' + esc0(chauffeur) + ' (mélangeuse)' : d.messageErreur ? 'Message pas parti : ' + esc0(d.messageErreur) : 'Message pour ' + esc0(chauffeur) + ' (mélangeuse)'}</div>
+      <div><div class="rf-mut">${d.chauffeurSoi ? 'Pour toi : c\'est toi qui charges la mélangeuse aujourd\'hui' : d.messageEnvoye ? 'Envoyé tout seul à ' + esc0(chauffeur) + ' (mélangeuse)' : d.messageId ? 'Message pour ' + esc0(chauffeur) + ' (mélangeuse) : gardé sur le téléphone, pas encore parti' : d.messageErreur ? 'Message pas parti : ' + esc0(d.messageErreur) : 'Message pour ' + esc0(chauffeur) + ' (mélangeuse)'}</div>
       <div class="rf-mt">${esc0(d.chauffeur.texte)}</div></div></div>` : ''}
     ${d.gratt && d.gratt.niveau !== 'ok' && d.gratt.niveau !== 'inconnu' ? `<div class="rf-alerte"><div class="rf-ic w"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#B45309" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 16H3z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg></div>
       <div><div class="rf-at">${d.gratt.niveau === 'consigne' ? `Auge ${nomAuge} à gratter aujourd'hui` : `Auge ${nomAuge} à gratter demain au plus tard`}</div>
       <div class="rf-ad">${esc0(d.gratt.texte)} Règle : ${s.parSemaine} fois par semaine pour les VL et la prépa vêlage.</div></div></div>` : ''}
-    <div class="rf-carte"><div class="rf-q" style="font-size:15px">Ce qui est enregistré</div>
+    <div class="rf-carte"><div class="rf-q" style="font-size:15px">${d.envoi === 'ok' ? 'Ce qui est enregistré' : 'Ta saisie'}</div>
       <div class="rf-kv"><span>Reste</span><b>${heuresTxt(d.reste)} de ration</b><span>Soit</span><b>${d.kg === null || d.kg === undefined ? '—' : '≈ ' + kgFr(d.kg) + ' kg brut'}</b>
       <span>Encore mangeables</span><b>${r.mangeable === 'oui' ? 'Oui' : 'Non'}</b>
       <span>Ça chauffe</span><b>${r.chauffe === 'oui' ? 'Oui' : 'Non'}</b>
       <span>Surtout de la paille</span><b>${r.paille === 'oui' ? 'Oui' : 'Non'}</b>
       <span>Grattage</span><b>${d.grattage ? (d.lameOrange ? 'Lame orange, après avoir retiré les refus' : "Aujourd'hui, à la lame orange") : "Pas aujourd'hui"}</b>
       <span>Photos</span><b>${nbPhotos === 2 ? '2 (entrée, fond)' : nbPhotos + (raisons.length ? ' · sans photo : ' + esc0(raisons.join(', ')) : '')}</b>
-      <span>Saisi par</span><b>${esc0(qui)}, ${hFr(hm(new Date()))}</b>
-      <span>Envoi</span><b class="${etat.envoi === 'ok' ? 'ok' : etat.envoi === 'en cours' ? '' : 'ko'}">${etat.envoi === 'ok' ? 'enregistré' : etat.envoi === 'en cours' ? 'en cours…' : esc0(etat.envoi)}</b></div></div>
+      <span>Saisi par</span><b>${esc0(qui)}, ${hFr(d.heure)}</b>
+      <span>Envoi</span><b class="${d.envoi === 'ok' ? 'ok' : d.envoi === 'en cours' ? '' : d.envoi === 'attente' ? 'att' : 'ko'}">${d.envoi === 'ok' ? 'enregistré' : d.envoi === 'en cours' ? 'en cours…' : d.envoi === 'attente' ? 'Gardé sur le téléphone, pas encore parti' : esc0(d.envoi)}</b></div></div>
     ${suivant ? `<button class="rf-grand noir" id="rf-suivant">Lot suivant : ${esc0(suivant.court.toLowerCase())} <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`
       : `<button class="rf-grand noir" id="rf-suivant">Tous les lots sont passés</button>`}
     <button class="rf-lien" id="rf-retour">Revenir aux questions</button>`;
   c.querySelector('#rf-fait').addEventListener('click', async () => {
-    etat.fait = true; dessiner();
-    try { etat.jour = await api('fait', {_ecriture: true, id: etat.id, lot: lot.code, grattage: !!d.grattage, heure: hm(new Date())}) || etat.jour; } catch (e) { if (CTX.bandeau) CTX.bandeau(e.message); }
+    d.fait = true; if (r.valide === d) garderBrouillons(); dessiner();
+    const x = {_ecriture: true, id: d.id, lot: lot.code, grattage: !!d.grattage, heure: hm(new Date())};
+    try { noterReponse('fait', x, await api('fait', x)); } catch (e) { if (CTX.bandeau) CTX.bandeau(e.message); }
   });
   brancherVL(c);
   c.querySelector('#rf-suivant').addEventListener('click', () => { etat.vue = 'questions'; etat.lot = suivant ? suivant.code : prochainLot(s); if (!suivant && CTX.aller) { CTX.aller('accueil'); return; } dessiner(); });
@@ -405,7 +572,9 @@ function dessinerConsigne(c, s) {
 /* ---------- v0.5.9 : après les refus VL, le tableau de décision et le planning des mélangeuses (Kevin, 10/12) ---------- */
 function blocVL() {
   const V = etat.jour && etat.jour.vl;
-  if (etat.envoi === 'en cours') return '<div class="rf-note">Calcul du planning des mélangeuses…</div>';
+  const envoi = etat.dec && etat.dec.envoi;
+  if (envoi === 'attente') return '';      // le planning gardé date d'avant cette saisie
+  if (envoi === 'en cours') return '<div class="rf-note">Calcul du planning des mélangeuses…</div>';
   if (!V) return '';
   if (V.erreur) return `<div class="rf-note w">Planning des mélangeuses pas calculé : ${esc0(V.erreur)}</div>`;
   const U = A.vlUI;
@@ -423,7 +592,7 @@ function brancherVL(c) {
   c.querySelectorAll('[data-ajh]').forEach(b => b.addEventListener('click', () => { const x = Number(b.dataset.ajh); etat.ajust = x === 0 ? 0 : Math.max(-6, Math.min(12, (Number(etat.ajust) || 0) + x)); dessiner(); }));
   c.querySelector('#rf-ajok')?.addEventListener('click', async ev => {
     ev.target.disabled = true; ev.target.textContent = 'Recalcul…';
-    try { const j = await api('ajuster', {_ecriture: true, ajustH: etat.ajust === 0 ? 'auto' : etat.ajust}); if (j) etat.jour = j; etat.ajustDate = null; }
+    try { const j = await api('ajuster', {_ecriture: true, ajustH: etat.ajust === 0 ? 'auto' : etat.ajust}); if (j && j.enAttente && CTX.bandeau) CTX.bandeau('Réglage gardé sur le téléphone, pas encore parti.'); if (j && j.lots) etat.jour = j; etat.ajustDate = null; }
     catch (e) { if (CTX.bandeau) CTX.bandeau('Réglage pas enregistré : ' + e.message); }
     dessiner();
   });
@@ -431,31 +600,32 @@ function brancherVL(c) {
 
 /* ---------- onglet Grattage ---------- */
 function dessinerGrattage(c, s) {
-  const J = (etat.jour && etat.jour.lots) || {};
+  const J = lotsVus();
   c.innerHTML = `<div class="rf-tete"><div class="rf-mut">Grattage des auges</div><h2>Auges grattées</h2></div>
     <p class="rf-aide">VL et prépa vêlage : ${s.parSemaine} fois par semaine. Rappel au ${s.rappel}e jour, consigne au ${s.maxJours}e. Les autres lots : on note seulement.</p>
     ${lotsActifs(s).map(l => {
       const g = J[l.code] && J[l.code].grattage, jours = g ? g.jours : null, suivi = s.lotsGrattage.includes(l.code);
       const e = etatGrattage(jours, g ? g.sur7 : 0, s), cl = !suivi ? '' : e.niveau === 'consigne' ? 'b' : e.niveau === 'rappel' ? 'w' : e.niveau === 'ok' ? 'ok' : '';
-      return `<div class="rf-ligne ${cl}"><div><b>${esc0(l.nom)}</b><small>${g ? 'le ' + esc0(g.date) + (g.prenom ? ' par ' + esc0(g.prenom) : '') + ' · ' : ''}${esc0(e.texte)}${suivi ? '' : ' (pas de règle)'}</small></div>
+      return `<div class="rf-ligne ${cl}"><div><b>${esc0(l.nom)}</b><small>${g ? 'le ' + esc0(g.date) + (g.prenom ? ' par ' + esc0(g.prenom) : '') + ' · ' : ''}${esc0(e.texte)}${suivi ? '' : ' (pas de règle)'}${g && g.attente ? ' <b>Gardé sur le téléphone, pas encore parti.</b>' : ''}</small></div>
         <button class="rf-btn" data-gratte="${l.code}">Grattée</button></div>`;
     }).join('')}
     <div id="rf-gmsg"></div>`;
   c.querySelectorAll('[data-gratte]').forEach(b => b.addEventListener('click', async () => {
     b.disabled = true; b.textContent = '…';
-    try { etat.jour = await api('grattage', {_ecriture: true, lot: b.dataset.gratte, heure: hm(new Date())}) || etat.jour; dessiner(); }
+    const x = {_ecriture: true, lot: b.dataset.gratte, heure: hm(new Date())};
+    try { noterReponse('grattage', x, await api('grattage', x)); dessiner(); }
     catch (e) { c.querySelector('#rf-gmsg').innerHTML = `<div class="rf-note b">${esc0(e.message)}</div>`; b.disabled = false; b.textContent = 'Grattée'; }
   }));
 }
 
 /* ---------- onglet Règles (Kevin) : le tableau de décision et le matin en cours ---------- */
 function dessinerRegles(c, s) {
-  const J = (etat.jour && etat.jour.lots) || {}, T = (etat.jour && etat.jour.tempsRef) || {}, roles = (etat.jour && etat.jour.roles) || {};
+  const J = lotsVus(), T = (etat.jour && etat.jour.tempsRef) || {}, roles = (etat.jour && etat.jour.roles) || {};
   const ligne = (reste, k, ch) => `<tr><td>${reste}</td><td class="${CONSIGNES[k].couleur === 'rouge' ? 'r' : CONSIGNES[k].couleur === 'orange' ? 'o' : 'v'}">${esc0(CONSIGNES[k].texte)}</td><td>${ch}</td></tr>`;
   const h1 = heuresTxt(s.vide), h2 = heuresTxt(s.seuil2);
   c.innerHTML = `<div class="rf-tete"><div class="rf-mut">Réservé à Kevin</div><h2>Comment l'appli décide</h2></div>
     <div class="rf-carte"><div class="rf-q" style="font-size:15px">Ce matin</div>
-    ${lotsActifs(s).map(l => { const x = J[l.code] && J[l.code].dernier; return `<div class="rf-ligne"><div><b>${esc0(l.nom)}</b><small>${x ? `${esc0(x.prenom)} à ${hFr(x.heure)} · ${x.resteMin !== undefined && x.resteMin !== '' ? esc0(phraseReste(x.resteMin, x.kgRestant || 0)) + ' · ' : ''}« ${esc0(x.consigne)} »${x.fait ? ' · fait à ' + hFr(x.fait) : ''}<br>Photos : ${x.photos || 0}${x.raisons ? ' · sans photo : ' + esc0(x.raisons) : ''}` : 'pas encore fait'}</small></div>
+    ${lotsActifs(s).map(l => { const x = J[l.code] && J[l.code].dernier; return `<div class="rf-ligne"><div><b>${esc0(l.nom)}</b><small>${x ? `${esc0(x.prenom)} à ${hFr(x.heure)} · ${x.resteMin !== undefined && x.resteMin !== '' ? esc0(phraseReste(x.resteMin, x.kgRestant || 0)) + ' · ' : ''}« ${esc0(x.consigne)} »${x.fait ? ' · fait à ' + hFr(x.fait) : ''}${x.attente ? ' · <b>gardé sur le téléphone, pas encore parti</b>' : ''}<br>Photos : ${x.photos || 0}${x.raisons ? ' · sans photo : ' + esc0(x.raisons) : ''}` : 'pas encore fait'}</small></div>
       ${x && x.photoIds && x.photoIds.length ? `<button class="rf-btn" data-voir="${esc0(x.photoIds.join(','))}">Voir</button>` : ''}</div>`; }).join('')}
     <div id="rf-vue"></div></div>
     <div class="rf-tab"><table><thead><tr><th>Ration qui reste</th><th>Consigne au salarié</th><th>Message au chauffeur</th></tr></thead><tbody>
@@ -480,13 +650,14 @@ function dessinerRegles(c, s) {
 
 /* ---------- tuile d'accueil ---------- */
 function tuile(ctx) {
-  const s = reglages(ctx), J = (etat.jour && etat.jour.lots) || null;
+  const s = reglages(ctx), J = etat.jour && etat.jour.lots ? lotsVus() : null;
   if (!J) { if (ctx && !etat.chargementTuile) { CTX = CTX || ctx; etat.chargementTuile = true; charger().catch(() => {}); } return {titre: 'Refus des lots', sous: 'avant de charger la mélangeuse', etat: 'a_faire'}; }
   const L = lotsActifs(s), faits = L.filter(l => J[l.code] && J[l.code].dernier).length;
+  const nAtt = L.filter(l => J[l.code] && J[l.code].dernier && J[l.code].dernier.attente).length, pasPartis = nAtt ? `, ${nAtt} pas encore parti${nAtt > 1 ? 's' : ''}` : '';
   const aGratter = s.lotsGrattage.filter(c => { const g = J[c] && J[c].grattage; return g && g.jours >= s.maxJours; });
   if (aGratter.length) return {titre: 'Refus des lots', sous: 'Gratter : ' + aGratter.map(c => lotDe(c).court).join(', '), etat: 'alerte', badge: L.length - faits || '!'};
-  if (faits >= L.length) return {titre: 'Refus des lots', sous: 'faits pour les ' + L.length + ' lots', etat: 'ok'};
-  return {titre: 'Refus des lots', sous: faits ? `${faits} lot${faits > 1 ? 's' : ''} sur ${L.length} faits` : 'avant de charger la mélangeuse', etat: 'a_faire', badge: L.length - faits};
+  if (faits >= L.length) return {titre: 'Refus des lots', sous: 'faits pour les ' + L.length + ' lots' + pasPartis, etat: nAtt ? 'a_faire' : 'ok'};
+  return {titre: 'Refus des lots', sous: faits ? `${faits} lot${faits > 1 ? 's' : ''} sur ${L.length} faits${pasPartis}` : 'avant de charger la mélangeuse', etat: 'a_faire', badge: L.length - faits};
 }
 
 /* ---------- mode démo (rien n'est enregistré ; état partagé avec la mélangeuse ; valeurs FICTIVES) ---------- */
@@ -540,6 +711,6 @@ A.modules.refus = {
   },
   tuile, rendre, demo,
   /* pour les tests et pour la mélangeuse */
-  decider, etatGrattage, reglagesDe: reglages, heuresTxt, phraseReste, CONSIGNES, LOTS, normPrenom
+  decider, deciderLot, noterReponse, etatGrattage, reglagesDe: reglages, heuresTxt, phraseReste, CONSIGNES, LOTS, normPrenom
 };
 })();

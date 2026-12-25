@@ -211,5 +211,29 @@ egal(dec('refus des VL une heure et demie').cas, 2, '1 h 30 → cas 2');
 egal(dec('refus des VL plus de deux heures').cas, 3, '« plus de deux heures » → cas 3');
 egal(dec('refus des VL 300 kilos').reste, 72, '300 kg à 250 kg/h → 1 h 12');
 
+/* ---------- 8. v0.6.3 : « surtout de la paille » (G11) et même consigne que l'écran Refus pour chaque lot (D4) ---------- */
+["c'est surtout de la paille", 'que de la paille', "c'est que de la paille", "c'est presque que de la paille", 'il ne reste plus que de la paille', 'rien que de la paille', "c'est quasiment que d'la paille"].forEach(ph => {
+  d = dialogue(['refus des taries, 2 heures', ph]);
+  egal([d[1].i, d[1].champs.paille, d[1].manque, d[1].champs.reste], ['complement', 'oui', [], {minutes: 120, type: 'exact'}], `« ${ph} » : compris du premier coup, rien d'autre à demander`);
+});
+egal(sous(A("refus de Plémy 2 heures, c'est surtout de la paille").champs, ['lot', 'paille']), {lot: 'GEN_PLEMY', paille: 'oui'}, 'paille : dite dans la première phrase');
+egal(A('refus des VL, rien que de la paille').manque, ['reste'], '« rien que de la paille » : l\'auge n\'est pas vide, on demande ce qui reste');
+d = dialogue(['refus des taries, 2 heures', "c'est pas surtout de la paille"]);
+egal([d[1].champs.paille, d[1].manque], ['non', ['chauffe']], 'paille : « pas surtout » = non, « ça chauffe ? » reste à demander');
+egal(dialogue(['refus des taries, 2 heures', "y a pas que de la paille"])[1].manque, ['chauffe'], '« pas que de la paille » : ni oui ni non, on redemande');
+egal(A('combien il reste de paille ?', {intention: 'refus', champs: {}, manque: ['lot']}).intention, 'stock', 'question sur le stock de paille : reste une question');
+{
+  const jour = {lots: {VL_BREHAND: {grattage: {jours: 9, sur7: 0}}}}, dl = o => M.refus.deciderLot && M.refus.deciderLot(Object.assign({kg: 500, consoH: 100, maintenant: new Date(2026, 11, 8, 7, 0)}, o), reg, jour) || {detail: '', chauffeur: {}};
+  M.refus.LOTS.forEach(l => ['chauffe', 'paille'].forEach(q => {
+    const x = dl({lotCode: l.code, [q]: 'oui'}), sec = ['GEN_PLEMY', 'TAR_MAGUELO'].includes(l.code);
+    ok(x.jete && /jette tous les refus/.test(x.detail), `${l.nom}, ${q} : on jette tout`);
+    ok(/Vide-les au hangar à paille/.test(x.detail) === !sec, `${l.nom}, ${q} : ${sec ? 'pas de hangar à paille' : 'hangar à paille'}`);
+    ok(/lame orange/.test(x.detail) === ['VL_BREHAND', 'PREPA'].includes(l.code), `${l.nom}, ${q} : lame orange seulement VL et prépa`);
+  }));
+  ok(/Puis gratte l'auge aujourd'hui, à la lame orange\.$/.test(dl({lotCode: 'VL_BREHAND', chauffe: 'non'}).detail), 'VL, dernier grattage trop vieux : même phrase que l\'écran Refus');
+  const px = P.paquetRefus({id: 'as1', champs: {lot: 'GEN_PLEMY', paille: 'oui'}, photos: {}}, Object.assign(dl({lotCode: 'GEN_PLEMY', paille: 'oui'}), {kg: 500}), new Date());
+  egal([px.chauffe, px.paille, px.consigne, px.impose], ['non', 'oui', 'Jette tout (surtout de la paille)', true], 'paquet envoyé : paille notée, même consigne que l\'écran');
+}
+
 console.log(`${n - echecs}/${n} vérifications OK (${CAS.length} phrases de la ferme)`);
 if (echecs) process.exit(1);

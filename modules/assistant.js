@@ -350,8 +350,18 @@ const P = (function () {
     for (const x of L) if ((plat(x.nom).match(/[a-z]{5,}/g) || []).some(w => compte[w] === 1 && contient(t, w))) return x.code;
     return null;
   }
+  /* v0.6.3 : « c'est surtout de la paille », « que de la paille », « presque que de la paille »… = la question 5 de l'écran Refus.
+     « pas surtout de la paille » = non ; « pas que de la paille » ne dit ni oui ni non : la phrase n'est pas prise. */
+  const RE_PAILLE = /(^|[^a-z])((?:pas |plus |rien |presque |quasiment |quasi |pratiquement )*)(surtout|que|qu'|essentiellement|majoritairement|principalement) ?(?:de la |d' ?la |la |du )?(?:paille|foin)(?![a-z])/;
+  function lirePaille(t) {
+    const x = RE_PAILLE.exec(t);
+    if (!x) return {rep: null, reste: t};
+    const pas = /(^| )pas $/.test(x[2]), que = /^qu/.test(x[3]);
+    return {rep: !pas ? 'oui' : que ? null : 'non', reste: t.replace(x[0], x[1] + ' ')};      // « rien que de la paille » n'est pas « rien » dans l'auge
+  }
   function extraireRefus(P0, C) {
-    const ch = {}, t = milliers(P0.t);
+    const pa = lirePaille(milliers(P0.t)), ch = {}, t = pa.reste;
+    if (pa.rep) ch.paille = pa.rep;
     const l = trouverLot(t, C.lots);
     if (l) { if (l.code) ch.lot = l.code; else ch.lotChoix = l.ambigu; }
     const r = lireReste(t);
@@ -459,7 +469,7 @@ const P = (function () {
     } else if (intention === 'refus') {
       if (!ch.lot) m.push('lot');
       if (!ch.reste || (ch.reste.minutes == null && ch.reste.kg == null)) m.push('reste');
-      if (!ch.chauffe) m.push('chauffe');
+      if (!ch.chauffe && ch.paille !== 'oui') m.push('chauffe');      // surtout de la paille : on jette tout, que ça chauffe ou non
     } else if (intention === 'consigne') {
       if (!ch.a) m.push('a');
       if (!ch.texte) m.push('texte');
@@ -538,6 +548,11 @@ const P = (function () {
       if ((m0 === 'chauffe') && /^(oui|ouais|si|non|nan)([^a-z]|$)/.test(p) && nMots <= 3) return {intention: 'complement', champs: {[m0]: /^(oui|ouais|si)/.test(p) ? 'oui' : 'non'}};
       if (!(attente.manque || []).length && RE_OUI.test(p) && nMots <= 4) return {intention: 'confirmer'};
       if (RE_ANNULER.test(p) || (RE_NON.test(p) && nMots <= 2)) return {intention: 'annuler'};
+    }
+    /* « c'est surtout de la paille » pendant une saisie de refus : une réponse, pas une question sur le stock de paille */
+    if (attente && attente.intention === 'refus' && lirePaille(P0.t).rep && !RE_QUESTION.test(p) && !/\?\s*$/.test(P0.orig)) {
+      const c = completer(P0, attente, C, auj);
+      if (!c.lot && !c.lotChoix && !c.reste || !/(^|[^a-z])refus([^a-z]|$)/.test(p)) return {intention: 'complement', champs: c};
     }
     const r = detecter(P0, C, auj);
     if (attente && r.intention === 'inconnu') {
@@ -686,7 +701,7 @@ const P = (function () {
     const c = s.champs || {}, ph = s.photos || {}, z = n => String(n).padStart(2, '0');
     return {_ecriture: true, _id: s.id, id: 'R' + maintenant.getTime().toString(36) + '-' + c.lot + '-as', lot: c.lot, nomLot: (d.lot && d.lot.nom) || c.lot,
       heure: z(maintenant.getHours()) + ':' + z(maintenant.getMinutes()), kgRestant: Math.round(d.kg), consoKgH: Math.round(d.consoH * 10) / 10,
-      resteMin: d.reste, fin: d.fin, chauffe: c.chauffe, gratte: c.gratte || '', cas: d.cas, consigne: d.consigne, impose: !!d.impose,
+      resteMin: d.reste, fin: d.fin, chauffe: c.chauffe || 'non', paille: c.paille || '', gratte: c.gratte || '', cas: d.cas, consigne: d.consigneNotee || d.consigne, impose: !!(d.impose || d.jete),
       message: d.chauffeur.texte, pasAvant: d.chauffeur.heure || '', typeChauffeur: d.chauffeur.type,
       photos: {entree: ph.entree || null, fond: ph.fond || null},
       raisons: {entree: ph.entree ? '' : RAISON_VOIX, fond: ph.fond ? '' : RAISON_VOIX}, exemples: {entree: '', fond: ''}};
@@ -702,7 +717,7 @@ const P = (function () {
   return {
     sansAccents, propre, plat, clePrenom, nombre, motsEnChiffres, decimales, milliers, preparer, lireJour, jourFr, ajouterJours, isoDuJour, jjmm,
     motifCode, trouverMachine, trouverLot, trouverPersonne, trouverTravail, lireReste, estimerMinutes, texteReste, nettoyerMessage,
-    extraireGnr, extraireRefus, extraireConsigne, manques, completer, detecter, analyser, maladies,
+    extraireGnr, extraireRefus, lirePaille, extraireConsigne, manques, completer, detecter, analyser, maladies,
     chercherStocks, repStocks, repPlanning, repFiches, repRevoir, sansPrix, nomRole, AIDE, RE_PRIX, LOTS_MOTS, paquetGnr, paquetRefus, RAISON_VOIX
   };
 })();
@@ -722,7 +737,7 @@ const LS = {
 };
 const etat = {ctx: null, el: null, panneau: null, page: false, attente: null, rec: null, ecoute: false, voix: false, cache: {}, gnr: null, refusJour: null, n: 0};
 const CHAMPS_NOMS = {machine: 'la machine', machine_autre: 'quelle machine', litres_gnr: 'les litres GNR', heures: 'les heures au compteur', index_cuve_apres: "l'index TOTAL de la cuve après",
-  lot: 'le lot', reste: 'ce qui reste dans l\'auge (heures ou kg)', chauffe: 'si ça chauffe ou si c\'est très pailleux', a: 'à qui', texte: 'le message'};
+  lot: 'le lot', reste: 'ce qui reste dans l\'auge (heures ou kg)', chauffe: 'si ça chauffe ou si c\'est surtout de la paille', a: 'à qui', texte: 'le message'};
 const NIVEAUX = {rouge: 'r', orange: 'o', jaune: 'j', vert: 'v', bleu: 'b', gris: 'g'};
 
 function U() { return (etat.ctx && etat.ctx.utilisateur) || {}; }
@@ -979,15 +994,9 @@ function deciderRefus(s) {
   if (!consoH) { s.erreurs.push(`Consommation du lot inconnue : je ne peux pas compter les heures. Ouvre l'écran Refus (Kevin règle « refus.conso_kg_h_${c.lot.toLowerCase()} »).`); return; }
   const kg = c.kg != null ? c.kg : c.reste.kg != null ? c.reste.kg : Math.round(P.estimerMinutes(c.reste) / 60 * consoH);
   c.kgEstime = c.kg == null && c.reste.kg == null;
-  const d = R.decider({kg, consoH, chauffe: c.chauffe || 'non', maintenant: new Date(), nomLot: lot.nom, temps: (J.tempsRef || {})[lot.tournee] || null}, reg);
+  /* v0.6.3 : deciderLot (refus.js) = la même consigne que l'écran Refus pour ce lot (hangar à paille ou jeter, lame orange, grattage) */
+  const d = R.deciderLot({kg, consoH, chauffe: c.chauffe || 'non', paille: c.paille || '', gratte: c.gratte || '', lotCode: c.lot, maintenant: new Date(), nomLot: lot.nom, temps: (J.tempsRef || {})[lot.tournee] || null}, reg, J);
   if (!d) return;
-  d.impose = reg.lotsRegles.includes(c.lot);
-  const info = (J.lots || {})[c.lot] || {};
-  if (R.etatGrattage && reg.lotsGrattage.includes(c.lot)) {
-    const jours = c.gratte === 'oui' ? 0 : (info.grattage ? info.grattage.jours : null);
-    const g = R.etatGrattage(jours, (info.grattage ? info.grattage.sur7 : 0) + (c.gratte === 'oui' ? 1 : 0), reg);
-    if (g && g.niveau === 'consigne') { d.grattage = true; d.detail += " Puis gratte l'auge aujourd'hui."; }
-  }
   const moi = P.clePrenom(U().prenom), ch = J.chauffeur || '';
   d.chauffeurSoi = !!(ch && moi && P.clePrenom(ch) === moi);
   d.envoyerMessage = reg.lotsMessage.includes(c.lot) && !d.chauffeurSoi;
@@ -1038,7 +1047,9 @@ function dessinerSaisie() {
     corps += `<div class="as-champ${s.manque.includes('reste') ? ' as-manque' : ''}"><span>Ce qui reste</span><b>${c.reste ? esc(P.texteReste(c.reste)) : 'à dire : « 2 heures », « moins d\'une heure », « 300 kilos »'}</b>
       ${d ? `<small>${c.kgEstime ? 'Estimation : ' : ''}${esc(d.phrase)}</small>` : ''}</div>`;
     if (d) corps += champNombre('kg', 'Kg brut restants (tu peux corriger)', d.kg);
-    corps += boutonsOuiNon('chauffe', c.chauffe, 'Une partie chauffe ou est très pailleuse ?', true);
+    corps += boutonsOuiNon('chauffe', c.chauffe, 'Ça chauffe ?', c.paille !== 'oui');
+    corps += boutonsOuiNon('paille', c.paille, 'C\'est surtout de la paille ?', false);
+    if (c.paille === 'oui' && !c.chauffe) corps += '<div class="as-mut">Tu n\'as pas dit si ça chauffe : ce sera noté « non ».</div>';
     if (lot && R && R.reglagesDe(etat.ctx).lotsGrattage.includes(lot.code)) corps += boutonsOuiNon('gratte', c.gratte, 'Auge grattée ce matin ? (facultatif)', false);
     if (d) {
       corps += `<div class="as-consigne as-${d.couleur === 'rouge' ? 'r' : d.couleur === 'orange' ? 'o' : 'v'}"><b>Consigne notée : ${esc(d.consigne)}</b><div>${esc(d.detail)}</div></div>`;
@@ -1094,10 +1105,13 @@ async function enregistrer() {
       if (r && r.alertes && r.alertes.length) texte += ' Alerte pour Kevin : ' + r.alertes.join(' / ');
     } else if (s.intention === 'refus') {
       const d = s.decision;
-      r = await api('refus.enregistrer', P.paquetRefus(s, d, new Date()));
-      texte = `Refus noté (${d.lot.nom}) : ${d.consigne}. ${d.detail}`;
+      const pq = P.paquetRefus(s, d, new Date());
+      r = await api('refus.enregistrer', pq);
+      /* l'écran Refus garde la coche du lot, même si la saisie attend encore sur le téléphone */
+      const att = A.modules.refus.noterReponse('enregistrer', pq, r);
+      texte = `${att ? 'Gardé sur le téléphone, pas encore parti' : 'Refus noté'} (${d.lot.nom}) : ${d.consigne}. ${d.detail}`;
       if (d.envoyerMessage && etat.ctx.messages && etat.ctx.messages.envoyer) {
-        try { await etat.ctx.messages.envoyer({a: d.chauffeurNom, texte: d.chauffeur.texte, lien: 'melangeuse'}); texte += ' Message envoyé au chauffeur.'; }
+        try { const m = await etat.ctx.messages.envoyer({a: d.chauffeurNom, texte: d.chauffeur.texte, lien: 'melangeuse'}); texte += m && m.enAttente ? ' Le message au chauffeur attend aussi.' : ' Message envoyé au chauffeur.'; }
         catch (e) { texte += ' Message au chauffeur pas parti : ' + e.message; }
       }
       try { document.dispatchEvent(new CustomEvent('arvorik:tuile', {detail: {module: 'refus'}})); } catch (e) { /* rien */ }
@@ -1116,7 +1130,7 @@ async function enregistrer() {
     if (r && r.enAttente) texte += ' Pas de réseau : gardé sur le téléphone, ça partira tout seul.';
     etat.attente = null;
     dessinerSaisie();
-    ajouterReponse({texte, niveau: 'vert'});
+    ajouterReponse({texte, niveau: s.intention === 'refus' && r && r.enAttente ? 'orange' : 'vert'});
   } catch (e) {
     if (b) { b.disabled = false; b.textContent = s.intention === 'consigne' ? 'Envoyer' : 'Enregistrer'; }
     ajouterReponse({texte: 'Pas enregistré : ' + (e && e.message || e), niveau: 'rouge'});

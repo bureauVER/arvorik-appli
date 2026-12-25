@@ -70,3 +70,8 @@
 .rf-h[aria-pressed=true]{border:2px solid #1E6B45;background:#E3F1E8;color:#154D32;font-weight:800}
 .rf-fin{margin-top:4px}.rf-hval{display:flex;align-items:center;justify-content:center;font:800 22px Inter,system-ui,sans-serif}
 .rf-conf{margin-top:10px;display:grid;gap:8px}.rf-conf:empty{display:none}
+/* v0.6.3 : « pas encore parti », photo du brouillon remontrée */
+.rf-kv b.att{color:#8A3B07}
+.rf-etatlot{display:grid;gap:8px}.rf-etatlot:empty{display:none}
+.rf-garde{display:flex;flex-direction:column;align-items:center;gap:6px;border:1px solid #1E6B45;border-radius:12px;background:#F3FAF5;padding:8px;font-size:14px;color:#154D32;text-align:center}
+.rf-garde img{width:100%;max-height:120px;object-fit:cover;border-radius:8px}
