@@ -131,6 +131,41 @@ def main():
             note('Dose' in pg.inner_text('.s6-source') and 'incomplète' not in pg.inner_text('.s6'), 'carte complète : le texte de la carte reste lisible, comme avant')
             ctx.close()
 
+        # ---------------- SD-14 : « Fait » touché deux fois ----------------
+        if 'trop_tot' in PARTIES:
+            NOTEES = "S6.dites = []; setTimeout(function () { var d = S6.demo.v6_administration; ARVORIK.modules.sante.demo['sante.v6_administration'] = ARVORIK.modules.sante.demo.v6_administration = S6.demo.v6_administration = function (x, c) { var r = d(x, c); S6.dites.push(x.ligne + ' n' + x.n); return r; }; }, 1500);"
+            dites = lambda pg: pg.evaluate("ARVORIK.sante6.dites")
+            # le soin de démonstration commencé hier : la prise du jour, puis un 2e toucher au même endroit
+            for qui in ('Elise', 'Kevin'):
+                ctx, pg = ouvrir(qui, NOTEES, {'soin6': 's_demo3550'}, '.s6-soin [data-a=fait]')
+                pg.wait_for_timeout(1500)
+                note('demain' in pg.inner_text('.s6-soin') and pg.locator('.s6-soin [data-a=fait]').count() == 1, f'{qui} : la prise de demain est montrée, sans bouton « Fait »')
+                b = pg.locator('.s6-soin [data-a=fait]').first.bounding_box()
+                x, y = b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
+                pg.mouse.click(x, y); pg.wait_for_timeout(250); pg.mouse.click(x, y); pg.wait_for_timeout(1300)
+                note(len(dites(pg)) == 1 and 'Noté' in pg.inner_text('.s6-soin'), f'{qui} : deux touchers, une seule prise notée ({dites(pg)})')
+                pg.locator('.s6-soin [data-a=fait]').count() and pg.locator('.s6-soin [data-a=fait]').first.click()
+                pg.wait_for_timeout(500)
+                note(len(dites(pg)) == 1 and 'Trop tôt : cette prise est prévue' in pg.inner_text('.s6-soin'), f'{qui} : la prise de demain ne se note pas ; « Trop tôt : cette prise est prévue … »')
+                capture(pg, f'trop_tot_{qui}')
+                ctx.close()
+            # carte dont une ligne commence demain : « C'est fait » ne note que les lignes du jour
+            ctx, pg = ouvrir('Elise', NOTEES + "L('X-01#2').debut_h = L('X-01#1').intervalle_h; L('X-01#2').condition = {texte: '', si: []};", {'carte': 'X-01', 'numero': '3987'}, CARTE)
+            pg.wait_for_timeout(1500)
+            jusqua_la_carte(pg)
+            for _ in range(pg.locator('[data-a=lu]').count()):
+                pg.locator('[data-a=lu]').first.click(); pg.wait_for_timeout(100)
+            pg.click('[data-a=valider]'); pg.wait_for_selector('.s6-fiche', timeout=5000)
+            for c in ('horizon', 'traite', 'marque'):
+                pg.check(f'[data-c={c}]'); pg.wait_for_timeout(100)
+            note('Produit B' not in pg.locator('.s6-coche', has_text='Traite').last.inner_text(), 'ligne qui commence demain : pas dans « Traite »')
+            pg.click('[data-a=c_est_fait]'); pg.wait_for_timeout(600)
+            t = pg.inner_text('.s6-fiche')
+            note(dites(pg) == ['X-01#1 n1'] and '1re administration faite' in t, f"« C'est fait » : seule la ligne du jour est notée ({dites(pg)})")
+            note('demain' in t and 'Produit B' in t.split('Prochains gestes')[-1], 'la ligne de demain est dans « Prochains gestes »')
+            capture(pg, 'trop_tot_fiche')
+            ctx.close()
+
         nav.close()
     srv.shutdown()
     print(f'\nsante1_v6_playwright ({", ".join(PARTIES)}) : {len(ok)} OK, {len(ko)} ECHEC. Captures : {CAPT}')

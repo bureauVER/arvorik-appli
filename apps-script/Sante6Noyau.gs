@@ -9,7 +9,7 @@
      sante6/contrat.js  sha256 895e00c07b3782d7
      sante6/moteur.js  sha256 bcabff4e4ff12e33
      sante6/horizon.js  sha256 46a38a74dac85c84
-     sante6/doses.js  sha256 f4e6a1ab0c03debf
+     sante6/doses.js  sha256 bd219b12f4292af2
      sante6/controles.js  sha256 e5865b21a1a26c9b
      sante6/paquet.js  sha256 92c11e0f2457a3c8
    ===================================================================== */
@@ -1475,6 +1475,28 @@
     return rel.map(function (o, i) { return {n: i + 1, prevu: d1 && o !== null ? iso(new Date(d1.getTime() + o * H)) : null}; });
   }
 
+  /* ---------- « Fait » touché trop tôt ----------
+     S6.doses.tropTot(ligne, n, faites, quand) → null (on peut noter) | {motif: 'jour'|'ecart', prevu, texte}
+     Même règle au téléphone et au serveur, tirée du seul plan de la carte (ligne.administrations) :
+       jour  : la prise n est prévue un autre jour, plus tard (jour du calendrier) ;
+       ecart : la prise d'avant (même ligne) vient d'être notée : moins d'un tiers du temps prévu par la carte entre les deux
+               (2 prises le même jour) ; écart pas écrit → seul le double toucher est arrêté (DOUBLE_TOUCHER).
+     Une prise en retard, ou en avance de quelques heures le jour prévu, passe sans question. */
+  var DOUBLE_TOUCHER = 10 * 60000;   // 10 minutes : garde technique contre le doigt, pas un rythme de traitement
+  function tropTot(l, n, faites, quand) {
+    var t = lireDate(quand), plan = liste(l && l.administrations); n = Number(n);
+    if (!t) return null;
+    function prevue(k) { var a = plan.filter(function (x) { return Number(x.n) === k; })[0]; return a ? lireDate(a.prevu) : null; }
+    var pv = prevue(n), jourDe = function (d) { return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate(); };
+    if (pv && jourDe(pv) > jourDe(t)) return {motif: 'jour', prevu: iso(pv), texte: 'Trop tôt : cette prise est prévue ' + dateTexte(pv, t) + '.'};
+    var avant = null;
+    lireAdmins(faites).forEach(function (a) { if (a.ligne === String(l.ligne) && Number(a.n) !== n && a.t <= t && (!avant || a.t > avant)) avant = a.t; });
+    if (!avant) return null;
+    var pa = prevue(n - 1), ecart = pv && pa && pv > pa ? (pv.getTime() - pa.getTime()) / 3 : DOUBLE_TOUCHER;
+    if (t.getTime() - avant.getTime() >= ecart) return null;
+    return {motif: 'ecart', prevu: iso(pv), texte: 'Trop tôt : la prise d\'avant est notée ' + dateTexte(avant, t) + (pv && pv > t ? ', celle-ci est prévue ' + dateTexte(pv, t) : '') + '.'};
+  }
+
   /* ---------- fins de délai (prescription ou administrations notées) ---------- */
   function retenue(lp) { return !!lp && !!ETATS_DONNES[lp.etat]; }
   /* dernière administration d'une ligne : notée, ou prévue sur le plan (pas encore notée → au plus tôt maintenant)
@@ -1915,7 +1937,7 @@
   }
 
   S6.doses = {
-    prescrire: prescrire, delais: delais, planifier: planifier, quantiteStock: quantiteStock,
+    prescrire: prescrire, delais: delais, planifier: planifier, tropTot: tropTot, quantiteStock: quantiteStock,
     /* outils exposés pour les écrans et les tests */
     arrondir: arrondir, points: points, delaiRetenu: delaiRetenu, dateTexte: dateTexte, iso: iso, lireDate: lireDate,
     estVeine: estVeine, ajouterDelai: ajouterDelai, finInstant: finInstant, heurePleine: heurePleine, duree: duree, fr: fr,

@@ -274,12 +274,24 @@ async function enCours(ctx) {
 function enCoursGarde(ctx) { const u = (ctx && ctx.utilisateur) || {}, c = LS.lire(CLE_ENCOURS); return fusionEnCours(c && c.prenom === u.prenom ? c.r : null, soinsLocaux()); }
 const duAujourdhui = l => l.filter(x => new Date(x.prevu) <= finJour());
 
+/* « Fait » trop tôt ? (S6.doses.tropTot, même règle que le serveur) → null ou {texte}. Soin venu du serveur seulement : le jour prévu
+   de l'administration, et ce que ce téléphone vient de noter */
+const NOTES = [];   // [{soin, ligne, n, fait_le}] notées depuis l'ouverture de l'appli
+function tropTot(it) {
+  const s = soinsLocaux().find(x => x.id === it.soin), l = s && (((s.prescription || {}).lignes) || []).find(x => x.ligne === it.ligne);
+  return S6.doses.tropTot(l || {ligne: it.ligne, administrations: [{n: it.n, prevu: it.prevu}]}, it.n, ((s && s.faits) || []).concat(NOTES.filter(x => x.soin === it.soin)), isoLocal());
+}
+/* 1re prise d'une ligne : à donner aujourd'hui, ou plus tard (ligne qui commence un autre jour) */
+const commenceAujourdhui = l => !S6.doses.tropTot(l, 1, [], isoLocal());
+
 /* une administration faite (« Fait ») : registre, stock, fin des délais recalculée. Une touche par administration. */
 async function faireAdministration(ctx, it, o) {
   o = o || {};
   const s = soinsLocaux().find(x => x.id === it.soin);
-  const saisi = o.saisi_horizon !== undefined ? !!o.saisi_horizon : s ? !!s.saisi_horizon : Number(it.n) > 1;
+  const saisi = o.saisi_horizon !== undefined ? !!o.saisi_horizon : s ? !!s.saisi_horizon : Number(it.n) > 1 || it.premiere === false;
   if (Number(it.n) === 1 && it.au_robot !== false && !saisi) throw new Error("D'abord : saisis le traitement dans Horizon (le robot sépare le lait).");
+  const tot = tropTot(it);
+  if (tot) throw new Error(tot.texte + " Rien n'est noté.");
   const d = {_ecriture: true, id: uid('a'), soin: it.soin, ligne: it.ligne, n: Number(it.n), fait_le: isoLocal(), quantite: o.quantite !== undefined ? o.quantite : (it.quantite ?? null),
     unite: it.unite || '', saisi_horizon: saisi, marque: o.marque !== undefined ? !!o.marque : !!(s && s.marque), remarque: o.remarque || ''};
   if (o.quartiers || it.quartiers) d.quartiers = o.quartiers || it.quartiers;
@@ -287,12 +299,14 @@ async function faireAdministration(ctx, it, o) {
   /* un soin commencé par Kevin, ou gardé d'une ancienne version : la veine reste fermée au salarié */
   if (estVeine(voie) && !utilisateurV6(ctx).direction) throw new Error(PAS_VEINE + '. ' + majuscule(formule(MEM.paquet)) + '.');
   if (voie && voie !== 'autre') d.voie = voie;
+  if (it.prevu) d.prevu = it.prevu;
   d._id = d.id;
   /* d'abord sur le téléphone (rien n'est perdu), puis la base (ou la file sans réseau) */
   const loc = soinMaj(it.soin, x => { x.faits = (x.faits || []).concat({ligne: it.ligne, n: Number(it.n), fait_le: d.fait_le, quartiers: d.quartiers || null}); if (saisi) x.saisi_horizon = true; if (d.marque) x.marque = true; });
   let r;
   try { r = await ctx.api(ACT('ADMINISTRATION'), d); }
   catch (e) { soinMaj(it.soin, x => { x.faits = (x.faits || []).filter(f => !(f.ligne === it.ligne && Number(f.n) === Number(it.n))); }); throw e; }
+  NOTES.push({soin: it.soin, ligne: it.ligne, n: Number(it.n), fait_le: d.fait_le});
   const reste = r && typeof r.reste === 'number' ? r.reste : loc ? prevuesDuSoin(soinsLocaux().find(x => x.id === it.soin) || {}).length : null;
   soinMaj(it.soin, x => {
     if (r && r.fin && (r.fin.lait !== undefined || r.fin.viande !== undefined)) x.fin = r.fin;
@@ -1061,8 +1075,10 @@ function vue(el, ctx, P0) {
     const s = soinsLocaux().find(x => x.id === D.soin);
     if (!s) { el.innerHTML = `<div class="s6">${haut(titreAnimal(), 'accueil')}<div class="alert w">Soin introuvable sur ce téléphone.</div><button type="button" class="s6-rep" data-a="accueil">Accueil santé</button></div>`; return; }
     const ls = lignesDuSoin(s);
-    const fait1 = ls.length && ls.every(l => ligneFaite(s, l.ligne, 1)), C = D.coches || {};
-    const robot = s.au_robot !== false, prochains = prevuesDuSoin(s).filter(x => Number(x.n) !== 1).slice(0, 4);
+    /* une ligne qui commence un autre jour n'est ni cochée ni notée aujourd'hui : elle est dans « Prochains gestes » */
+    const lsJ = ls.filter(l => ligneFaite(s, l.ligne, 1) || commenceAujourdhui(l)), plusTard = ls.filter(l => !lsJ.includes(l)).map(l => l.ligne), rien = ls.length > 0 && !lsJ.length;
+    const fait1 = lsJ.length > 0 && lsJ.every(l => ligneFaite(s, l.ligne, 1)), C = D.coches || {};
+    const robot = s.au_robot !== false, prochains = prevuesDuSoin(s).filter(x => Number(x.n) !== 1 || plusTard.includes(x.ligne)).sort((a, b) => new Date(a.prevu) - new Date(b.prevu)).slice(0, 4);
     const doseDe = l => doseAffichee(l, (s.ajuste || {})[l.ligne]);
     const voieDuSoin = l => { const v = l.voie_choisie || l.voie; return v && v !== 'autre' ? v : ''; };   // la voie touchée, pas une autre
     const recap = [new Date().toLocaleDateString('fr-FR'), 'n° ' + s.numero, s.carte_nom || s.carte].concat(ls.map(l => (l.produit_nom || '') + ' ' + doseDe(l) + (voieDuSoin(l) ? ' ' + voieDuSoin(l) : '')))
@@ -1070,14 +1086,14 @@ function vue(el, ctx, P0) {
     const ctl = (s.controles_dates || []).length ? s.controles_dates.map(c => 'J' + c.j + (c.date ? ' (' + String(c.date).slice(0, 10).split('-').reverse().join('/') + ')' : '')).join(', ')
       : (s.controles || []).map(c => 'J' + c.j + (c.texte ? ' : ' + c.texte : '')).join(' ; ');
     const coche = (k, n, titre, sous, off) => `<label class="s6-coche${C[k] || fait1 ? ' ok' : ''}"><input type="checkbox" data-a="coche" data-c="${k}" ${C[k] || fait1 ? 'checked' : ''} ${off || fait1 ? 'disabled' : ''}><span><b>${n}. ${escS(titre)}</b>${sous ? `<small>${escS(sous)}</small>` : ''}</span></label>`;
-    const qtes = ls.filter(l => l.etat === 'a_completer' || l.etat === 'texte' || (numS(l.dose_ml_max) !== null && !(s.ajuste || {})[l.ligne]));
+    const qtes = lsJ.filter(l => l.etat === 'a_completer' || l.etat === 'texte' || (numS(l.dose_ml_max) !== null && !(s.ajuste || {})[l.ligne]));
     el.innerHTML = `<div class="s6 s6-fiche">${haut(titreAnimal(), 'accueil')}${msgHtml()}
       <h2>Fiche de soin · ${escS(s.numero)}</h2><p class="s6-fil">${escS(s.carte)} · ${escS(s.carte_nom || '')}${s.attente ? " · pas de réseau : c'est gardé dans le téléphone, envoyé plus tard" : ''}</p>
       ${(s.ecarts || []).length ? `<div class="alert w">Le serveur a recalculé : ${escS(s.ecarts.map(x => x.texte || x.message || '').filter(Boolean).join(' ; '))}</div>` : ''}
       ${s.appel_seul || !ls.length ? '' : `${coche('horizon', 1, 'Saisis le traitement dans Horizon', robot ? 'AVANT de traiter : le robot sépare le lait.' : "Si l'animal est dans Horizon.", false)}
       <div class="s6-recap"><b>À recopier dans Horizon :</b> ${escS(recap.join(' · '))}</div>
-      ${coche('traite', 2, 'Traite', ls.map(l => (l.produit_nom || '') + ' : ' + doseDe(l) + (l.points && l.points.texte ? ', ' + l.points.texte : '')).join(' · '), robot && !C.horizon)}
-      ${coche('marque', 3, "Marque l'animal", 'Animal traité : marque de la ferme.', !C.traite)}
+      ${rien ? '' : `${coche('traite', 2, 'Traite', lsJ.map(l => (l.produit_nom || '') + ' : ' + doseDe(l) + (l.points && l.points.texte ? ', ' + l.points.texte : '')).join(' · '), robot && !C.horizon)}
+      ${coche('marque', 3, "Marque l'animal", 'Animal traité : marque de la ferme.', !C.traite)}`}
       ${qtes.length && !fait1 ? qtes.map(l => `<label class="s6-mes"><span>${escS(l.produit_nom)} : quantité donnée${l.etat === 'texte' ? ' (facultatif)' : numS(l.dose_ml_max) !== null ? ' (de ' + escS(frN(l.dose_ml)) + ' à ' + escS(frN(l.dose_ml_max)) + ')' : ''}</span><input type="text" inputmode="decimal" autocomplete="off" data-qte="${escS(l.ligne)}"><em>${escS(l.unite || '')}</em></label>`).join('') : ''}`}
       ${(s.reservees || []).length ? `<div class="s6-reserve-bloc">Pour Kevin ou Xavier : ${escS((s.reservees_noms || []).join(', '))}. Ils sont prévenus.</div>` : ''}
       <div class="s6-suite">
@@ -1088,7 +1104,7 @@ function vue(el, ctx, P0) {
       </div>
       ${(s.rappels || []).filter(r => r.message && !/horizon/i.test(r.message) && !/v[ée]t[ée]rinaire par t[ée]l[ée]phone/i.test(r.message)).map(r => `<div class="s6-avert"><span>${escS(r.message)}</span></div>`).join('')}
       <div class="s6-actions">
-        ${s.appel_seul || !ls.length || fait1 ? `<div class="alert o">${s.appel_seul || !ls.length ? 'Consignes notées.' : "C'est noté : 1re administration faite."}</div>${D.suite && D.session ? '<button type="button" class="s6-rep principal" data-a="suite">Continuer le diagnostic</button>' : ''}<button type="button" class="s6-rep${D.suite && D.session ? '' : ' principal'}" data-a="fin_soin">Terminé</button>`
+        ${s.appel_seul || !ls.length || fait1 || rien ? `<div class="alert o">${s.appel_seul || !ls.length ? 'Consignes notées.' : rien ? "Rien à donner aujourd'hui : regarde « Prochains gestes »." : "C'est noté : 1re administration faite."}</div>${D.suite && D.session ? '<button type="button" class="s6-rep principal" data-a="suite">Continuer le diagnostic</button>' : ''}<button type="button" class="s6-rep${D.suite && D.session ? '' : ' principal'}" data-a="fin_soin">Terminé</button>`
           : `<button type="button" class="s6-rep principal" data-a="c_est_fait" ${(robot && !C.horizon) || !C.traite ? 'disabled' : ''}>C'est fait</button><p class="s6-aide">Coche dans l'ordre : Horizon, traite, marque.</p>`}
       </div></div>`;
   }
@@ -1096,7 +1112,7 @@ function vue(el, ctx, P0) {
     const s = soinsLocaux().find(x => x.id === D.soin); if (!s) return;
     const C = D.coches || {};
     const qte = {}; el.querySelectorAll('[data-qte]').forEach(i => { const x = numS(i.value); if (x !== null && x > 0) qte[i.dataset.qte] = x; });
-    const ls = lignesDuSoin(s).filter(l => !ligneFaite(s, l.ligne, 1));
+    const ls = lignesDuSoin(s).filter(l => !ligneFaite(s, l.ligne, 1) && commenceAujourdhui(l));
     const manque = ls.find(l => (l.etat === 'a_completer' || (numS(l.dose_ml_max) !== null && !(s.ajuste || {})[l.ligne])) && qte[l.ligne] === undefined);
     if (manque) { MSG = 'Note la quantité donnée de ' + (manque.produit_nom || 'ce produit') + '.'; return dessiner(); }
     btn.disabled = true; MSG = '';
@@ -1114,7 +1130,7 @@ function vue(el, ctx, P0) {
   /* ---------- un soin à continuer (administrations prévues : une touche « Fait » chacune) ---------- */
   function ecranSoin(id) {
     D = null;
-    let ec = enCoursGarde(ctx);
+    let ec = enCoursGarde(ctx), note = 0;
     const dessinerSoin = () => {
       const loc = soinsLocaux().find(x => x.id === id), items = ec.a_faire.filter(x => x.soin === id), s = loc || {}, num = s.numero || (items[0] && items[0].animal) || '';
       const lait = ec.lait_jete.find(x => x.soin === id) || (loc && loc.fin && loc.fin.lait && loc.fin.lait.prevue ? {fin: loc.fin.lait.prevue, fin_texte: loc.fin.lait.texte} : null);
@@ -1124,14 +1140,16 @@ function vue(el, ctx, P0) {
           <div class="s6-dose">${escS(x.dose_texte || '')}</div>${x.points_texte ? `<div class="s6-pts">${escS(x.points_texte)}</div>` : ''}${x.quartiers ? `<div class="s6-pts">Quartier : ${escS([].concat(x.quartiers).map(q => QUARTIERS[q] || q).join(', '))}</div>` : ''}
           <div class="s6-quand">${escS(x.n + (x.nb ? 'e sur ' + x.nb : 'e'))} · prévu ${escS(quand(x.prevu))}${x.en_retard ? ' · en retard' : ''}</div>
           ${!U.direction && estVeine(x.voie) ? `<div class="s6-dose s6-reserve">${PAS_VEINE}.</div><div class="s6-pts">${escS(majuscule(formule(P)))}.</div>`
+            : tropTot(x) ? `<div class="s6-pts s6-tot">${escS(tropTot(x).texte)}</div>`
             : `<button type="button" class="s6-rep principal" data-a="fait" data-i="${i}">Fait</button>`}</div>`).join('') : '<div class="alert o">Plus rien à faire pour ce soin.</div>'}
         ${lait ? `<div class="s6-delais"><div><span>Lait jeté jusqu'à</span><b>${escS(lait.fin_texte || quand(lait.fin, false))}</b></div></div>` : ''}
         ${U.direction && items.length ? '<button type="button" class="s6-rep" data-a="arreter">Arrêter ce traitement</button>' : ''}
         <button type="button" class="s6-rep" data-a="accueil">Retour</button></div>`;
       el.dataset.ecran = 'soin';
       ACTIONS.fait = async b => {
-        const x = items[+b.dataset.i]; if (!x) return; b.disabled = true; MSG = '';
-        try { const r = await faireAdministration(ctx, x, {}); MSG = (r.attente ? "Pas de réseau : c'est gardé dans le téléphone, envoyé plus tard." : 'Noté à ' + new Date().getHours() + ' h ' + p2(new Date().getMinutes()) + '.') + (r.reste === 0 ? ' Traitement fini : la fin du lait est recalculée.' : ''); }
+        const x = items[+b.dataset.i]; if (!x || Date.now() - note < 1000) return;   // 2e toucher du même geste : le bouton d'une autre ligne a pris la place
+        b.disabled = true; MSG = '';
+        try { const r = await faireAdministration(ctx, x, {}); note = Date.now(); MSG = (r.attente ? "Pas de réseau : c'est gardé dans le téléphone, envoyé plus tard." : 'Noté à ' + new Date().getHours() + ' h ' + p2(new Date().getMinutes()) + '.') + (r.reste === 0 ? ' Traitement fini : la fin du lait est recalculée.' : ''); }
         catch (e) { MSG = e.message || String(e); }
         ec = enCoursGarde(ctx); dessinerSoin();
         enCours(ctx).then(r => { ec = r; if (!D && el.querySelector('.s6-soin')) dessinerSoin(); }).catch(() => {});
@@ -1330,7 +1348,9 @@ function vue(el, ctx, P0) {
       MSG = n ? 'Kevin et Xavier sont prévenus. Prépare le matériel.' : 'Message pas envoyé : appelle.'; trace('en_cours'); sauver(); dessiner();
     },
     valider: b => valider(b),
-    coche: b => { D.coches = D.coches || {}; D.coches[b.dataset.c] = b.checked; if (!b.checked) { if (b.dataset.c === 'horizon') { D.coches.traite = false; D.coches.marque = false; } if (b.dataset.c === 'traite') D.coches.marque = false; } sauver(); dessiner(); },
+    coche: b => { D.coches = D.coches || {}; D.coches[b.dataset.c] = b.checked;
+      if (b.dataset.c === 'horizon') soinMaj(D.soin, x => { if (!(x.faits || []).length) x.saisi_horizon = b.checked; });
+      if (!b.checked) { if (b.dataset.c === 'horizon') { D.coches.traite = false; D.coches.marque = false; } if (b.dataset.c === 'traite') D.coches.marque = false; } sauver(); dessiner(); },
     c_est_fait: b => cestFait(b),
     suite: () => {
       /* protocole avec une suite : on continue l'arbre après la carte */
@@ -1459,6 +1479,8 @@ S6.demo = {
     const s = DEMO_MEM.soins.find(x => x.id === d.soin);
     if (!s) return {enregistre: true, fin: null, reste: 0};
     if (Number(d.n) === 1 && s.au_robot && !d.saisi_horizon) throw new Error("D'abord : saisis le traitement dans Horizon (le robot sépare le lait).");
+    const tot = S6.doses.tropTot(((s.prescription || {}).lignes || []).find(l => l.ligne === d.ligne) || {}, d.n, s.faits, d.fait_le);
+    if (tot) throw new Error(tot.texte + " Rien n'est noté.");
     if (!(s.faits || []).some(f => f.ligne === d.ligne && Number(f.n) === Number(d.n))) s.faits.push({ligne: d.ligne, n: Number(d.n), fait_le: d.fait_le});
     const lp = ((s.prescription || {}).lignes || []).find(l => l.ligne === d.ligne) || {};
     DEMO_MEM.registre.unshift({date: String(d.fait_le).slice(0, 10), heure: String(d.fait_le).slice(11, 16), animal: s.numero, carte: s.carte, produit: lp.produit_nom || '', quantite: d.quantite, unite: d.unite, fait_par: demoUtil(ctx).prenom, saisi_horizon: !!d.saisi_horizon, soin: s.id, n: d.n});
