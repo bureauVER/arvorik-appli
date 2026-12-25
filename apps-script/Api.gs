@@ -96,13 +96,14 @@ function api_(e, body) {
   var p = {}, k, out, u = null, a = "", cleU;
   var q = (e && e.parameter) || {};
   for (k in q) p[k] = q[k];
-  for (k in (body || {})) p[k] = body[k];
+  for (k in (body || {})) if (k !== "__proto__") p[k] = body[k];
   REQ_API = { details: [], debut: new Date() };
   try {
     a = String(p.action || "jour");
     // clé personnelle : « _cle » (v0.3) ou « cle » (v0.2). Un champ « cle » différent appartient aux données du module.
     cleU = p._cle || p.cle;
     delete p._cle; if (p.cle === cleU) delete p.cle;   // la clé ne reste jamais dans les données (ni dans le journal)
+    delete p.action; textesRecusApi_(p); p.action = a;  // v0.6.5 : tout texte reçu reste un texte dans la feuille
     /* v0.5.8 (rapidité) : les écrans ouverts (« qui a regardé quoi ») arrivent par paquets avec un autre appel (_vus),
        au lieu d'un appel « socle.vu » par écran */
     if (Object.prototype.toString.call(p._vus) === "[object Array]") REQ_API.vus = p._vus.slice(0, 60);
@@ -155,7 +156,7 @@ function api_(e, body) {
   REQ_API = null;
   out.version = API_VERSION;
   out.versions = { api: API_VERSION, melangeuse: typeof MEL_VERSION !== "undefined" ? MEL_VERSION : "" };   // v0.6.4 : "" = vieux Melangeuse.gs
-  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+  return ContentService.createTextOutput(textesRendusApi_(JSON.stringify(out))).setMimeType(ContentService.MimeType.JSON);
 }
 
 /* v0.6.1 : actions à part. droit = l'écran dont il faut le droit (sinon celui du module) ; sansVerrou = le module prend le verrou
@@ -542,8 +543,26 @@ function ongletApi_(nom, entetes) {
 function kevinSeulApi_(u) { if (u.role !== "kevin") throw new Error("Réservé à Kevin."); }
 function tzApi_() { return SpreadsheetApp.getActive().getSpreadsheetTimeZone(); }
 function quandApi_(d) { return d instanceof Date ? Utilities.formatDate(d, tzApi_(), "dd/MM HH:mm") : String(d || ""); }
-/* v0.6.5 : un texte venu de l'extérieur reste un texte dans la feuille (une apostrophe devant = + - @ ; Google ne la rend pas à la lecture) */
-function celluleApi_(v) { return typeof v === "string" && /^[=+\-@]/.test(v) ? "'" + v : v; }
+/* v0.6.5 : un texte venu de l'extérieur reste un texte dans la feuille.
+   - celluleApi_ : à l'écriture d'une case (journal, messages, alertes, à valider) : apostrophe devant (Google ne la rend pas à la lecture).
+   - textesRecusApi_ : à l'entrée (api_), une seule fois pour toutes les actions, à tous les niveaux : apostrophe + marque invisible.
+     La marque reste dans la case : le texte reste un texte même relu puis réécrit plus tard par un autre fichier ou un déclencheur.
+     Pas touchés : nombres signés (-5, +2,5, -0.3), signes seuls (« - », « ++ »), photos (champ base64), action et clé (lues avant).
+   - textesRendusApi_ : à la sortie, la marque est retirée : l'écran reçoit exactement ce que la personne a écrit. */
+var TEXTE_MARQUE_API = "\u2060";
+var TEXTE_BLANCS_API = "\\s\\u00ad\\u200b-\\u200f\\u2060-\\u2064\\ufeff'", TEXTE_SIGNES_API = "=+\\-@\\uff1d\\uff0b\\uff0d\\uff20";
+var TEXTE_SIGNE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + "]*[" + TEXTE_SIGNES_API + "]"), TEXTE_VIDE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + TEXTE_SIGNES_API + "]*$");
+var TEXTE_NOMBRE_RE_API = /^\s*[+-]\s*(\d[\d\s]*([.,]\d*)?|[.,]\d+)\s*$/;
+function celluleApi_(v) { return typeof v === "string" && TEXTE_SIGNE_RE_API.test(v) ? "'" + v : v; }
+function texteRecuApi_(s) { return !TEXTE_SIGNE_RE_API.test(s) || (s.length < 40 && TEXTE_NOMBRE_RE_API.test(s)) || TEXTE_VIDE_RE_API.test(s) ? s : "'" + TEXTE_MARQUE_API + s; }
+function textesRecusApi_(o) {
+  Object.keys(o).forEach(function (k) {
+    var v = o[k], k2 = texteRecuApi_(k);
+    if (typeof v === "string") { if (k !== "base64") v = texteRecuApi_(v); } else if (v && typeof v === "object") textesRecusApi_(v);
+    if (k2 !== k) { delete o[k]; o[k2] = v; } else if (v !== o[k]) o[k] = v;
+  });
+}
+function textesRendusApi_(json) { return json.indexOf(TEXTE_MARQUE_API) < 0 ? json : json.replace(/'?\u2060/g, ""); }
 function texteCourtApi_(v, n) { return String(v === null || v === undefined ? "" : v).slice(0, n || 500); }
 
 /* ---------- personnes (clés dans les propriétés du script) ---------- */
@@ -795,6 +814,7 @@ function envoyerMessageApi_(u, p, visibleDes) {
   /* v0.5 : p.heures = true (messages automatiques, envoyés par un module) : invisible hors des heures de travail de la personne */
   if (!(visibleDes instanceof Date) && p.heures === true) visibleDes = visibleDesPourApi_(a, new Date());
   var ligne = [id, new Date(), u.prenom, a, texte, lien, "", texteCourtApi_(p.module, 40)];
+  ligne = ligne.map(celluleApi_);
   if (visibleDes instanceof Date) { ligne.push(visibleDes); ongletMessagesApi_().appendRow(ligne); }
   else ongletApi_(API_MESSAGES, MESSAGES_ENTETES).appendRow(ligne);
   messagesCacheEffacerApi_();
@@ -956,7 +976,7 @@ function appareilsAlerteApi_(ap) {
     var pct = Math.round(encodeURIComponent(JSON.stringify(ap)).replace(/%[0-9A-F]{2}/g, "x").length / APPAREILS_TAILLE_MAX * 100);
     if (pct <= APPAREILS_ALERTE_PCT) return;
     var texte = "Trop de téléphones enregistrés : préviens Claude (mémoire remplie à " + pct + " %). Pleine, plus personne ne pourra entrer.";
-    if (!alerteApi_({ niveau: "orange", pour: "kevin", texte: texte, module: "socle", id: "appareils_memoire" }).doublon) messageApi_("Appli", "kevin", texte, "", "socle", { heures: true });
+    if (!alerteApi_({ niveau: "orange", pour: "kevin", texte: texte, module: "socle", id: "appareils_memoire" }).doublon) messageApi_("Appli", "kevin", "URGENT : " + texte, "", "socle", { heures: true });
   } catch (x) {}
 }
 function masquerMailApi_(m) { m = normMailApi_(m); var i = m.indexOf("@"); return i < 1 ? "?" : m.charAt(0) + "***" + m.slice(i); }
@@ -1432,7 +1452,7 @@ function alerteApi_(o) {
   var niveau = niveauApi_(o.niveau), pour = String(o.pour || "responsables"), id = String(o.id || Utilities.getUuid()).slice(0, 80);
   if (o.id && alertesLignesApi_().some(function (a) { return a.id === id && a.statut === "ouverte"; })) return { id: id, doublon: true };
   var lien = String(o.lien || ""); if (lien && !/^[a-z0-9_]+(\?[\w=&%.-]*)?$/.test(lien)) lien = "";
-  ongletApi_(API_ALERTES, ALERTES_ENTETES).appendRow([id, new Date(), niveau, pour, texte, lien, texteCourtApi_(o.module, 40), "ouverte", "", ""]);
+  ongletApi_(API_ALERTES, ALERTES_ENTETES).appendRow([id, new Date(), niveau, pour, texte, lien, texteCourtApi_(o.module, 40), "ouverte", "", ""].map(celluleApi_));
   var messages = 0;
   if (niveau === "rouge") destinatairesApi_(pour).forEach(function (q) { messageApi_("Appli", q, "URGENT : " + texte, lien, o.module || "", { heures: true }); messages++; });
   return { id: id, messages: messages };
@@ -1463,7 +1483,7 @@ function aValiderApi_(u, o) {
   var id = "v" + Utilities.getUuid().replace(/-/g, "").slice(0, 12), mod = String(o.module || "").replace(/[^a-z0-9_]/g, "").slice(0, 40);
   var lien = String(o.lien || mod); if (!/^[a-z0-9_]+(\?[\w=&%.-]*)?$/.test(lien)) lien = mod;
   var resume = typeof o.resume === "string" ? o.resume : (o.objet || "saisie");
-  ongletApi_(API_A_VALIDER, A_VALIDER_ENTETES).appendRow([id, new Date(), u.prenom, mod, texteCourtApi_(o.action, 60), texteCourtApi_(o.objet, 100), texteCourtApi_(resume, 300), lien, "à valider", "", "", "", texteCourtApi_(o.ref, 60)]);
+  ongletApi_(API_A_VALIDER, A_VALIDER_ENTETES).appendRow([id, new Date(), u.prenom, mod, texteCourtApi_(o.action, 60), texteCourtApi_(o.objet, 100), texteCourtApi_(resume, 300), lien, "à valider", "", "", "", texteCourtApi_(o.ref, 60)].map(celluleApi_));
   return id;
 }
 function aValiderLignesApi_() {
