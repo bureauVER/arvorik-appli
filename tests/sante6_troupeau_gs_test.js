@@ -157,9 +157,11 @@ ok(r.ok && /paquet/.test(r.erreur || '') && r.alertes.length === 0, 'paquet abse
 const conf = lireF('config.js'), sw = lireF('sw.js'), api = lireF('apps-script/Api.gs'), app = lireF('app.js'), html = lireF('index.html');
 const vConf = (/version:\s*"([^"]+)"/.exec(conf) || [])[1], vSw = (/const VERSION = '([^']+)'/.exec(sw) || [])[1], vApi = (/var API_VERSION = "([^"]+)"/.exec(api) || [])[1];
 const S6 = require(path.join(RACINE, 'sante6/contrat.js'));
-/* v0.6.2 et v0.6.3 ne changent que le téléphone : le serveur (Api.gs) et le contrat commun (contrat.js = Sante6Noyau.gs) restent en 0.6.1 */
-ok(vConf === '0.6.3' && vSw === vConf, `même version sur le téléphone : config ${vConf}, sw ${vSw}`);
-ok(vApi === '0.6.1' && S6.C.VERSION_APPLI === vApi, `même version côté serveur : API ${vApi}, contrat ${S6.C.VERSION_APPLI}`);
+/* v0.6.4 : le téléphone et le serveur (Api.gs) passent en 0.6.4. Le contrat santé commun (contrat.js = Sante6Noyau.gs) n'a pas changé : il reste
+   en 0.6.1. Rien ne compare ces numéros pendant l'exécution (contrôle qualité du 25/12/2026) ; ce test fixe les trois valeurs attendues. */
+ok(vConf === '0.6.4' && vSw === vConf, `même version sur le téléphone : config ${vConf}, sw ${vSw}`);
+ok(vApi === '0.6.4', `version du serveur : API ${vApi}`);
+ok(S6.C.VERSION_APPLI === '0.6.1', `contrat santé inchangé : ${S6.C.VERSION_APPLI}`);
 const NOYAU = ['contrat', 'moteur', 'horizon', 'doses', 'controles', 'paquet', 'demo'];
 const posH = NOYAU.map(n => html.indexOf('src="sante6/' + n + '.js"'));
 ok(posH.every(p => p > 0) && posH.every((p, i) => !i || p > posH[i - 1]) && posH[0] > html.indexOf('src="arbres.js"'), 'index.html : sante6/*.js chargés après arbres.js, dans l\'ordre du contrat');
