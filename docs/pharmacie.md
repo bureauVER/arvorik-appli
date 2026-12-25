@@ -43,7 +43,7 @@ inventaire du mois pas fait (jaune), traitements Horizon pas décomptés (jaune)
 |---|---|---|
 | `pharmacie.etat` | tous (salarié : stock seulement) | produits, stock, statut ; valideur : commande préparée, commandes en cours, lignes à vérifier, inventaire du mois, derniers mouvements |
 | `pharmacie.produit` | valideur | ajoute ou modifie un produit (`Pharmacie_produits`) |
-| `pharmacie.inventaire` | valideur | photo de l'armoire (Drive, dossier photos de l'appli) ou raison + comptes → mouvements « inventaire », ligne `Pharmacie_inventaires` |
+| `pharmacie.inventaire` | valideur, Kevin, `pharmacie.compteurs` | voir « Inventaire V1 » ; ancien téléphone : photo de l'armoire (Drive, dossier photos de l'appli) ou raison + comptes → mouvements « inventaire », ligne `Pharmacie_inventaires` |
 | `pharmacie.entree` | valideur | entrée (ou correction) de stock |
 | `pharmacie.commander`, `pharmacie.recu` | valideur | commande notée (`Pharmacie_commandes`), puis reçue (entrée) |
 | `pharmacie.signaler` | tous | « presque vide » → message aux valideurs |
@@ -61,6 +61,16 @@ Remarque, Modifié par, Modifié le), `Pharmacie_mouvements` (Horodatage, Date, 
 et renvoie `{ok, lignes:[{produit, unite, prix_eur_ht_unite, date, fournisseur, source}]}` (dernier prix de chaque produit). Jamais pour le jeton
 « ferme » ni pour un nutritionniste. Le nom du produit doit être celui de la pharmacie de la ferme ; l'unité, celle du stock (sinon le coût
 n'est pas calculé et la ligne le dit). Tant que l'action n'existe pas, l'onglet Coûts affiche l'erreur de la Partie Kevin.
+
+## Inventaire V1 « Rien de faux » (25/12/2026) – remplace l'inventaire de la v0.5.6e ci-dessous
+- Un médicament à la fois : photo (ou « Compter sans photo ») → 3 ressemblances au plus, prises dans la base seulement → « Oui, c'est lui », la liste, ou « Je ne sais pas » →
+  combien, entamé, ouvert le, périme le → « Enregistrer » : ça part tout de suite (« En attente », « Parti », « À corriger »). « J'ai fini » clôt l'inventaire du mois.
+- **Aucun nom choisi tout seul, aucun produit créé, aucune contenance écrite.** Pas reconnu ou pas confirmé : ligne « à vérifier », jamais dans le stock. Un retiré est compté sous son nom. Périmés à part.
+- **Qui compte** : le valideur, Kevin, et le réglage `pharmacie.compteurs` (défaut : Elise ; Kerian). Commande et Produits restent au valideur.
+- **Gros écart** (plus de 20 % et au moins 1 unité entière) : « Recompte. », puis message dans l'appli au valideur, au nom de la personne. Jamais de mail.
+- `pharmacie.inventaire` : `{format: 2, inventaire, fini, raison, comptes: [{id, nom, confirme, quantite, perimes, recompte, remarque, detail}]}` → `{enregistre, ecarts, gros_ecarts, prevenus, a_ranger, crees: [], fini, deja?}`.
+  `quantite` = total sans les périmés. Sans `format` (ancien téléphone) : ce qui vient d'une photo ou n'a pas d'Id va « à vérifier ».
+- `Pharmacie_mouvements` : 1 colonne de plus à droite, « Détail du comptage ». Tests : `inv1_pharmacie_*`, `inv1_ensemble_playwright.py`.
 
 ## v0.5.6e – inventaire en photos (demande de Kevin du 07/12)
 - **« + » = vrai raccourci** : pour celui qui fait l'inventaire (valideurs, Kevin), « Pharmacie · inventaire : une photo par médicament »

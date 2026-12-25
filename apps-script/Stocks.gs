@@ -174,7 +174,7 @@ function stocksEcartInventaire_(o, q) {
     var r = o.dernierReleve;
     attendu = !r ? null : r.date === q.jour ? r.calculeKg : o.stockCalcule;   // recompté le même jour : on compare au calcul, pas au comptage d'avant
     if (attendu === null || attendu === undefined) return null;
-    attendu = Math.max(0, attendu); compte = stocksKg_(o, q.valeur, q.unite, q.entame); pas = STOCKS_POIDS[q.unite] ? Number(o[STOCKS_POIDS[q.unite]]) : 1;
+    attendu = Math.max(0, attendu); compte = stocksKg_(o, q.valeur, q.unite, q.entame); pas = Number(o[STOCKS_POIDS[q.unite] || STOCKS_POIDS[o.mesure]]) || 1;   // compté en kg, mais l'aliment est en sacs : 1 unité = 1 sac
   }
   if (compte === null) return null;
   var d = Math.abs(compte - attendu);
@@ -461,13 +461,14 @@ function mod_stocks_couloir_(u, p) {
 }
 
 /* Inventaire des aliments, à la main : une ou plusieurs lignes en un envoi, une par aliment.
-   p : {inventaire: id, lignes: [{id, valeur, unite, hauteur, entame, source, mots, photo}], fini, comptes, pas_comptes}
+   p : {inventaire: id, lignes: [{id, valeur, unite, hauteur, entame, recompte, source, mots, photo}], fini, comptes, pas_comptes}
      unite : kg, t, pct (% plein), sacs, bigbags, bottes ; « m » pour un silo couloir (hauteur = hauteur du front, facultative)
      photo : l'_id de la photo envoyée à part par photos.enregistrer (onglet Photos) ; facultative
      fini : true quand la personne touche « J'ai fini » (une ligne au journal, rien d'autre)
    Tout est vérifié AVANT d'écrire : une ligne fausse = rien d'écrit, la saisie reste « À corriger » sur le téléphone.
    Poids du sac inconnu : le nombre est gardé, kg reste vide. Silo sans largeur, densité ou hauteur : les mètres sont gardés.
-   → l'état des stocks + ecarts: [{id, nom, attendu, compte, unite, pct, gros}] (gros écarts seulement) + sans_poids: [id] */
+   → l'état des stocks + ecarts: [{id, nom, attendu, compte, unite, pct, gros}] (gros écarts seulement) + sans_poids: [id] + prevenus: [prénoms]
+   Gros écart : message dans l'appli au valideur (Xavier), au nom de la personne, comme pour la pharmacie. recompte = elle a recompté et confirmé. */
 function mod_stocks_inventaire_(u, p) {
   var R = stocksReglages_(), tz = stocksTz_(), g = stocksGeste_(p, tz), inv = stocksTexte_(p.inventaire, 40).replace(/[^\w.-]/g, "");
   var L = Array.isArray(p.lignes) ? p.lignes : [], vus = {};
@@ -492,10 +493,10 @@ function mod_stocks_inventaire_(u, p) {
       q.kg = stocksKg_(s, q.valeur, q.unite, q.entame);
       if (s.capacite_kg && q.kg !== null && q.kg > s.capacite_kg * 1.2) throw new Error(s.nom + " : " + q.kg + " kg, plus que la capacité. Vérifie l'unité.");
     }
-    q.photo = x.photo;
+    q.photo = x.photo; q.recompte = x.recompte === true;
     return q;
   });
-  var D = stocksDonnees_(R, tz), ids = Q.map(function (q) { return q.id; }), ecarts = [];
+  var D = stocksDonnees_(R, tz), ids = Q.map(function (q) { return q.id; }), ecarts = [], prevenus = [];
   if (Q.length) {
     /* ce que l'appli attendait, sans les comptages du jour de ces aliments */
     var garder = function (r) { return ids.indexOf(r.id) < 0 || r.date < g.jour; };
@@ -505,6 +506,12 @@ function mod_stocks_inventaire_(u, p) {
     Q.forEach(function (q) {
       var o = E0[q.c ? "couloirs" : "silos"].filter(function (x) { return x.id === q.id; })[0], e = o ? stocksEcartInventaire_(o, q) : null;
       if (e && e.gros) { e.id = q.id; e.nom = o.nom; ecarts.push(e); }
+      /* déjà compté ce jour-là : même compte renvoyé = pas de 2e message ; compte corrigé, plus loin du calcul = on le dit */
+      var v = (q.c ? D.B.relevesCouloirs : D.B.releves).filter(function (r) { return r.id === q.id && r.date === g.jour; }).pop();
+      if (v && q.c) v = { valeur: v.longueurRestante, hauteur: v.hauteurFront, unite: "m" };
+      var ev = v && o ? stocksEcartInventaire_(o, { jour: g.jour, valeur: v.valeur, unite: v.unite, entame: v.entame, hauteur: v.hauteur }) : null, avantGros = !!(ev && ev.gros);
+      var memeCompte = !!v && v.unite === q.unite && Number(v.valeur) === q.valeur && (Number(v.entame) || 0) === (Number(q.entame) || 0) && (Number(v.hauteur) || 0) === (Number(q.hauteur) || 0);
+      if (e && (e.gros || avantGros) && !(memeCompte && avantGros)) q.message = { nom: o.nom, e: e };
       q.photoId = stocksPhoto_(q.photo, "Inventaires", q.id);
     });
     var base = function (q) { return { Horodatage: g.quand, Date: g.jour, "Prénom": u.prenom, code_ferme: ((q.s || q.c).codes || [])[0] || "", photo_id: q.photoId, source: q.source, mots: q.mots, inventaire: inv }; };
@@ -518,12 +525,24 @@ function mod_stocks_inventaire_(u, p) {
     stocksJournal_(u, "stocks : inventaire", Q.map(function (q) { return (q.s || q.c).nom + " : " + stocksTexteCompte_(q.valeur, q.unite, q.entame); }).join(" ; ") + (g.remarque ? " (" + g.remarque + ")" : "")
       + (ecarts.length ? " ; gros écart : " + ecarts.map(function (e) { return e.nom + " (attendu " + e.attendu + ", compté " + e.compte + " " + e.unite + ")"; }).join(", ") : ""));
   }
+  Q.forEach(function (q) { if (q.message) stocksPrevenirEcart_(u, q, g, tz).forEach(function (x) { if (prevenus.indexOf(x) < 0) prevenus.push(x); }); });
   if (p.fini === true) stocksJournal_(u, "stocks : inventaire fini", (stocksNombreOuVide_(p.comptes, 0, 200) || 0) + " aliment(s) compté(s), " + (stocksNombreOuVide_(p.pas_comptes, 0, 200) || 0) + " pas compté(s)");
   var E = stocksEtat_(u, { ecrireIds: ids.length ? ids : null, donnees: D });
-  E.ecarts = ecarts;
+  E.ecarts = ecarts; E.prevenus = prevenus;
   E.sans_poids = Q.filter(function (q) { return q.s && q.kg === null; }).map(function (q) { return q.id; });
   E.inventaire = inv;
   return E;
+}
+
+/* message dans l'appli au valideur (réglage sante.valideurs), au nom de la personne qui a compté (sinon « Messages » le cache) ; jamais de mail.
+   Même mécanisme et mêmes mots que pharmaPrevenirEcart_ (Pharmacie.gs). Le valideur qui compte lui-même ne s'écrit pas. */
+function stocksPrevenirEcart_(u, q, g, tz) {
+  if (typeof santeMessageValideurs_ !== "function") return [];
+  var moi = santeNorm_(u.prenom), v = santeValideurs_().map(santeNorm_), e = q.message.e, fr = function (n) { return String(n).replace(".", ","); };
+  if (v.length && v.every(function (x) { return x === moi; })) return [];
+  var t = "Stocks, inventaire : " + q.message.nom + ". Compté " + stocksTexteCompte_(q.valeur, q.unite, q.entame) + (q.unite === e.unite ? "" : " (" + fr(e.compte) + " " + e.unite + ")") + ", l'appli calculait " + fr(e.attendu) + " " + e.unite + "." +
+    (e.gros ? (q.recompte ? " Recompté : c'est bien ça." : " Pas recompté.") : " Ce n'est plus un gros écart (compte corrigé).") + " (" + u.prenom + ", le " + Utilities.formatDate(g.quand, tz, "dd/MM/yyyy") + " à " + Utilities.formatDate(g.quand, tz, "HH:mm") + ")";
+  try { return santeMessageValideurs_(t, "stocks", u.prenom); } catch (x) { return []; }   // le comptage est déjà enregistré
 }
 
 function mod_stocks_bon_(u, p) {

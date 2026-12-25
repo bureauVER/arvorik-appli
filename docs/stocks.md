@@ -1,5 +1,17 @@
 # Module Stocks (v0.5)
 
+## Inventaire à la main (V1 « Rien de faux », 25/12/2026)
+- L'onglet **« Inventaire »** remplace « Relevé du mercredi » (les anciens liens `releve` y mènent). Tous les aliments en une liste ; une ligne cochée part tout de suite par la
+  file du téléphone (« En attente », « Parti », « À corriger ») ; « J'ai fini » clôt (une ligne au journal). Photo facultative, envoyée à part par `photos.enregistrer`.
+- Unités : kg, t, % plein, m, sacs, big bags, bottes. **ZeoBooster en sacs.** Ajoutés : paille broyée (A134), foin broyé (A133), foin de RGI (A129), Vitacarte Taries (A117).
+  Poids d'un sac, d'un big bag ou d'une botte pas connu (Réglages) : le nombre est gardé, sans kilos. Silo sans hauteur, largeur ou densité : les mètres sont gardés.
+- **Gros écart** : plus de 20 % **et** au moins 1 unité entière (1 sac, 1 big bag, 1 botte, 1 m ; en kg, t et % : 1 kg). D'abord « Recompte. », sans montrer le chiffre attendu. Confirmé : message dans l'appli
+  au valideur (`sante.valideurs`, Xavier), au nom de la personne, jamais de mail ; il faut `Sante.gs`. Rien au premier inventaire. Même règle que la pharmacie.
+- Action `stocks.inventaire` : `{inventaire, lignes: [{id, valeur, unite, hauteur, entame, recompte, source, mots, photo}], fini, comptes, pas_comptes}` → l'état + `ecarts`, `prevenus`, `sans_poids`, `inventaire`.
+  Une ligne fausse = tout l'envoi refusé. `stocks.releve` et `stocks.couloir` restent pour les anciens téléphones.
+- Colonnes en plus, à droite : `Stocks_releves` (`entame, source, mots, inventaire`), `Stocks_releves_couloirs` (`source, mots, inventaire`). La date est celle du geste.
+- Corrigé : photos de jauge, front et bon vraiment rangées dans Drive ; `chiffre_lu` = un nombre ou rien. Tests : `inv1_aliments_*`, `inv1_ensemble_playwright.py`.
+
 ## Nouveau en v0.5 (demande de Kevin du 06/12, 19 h 30)
 - **Jours restants à la ration validée × effectif Horizon.** Consommation prévue par jour (par code ferme) = ration VALIDÉE par Kevin
   (`mel_rationValidee_`, Melangeuse.gs : dernière ligne « Validée » de Plans validés ; sinon la ration de la feuille) × effectif Horizon ÷ animaux de la ration, lot par lot.
