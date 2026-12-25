@@ -6,8 +6,10 @@
 - `melangeuse.plan` rend aussi `prete` : `{pour, tournee, sure, cause}` ou `null` : la prochaine mélangeuse des vaches laitières pas faite, pour le
   chauffeur du jour. `sure: false` = « provisoire » ; `cause` = `refus` (VL pas notés) ou `validation` (Kevin n'a pas encore validé), `null` sinon ; la carte dit la vraie raison. `null` : rien à charger, chauffeur
   inconnu, ration pas calculée, ou Kevin demande d'attendre.
-- Module : `await pret(ctx)` → `null`, ou `{pour, tournee, titre, sure, cause, aliments: [{nom, kg}], total, ouvrir()}`. Attend le plan frais 8 s au plus ;
-  sans réseau, le plan gardé s'il est d'aujourd'hui. `null` si un chargement est en cours sur ce téléphone. `ouvrir()` ouvre ce chargement ;
+- Module : `await pret(ctx, {depuis})` → `null`, ou `{pour, tournee, titre, sure, cause, alerte, aJour, heure, suite, aliments: [{nom, kg}], total, ouvrir()}`.
+  Demande toujours un plan neuf (`_frais`), 8 s au plus ; sinon, ou sans réseau, le plan gardé s'il est d'aujourd'hui, avec `aJour: false` (« pas à jour ») ;
+  la carte se corrige seule si la réponse vient après (`suite`). `alerte` = analyses de matière sèche pas lues. `null` si un chargement est en cours sur ce téléphone.
+  Le socle la redemande au retour au premier plan et après les refus des vaches laitières. `ouvrir()` ouvre ce chargement ;
   carte sûre : il commence tout de suite (« Je charge »), par la même fonction que « Préparer la mélangeuse » (`preparer`). La page reste ouverte
   si la carte est provisoire, si le plan n'est plus sûr ou n'a pas pu être lu, si la page attend une réponse, ou si l'ajustement ne s'enregistre pas.
 - `melangeuse.semaine {du, au}` (Kevin et responsables, 31 jours au plus, lecture seule) → `{jours: [{date, chargements: [{tournee, etiquette, par,

@@ -242,12 +242,12 @@ async function api(action, donnees = {}, nomModule) {
       if (!navigator.onLine) throw e;
       try { return await transport(action, d); } catch (x) { throw x instanceof ErreurReseau || occupee(x) ? e : x; }
     }
-    viderFile();
+    viderFile(); refusEnregistres(action, d, false);
     return {ok: true, enAttente: true, _id: id};
   }
-  try { return await transport(action, d); }
+  try { const r = await transport(action, d); refusEnregistres(action, d, true); return r; }
   catch (e) {
-    if (e instanceof ErreurReseau || occupee(e)) { await fileAttente.ajouter(it); return {ok: true, enAttente: true, _id: id}; }
+    if (e instanceof ErreurReseau || occupee(e)) { await fileAttente.ajouter(it); refusEnregistres(action, d, false); return {ok: true, enAttente: true, _id: id}; }
     throw e;
   }
 }
@@ -320,7 +320,9 @@ function apresEcriture() {
 /* « 0.5.10 » vient après « 0.5.8 » (comparaison chiffre par chiffre) */
 const versionAvant = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
 const ageTexte = ms => { const m = Math.round(ms / 60000); return m < 1 ? 'moins d\'une minute' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' j'; };
+/* v0.6.5 : _frais (ms) = la réponse gardée ne suffit pas, il faut celle d'une demande partie après cet instant. Sinon : erreur (jamais un vieux chiffre) */
 async function lire(action, donnees, nomModule) {
+  const depuis = Number(donnees._frais) || 0; if ('_frais' in donnees) { donnees = {...donnees}; delete donnees._frais; }
   if (DEMO || !LECTURES_GARDEES.has(action) || ACTIONS_ABSENTES.has(action)) return transport(action, donnees);
   const cle = cleLecture(action, donnees);
   if (nomModule) (PAR_MODULE[nomModule] = PAR_MODULE[nomModule] || new Set()).add(cle);
@@ -334,9 +336,10 @@ async function lire(action, donnees, nomModule) {
       if (c && avant !== JSON.stringify(r)) chiffresFrais(cle);
       return r;
     }).finally(() => { EN_COURS.delete(cle); setTimeout(majAge, 0); });
-    EN_COURS.set(cle, pr);
+    pr.debut = Date.now(); EN_COURS.set(cle, pr);
     return pr;
   };
+  if (depuis) { const v = EN_COURS.get(cle); if (v && v.debut < depuis) await v.catch(() => {}); return reseau(); }
   if (c && age < FRAIS_MS && Date.now() > frais) { noterChrono(action, 0, 'téléphone (frais)'); return c.r; }
   if (c && Date.now() > frais) {
     /* tout de suite : la réponse gardée ; derrière : la nouvelle (l'écran se met à jour tout seul) */
@@ -443,7 +446,7 @@ async function envoyerFile() {
     if (it.refus) continue;                                    // « À corriger » : attend la personne, ne bloque pas les autres
     try {
       const r = await transport(it.action, it.donnees);
-      await fileAttente.retirer(it._id);
+      await fileAttente.retirer(it._id); refusEnregistres(it.action, it.donnees, true);
       document.dispatchEvent(new CustomEvent('arvorik:envoye', {detail: {action: it.action, _id: it._id, reponse: r}}));
     } catch (e) {
       if (e instanceof ErreurReseau || occupee(e) || (e.reponse && (e.reponse.semaineTest || e.reponse.reconnecter))) return false;   // on réessaiera plus tard : gardée
@@ -1826,32 +1829,49 @@ function ecranSemaineTest(msg) {
   montrerVue('v-vide'); $('#barre').classList.add('hide'); $('#menu').classList.add('hide'); cartePreteFermer();
 }
 /* ---------- v0.6.5 : « Ta mélangeuse est prête », au-dessus de l'écran d'ouverture ----------
-   Le module mélangeuse décide : pret(ctx) → null, ou {pour, tournee, titre, sure, aliments: [{nom, kg}], total, ouvrir()}. Fonction absente,
-   null, erreur ou carte d'un autre : rien. Elle part au premier changement d'écran. */
+   Le module mélangeuse décide : pret(ctx, {depuis}) → null, ou {pour, tournee, titre, sure, cause, alerte, aJour, heure, suite, aliments: [{nom, kg}],
+   total, ouvrir()} (docs/melangeuse.md). Fonction absente, null, erreur ou carte d'un autre : rien. Elle part au premier changement d'écran.
+   Elle est redemandée (garder : l'ancienne reste affichée en attendant) quand l'appli revient au premier plan et après les refus des vaches. */
 let preteVue = 0;                          // numéro de la dernière demande : une réponse en retard ne s'affiche pas
-function cartePreteFermer() { preteVue++; const z = $('#cartePrete'); if (z) z.innerHTML = ''; }
+let preteEcartee = false;                  // la personne l'a fermée, ou a changé d'écran : elle ne revient pas à chaque retour dans l'appli
+const preteAffichee = () => !!$('#cartePrete .prete');
+function cartePreteFermer() { preteVue++; if (preteAffichee()) { preteEcartee = true; $('#cartePrete').innerHTML = ''; } }
 const CAUSE_PRETE = {refus: 'Les refus ne sont pas encore notés : poids provisoires.', validation: 'Kevin n\'a pas encore validé la ration : poids provisoires.'};
-async function cartePrete() {
+async function cartePrete(o = {}) {
   const z = $('#cartePrete'), m = MODS.melangeuse;
-  cartePreteFermer();
+  if (!o.garder) cartePreteFermer();
   if (!z || !m || typeof m.pret !== 'function' || !voit('melangeuse')) return;
-  const n = preteVue; let c = null;
-  try { c = await m.pret(ctxPour('melangeuse')); } catch (e) { if (!actionAbsente(e)) console.warn('Mélangeuse prête :', e); return; }
-  if (n !== preteVue || !c || !Array.isArray(c.aliments) || !c.aliments.length || typeof c.ouvrir !== 'function' || nrmPrenom(c.pour) !== nrmPrenom(U.prenom)) return;
+  const n = ++preteVue; let c = null;
+  try { c = await m.pret(ctxPour('melangeuse'), {depuis: o.depuis}); } catch (e) { if (!actionAbsente(e)) console.warn('Mélangeuse prête :', e); }
+  if (n !== preteVue) return;
+  cartePreteMontrer(c);
+  if (c && c.suite) c.suite.then(c2 => { if (n === preteVue && c2 !== undefined) cartePreteMontrer(c2); }).catch(() => {});
+}
+function cartePreteMontrer(c) {
+  const z = $('#cartePrete');
+  if (!c || !Array.isArray(c.aliments) || !c.aliments.length || typeof c.ouvrir !== 'function' || nrmPrenom(c.pour) !== nrmPrenom(U.prenom)) { z.innerHTML = ''; return; }
   z.innerHTML = `<div class="card prete${c.sure ? '' : ' provisoire'}"><h2>${c.sure ? 'Ta mélangeuse est prête' : 'Ta mélangeuse : provisoire'}</h2>
     ${c.titre || c.tournee ? `<div class="mut">${esc(c.titre || c.tournee)}</div>` : ''}${c.sure ? '' : `<div class="alert w">${CAUSE_PRETE[c.cause] || 'Poids provisoires.'}</div>`}
+    ${c.alerte ? `<div class="alert w" data-ms>${esc(c.alerte)}</div>` : ''}${c.aJour === false ? `<div class="alert w" data-vieux>Plan${c.heure ? ' de ' + esc(c.heure) : ''}, pas à jour.</div>` : ''}
     <div class="kv">${c.aliments.map(a => `<span>${esc(a.nom)}</span><b>${esc(fr(a.kg))} kg</b>`).join('')}<span class="tot">Total</span><b class="tot">${esc(fr(c.total))} kg</b></div>
     <div class="btns deux"><button class="btn p" type="button" id="preteOuvrir">Commencer</button><button class="btn" type="button" id="preteFermer">Plus tard</button></div></div>`;
+  preteEcartee = false;
   $('#preteFermer').addEventListener('click', cartePreteFermer);
   $('#preteOuvrir').addEventListener('click', async () => { cartePreteFermer(); try { await c.ouvrir(); } catch (e) { bandeau(e.message); } });
 }
 addEventListener('hashchange', cartePreteFermer);
-/* sur iPhone, l'icône rouvre l'appli là où elle était, sans la relancer : après 10 min d'absence, la carte est redemandée */
+/* sur iPhone, l'icône rouvre l'appli là où elle était, sans la relancer : la carte est redemandée au retour. Écartée : seulement après 10 min d'absence. */
 let cacheeDepuis = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { cacheeDepuis = Date.now(); return; }
-  if (U.prenom && cacheeDepuis && Date.now() - cacheeDepuis > 10 * 60000 && moduleCourant !== 'melangeuse') cartePrete();
+  if (U.prenom && cacheeDepuis && (preteAffichee() || (moduleCourant !== 'melangeuse' && (!preteEcartee || Date.now() - cacheeDepuis > 10 * 60000)))) cartePrete({garder: true});
 });
+/* une saisie est enregistrée : refus des vaches laitières → la carte change (« provisoire » → « prête »). parti = arrivée au serveur ;
+   seulement gardée sur le téléphone : on ne touche qu'à une carte déjà affichée. */
+function refusEnregistres(action, d, parti) {
+  if (action !== 'refus.enregistrer' || !d || d.lot !== 'VL_BREHAND' || !U.prenom) return;
+  if (preteAffichee() || (parti && moduleCourant !== 'melangeuse')) cartePrete({garder: true, depuis: Date.now()});
+}
 function ecranCle(msg) {
   montrerVue('v-cle'); $('#barre').classList.add('hide'); $('#menu') && $('#menu').classList.add('hide');
   cartePreteFermer();
@@ -1979,7 +1999,7 @@ function lancerInterface() {
   const h0 = location.hash.slice(1) || (MODS.kpi && voit('kpi') ? 'm/kpi' : 'accueil');
   if (!location.hash.slice(1)) history.replaceState(null, '', '#' + h0);
   afficher(h0);
-  cartePrete();
+  cartePrete({depuis: Date.now() - 5000});   // la lecture du même plan, partie à l'instant pour l'écran, suffit
   if (!CHRONO.ouverture) CHRONO.ouverture = Math.round(performance.now());
   majCompteur();
   viderFile();
