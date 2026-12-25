@@ -887,6 +887,9 @@ function vue(el, ctx, P0) {
     if (f.type === 'a_completer') return `<b class="s6-acomp">[À COMPLÉTER]</b><small>${escS(f.texte || '')}</small>`;
     return `<b>${escS(f.texte || quand(f.prevue, false))}</b>${f.cite ? `<small>${escS(f.cite)}</small>` : ''}`;
   }
+  /* carte incomplète → la phrase à montrer à la place de son texte brut (dose, rythme, délais) ; '' si elle est complète */
+  const carteIncomplete = c => S6.paquet.incomplete(c, U.direction);
+  const sansChiffres = (c, t) => carteIncomplete(c) ? S6.paquet.sansChiffres(t) : String(t || '');
   const ligneSource = l => (((P.cartes[D.carte] || {}).lignes) || []).find(x => x.id === l.ligne) || {};
   /* voies d'une ligne : « IM ou SC ». Salarié : celles que S6.doses lui permet, jamais la veine, quel que soit le paquet
      (décision de Kevin) ; aucune autre voie → liste vide : S6.doses a mis la ligne en « réservé », pas de choix à l'écran */
@@ -911,7 +914,7 @@ function vue(el, ctx, P0) {
     const src = ligneSource(l), pleine = ((src.condition && src.condition.si) || []).some(c => c.fait === 'animal.gestante' && c.valeur === true);
     if (!pleine) return '';
     const seg = String(((P.cartes[D.carte] || {}).texte || {}).interdits || '').split(/\s*;\s*/).find(x => /interdit/i.test(x) && /(pleine|gestante)/i.test(x));
-    if (!seg) return '';
+    if (!seg || S6.paquet.chiffree(seg.replace(/\s*[:(].*$/, ''))) return '';
     return `<div class="s6-interdit-court">⛔ ${escS(seg.replace(/\s*[:(].*$/, '').replace(/\s+$/, ''))}.</div>`;
   }
   function blocLigne(l, i) {
@@ -947,15 +950,15 @@ function vue(el, ctx, P0) {
     const poids = PR.poids_kg ? frN(PR.poids_kg) + ' kg (' + ({horizon: 'Horizon', pese: 'pesé', estime: 'estimé'}[PR.poids_source] || 'source inconnue') + ')' : '';
     const deux = (carte.lignes || []).some(l => Number(l.choix) === 2) && !Object.keys(D.choix || {}).length;
     const peutValider = !autres().length && (appelSeul || fs.length) && !nonLus.length;
-    const interdits = (carte.texte && carte.texte.interdits) || '';
+    const incomplete = carteIncomplete(carte), interdits = sansChiffres(carte, (carte.texte || {}).interdits), consignes = (carte.consignes || []).map(x => sansChiffres(carte, x)).filter(Boolean);
     el.innerHTML = `<div class="s6 s6-carte">${haut(titreAnimal())}${msgHtml()}
       <h2 class="s6-carte-t">${escS(D.carte)} · ${escS(carte.nom || '')}</h2>
       <p class="s6-anim">${escS(D.numero)}${poids ? ' · ' + escS(poids) : ''}${PR.poids_kg ? ' <button type="button" class="s6-lien" data-a="changer_poids">changer</button>' : ''}${escS(gestationTexte())}</p>
       ${ls.map(blocLigne).join('')}
-      ${appelSeul ? `<div class="s6-l"><b>Aucun médicament</b><ul class="s6-consignes">${(carte.consignes || []).map(x => `<li>${escS(x)}</li>`).join('')}</ul></div>` : ''}
+      ${appelSeul ? `<div class="s6-l"><b>Aucun médicament</b><ul class="s6-consignes">${consignes.map(x => `<li>${escS(x)}</li>`).join('')}</ul></div>` : ''}
       ${!appelSeul ? `<div class="s6-delais"><div><span>Lait jeté jusqu'à</span>${finTexte(PR.fin && PR.fin.lait, 'lait')}</div><div><span>Viande jusqu'à</span>${finTexte(PR.fin && PR.fin.viande, 'viande')}</div></div>` : ''}
       <p class="s6-qui">Qui : ${escS(quiTexte(carte, fs, res))}</p>
-      ${!appelSeul && (carte.consignes || []).length ? `<ul class="s6-consignes">${carte.consignes.map(x => `<li>${escS(x)}</li>`).join('')}</ul>` : ''}
+      ${!appelSeul && consignes.length ? `<ul class="s6-consignes">${consignes.map(x => `<li>${escS(x)}</li>`).join('')}</ul>` : ''}
       ${avert.map(a => (a.lignes || []).length > 1 ? `<div class="s6-avert col"><span>⚠ ${escS(a.t)}</span>${a.lignes.map(id => { const x = ls.find(y => y.ligne === id) || {}; return `<button type="button" class="btn petit" data-a="garder" data-c="${escS(a.lignes.join('|'))}" data-g="${escS(id)}">Garder : ${escS(x.condition || x.produit_nom || id)}</button>`; }).join('')}</div>`
         : `<div class="s6-avert${D.lus[a.id] ? ' lu' : ''}"><span>⚠ ${escS(a.t)}</span>${D.lus[a.id] ? '<small>lu</small>' : `<button type="button" class="btn petit" data-a="lu" data-c="${escS(a.id)}">J'ai lu</button>`}</div>`).join('')}
       ${interdits ? `<details class="s6-interdits"><summary>⚠ Interdits de la carte</summary><p>${escS(interdits)}</p></details>` : ''}
@@ -968,8 +971,8 @@ function vue(el, ctx, P0) {
       </div>
       ${robotHtml()}
       ${U.direction ? (carte.bandeaux || []).map(b => `<div class="s6-qk">Règle en vigueur${b.id ? ' (' + escS(b.id) + ')' : ''} : ${escS(b.texte || '')}</div>`).join('') : ''}
-      <details class="s6-source"><summary>Voir le texte de la carte${carte.page_pdf ? ' (encyclopédie p. ' + escS(carte.page_pdf) + ')' : ''}</summary>${['dose_et_consigne', 'rythme_duree', 'delai_lait', 'delai_viande'].map(k => carte.texte && carte.texte[k] ? `<p><b>${escS({dose_et_consigne: 'Dose', rythme_duree: 'Rythme', delai_lait: 'Lait', delai_viande: 'Viande'}[k])} :</b> ${escS(carte.texte[k])}</p>` : '').join('')}
-        ${noteVeine(Object.values(carte.texte || {}).join(' '))}
+      <details class="s6-source"><summary>Voir le texte de la carte${carte.page_pdf ? ' (encyclopédie p. ' + escS(carte.page_pdf) + ')' : ''}</summary>${incomplete ? `<p class="s6-acomp"><b>${escS(incomplete)}</b></p>` : ['dose_et_consigne', 'rythme_duree', 'delai_lait', 'delai_viande'].map(k => carte.texte && carte.texte[k] ? `<p><b>${escS({dose_et_consigne: 'Dose', rythme_duree: 'Rythme', delai_lait: 'Lait', delai_viande: 'Viande'}[k])} :</b> ${escS(carte.texte[k])}</p>` : '').join('')}
+        ${incomplete ? '' : noteVeine(Object.values(carte.texte || {}).join(' '))}
         ${ls.filter(l => l.detail && !estReservee(l)).map(l => `<p class="mut">${escS(l.produit_nom)} : ${escS(l.detail)}</p>`).join('')}</details></div>`;
   }
   /* gestation dans le résumé de l'animal : réponse donnée à l'écran d'abord, puis Horizon ; « inséminée » = gestante possible */
