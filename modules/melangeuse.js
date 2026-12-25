@@ -1779,10 +1779,10 @@ function tuile(ctx) {
 }
 
 /* ---------- v0.6.5 : « Ta mélangeuse est prête » (carte du socle, à l'ouverture de l'appli) ----------
-   await pret(ctx) → null, ou {pour, tournee, titre, sure, aliments: [{nom, kg}], total, ouvrir()}. Elle attend le plan frais, 8 s au plus ;
+   await pret(ctx) → null, ou {pour, tournee, titre, sure, cause, aliments: [{nom, kg}], total, ouvrir()}. Elle attend le plan frais, 8 s au plus ;
    ensuite, ou sans réseau : le dernier plan connu, seulement s'il est d'AUJOURD'HUI (le téléphone garde de vieux plans). Jamais d'erreur.
    null : autre personne que le chauffeur du jour, mélangeuse déjà faite ou commencée, serveur d'avant la 0.6.5 (pas de « prete »).
-   sure: false = « provisoire » (refus VL pas encore notés). Mêmes kilos que l'écran « Chargement ». */
+   sure: false = « provisoire » ; cause = 'refus' | 'validation' | null (inconnue). Mêmes kilos que l'écran « Chargement ». */
 const memeNom = (a, b) => { const f = x => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); return !!f(a) && f(a) === f(b); };
 const planVieux = P => { if (!P || P.date !== aujourdhui()) return true; const h = minutesDe(P.heure), d = new Date(); return h === null || Math.abs(d.getHours() * 60 + d.getMinutes() - h) > 3; };
 let relecture = null;
@@ -1808,7 +1808,7 @@ async function pret(ctx) {
   const fr = t.calcul === 'appli' ? null : facteurRefus(t, P.refus), fac = fr && reglages(ctx).ajusterRefus === 'oui' ? fr.facteur : ajFac(t);
   const l = (t.lignes || []).map(y => ({nom: y.aliment, brut: (Number(y.cible) || 0) * fac})).filter(y => y.brut > 0);
   if (!l.length) return null;
-  return {pour: x.pour, tournee: t.id, titre: t.titre || t.court || '', sure: x.sure === true, aliments: l.map(y => ({nom: y.nom, kg: Math.round(y.brut)})),
+  return {pour: x.pour, tournee: t.id, titre: t.titre || t.court || '', sure: x.sure === true, cause: x.cause || null, aliments: l.map(y => ({nom: y.nom, kg: Math.round(y.brut)})),
     total: Math.round(l.reduce((a, y) => a + y.brut, 0)), ouvrir: () => ctx.aller('melangeuse', {page: 'charger', tournee: t.id, t: Date.now()})};
 }
 
@@ -1868,7 +1868,8 @@ function demoPlan() {
 /* démo v0.6.5 : mêmes règles que le serveur (mel_prete_) */
 function demoPrete(tournees, faits, pour, refus, v) {
   const t = /^(attendre|refusee)$/.test(v.etat) ? null : tournees.find(x => /^VL/.test(x.id) && !x.faitAilleurs && !(faits || {})[x.id] && x.lignes.length);
-  return t && pour ? {pour, tournee: t.id, sure: !!refus.VL_BREHAND && v.etat !== 'attente'} : null;
+  const cause = !refus.VL_BREHAND ? 'refus' : v.etat === 'attente' ? 'validation' : null;
+  return t && pour ? {pour, tournee: t.id, sure: !cause, cause} : null;
 }
 /* démo v0.6.5 : semaine INVENTÉE (hier : une pesée avec 2 poids tapés ; avant : des reprises) */
 function demoSemaine(d) {
