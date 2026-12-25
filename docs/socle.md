@@ -213,6 +213,7 @@ Un module peut se fermer pour une personne, **Kevin compris**. Deux endroits, m�
 | `ctx.version` | version de l'appli |
 | `ctx.utilisateur` | `{prenom, role, droits}` ; `droits` = noms des modules visibles |
 | `ctx.params` | paramètres passés par `ctx.aller(nom, params)` ou un lien de message (`gnr?onglet=plein`) |
+| `ctx.redessin` | v0.6.5 : vrai quand l'écran déjà ouvert est redessiné avec des chiffres neufs (« Actualiser ») : garder ce que la personne regardait |
 | `ctx.api(action, donnees)` | Promise. `action` sans point → préfixée par le module (`'plein'` → `'gnr.plein'`). Les actions v0.2 (`jour`, `pesee`, `temps`, `question6h`, `validation`, `refus`, `tache`) passent telles quelles. |
 | écriture | `donnees._ecriture = true` : envoyée tout de suite ; sans réseau (ou si d'autres saisies attendent), gardée dans IndexedDB et renvoyée au retour du réseau. Réponse alors : `{ok:true, enAttente:true, _id}`. Chaque écriture porte un `_id` unique : l'API ne la refait pas si elle arrive deux fois. `_file: true` = toujours passer par la file (photos). |
 | `ctx.esc(s)`, `ctx.fr(n, d)`, `ctx.num(s)` | échapper le HTML ; nombre à la française ; lire « 12,5 » → 12.5 (null sinon) |
