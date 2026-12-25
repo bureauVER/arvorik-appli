@@ -235,5 +235,9 @@ egal(A('combien il reste de paille ?', {intention: 'refus', champs: {}, manque: 
   egal([px.chauffe, px.paille, px.consigne, px.impose], ['non', 'oui', 'Jette tout (surtout de la paille)', true], 'paquet envoyé : paille notée, même consigne que l\'écran');
 }
 
+/* ---------- 9. v0.6.3 : les minutes dites juste avant une virgule comptent (« 1 heure 45, ça chauffe pas » était lu 1 h) ---------- */
+[['0,9 heure', 54], ['59 minutes', 59], ['1 heure', 60], ['1 heure 01', 61], ['1,1 heure', 66], ['1 heure 45', 105], ['1,9 heure', 114], ['1 heure 59', 119], ['2 heures', 120], ['2 heures 01', 121], ['2,1 heures', 126]].forEach(([dit, m]) =>
+  egal([A(`refus de la prépa, ${dit}, ça chauffe pas`).champs.reste.minutes, A(`refus de la prépa ${dit}`).champs.reste.minutes], [m, m], `« ${dit} » : ${m} min, avec ou sans virgule derrière`));
+
 console.log(`${n - echecs}/${n} vérifications OK (${CAS.length} phrases de la ferme)`);
 if (echecs) process.exit(1);

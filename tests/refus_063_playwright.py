@@ -2,6 +2,7 @@
 1. assistant : pour chaque lot, la même consigne que l'écran Refus (Plémy et Maguelo : on jette ; VL : hangar à paille + lame orange) ;
 2. « c'est surtout de la paille » compris du premier coup ;
 3. brouillon par lot : 2 réponses et 1 photo reviennent après un autre lot, un autre onglet, un autre écran, un rechargement ;
+   et la même, pile sur les limites 1 h et 2 h, juste en dessous et juste au-dessus, pour un petit lot (E2) ;
 4. réseau coupé : jamais « enregistré », la coche du lot reste, rien n'est redemandé ni envoyé 2 fois ; saisie refusée = rien de perdu.
 Usage : CHROME=/chemin/chromium python3 tests/refus_063_playwright.py [dossier des captures]"""
 import base64, os, pathlib, sys, traceback
@@ -104,6 +105,53 @@ def main():
             lot(pg, 'VL_BREHAND'); remplir(pg); pg.click('#rf-voir')
             note(pg.inner_text('.rf-cd') == gratt and 'Puis gratte' in gratt, '1. VL, auge à gratter : même phrase dans les deux')
         scenario('assistant et écran : même consigne', s1)
+
+        # ---------- 1 (suite). limites 1 h et 2 h, petits lots : la voix décide sur les minutes, comme l'écran ----------
+        TITRES = {1: "Nettoie toute l'auge", 2: 'Jette le mauvais, repousse le bon', 3: 'Laisse et repousse'}
+        DITS = [('0,9 heure', 54), ('59 minutes', 59), ('1 heure', 60), ('1 heure 01', 61), ('1,1 heure', 66),
+                ('1,9 heure', 114), ('1 heure 59', 119), ('2 heures', 120), ('2 heures 01', 121), ('2,1 heures', 126)]
+
+        def s1b(ctx, pg):
+            def conso(v):
+                pg.evaluate("v => { const c = ARVORIK.demoAlim.refus.consoH; Object.keys(c).forEach(k => { c[k] = v; }); }", v)
+            assistant(pg)
+            for v in (8.2, 8.7, 9):        # kg arrondis trompeurs : 8,2 et 8,7 tombent trop bas, 9 trop haut
+                conso(v)
+                for c in LOTS:
+                    lus, bons, minutes = [], [], []
+                    for dit, m in DITS:
+                        ecrire(pg, f'refus {DIRE[c]}, {dit}, ça chauffe pas')
+                        entendu = '%d h%s' % (m // 60, ' %02d' % (m % 60) if m % 60 else '') if m >= 60 else f'{m} min'
+                        if entendu not in [x.strip() for x in pg.locator('.as-champ b').all_inner_texts()]: note(False, f'1. « {dit} » entendu {entendu}')
+                        lus.append(pg.inner_text('.as-consigne > b').replace('Consigne notée : ', ''))
+                        bons.append(TITRES[1 if m < 60 else 2 if m < 120 else 3])
+                        # la même réponse en minutes, par la fonction de l'écran Refus
+                        minutes.append(pg.evaluate("([c, m, v]) => { const R = ARVORIK.modules.refus; return R.deciderLot({resteMin: m, consoH: v, chauffe: 'non', paille: 'non', mangeable: 'oui', lotCode: c}, R.reglagesDe(ARVORIK.socle.ctx('refus')), ARVORIK.demoAlim.refus).consigne; }", [c, m, v]))
+                        ecrire(pg, 'annule')
+                    faux = [f'{DITS[i][0]} : voix « {lus[i]} », attendu « {bons[i]} »' for i in range(len(DITS)) if not lus[i] == bons[i] == minutes[i]]
+                    note(not faux, f'1. limites, {c} à {v} kg/h : 10 durées dites, même consigne que l\'écran {faux}')
+            conso(8.2)
+            voix = {}
+            for c in LOTS:
+                for dit, m in (('45 minutes', 45), ('1 heure', 60), ('1 heure et quart', 75), ('1 heure 45', 105), ('2 heures', 120), ('2 heures et quart', 135)):
+                    ecrire(pg, f'refus {DIRE[c]}, {dit}, ça chauffe pas'); voix[c, m] = pg.inner_text('.as-consigne'); ecrire(pg, 'annule')
+            pg.click('.as-fermer')
+            pg.evaluate("ARVORIK.socle.ctx('refus').aller('accueil')"); pg.wait_for_timeout(200)
+            pg.evaluate("ARVORIK.socle.ctx('accueil').aller('refus')"); pg.wait_for_timeout(500)
+            for c in LOTS:
+                diff = []
+                for m in (45, 60, 75, 105, 120, 135):
+                    lot(pg, c)
+                    photo(pg, 'entree'); photo(pg, 'fond')
+                    pg.click('.rf-h[data-min="%d"]' % (m // 30 * 30))
+                    if m % 30: pg.click('[data-pasm="15"]')
+                    pg.click('#rf-conf [data-conf=oui]'); rep(pg, 'mangeable', 'oui'); rep(pg, 'chauffe', 'non'); rep(pg, 'paille', 'non')
+                    pg.click('#rf-voir'); pg.wait_for_function("document.querySelector('.rf-kv') && document.querySelector('.rf-kv').textContent.includes('enregistré')")
+                    e = 'Consigne notée : ' + pg.inner_text('.rf-ct') + '\n' + pg.inner_text('.rf-cd')
+                    if e != voix[c, m]: diff.append(f'{m} min : écran « {e} », voix « {voix[c, m]} »')
+                    pg.click('#rf-retour')
+                note(not diff, f"1. {c} à 8,2 kg/h, vrai écran Refus de 45 min à 2 h 15 : mot pour mot la même consigne qu'à la voix {diff[:2]}")
+        scenario('limites 1 h et 2 h', s1b)
 
         # ---------- 2. « surtout de la paille » ----------
         def s2(ctx, pg):

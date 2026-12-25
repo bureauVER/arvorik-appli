@@ -222,7 +222,7 @@ const P = (function () {
   /* ---------- durées et quantités (refus) ---------- */
   function dureeBrute(t) {
     const essais = [
-      [/(\d+) ?(?:h|heures?) ?(?:et )?(\d{1,2})(?![\d,])(?! ?(?:h|heures?|kg|kilos?|l|litres?|min|minutes?)(?![a-z]))/, x => Number(x[1]) * 60 + Number(x[2])],
+      [/(\d+) ?(?:h|heures?) ?(?:et )?(\d{1,2})(?!\d|,\d)(?! ?(?:h|heures?|kg|kilos?|l|litres?|min|minutes?)(?![a-z]))/, x => Number(x[1]) * 60 + Number(x[2])],
       [/(\d+(?:,\d+)?) ?(?:h|heures?) (?:et )?(demie?|quart)(?![a-z])/, x => nombre(x[1]) * 60 + (/quart/.test(x[2]) ? 15 : 30)],
       [/(\d+(?:,\d+)?) ?(?:h|heures?) moins (?:le )?quart/, x => nombre(x[1]) * 60 - 15],
       [/(\d+) quarts? d' ?heure/, x => Number(x[1]) * 15],
@@ -992,16 +992,18 @@ function deciderRefus(s) {
   const consoH = reg.conso[c.lot] || (J.consoH || {})[c.lot] || null;
   const lot = (R.LOTS || []).find(l => l.code === c.lot) || {code: c.lot, nom: c.lot, tournee: ''};
   if (!consoH) { s.erreurs.push(`Consommation du lot inconnue : je ne peux pas compter les heures. Ouvre l'écran Refus (Kevin règle « refus.conso_kg_h_${c.lot.toLowerCase()} »).`); return; }
-  const kg = c.kg != null ? c.kg : c.reste.kg != null ? c.reste.kg : Math.round(P.estimerMinutes(c.reste) / 60 * consoH);
-  c.kgEstime = c.kg == null && c.reste.kg == null;
+  /* reste dit en heures : les MINUTES partent telles quelles à deciderLot, comme l'écran Refus ; les kg n'en sont que l'équivalent affiché
+     (repasser par des kg arrondis changeait la consigne des petits lots à 1 h ou 2 h pile) */
+  const kg = c.kg != null ? c.kg : c.reste.kg != null ? c.reste.kg : null;
+  c.kgEstime = kg === null;
   /* v0.6.3 : deciderLot (refus.js) = la même consigne que l'écran Refus pour ce lot (hangar à paille ou jeter, lame orange, grattage) */
-  const d = R.deciderLot({kg, consoH, chauffe: c.chauffe || 'non', paille: c.paille || '', gratte: c.gratte || '', lotCode: c.lot, maintenant: new Date(), nomLot: lot.nom, temps: (J.tempsRef || {})[lot.tournee] || null}, reg, J);
+  const d = R.deciderLot({kg, resteMin: kg === null ? P.estimerMinutes(c.reste) : null, consoH, chauffe: c.chauffe || 'non', paille: c.paille || '', gratte: c.gratte || '', lotCode: c.lot, maintenant: new Date(), nomLot: lot.nom, temps: (J.tempsRef || {})[lot.tournee] || null}, reg, J);
   if (!d) return;
   const moi = P.clePrenom(U().prenom), ch = J.chauffeur || '';
   d.chauffeurSoi = !!(ch && moi && P.clePrenom(ch) === moi);
   d.envoyerMessage = reg.lotsMessage.includes(c.lot) && !d.chauffeurSoi;
   d.chauffeurNom = ch && !etat.ctx.demo ? ch : 'chauffeur';
-  d.kg = kg; d.lot = lot;
+  d.lot = lot;
   s.decision = d;
 }
 
