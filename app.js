@@ -399,7 +399,7 @@ function redessiner(cible) {
   const y = scrollY;
   ageRemettre(); INTERAGI = false;
   const fin = () => requestAnimationFrame(() => scrollTo(0, y));
-  if (cible === 'module' && moduleCourant) rendreModule(moduleCourant).then(fin);
+  if (cible === 'module' && moduleCourant) rendreModule(moduleCourant, true).then(fin);
   else if (cible === 'accueil') rendreAccueil().then(fin);
 }
 /* écrans préparés d'avance : l'appli retient les lectures de chaque écran (jamais leurs chiffres ici) et,
@@ -1245,12 +1245,12 @@ function vueVide(g) {
   sousNav('', null); montrerVue('v-vide');
   majCourant(g);
 }
-async function rendreModule(n) {
+async function rendreModule(n, redessin) {
   INTERAGI = false; AGE_AFFICHE = 0; sansReseau = false; majAge();
   const hote = $('#v-module'), sec = document.createElement('section');
   sec.className = 'mod mod-' + n; sec.dataset.module = n;
   hote.replaceChildren(sec);
-  try { await MODS[n].rendre(sec, ctxPour(n, PARAMS[n])); }
+  try { await MODS[n].rendre(sec, Object.assign(ctxPour(n, PARAMS[n]), {redessin: !!redessin})); }
   catch (e) {
     if (actionAbsente(e)) { sec.insertAdjacentHTML('beforeend', carteMajServeur(MODS[n].enAttendant || '')); return; }
     console.error('Module ' + n + ' :', e);
