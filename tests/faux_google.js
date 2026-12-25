@@ -8,18 +8,24 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = r
 const RACINE = path.join(__dirname, '..');
 const p2 = n => String(n).padStart(2, '0');
 
-function creer() {
+/* o.colonnes : largeur d'un onglet neuf (26 dans Google). 200 par défaut : Gnr.gs et Kpi.gs créent des onglets de plus de 26 colonnes sans agrandir. */
+function creer(o = {}) {
   const feuilles = {}, cache = {}, props = {}, drive = {fichiers: {}, dossiers: {}}, boite = [], classeurs = {};
+  /* v0.6.4 : vraie limite de colonnes : lire ou écrire au-delà de getMaxColumns = erreur, il faut d'abord
+     insertColumnsAfter. appendRow agrandit tout seul. sh.largeur(n) : pour imiter un onglet existant. */
   function feuille(nom) {
-    const d = [];
+    const d = []; let largeur = o.colonnes || 200;
     const sh = {
       nom, d, getName: () => nom,
       getLastRow: () => d.length, getLastColumn: () => d.reduce((m, r) => Math.max(m, r.length), 0),
-      appendRow: r => { d.push(r.slice()); return sh; }, setFrozenRows: () => sh,
+      getMaxColumns: () => largeur, largeur: n => { largeur = n; return sh; },
+      insertColumnsAfter: (apres, n) => { if (apres < 1 || apres > largeur) throw new Error('colonne hors de la feuille ' + nom); d.forEach(l => { if (l.length > apres) l.splice(apres, 0, ...Array(n).fill('')); }); largeur += n; return sh; },
+      appendRow: r => { largeur = Math.max(largeur, r.length); d.push(r.slice()); return sh; }, setFrozenRows: () => sh,
       deleteRows: (debut, n) => { d.splice(debut - 1, n); return sh; },
       protect: () => ({setDescription() { return this; }, setWarningOnly() { return this; }}),
       getDataRange: () => sh.getRange(1, 1, Math.max(d.length, 1), Math.max(sh.getLastColumn(), 1)),
       getRange(r, c, nr = 1, nc = 1) {
+        if (c + nc - 1 > largeur) throw new Error(`Les coordonnées de la plage sont en dehors des dimensions de la feuille (${nom} : colonne ${c + nc - 1} sur ${largeur}).`);
         const cell = (i, j) => { const row = d[r - 1 + i] || []; const v = row[c - 1 + j]; return v === undefined ? '' : v; };
         const rg = {
           getValues: () => Array.from({length: nr}, (_, i) => Array.from({length: nc}, (_, j) => cell(i, j))),

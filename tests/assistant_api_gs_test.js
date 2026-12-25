@@ -66,7 +66,7 @@ const LUNDI = iso(plusJours(k));                              // le prochain lun
 const lundiD = plusJours(k);
 
 const CLES_CONTRAT = ['statut', 'note_id', 'texte_propre', 'categorie', 'date_depart', 'actions', 'prevenir', 'message', 'delai_viande'];
-const contrat = r => CLES_CONTRAT.every(c => c in r) && Object.keys(r).every(c => CLES_CONTRAT.includes(c) || c === 'ok' || c === 'version');
+const contrat = r => CLES_CONTRAT.every(c => c in r) && Object.keys(r).every(c => CLES_CONTRAT.includes(c) || c === 'ok' || c === 'version' || c === 'versions');
 let idn = 0;
 const note = (cle, animal, texte, plus = {}) => g.appel(cle, 'assistant.note', {_ecriture: true, _id: 'idtest' + (++idn), _cree: Date.now(), _envoi: Date.now(),
   animal, motif: 'note', texte, source: 'vocal', ...plus});

@@ -39,21 +39,32 @@ async function ecrire(ctx, action, d, zone) {
     J = r; Jt = Date.now(); return r;
   } catch (e) { if (zone) zone.innerHTML = `<div class="alert b">${ctx.esc(e.message)}</div>`; else ctx.bandeau(e.message); return null; }
 }
-/* ---------- tableau du jour (Kevin) : indicateurs de la mélangeuse, aucun prix ---------- */
+/* ---------- tableau du jour (Kevin) : indicateurs de la mélangeuse, aucun prix ----------
+   v0.6.4 : les chiffres viennent de la feuille mélangeuse en service, avec sa date (dernière distribution qu'elle connaît), en orange
+   au-delà de 2 jours. Vieux serveur (réponse sans « source » : vieille copie de la base) ou feuille illisible : chiffres cachés, et on le dit. */
+const frDate = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4);
+function etatFeuille(R) {
+  if (!R.source) return {montrer: false, html: '<div class="alert w">Chiffres cachés : le serveur n\'est pas encore à jour, il lit une vieille copie de la feuille.</div>'};
+  if (R.source === 'indisponible') return {montrer: false, html: '<div class="alert w">Feuille mélangeuse indisponible : pas de chiffres pour l\'instant.</div>'};
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(R.date_feuille || '') ? R.date_feuille : '', n = new Date();
+  if (!d) return {montrer: true, html: '<div class="alert w">Feuille sans date connue : vérifie les chiffres.</div>'};
+  const age = Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.parse(d + 'T00:00:00Z')) / 864e5);
+  return {montrer: true, html: age > 2 ? `<div class="alert w"><b>Feuille du ${frDate(d)}</b> : dernière distribution notée il y a ${age} jours. Ces chiffres sont vieux.</div>` : `<p class="mut">Feuille du ${frDate(d)}</p>`};
+}
 A.integres.tableau = {
   titre: 'Tableau', groupe: 'alim', roles: ['kevin'], integre: true,
   icone: IC('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
   async rendre(el, ctx) {
-    const {esc} = ctx, j = await jour(ctx), R = j.reglage || {};
+    const {esc} = ctx, j = await jour(ctx), R = j.reglage || {}, F = etatFeuille(R);
     const t = (a, v, s) => `<div class="tile"><span>${esc(a)}</span><b>${esc(v)}</b><span>${esc(s)}</span></div>`;
-    const P = j.refus && j.refus.porcherie, al = (j.alertes || []).slice();
+    const P = j.refus && j.refus.porcherie, al = F.montrer ? (j.alertes || []).slice() : [];
     if (P !== undefined && P !== null && P !== '' && Number(P) < 72) al.unshift({niveau: 'b', texte: `Porcherie : la ration ne tient plus que ${P} h (sous 3 jours).`});
-    el.innerHTML = `<h2>Tableau du jour</h2><p class="mut">${esc(R.date || '')} · VL à la traite : ${esc(R.vaches || '—')}</p><div class="tiles">
+    el.innerHTML = `<h2>Tableau du jour</h2>${F.html}${!F.montrer ? '' : `<p class="mut">VL à la traite : ${esc(R.vaches || '—')}</p><div class="tiles">
       ${t('Ration du jour', R.pctRetenu || '—', 'calculé ' + (R.pctCalcule || '—'))}${t('Rumination VL', (R.rumination || '—') + ' min', 'repère 560-580')}
       ${t('Lait 50-200 j', (R.lait50200 || '—') + ' kg', 'par VL')}${t('Concentré robot', (R.concentreRobot || '—') + ' kg', 'par VL')}
-      ${t('Distribution', R.distribAujourdhui || '—', 'auge vide vers ' + (R.augeVide || '—'))}${t('Bouses', R.bouses || '—', 'question de 6 h')}</div>
-      <div class="card" style="margin-top:12px"><h3>À regarder</h3>${al.map(a => `<div class="alert ${esc(a.niveau || 'w')}">${esc(a.texte)}</div>`).join('') || '<div class="alert o">Rien à signaler.</div>'}</div>
-      <p class="mut">Source : base Arvorik (mélangeuse), ${esc(j.maj || '')}</p>`;
+      ${t('Distribution', R.distribAujourdhui || '—', 'auge vide vers ' + (R.augeVide || '—'))}${t('Bouses', R.bouses || '—', 'question de 6 h')}</div>`}
+      <div class="card" style="margin-top:12px"><h3>À regarder</h3>${al.map(a => `<div class="alert ${esc(a.niveau || 'w')}">${esc(a.texte)}</div>`).join('') || (F.montrer ? '<div class="alert o">Rien à signaler.</div>' : '<p class="mut">Rien d\'autre à montrer sans la feuille.</p>')}</div>
+      <p class="mut">${F.montrer ? 'Source : feuille mélangeuse en service, lue le ' : 'Vérifié le '}${esc(j.maj || '')}</p>`;
   }
 };
 
@@ -563,7 +574,7 @@ A.tachesAccueil = async (carte, ctx) => {
 const heure = () => new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
 const DEMO_JOUR = {
   utilisateur: {prenom: 'Kevin', role: 'kevin', melangeuse: true}, maj: '03/12/2026 07:00',
-  reglage: {date: '03/12/2026', vaches: '204', pctCalcule: '54,2%', pctRetenu: '70,0%', pctVeille: '65,3%', augeVide: '12:00', distribAujourdhui: '12:00', bouses: '', rumination: '556', lait50200: '47,1', concentreRobot: '5,11'},
+  reglage: {source: 'feuille', date_feuille: (d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'))(new Date()), date: '03/12/2026', vaches: '204', pctCalcule: '54,2%', pctRetenu: '70,0%', pctVeille: '65,3%', augeVide: '12:00', distribAujourdhui: '12:00', bouses: '', rumination: '556', lait50200: '47,1', concentreRobot: '5,11'},
   ration: [['Paille de blé', 1.30, 1.48], ['Maïs silo 4', 6.33, 15.98], ['Maïs Plémy', 5.00, 13.97], ['Herbe silo 2', 3.80, 15.83], ['Tourteau de soja 48', 3.20, 3.64], ['Farine de maïs', 0.80, 0.93], ['Minéral vache silo 8 VIS 1', 1.55, 1.63], ['Kaolin', 0.20, 0.20], ['Concentré robot', 4.57, 5.20]].map(a => ({aliment: a[0], kgMS: a[1], kgBrut: a[2]})),
   alertes: [{niveau: 'b', texte: 'Minéral : aucune valeur archivée le 02/12 (0,34 kg/VL le 01/12). Pesée à vérifier.'}, {niveau: 'w', texte: 'Analyses de MS à refaire : maïs silo 4 (20/11), Maïs Plémy (28/10), herbe silo 2 (01/11).'}],
   taches: [{id: 'refus', libelle: 'Refus de tous les lots', detail: 'avant de charger la mélangeuse', vue: 'refus', fait: null}, {id: 'buvee_matin', libelle: 'Buvées des veaux, matin', detail: '', vue: '', fait: null}, {id: 'bottes', libelle: 'Bottes coupées', detail: 'foin, paille : nombre et ration en remarque', vue: '', fait: null}],

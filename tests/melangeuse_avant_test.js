@@ -20,7 +20,7 @@ const H = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
   const runA = code => JSON.parse(JSON.stringify(vm.runInContext(code, cA)));
   const caps = runA('mel_vlCaps_()');
   egal(caps.cap, 10000, 'défaut : 10 000 kg au plus par mélangeuse (avant 10 500)');
-  egal(caps.capMax, 11000, 'défaut : 11 000 kg seulement après une erreur de chargement');
+  egal(caps.capMax, 10500, 'défaut : 10 500 kg seulement après une erreur de chargement');
   const src = fs.readFileSync(path.join(racine, 'apps-script', 'Melangeuse.gs'), 'utf8');
   vrai(!/vl_max_kg", 10500|\|\| 10500/.test(src), 'plus de 10 500 en dur dans Melangeuse.gs');
   vrai(!/nb \* capMax|q1 > capMax/.test(src), 'calcul « jour » : plus de 11 000 kg dans le partage des mélangeuses');
@@ -214,11 +214,11 @@ F['Historique rations'] = hr; F['Historique'] = [['HISTORIQUE'], ['Date', 'Lot',
 MEL = fauxClasseur(F, true); BASE = fauxClasseur({}, false);
 [[avant, 120, '05:00'], [hier, 120, '05:00'], [auj, 180, '06:30']].forEach(([d, m, h], i) => run(`mel_ajouter_(REFUS_ONGLET, REFUS_ENTETES, {horodatage: new Date(), date: "'${d}", heure: "'${h}", prenom: "Paul", id: "RS${i}", code_lot: "VL_BREHAND", lot: "VL", kg_restant: 400, reste_min: ${m}, heure_fin: "'09:30", chauffe: "non", cas: 3, consigne: "ok", type_message: "pas_avant"})`));
 
-/* 1. aucun réglage : 10 000 kg au plus, 11 000 après une erreur */
+/* 1. aucun réglage : 10 000 kg au plus, 10 500 après une erreur */
 let P = run('mod_melangeuse_plan_(U.lea, {})'), V = P.vl;
 vrai(V && !V.erreur && V.mode === 'semaine', 'planning de la semaine : ' + JSON.stringify(V && V.erreur));
-egal(V.cap, 10000, 'base : 10 000 kg au plus par mélangeuse'); egal(V.capMax, 11000, 'base : 11 000 après une erreur');
-vrai(P.tournees.filter(t => /^VL/.test(t.id)).every(t => t.plafond === 10000 && t.plafondMax === 11000), 'tournées VL : plafond 10 000, 11 000 après une erreur');
+egal(V.cap, 10000, 'base : 10 000 kg au plus par mélangeuse'); egal(V.capMax, 10500, 'base : 10 500 après une erreur');
+vrai(P.tournees.filter(t => /^VL/.test(t.id)).every(t => t.plafond === 10000 && t.plafondMax === 10500), 'tournées VL : plafond 10 000, 10 500 après une erreur');
 vrai(V.semaine.every(j => j.mels.every(m => m <= 10000)), 'planning : 10 000 kg au plus partout');
 vrai(V.appetit.kgVacheH > 0 && V.stock.kg > 0 && V.prepa.kgBrutVacheExact > 0 && V.deuxieme && V.avant, 'le téléphone reçoit ce qu\'il faut pour recalculer (appétit, auge, prépa, 2e mélangeuse)');
 /* 2. la page « Avant la mélangeuse » : 220 vaches, 3 % de refus visés, 8 vaches en prépa, 24 h de ration, 2 mélangeuses, 9 h 30 */

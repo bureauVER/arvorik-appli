@@ -8,11 +8,14 @@
    Écrit dans la base de construction : Chargements, Consommations_jour, Plans validés,
    Chauffeur du jour, Bouses, MS_fourrages. Photos : Drive « Arvorik – photos appli / Mélangeuse ».
    Actions (socle : action « melangeuse.<action> ») :
-     plan, valider, chauffeur, pesee, fin, bouses, ms
+     plan, valider, chauffeur, pesee, corriger (v0.6.4), fin, bouses, ms
    v0.4 : temps de chargement et de mélange de référence = médiane de l'historique sans les extrêmes (R3,
    alim_medianeTronquee_) ; validation au plus tard 8 h 30 (R8) ; chauffeur et rôles du jour lus dans le
    planning de Kevin, en LECTURE SEULE (R7, propriété de script PLANNING_URL) ; repli sur le choix manuel.
+   v0.6.4 : une pesée se corrige ou s'annule (action corriger) : une ligne EN PLUS (type « correction » / « annulation »), la pesée
+   d'origine reste telle quelle ; à la lecture, la plus grande version de chaque aliment compte seule (mel_vlFaitsJour_).
    ===================================================================== */
+var MEL_VERSION = "0.6.4";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
 /* Identifiant du Sheet en service (lecture seule) : propriété de script MEL_SHEET_ID (jamais dans le code : dépôt public). */
 var MEL_CHARG = "Chargements";
 var MEL_CONSO = "Consommations_jour";
@@ -23,7 +26,8 @@ var MEL_MS = "MS_fourrages";
 var MEL_ENT_CHARG = ["horodatage", "date", "heure", "type", "id_chargement", "tournee", "chauffeur", "ordre", "code_ferme", "aliment", "code_lot",
   "cible_kg", "lu_photo_kg", "saisi_kg", "lecture", "pese_net_kg", "ecart_pct", "tolerance_pct", "hors_tolerance", "corrige", "photo", "raison_sans_photo",
   "exemple_choisi", "ration", "debut", "fin_chargement", "fin_distribution", "duree_chargement_min", "duree_melange_min", "duree_totale_min", "facteur_refus", "note_refus", "etapes", "animaux",
-  "debut_distribution", "duree_distribution_min", "pause_min", "autre_lot", "autre_lot_kg"];   // v0.5.9
+  "debut_distribution", "duree_distribution_min", "pause_min", "autre_lot", "autre_lot_kg",   // v0.5.9
+  "marque", "origine", "auge_avant", "auge_chauffe"];   // v0.6.4 : toujours à la fin
 var MEL_ENT_CONSO = ["date", "code_lot", "lot", "code_ferme", "aliment", "kg_brut_charge", "jours_couverts", "kg_brut_jour", "ms_pct", "kg_ms_jour",
   "animaux", "kg_brut_animal_j", "id_chargement", "tournee", "source", "date_maj"];
 var MEL_ENT_PLANS = ["horodatage", "date", "heure", "prenom", "decision", "commentaire", "proposition", "plan_json"];
@@ -141,24 +145,55 @@ function mod_melangeuse_chauffeur_(u, p) {
   return mod_melangeuse_plan_(u, {});
 }
 
+/* v0.6.4 : heure du geste. Une saisie gardée sur le téléphone et envoyée le lendemain compte pour le jour où elle a été faite.
+   _cree = heure du geste, _envoi = heure de l'envoi (même horloge) : leur écart ne dépend pas d'un téléphone mal réglé.
+   Écart négatif ou de plus de 30 jours : pas croyable, on prend l'heure du serveur. */
+function mel_quandGeste_(p, m) {
+  var c = Number(p && p._cree), e = Number(p && p._envoi), age = (e > 0 ? e : m.getTime()) - c;
+  return c > 0 && age >= 0 && age < 30 * 864e5 ? new Date(m.getTime() - age) : m;
+}
+/* « lu », « tapé » ou « tapé, sans photo ». Téléphone resté en 0.6.3 : tirée de « exemple » (« poids lu »…). */
+function mel_marque_(p) {
+  var l = [p.marque, p.exemple];
+  for (var i = 0; i < l.length; i++) { var x = String(l[i] || "").replace(/^poids /, ""); if (["lu", "tapé", "tapé, sans photo"].indexOf(x) >= 0) return x; }
+  return "";
+}
+/* Les champs d'une ligne d'aliment, communs à la pesée et à sa correction. */
+function mel_lignePesee_(u, p, o) {
+  var tz = mel_tz_(), m = new Date(), quand = mel_quandGeste_(p, m);
+  var photo = p.photo ? mel_photo_(p.photo, Utilities.formatDate(quand, tz, "yyyy-MM-dd_HHmm") + "_" + p.tournee + "_" + o.nomPhoto + "_" + u.prenom) : "";
+  return {
+    horodatage: m, date: "'" + Utilities.formatDate(quand, tz, "yyyy-MM-dd"), heure: "'" + String(p.heure || Utilities.formatDate(quand, tz, "HH:mm")).slice(0, 5),
+    type: o.type, id_chargement: o.id, tournee: String(p.tournee || ""), chauffeur: u.prenom, ordre: o.ordre,
+    code_ferme: mel_code_(p.code, p.aliment), aliment: String(p.aliment || "").slice(0, 80), code_lot: MEL_LOTS[p.lot] ? p.lot : "",
+    cible_kg: o.cible, lu_photo_kg: p.lu === null || p.lu === undefined ? "" : Number(p.lu),
+    saisi_kg: p.saisi === null || p.saisi === undefined ? "" : Number(p.saisi), lecture: p.lecture === "net" ? "net" : "total",
+    pese_net_kg: o.net, ecart_pct: Number(p.ecart) || 0, tolerance_pct: Number(p.tolerance) || "", hors_tolerance: p.horsTolerance ? "oui" : "non",
+    corrige: p.corrige ? "oui" : "non", photo: photo, raison_sans_photo: photo ? "" : String(p.raison || "non donnée").slice(0, 120),
+    exemple_choisi: String(p.exemple || "").slice(0, 60), ration: String(p.ration || "").slice(0, 40), marque: mel_marque_(p)
+  };
+}
 /* Une pesée (un ingrédient) : écrite tout de suite, photo de l'écran comprise. */
 function mod_melangeuse_pesee_(u, p) {
   var id = String(p.id || "").slice(0, 60), ordre = Number(p.ordre);
   if (!id || !(ordre >= 1 && ordre <= 60)) throw new Error("Pesée incomplète.");
   var net = mel_nombre_(p.net, 0, 20000, "Poids net");
   if (mel_existe_(MEL_CHARG, id + "#" + ordre)) return { recu: true, deja: true };
-  var tz = mel_tz_(), m = new Date();
-  var photo = p.photo ? mel_photo_(p.photo, Utilities.formatDate(m, tz, "yyyy-MM-dd_HHmm") + "_" + p.tournee + "_" + ordre + "_" + u.prenom) : "";
-  mel_ajouter_(MEL_CHARG, MEL_ENT_CHARG, {
-    horodatage: m, date: "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd"), heure: "'" + String(p.heure || Utilities.formatDate(m, tz, "HH:mm")).slice(0, 5),
-    type: "aliment", id_chargement: id + "#" + ordre, tournee: String(p.tournee || ""), chauffeur: u.prenom, ordre: ordre,
-    code_ferme: mel_code_(p.code, p.aliment), aliment: String(p.aliment || "").slice(0, 80), code_lot: MEL_LOTS[p.lot] ? p.lot : "",
-    cible_kg: mel_nombre_(p.cible, 0, 20000, "Cible"), lu_photo_kg: p.lu === null || p.lu === undefined ? "" : Number(p.lu),
-    saisi_kg: p.saisi === null || p.saisi === undefined ? "" : Number(p.saisi), lecture: p.lecture === "net" ? "net" : "total",
-    pese_net_kg: net, ecart_pct: Number(p.ecart) || 0, tolerance_pct: Number(p.tolerance) || "", hors_tolerance: p.horsTolerance ? "oui" : "non",
-    corrige: p.corrige ? "oui" : "non", photo: photo, raison_sans_photo: photo ? "" : String(p.raison || "non donnée").slice(0, 120),
-    exemple_choisi: String(p.exemple || "").slice(0, 60), ration: String(p.ration || "").slice(0, 40)
-  });
+  var cible = mel_nombre_(p.cible, 0, 20000, "Cible");
+  mel_ajouter_(MEL_CHARG, MEL_ENT_CHARG, mel_lignePesee_(u, p, { type: "aliment", id: id + "#" + ordre, nomPhoto: ordre, ordre: ordre, net: net, cible: cible }));
+  return { recu: true };
+}
+/* v0.6.4 : corriger (ou annuler) une pesée. AJOUTE une ligne <chargement>#<ordre>#<n> ; la pesée n'est ni modifiée ni effacée.
+   n = 1, 2, 3… pour cet aliment : la plus grande gagne à la lecture. Même n reçu deux fois = une seule ligne.
+   Une correction arrivée avant sa pesée est acceptée (pesée encore dans la file du téléphone, ou refusée). */
+function mod_melangeuse_corriger_(u, p) {
+  var id = String(p.id || "").slice(0, 60), ordre = Number(p.ordre), n = Number(p.n), annule = p.annule === true || p.annule === "true";
+  if (!id || !(ordre >= 1 && ordre <= 60) || !(n >= 1 && n <= 999) || n !== Math.floor(n)) throw new Error("Correction incomplète.");
+  var net = annule ? 0 : mel_nombre_(p.net, 0, 20000, "Poids net"), ref = id + "#" + ordre + "#" + n;
+  if (mel_existe_(MEL_CHARG, ref)) return { recu: true, deja: true };
+  var cible = p.cible === "" || p.cible === null || p.cible === undefined ? "" : mel_nombre_(p.cible, 0, 20000, "Cible");
+  mel_ajouter_(MEL_CHARG, MEL_ENT_CHARG, mel_lignePesee_(u, p, { type: annule ? "annulation" : "correction", id: ref, nomPhoto: ordre + "_c" + n, ordre: ordre, net: net, cible: cible }));
+  mel_journal_(u, annule ? "pesée annulée" : "pesée corrigée", String(p.aliment || "aliment " + ordre).slice(0, 80) + (annule ? "" : " : " + net + " kg"));
   return { recu: true };
 }
 
@@ -167,7 +202,7 @@ function mod_melangeuse_fin_(u, p) {
   var id = String(p.id || "").slice(0, 60);
   if (!id) throw new Error("Chargement inconnu.");
   if (mel_existe_(MEL_CHARG, id + "#fin")) return mod_melangeuse_plan_(u, {});
-  var tz = mel_tz_(), m = new Date(), date = /^\d{4}-\d{2}-\d{2}$/.test(String(p.date)) ? String(p.date) : Utilities.formatDate(m, tz, "yyyy-MM-dd");
+  var tz = mel_tz_(), m = new Date(), date = /^\d{4}-\d{2}-\d{2}$/.test(String(p.date)) ? String(p.date) : Utilities.formatDate(mel_quandGeste_(p, m), tz, "yyyy-MM-dd");
   var lignes = (p.lignes || []).slice(0, 60), rep = p.repartition || {}, anim = p.animauxLots || {}, jours = Number(p.jours) > 0 ? Number(p.jours) : 1;
   var joursLots = p.joursLots || {}, totNet = lignes.reduce(function (a, l) { return a + (Number(l.net) || 0); }, 0);
   /* v0.5.9 : « X kg donnés à un autre lot » à la distribution (ex. la part de la prépa vêlage prise sur la mélangeuse VL) */
@@ -190,7 +225,10 @@ function mod_melangeuse_fin_(u, p) {
     etapes: (p.etapes || []).map(function (e) { return String(e.heure || "") + " " + String(e.etape || ""); }).join(" | ").slice(0, 500),
     animaux: /^VL/.test(String(p.tournee || "")) ? (Number((p.animauxLots || {}).VL_BREHAND) || "") : "",
     debut_distribution: p.debutDistribution ? "'" + String(p.debutDistribution).slice(0, 5) : "", duree_distribution_min: Number(p.dureeDistributionMin) >= 0 && p.dureeDistributionMin !== "" && p.dureeDistributionMin !== null && p.dureeDistributionMin !== undefined ? Number(p.dureeDistributionMin) : "",
-    pause_min: Number(p.pauseMin) > 0 ? Number(p.pauseMin) : "", autre_lot: autre && autre.kg > 0 ? autre.code : "", autre_lot_kg: autre && autre.kg > 0 ? Math.round(autre.kg) : ""
+    pause_min: Number(p.pauseMin) > 0 ? Number(p.pauseMin) : "", autre_lot: autre && autre.kg > 0 ? autre.code : "", autre_lot_kg: autre && autre.kg > 0 ? Math.round(autre.kg) : "",
+    /* v0.6.4 : d'où viennent les kilos (« pesée » par défaut) et l'état de l'auge juste avant de distribuer (noté seulement) */
+    origine: String(p.origine || "pesée").slice(0, 30), auge_avant: ["vide", "un_peu", "beaucoup"].indexOf(p.augeAvant) >= 0 ? p.augeAvant : "",
+    auge_chauffe: p.augeChauffe === true || p.augeChauffe === "oui" ? "oui" : p.augeChauffe === false || p.augeChauffe === "non" ? "non" : ""
   });
   /* répartition par lot : ligne avec un lot (additif) → ce lot ; sinon parts du prémix */
   var sh = ongletApi_(MEL_CONSO, MEL_ENT_CONSO), rows = [], maj = Utilities.formatDate(m, tz, "yyyy-MM-dd HH:mm:ss");
@@ -491,6 +529,7 @@ function mel_lireFeuille_(sansCache) {
   try { f.histoVL = mel_lireHistoVL_(ss, tz); } catch (e) { f.histoVL = []; }
   try { f.histoRations = mel_lireHistoRations_(ss, tz); } catch (e) { f.histoRations = []; }
   try { f.prepa = mel_lirePrepa_(ss); } catch (e) { f.prepa = null; }   // v0.5.9
+  f.alertesMS = mel_lireAlertesMS_(ss);   // v0.6.4 : écran « Tableau »
   try { cache.put(k, JSON.stringify(f), 120); } catch (e) {}
   return f;
 }
@@ -510,7 +549,29 @@ function mel_lireReglageVache_(ss, tz) {
   var pct = Number(m["% retenu"]) || Number(m["% du jour calculé"]) || 0;
   return { vaches: Number(m["Vaches à la traite"]) || 0, pct: pct, augeVide: h(m["L'auge sera vide vers"], "L'auge sera vide vers"), distribution: h(m["On distribue aujourd'hui à"], "On distribue aujourd'hui à"),
            demain: h(m["Et demain à"], "Et demain à"), heuresACouvrir: Number(m["Heures à couvrir"]) || 0, bouses: String(m["État des bouses"] || ""),
-           rumination: Number(m["Rumination min/VL/j"]) || "" };
+           rumination: Number(m["Rumination min/VL/j"]) || "", affiche: aff };   // affiche (v0.6.4) : textes tels qu'on les voit, pour « Tableau »
+}
+/* v0.6.4 : alertes de l'onglet « Analyse MS » (haut de l'onglet), fourrages sans analyse compris */
+function mel_lireAlertesMS_(ss) {
+  var sh = ss.getSheetByName("Analyse MS"), out = [];
+  if (!sh || sh.getLastRow() < 5) return out;
+  var v = sh.getRange(5, 1, Math.min(sh.getLastRow() - 4, 15), 6).getDisplayValues();   // lecture seule
+  for (var i = 0; i < v.length; i++) { if (!v[i][0] || v[i][0] === "Date") break; if (v[i][5]) out.push({ nom: v[i][0], alerte: v[i][5], date: v[i][2] }); }
+  return out;
+}
+/* v0.6.4 : de quand datent VRAIMENT les chiffres de la feuille = dernière distribution qu'elle connaît (« AAAA-MM-JJ », "" si inconnue).
+   Pas la case « Date » de Réglage vache : elle avance chaque matin même quand plus personne ne remplit la feuille
+   (export du 25/12/2026 : case « Date » = 25/12, dernière distribution = 12/12). */
+function mel_dateFeuille_(f, tz) {
+  var auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"), der = "";
+  var voir = function (d) { if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d <= auj && d > der) der = d; };
+  (f.histoVL || []).concat(f.histoRations || []).forEach(function (x) { voir(String(x.date || "")); });
+  var t = String(((f.reglageVache || {}).affiche || {})["Distribution précédente à"] || ""), m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?:\D|$)/.exec(t);
+  if (m) {   /* « 12/12 13:03 », sans l'année : la plus récente qui n'est pas dans le futur */
+    var jm = "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2), a = Number(m[3] || auj.slice(0, 4));
+    voir(!m[3] && a + jm > auj ? (a - 1) + jm : a + jm);
+  }
+  return der;
 }
 function mel_lireRation100_(ss) {
   var v = mel_valeurs_(ss, "Ration_100", 40, 11), out = [], dans = false;
@@ -911,10 +972,27 @@ function mel_lignes_(nom, n) {
   return sh.getRange(deb, 1, k, ent.length).getValues().map(function (r) { var o = {}; ent.forEach(function (e, i) { o[String(e)] = r[i]; }); return o; });
 }
 function mel_ajouter_(nom, entetes, o) {
-  var sh = ongletApi_(nom, entetes);
-  var ent = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), entetes.length)).getValues()[0];
-  entetes.forEach(function (e) { if (ent.indexOf(e) < 0) { ent.push(e); sh.getRange(1, ent.length).setValue(e).setFontWeight("bold"); } });
+  var sh = ongletApi_(nom, entetes), large = sh.getLastColumn();
+  var ent = large > 0 ? sh.getRange(1, 1, 1, large).getValues()[0] : [];
+  var manque = entetes.filter(function (e) { return ent.indexOf(e) < 0; });
+  if (manque.length) {
+    /* v0.6.4 : la feuille est agrandie AVANT d'écrire un en-tête au-delà de sa dernière colonne (Chargements : 39 sur 39) */
+    try {
+      mel_agrandir_(sh, large + manque.length);
+      sh.getRange(1, large + 1, 1, manque.length).setValues([manque]).setFontWeight("bold");
+      ent = ent.concat(manque);
+    } catch (e) {
+      /* un poids ne se perd jamais pour une colonne en plus : la ligne s'écrit dans les colonnes qui existent, et le journal le dit */
+      if (nom !== MEL_CHARG || ent.indexOf("id_chargement") < 0) throw e;
+      mel_journal_({ prenom: "serveur", role: "" }, "colonnes manquantes", nom + " : " + manque.join(", ") + " pas ajoutées (" + String(e.message || e).slice(0, 120) + ")");
+    }
+  }
   sh.appendRow(ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }));
+}
+function mel_agrandir_(sh, colonnes) {
+  if (typeof sh.getMaxColumns !== "function") return;
+  var max = sh.getMaxColumns();
+  if (max < colonnes) sh.insertColumnsAfter(max, colonnes - max);
 }
 function mel_existe_(nom, idChargement) {
   var sh = SpreadsheetApp.getActive().getSheetByName(nom);
@@ -969,9 +1047,9 @@ var MEL_VLJOUR = "VL_jour";
    mélangeuse de 10 t (dix_num = n° de la mélangeuse lancée à 10 t ; mel2_quand = 2e mélangeuse « matin » (à la suite) ou « soir » (= à l'heure choisie, mel2_heure), choix de Kevin) */
 var MEL_ENT_VLJOUR = ["horodatage", "date", "prenom", "nb_melangeuses", "heure_mel1", "heure_mel2", "demain", "pct_force", "pct_veille", "debut_veille", "commentaire", "ajust_h",
   "vaches", "marge_pct", "prepa_vaches", "heures_ration", "jusqua", "mel2_quand", "dix_num", "mel2_heure"];
-/* v0.6.1 (Kevin, 20/12/2026) : 10 000 kg au plus par mélangeuse dans TOUS les calculs (avant 10 500) ; jusqu'à 11 000 kg seulement
+/* v0.6.1 (Kevin, 20/12/2026) : 10 000 kg au plus par mélangeuse dans TOUS les calculs (avant 10 500) ; jusqu'à 10 500 kg seulement
    après une erreur de chargement (un aliment trop chargé : recalcul en direct sur le téléphone). Réglages déclarés dans modules/melangeuse.js. */
-var MEL_VL_CAP_DEFAUT = 10000, MEL_VL_CAP_ERREUR_DEFAUT = 11000;
+var MEL_VL_CAP_DEFAUT = 10000, MEL_VL_CAP_ERREUR_DEFAUT = 10500;   // v0.6.4 : 10 500 après une erreur (avant 11 000)
 function mel_vlCaps_() {
   var cap = mel_num_(mel_reglage_("melangeuse.vl_max_kg", MEL_VL_CAP_DEFAUT)) || MEL_VL_CAP_DEFAUT;
   var capMax = mel_num_(mel_reglage_("melangeuse.vl_max_ajuste_kg", MEL_VL_CAP_ERREUR_DEFAUT)) || MEL_VL_CAP_ERREUR_DEFAUT;
@@ -1201,13 +1279,21 @@ function mel_vlRythme_(f, tz, auj) {
   return { connu: true, jours: J, dernier: der, source: src, jourPremix: diff % J === 0, demainPremix: (diff + 1) % J === 0, prochain: diff % J === 0 ? auj : prochain };
 }
 
+/* v0.6.4 : lignes d'aliments de Chargements, une seule version par aliment d'un chargement : la pesée <id>#<ordre> (version 0), puis
+   ses corrections et annulations <id>#<ordre>#<n>. La plus grande gagne, même arrivée avant la pesée ; annulation = 0 kg.
+   Les autres lignes (« fin », lignes reprises à la main sans ce format) passent telles quelles. À utiliser partout où on additionne des aliments. */
+function mel_dernieresVersions_(lignes) {
+  var cle = function (o) { return String(o.type) === "fin" ? null : /^(.+?)#(\d+)(?:#(\d+))?$/.exec(String(o.id_chargement || "")); }, max = {};
+  lignes.forEach(function (o) { var m = cle(o); if (m) { var k = m[1] + "#" + m[2]; max[k] = Math.max(max[k] || 0, Number(m[3] || 0)); } });
+  return lignes.filter(function (o) { var m = cle(o); return !m || Number(m[3] || 0) === max[m[1] + "#" + m[2]]; });
+}
 /* --- ce qui est déjà chargé AUJOURD'HUI pour les VL : appli (pesées) + ancienne feuille (Historique rations) --- */
 function mel_vlFaitsJour_(f, tz, auj, base) {
   var parNom = {}; base.forEach(function (b) { parNom[mel_norm_(b.aliment)] = b; });
   var cle = function (code, nom) { var c = String(code || "").toUpperCase(); if (c) for (var i = 0; i < base.length; i++) if (String(base[i].code).toUpperCase() === c) return mel_cleAliment_(base[i]); var b = parNom[mel_norm_(nom)]; return b ? mel_cleAliment_(b) : ""; };
   var charges = {}, finis = {};
-  mel_lignes_(MEL_CHARG, 500).forEach(function (o) {
-    if (mel_dateStr_(o.date, tz) !== auj || !/^VL/.test(String(o.tournee))) return;
+  var duJour = mel_lignes_(MEL_CHARG, 500).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && /^VL/.test(String(o.tournee)); });
+  mel_dernieresVersions_(duJour).forEach(function (o) {
     var id = String(o.id_chargement || "").split("#")[0];
     var x = charges[id] || (charges[id] = { id: id, tournee: String(o.tournee), source: "appli", kg: {}, total: 0, heure: "", chauffeur: String(o.chauffeur || ""), fini: false });
     if (String(o.type) === "fin") { x.fini = true; x.heure = mel_heureStr_(o.debut_distribution, tz) || mel_heureStr_(o.fin_distribution, tz) || mel_heureStr_(o.heure, tz); x.autreKg = Number(o.autre_lot_kg) || 0; x.totalFin = Number(o.pese_net_kg) || 0; finis[id] = true; return; }
@@ -1306,7 +1392,7 @@ function mel_vlCalcul_(f, tz, refus) {
   if (R.demainPremix && !R.jourPremix) anticipation = Math.max(0, rho * 24 * (1 + marge) * v - cap);
   var total = besoin + anticipation, manque = 0;
   var nbAuto = R.jourPremix ? 1 : (total > cap ? 2 : 1), nb = Number(P.nb_melangeuses) || nbAuto;
-  if (total > nb * cap) { manque = total - nb * cap; total = nb * cap; }   // v0.6.1 : 10 000 kg au plus par mélangeuse (plus 10 500 / 11 000 ici)
+  if (total > nb * cap) { manque = total - nb * cap; total = nb * cap; }   // v0.6.1 : 10 000 kg au plus par mélangeuse (plus 10 500 ici)
   if (manque > 0) avert.push("Il manquerait " + r1(manque) + " kg (" + Math.round(manque / (rho * v)) + " h de ration) : " + (nb === 1 ? "une 2e mélangeuse ?" : "une mélangeuse de plus ?"));
 
   /* partage entre les mélangeuses */
@@ -1376,7 +1462,7 @@ function mel_vlCalcul_(f, tz, refus) {
      les jours à 2 : la 2e juste après la 1re, melangeuse.vl_ecart_2e_min = 45) ;
    - lundi, mercredi, vendredi (Plémy + prémix génisses) : une seule mélangeuse VL (melangeuse.jours_premix = « 1,3,5 ») ;
    - le MOINS de mélangeuses possible sur la semaine (il peut rester jusqu'à ~14 h de ration à l'auge le lendemain
-     d'un jour à 2 mélangeuses) ; 10 000 kg au plus par mélangeuse (v0.6.1, avant 10 500 ; 11 000 seulement après une erreur
+     d'un jour à 2 mélangeuses) ; 10 000 kg au plus par mélangeuse (v0.6.1, avant 10 500 ; 10 500 seulement après une erreur
      de chargement) ; environ 3 % de refus ;
    - part des prépas vêlage prise sur la 1re mélangeuse, pour 2 jours : vaches en prépa × 10 kg MS de ration VL
      (Vitalac, rapport du 02/12) ; Kevin ajoute la paille broyée et le ZeoBooster ;
@@ -1716,7 +1802,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   var now = new Date(), nowMs = now.getTime(), auj = Utilities.formatDate(now, tz, "yyyy-MM-dd"), nowMin = mel_min_(Utilities.formatDate(now, tz, "HH:mm"));
   var P = mel_vlParamsJour_(tz, auj), avert = [], r1 = function (x) { return Math.round(x); };
   var marge = (mel_num_(mel_reglage_("melangeuse.vl_marge_refus_pct", 3)) || 0) / 100, marge0 = marge;
-  var CAPS = mel_vlCaps_(), cap = CAPS.cap, capMax = CAPS.capMax;   // v0.6.1 : 10 000 kg dans les calculs ; 11 000 seulement après une erreur de chargement
+  var CAPS = mel_vlCaps_(), cap = CAPS.cap, capMax = CAPS.capMax;   // v0.6.1 : 10 000 kg dans les calculs ; 10 500 seulement après une erreur de chargement
   var base = mel_appliquerRemplacements_((f.ration100 || []).filter(function (a) { return a.kgBrut > 0.001; }));
   /* v0.5.11 : MS récente saisie (MS_fourrages, plus récente que l'analyse de la feuille, moins de 14 j) → mêmes kg MS, kg bruts recalculés */
   var MSr = {}; try { MSr = mel_msRecentes_(f, tz) || {}; } catch (e) { MSr = {}; }

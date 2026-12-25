@@ -26,8 +26,10 @@
      passe en plus, par vache, le bloc facultatif « v6 » écrit par le PC des robots (poids, gestation, quartiers…).
    - v0.6.1 (lot b, SanteAttention.gs) : santeApi_ ajoute à chaque vache le bloc « attention » (carte courte) ; jourApi_ passe
      la liste par santeAttentionPour_(liste, u) (vaches vues avec une note, qui s'aggravent, trace des notes pour la direction).
+   - v0.6.4 : les chiffres du « Tableau » (action jour : reglage, ration, alertes) viennent de la feuille mélangeuse EN SERVICE, plus
+     jamais de la vieille copie de la base ; chaque réponse porte versions {api, melangeuse}.
    ===================================================================== */
-var API_VERSION = "0.6.1";
+var API_VERSION = "0.6.4";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";
@@ -143,6 +145,7 @@ function api_(e, body) {
   }
   REQ_API = null;
   out.version = API_VERSION;
+  out.versions = { api: API_VERSION, melangeuse: typeof MEL_VERSION !== "undefined" ? MEL_VERSION : "" };   // v0.6.4 : "" = vieux Melangeuse.gs
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -235,46 +238,33 @@ function jourApi_(u) {
   res.refus = refusDuJourApi_(ss, tz);
   res.sante = typeof santeAttentionPour_ === "function" ? santeAttentionPour_(santeApi_(), u) : santeApi_();   // v0.6.1 (lot b) : vues avec une note, s'aggrave, trace
 
-  var rv = ss.getSheetByName("Réglage vache");
-  var reg = {};
-  if (rv) {
-    var v = rv.getRange(1, 1, Math.min(rv.getLastRow(), 60), 2).getDisplayValues();
-    for (var i = 0; i < v.length; i++) if (v[i][0]) reg[v[i][0]] = v[i][1];
-  }
+  /* v0.6.4 : feuille mélangeuse en service (lecture seule, cache 120 s de mel_lireFeuille_). Illisible : « indisponible », jamais
+     la copie de la base, figée début décembre. La liste santé, elle, est déjà prête : une panne ici ne la touche pas. */
+  var f = feuilleServiceApi_(), reg = f ? f.reglageVache.affiche : {};
   res.reglage = {
     date: reg["Date"] || "", operateur: reg["Opérateur"] || "", vaches: reg["Vaches à la traite"] || "",
     distribPrecedente: reg["Distribution précédente à"] || "", augeVide: reg["L'auge sera vide vers"] || "",
     distribAujourdhui: reg["On distribue aujourd'hui à"] || "", pctCalcule: reg["% du jour calculé"] || "",
     pctRetenu: reg["% retenu"] || "", pctVeille: reg["% distribue la veille"] || "",
     bouses: reg["État des bouses"] || "", rumination: reg["Rumination min/VL/j"] || "",
-    lait50200: reg["Lait 50-200 j kg/VL"] || "", concentreRobot: reg["Concentré robot kg/VL"] || ""
+    lait50200: reg["Lait 50-200 j kg/VL"] || "", concentreRobot: reg["Concentré robot kg/VL"] || "",
+    source: f ? "feuille" : "indisponible", date_feuille: f ? mel_dateFeuille_(f, tz) : ""
   };
-
-  res.pesee = lirePeseeApi_(ss);
-
-  var r100 = ss.getSheetByName("Ration_100");
-  res.ration = [];
-  if (r100) {
-    var rv100 = r100.getRange(5, 1, 30, 8).getValues();
-    for (var j = 0; j < rv100.length; j++) {
-      var nom = String(rv100[j][0] || "");
-      if (!nom) continue;
-      if (/^TOTAL/i.test(nom)) break;
-      var ms = Number(rv100[j][6]) || 0, brut = Number(rv100[j][7]) || 0;
-      if (ms || brut) res.ration.push({ aliment: nom, kgMS: ms, kgBrut: brut });
-    }
-  }
-
-  res.alertes = [];
-  var an = ss.getSheetByName("Analyse MS");
-  if (an) {
-    var av = an.getRange(5, 1, 15, 6).getDisplayValues();
-    for (var a = 0; a < av.length; a++) {
-      if (!av[a][0] || av[a][0] === "Date") break;
-      if (av[a][5]) res.alertes.push({ niveau: "w", texte: av[a][0] + " : " + av[a][5] + (av[a][2] ? " (analyse du " + av[a][2] + ")" : "") });
-    }
-  }
+  res.pesee = { melangeuses: [], total: 0 };   // v0.6.4 : Pesee_VL n'est plus lue (aucun écran ne s'en sert)
+  res.ration = (f ? f.ration100 : []).filter(function (a) { return a.kgMS || a.kgBrut; }).map(function (a) { return { aliment: a.aliment, kgMS: a.kgMS, kgBrut: a.kgBrut }; });
+  res.alertes = f ? f.alertesMS.map(function (a) { return { niveau: "w", texte: a.nom + " : " + a.alerte + (a.date ? " (analyse du " + a.date + ")" : "") }; })
+    : [{ niveau: "w", texte: "Feuille mélangeuse illisible : chiffres indisponibles." }];
   return res;
+}
+/* La feuille en service, ou null (pas reliée, illisible, vide, ou Melangeuse.gs d'avant la v0.6.4). */
+function feuilleServiceApi_() {
+  if (typeof mel_lireFeuille_ !== "function" || typeof mel_dateFeuille_ !== "function") return null;
+  var bonne = function (f) { return !!(f && f.alertesMS && f.reglageVache && f.reglageVache.affiche); };
+  try {
+    var f = mel_lireFeuille_();
+    if (!bonne(f)) f = mel_lireFeuille_(true);   // gardée en cache par l'ancienne version (2 min après la mise en ligne)
+    return bonne(f) && Object.keys(f.reglageVache.affiche).length ? f : null;
+  } catch (e) { return null; }
 }
 
 function lirePeseeApi_(ss) {
@@ -529,7 +519,11 @@ function santeSuspicionsApi_(l) {
 /* ---------- outils ---------- */
 function ongletApi_(nom, entetes) {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(nom);
-  if (!sh) { sh = ss.insertSheet(nom); sh.getRange(1, 1, 1, entetes.length).setValues([entetes]).setFontWeight("bold"); sh.setFrozenRows(1); }
+  if (!sh) {
+    sh = ss.insertSheet(nom);
+    if (typeof sh.getMaxColumns === "function" && sh.getMaxColumns() < entetes.length) sh.insertColumnsAfter(sh.getMaxColumns(), entetes.length - sh.getMaxColumns());   // v0.6.4 : un onglet neuf a 26 colonnes
+    sh.getRange(1, 1, 1, entetes.length).setValues([entetes]).setFontWeight("bold"); sh.setFrozenRows(1);
+  }
   return sh;
 }
 
