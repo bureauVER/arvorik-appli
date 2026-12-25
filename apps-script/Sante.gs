@@ -35,10 +35,123 @@ function santePropriete_(cle, obligatoire) {
 function santeTexte_(v, max) { return String(v === undefined || v === null ? "" : v).slice(0, max || 500); }
 function santeTz_() { return SpreadsheetApp.getActive().getSpreadsheetTimeZone(); }
 
+/* ---------- F6 (santé 1, 25/12/2026) : interrupteur ----------
+   true  : sante.base et sante.choix ne donnent plus, à PERSONNE (Kevin et le responsable compris : aucun écran ne les montre plus), ni dose, ni rythme,
+           ni délai, ni produit de l'ancienne base. false : comme avant. (Interrupteur des écrans : modules/sante.js et modules/veaux.js.) */
+var SANTE_MASQUER_ANCIENNE = true;
+var SANTE_VERSION_MASQUE = "-m1";   // à changer si la règle change : tous les téléphones reçoivent alors la base refaite
+/* MASQUE:DEBUT – ce bloc est le MÊME dans apps-script/Sante.gs et modules/sante.js (tests/sante1_veaux_f6_gs_test.js casse s'ils diffèrent).
+   L'ancienne base santé n'a jamais été validée : ses doses, rythmes, délais et produits ne partent plus au téléphone.
+   Règle d'une phrase libre : un nombre (en chiffres ou en lettres), une unité, un mot de rythme, de durée, de délai ou de piqûre, ou un
+   produit de sa pharmacie → la phrase entière est retirée. Mieux vaut retirer trop. */
+var MASQUE_MOTS = new RegExp("\\b(?:" + [
+  "une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente|quarante|cinquante|soixante|cents?|mille|millions?|" +
+  "demie?s?|moitie|tiers|quarts?|double|triple|dizaine|douzaine|quinzaine|quelques|plusieurs",
+  "[mcd]l|cc|mg|kg|ui|litres?|(?:milli|centi|deci)litres?|(?:milli|micro|kilo)?grammes?|kilos?|unites?|comprimes?|cachets?|pilules?|bolus|gelules?|capsules?|" +
+  "injecteurs?|seringues?|tubes?|flacons?|ampoules?|sachets?|bouteilles?|pots?|cuilleres?|gouttes?|implants?|oblets?|sprays?|pulveris\\w*|mesures?|dos(?:e|es|age|ages|er)|posologies?",
+  "fois|jours?|journees?|quotidien\\w*|heures?|semaines?|mois|matins?|soirs?|midi|nuits?|pendant|durant|durees?|duree|renouvel\\w*|repet\\w*|refaire|chaque|toute?s les|tous les|" +
+  "traites?|laits?|viandes?|abattoirs?|abattages?|delais?|attente",
+  "veines?|\\w*veineu\\w*|perfus\\w*|iv|im|sc|inject\\w*|piq\\w*|sous cutan\\w*"
+].join("|") + ")\\b");
+/* tournures sans danger, enlevées avant le contrôle */
+var MASQUE_NEUTRES = /\bdans l heure\b|\bbilan du jour\b|\baujourd hui\b/g;
+/* questions dont l'aide est le mode d'emploi d'un examen (étapes photo) : une durée ou une goutte de réactif y reste permise */
+var MASQUE_EXAMENS = ["TEMP", "TEMPV", "BHB", "CMT", "BOUSE", "SG09_GRAVE", "SV01_SANG", "SV01_OEIL", "SG13_ASPECT", "MAMELLE", "SG08_GRADE", "SG08_MASTI", "SG18_GROS",
+  "BOITE", "SG05_APPUI", "SG05_PIED", "DEBOUT", "SG21_ASPECT", "SG17_TYPE", "SV03_CHAUD", "SG24_QUOI", "PHOTO"];
+var MASQUE_SOIN = /\b(?:dos(?:e|es|age|er)|posologies?|delais?|laits? \w+ \d|viandes?|abattoirs?|renouvel\w*|donn\w*|administr\w*|bolus|drench\w*|veines?|\w*veineu\w*|perfus\w*|iv|im|sc|inject\w*|piq\w*)\b/;
+function masqueNorm_(texte) { return String(texte === undefined || texte === null ? "" : texte).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+function masqueMots_(texte) { return masqueNorm_(texte).replace(/[^a-z0-9]+/g, " ").trim(); }
+/* noms à reconnaître : nom entier (4 lettres ou plus) et, s'il en a 5, son premier mot */
+function masqueNoms_(b) {
+  var o = {}, l = [];
+  var ajoute = function (x) { var n = masqueMots_(x && typeof x === "object" ? x.nom || x.produit : x), m = n.split(" ")[0]; if (n.length > 3) o[n] = 1; if (m.length > 4 && m !== "produit") o[m] = 1; };
+  for (var k in (b && b.pharmacie) || {}) ajoute(b.pharmacie[k]);
+  [].concat((b && b.stock_ferme) || []).forEach(ajoute);
+  for (var n in o) l.push(n);
+  return l;
+}
+function masqueProduit_(noms, texte) { var t = " " + masqueMots_(texte) + " "; return noms.some(function (n) { return t.indexOf(" " + n + " ") >= 0; }); }
+function masqueChiffree_(noms, texte) {
+  var t = masqueMots_(texte);
+  if (t === "separer le lait") return false;                              // protection, sans chiffre : elle reste
+  t = t.replace(MASQUE_NEUTRES, " ");
+  return /[0-9%\u00bc-\u00be\u00b2\u00b3\u00b9\u2150-\u218f\u2460-\u24ff]/.test(masqueNorm_(texte)) || MASQUE_MOTS.test(t) || masqueProduit_(noms, texte);
+}
+/* jours de contrôle lus dans une phrase de recontrôle (« dans 2 jours », « demain ») ; duree = durée de traitement comptée */
+function masqueJours_(texte, duree) {
+  var x = masqueNorm_(texte), j = {}, m, i, l = [];
+  if ((m = x.match(/pendant (\d+) jours?/))) for (i = 1; i <= Math.min(+m[1], 10); i++) j[i] = 1;
+  var re = /(\d+)(?:\s*(?:a|ou)\s*\d+)?\s*jours?( apres la fin du traitement)?/g;
+  while ((m = re.exec(x))) { if (x.slice(Math.max(0, m.index - 9), m.index).indexOf("pendant") >= 0) continue; j[+m[1] + (m[2] ? (Number(duree) || 0) : 0)] = 1; }
+  if (/semaine/.test(x)) j[7] = 1;
+  if (/chaque jour/.test(x) && !/pendant/.test(x)) j[1] = j[2] = j[3] = 1;
+  if (/demain|\d+\s*h\b|heure|traite|repas|matin|soir|passage|24 h|tout de suite/.test(x)) j[1] = 1;
+  for (var k in j) if (+k > 0 && +k <= 60) l.push(+k);
+  return l.sort(function (a, b) { return a - b; });
+}
+/* la base servie : seulement les champs connus ; rien d'autre ne passe. consigne = phrase qui remplace un traitement */
+function masqueBase_(b, consigne, duree) {
+  if (!b || b.masque) return b;
+  var noms = masqueNoms_(b), libre = function (x) { return typeof x === "string" && !masqueChiffree_(noms, x) ? x : ""; };
+  var lignes = function (l) { return [].concat(l || []).map(libre).filter(function (x) { return x !== ""; }); };
+  var titre = function (x, secours) { return masqueProduit_(noms, x) || /\b(?:dos(?:e|es|age)|delais?|veines?)\b|\d\s*(?:ml|mg|cc|ui|l)\b/.test(masqueNorm_(x)) ? secours : x; };
+  var prendre = function (o, cles) { var r = {}; cles.forEach(function (k) { if (o && o[k] !== undefined) r[k] = o[k]; }); return r; };
+  var question = function (q) {
+    var r = prendre(q, ["cle", "commune", "texte", "type", "options", "unite", "auto", "materiel", "info", "si", "actif_si", "valeur_si_inactif", "obligatoire"]);
+    if (r.texte !== undefined) r.texte = titre(r.texte, r.texte ? "Question " + (r.cle || "") : r.texte);
+    var examen = q.type === "nombre" || !!q.materiel || MASQUE_EXAMENS.indexOf(q.cle) >= 0;
+    if (q.aide) r.aide = examen ? (MASQUE_SOIN.test(masqueMots_(q.aide)) || masqueProduit_(noms, q.aide) ? "" : q.aide) : libre(q.aide);
+    return r;
+  };
+  var recursif = function (o) {                                           // réglages de la ferme : jamais une phrase de soin
+    if (Array.isArray(o)) return o.map(recursif);
+    if (o && typeof o === "object") { var r = {}; for (var k in o) r[k] = recursif(o[k]); return r; }
+    return typeof o === "string" ? titre(o, "") : o;
+  };
+  var niveaux = {}, communes = {}, soins = {}, k;
+  for (k in b.niveaux || {}) {
+    niveaux[k] = prendre(b.niveaux[k], ["nom", "message_auto"]);
+    ["appel", "texte", "recontrole"].forEach(function (c) { niveaux[k][c] = libre(b.niveaux[k][c]); });
+  }
+  for (k in b.questions_communes || {}) communes[k] = question(b.questions_communes[k]);
+  for (k in b.soins_simples || {}) {
+    var s = b.soins_simples[k], reserve = Array.isArray(s.autorises) || !!s.autorises_reglage, cache = !!(s.produit || s.dose || masqueChiffree_(noms, s.nom));
+    soins[k] = prendre(s, ["autorises", "autorises_reglage"]);
+    soins[k].nom = cache && (!reserve || masqueChiffree_(noms, s.nom)) ? consigne : s.nom;
+    soins[k].texte = libre(s.texte); soins[k].statut = libre(s.statut); if (s.reserve) soins[k].reserve = libre(s.reserve);
+    if (cache) soins[k].masque = true;
+  }
+  var fiche = function (p) {
+    var r = prendre(p, ["id", "type", "population", "statut", "suivi_jours"]);
+    r.titre = titre(p.titre, "Fiche " + p.id); r.validation = prendre(p.validation, ["statut", "par", "date"]); r.masque = true;
+    r.sections = [{ titre: "Traitement", lignes: [consigne] }];
+    return r;
+  };
+  var chemin = function (c) {
+    var r = prendre(c, ["id", "si", "niveau", "renvoi", "pathologies", "soins", "suivi_jours"]), t = c.traitement, avant = [].concat(c.consigne || []);
+    r.quand = titre(c.quand, ""); r.appel = libre(c.appel); r.recontrole = libre(c.recontrole); r.consigne = lignes(avant);
+    if (r.consigne.length < avant.length) r.consigne.push(consigne);
+    if (t) { r.traitement = prendre(t, ["type", "ref", "etapes", "mode"]); r.traitement.texte = t.type === "protocole_valide" ? consigne : libre(t.texte) || (t.texte ? consigne : ""); }
+    if (c.variantes) r.variantes = c.variantes.map(function (v) { var x = prendre(v, ["id", "statut", "active", "a_valider_par"]); x.titre = libre(v.titre); x.consigne = lignes(v.consigne); return x; });
+    /* la phrase part, les jours de contrôle restent : « mieux, pareil, pire » est toujours rappelé aux mêmes dates */
+    if (!(c.suivi_jours && c.suivi_jours.length)) {
+      var j = masqueJours_(c.recontrole, duree); if (!j.length && c.niveau !== "vert") j = masqueJours_(((b.niveaux || {})[c.niveau] || {}).recontrole, duree);
+      if (j.length) { r.suivi_jours = j; r.suivi_lu = true; }
+    }
+    return r;
+  };
+  return { masque: true, meta: b.meta, niveaux: niveaux, questions_communes: communes, soins_simples: soins,
+    boutons: (b.boutons || []).map(function (x) { return prendre(x, ["id", "titre", "signes", "veau", "ajout"]); }),
+    signes: (b.signes || []).map(function (x) { var r = prendre(x, ["id", "nom", "population"]); r.a_savoir = lignes(x.a_savoir); r.questions = (x.questions || []).map(question); r.chemins = (x.chemins || []).map(chemin); return r; }),
+    protocoles_valides: (b.protocoles_valides || []).map(fiche), protocoles_pr: (b.protocoles_pr || []).map(fiche),
+    pharmacie: {}, pathologies: b.pathologies, reglages: recursif(b.reglages || {}), stock_ferme: [] };
+}
+/* MASQUE:FIN */
+
 /* ---------- sante.base : la base santé, allégée pour le téléphone ---------- */
 function mod_sante_base_(u, p) {
   var f = DriveApp.getFileById(santePropriete_("SANTE_BASE_FICHIER", true));
-  var version = String(f.getLastUpdated().getTime());
+  var version = String(f.getLastUpdated().getTime()) + (SANTE_MASQUER_ANCIENNE ? SANTE_VERSION_MASQUE : "");
   if (p && p.version && String(p.version) === version) return { inchange: true, version: version };
   var b = JSON.parse(f.getBlob().getDataAsString("UTF-8"));
   try { CacheService.getScriptCache().put("sante_exclus", JSON.stringify(((b.reglages || {}).acces || {}).exclus || []), 21600); } catch (e) { /* cache plein */ }
@@ -54,7 +167,10 @@ function mod_sante_base_(u, p) {
     /* v3 : choix de la ferme (réponses de Kevin du 06/12/2026) lus par le module, et produits de soin en stock */
     reglages: b.reglages || {}, stock_ferme: b.stock_ferme || []
   };
-  return { base: santeNettoyer_(out), version: version };
+  if (!SANTE_MASQUER_ANCIENNE) return { base: santeNettoyer_(out), version: version };
+  var reg = function (c, d) { return typeof reglageApi_ === "function" ? reglageApi_(c, d) || d : d; };
+  var qui = String(reg("sante.valideurs", "Xavier")).split(/\s*[;,]\s*/)[0] || "Kevin";
+  return { base: masqueBase_(santeNettoyer_(out), "Pour le traitement : passe par Diagnostic (cartes validées) ou appelle " + qui + ".", Number(reg("sante.suivi.duree_traitement_j", 3)) || 0), version: version, masque: true };
 }
 /* SA3 : prénoms sans accès à la santé (réglage sante.acces.exclus de Kevin, sinon reglages.acces.exclus de la base).
    Le cache de la version n'est pas un contournement : sans base reçue une première fois, le téléphone n'a rien. */
@@ -81,6 +197,7 @@ function santeNettoyer_(o) {
 
 /* ---------- sante.choix : onglet Choix_traitements du plus récent « Partie Kevin – vN » ---------- */
 function mod_sante_choix_(u, p) {
+  if (SANTE_MASQUER_ANCIENNE) return { source: "", lignes: [], masque: true };   // F6 : demandé seulement par de vieux téléphones ; plus aucun produit
   var kevin = santeEstKevin_(u), cache = CacheService.getScriptCache(), cc = "sante_choix_" + (kevin ? "k" : "s");
   var c = cache.get(cc);
   if (c) return JSON.parse(c);

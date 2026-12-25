@@ -530,6 +530,7 @@ async function fichesVeau(ctx) {
   const r = await ctx.api('sante.base', {});
   let base = copie((r && r.base) || r || {});
   const mot = G.ARVORIK.modules.sante && G.ARVORIK.modules.sante._moteur;
+  if (mot && typeof mot.baseMasquee === 'function') { base = mot.baseMasquee(base, CONSIGNE_TRAITEMENT, 3); mot.purgerAncienneBase(CONSIGNE_TRAITEMENT, 3); }   // F6
   if (mot && typeof mot.preparer === 'function') { try { base = mot.preparer(base); } catch (e) {} }
   let liste = (base.protocoles_valides || []).filter(p => (p.population || []).some(x => /veau/i.test(x)) || /\bveaux?\b/i.test(p.titre || ''));
   if (!liste.length && ctx.demo) liste = [DEMO_FICHE_VEAU];
