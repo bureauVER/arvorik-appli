@@ -191,7 +191,7 @@ const POSTES_DEFAUT = {
 };
 const RECUR_DEFAUT = [{id: 'bottes', titre: 'Bottes coupées', sous: 'foin, paille : nombre et ration en remarque'},
   {id: 'aliments_sol', titre: 'Aliments stockés au sol', sous: 'nettoyer, repousser, remettre en tas', jours: [1, 4, 6]},
-  {id: 'inventaire', titre: 'Inventaire du stock', sous: 'le mercredi', jours: [3], module: 'stocks'},
+  {id: 'inventaire', titre: 'Inventaire du stock', sous: 'le mercredi', jours: [3], module: 'stocks', params: {onglet: 'inventaire'}},
   {id: 'releve_silos', titre: 'Relevé du front des silos', sous: 'trait sur le mur, mètres avancés', jours: [3], module: 'stocks', params: {onglet: 'releve'}}];
 /* tâches v0.2 de la base (action « tache », onglet « Tâches faites ») : leurs coches vont dans la base même en v0.4 */
 const V02 = {refus: 'refus', veaux_matin: 'buvee_matin', veaux_soir: 'buvee_soir', bottes: 'bottes', aliments_sol: 'aliments_sol', inventaire: 'inventaire', releve_silos: 'releve_silos'};
@@ -256,7 +256,7 @@ const DEMO_POSTES = {
 };
 const DEMO_RECUR = [{id: 'bottes', titre: 'Bottes coupées', sous: 'foin, paille : nombre et ration en remarque'},
   {id: 'aliments_sol', titre: 'Aliments stockés au sol', sous: 'nettoyer, repousser, remettre en tas', jours: [1, 4, 6]},
-  {id: 'inventaire', titre: 'Inventaire du stock', sous: 'le mercredi', jours: [3], module: 'stocks'}];
+  {id: 'inventaire', titre: 'Inventaire du stock', sous: 'le mercredi', jours: [3], module: 'stocks', params: {onglet: 'inventaire'}}];
 const DJ = A.demoJournee = A.demoJournee || (() => {
   const auj = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const hm = () => new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'});
