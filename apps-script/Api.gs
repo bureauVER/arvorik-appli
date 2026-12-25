@@ -240,7 +240,7 @@ function jourApi_(u) {
 
   /* v0.6.4 : feuille mélangeuse en service (lecture seule, cache 120 s de mel_lireFeuille_). Illisible : « indisponible », jamais
      la copie de la base, figée début décembre. La liste santé, elle, est déjà prête : une panne ici ne la touche pas. */
-  var f = feuilleServiceApi_(), reg = f ? f.reglageVache.affiche : {};
+  var f = feuilleServiceApi_(), reg = f ? f.valeurs : {};
   res.reglage = {
     date: reg["Date"] || "", operateur: reg["Opérateur"] || "", vaches: reg["Vaches à la traite"] || "",
     distribPrecedente: reg["Distribution précédente à"] || "", augeVide: reg["L'auge sera vide vers"] || "",
@@ -248,23 +248,19 @@ function jourApi_(u) {
     pctRetenu: reg["% retenu"] || "", pctVeille: reg["% distribue la veille"] || "",
     bouses: reg["État des bouses"] || "", rumination: reg["Rumination min/VL/j"] || "",
     lait50200: reg["Lait 50-200 j kg/VL"] || "", concentreRobot: reg["Concentré robot kg/VL"] || "",
-    source: f ? "feuille" : "indisponible", date_feuille: f ? mel_dateFeuille_(f, tz) : ""
+    source: f ? "feuille" : "indisponible", date_feuille: f ? f.date : ""
   };
   res.pesee = { melangeuses: [], total: 0 };   // v0.6.4 : Pesee_VL n'est plus lue (aucun écran ne s'en sert)
-  res.ration = (f ? f.ration100 : []).filter(function (a) { return a.kgMS || a.kgBrut; }).map(function (a) { return { aliment: a.aliment, kgMS: a.kgMS, kgBrut: a.kgBrut }; });
-  res.alertes = f ? f.alertesMS.map(function (a) { return { niveau: "w", texte: a.nom + " : " + a.alerte + (a.date ? " (analyse du " + a.date + ")" : "") }; })
+  res.ration = (f ? f.ration : []).filter(function (a) { return a.kgMS || a.kgBrut; }).map(function (a) { return { aliment: a.aliment, kgMS: a.kgMS, kgBrut: a.kgBrut }; });
+  res.alertes = f ? f.alertes.map(function (a) { return { niveau: "w", texte: a.nom + " : " + a.alerte + (a.date ? " (analyse du " + a.date + ")" : "") }; })
+      .concat(f.manque.map(function (x) { return { niveau: "w", texte: x }; }))
     : [{ niveau: "w", texte: "Feuille mélangeuse illisible : chiffres indisponibles." }];
   return res;
 }
 /* La feuille en service, ou null (pas reliée, illisible, vide, ou Melangeuse.gs d'avant la v0.6.4). */
 function feuilleServiceApi_() {
-  if (typeof mel_lireFeuille_ !== "function" || typeof mel_dateFeuille_ !== "function") return null;
-  var bonne = function (f) { return !!(f && f.alertesMS && f.reglageVache && f.reglageVache.affiche); };
-  try {
-    var f = mel_lireFeuille_();
-    if (!bonne(f)) f = mel_lireFeuille_(true);   // gardée en cache par l'ancienne version (2 min après la mise en ligne)
-    return bonne(f) && Object.keys(f.reglageVache.affiche).length ? f : null;
-  } catch (e) { return null; }
+  if (typeof mel_tableau_ !== "function") return null;
+  try { var t = mel_tableau_(); return Object.keys(t.valeurs).length ? t : null; } catch (e) { return null; }
 }
 
 function lirePeseeApi_(ss) {

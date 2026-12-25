@@ -11,6 +11,11 @@ const F = require('./faux_google');
 let nOk = 0, nKo = 0, nSaute = 0;
 const ok = (c, m) => { if (c) nOk++; else nKo++; console.log((c ? 'OK    ' : 'ECHEC ') + m); };
 const egal = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), m + (JSON.stringify(a) === JSON.stringify(b) ? '' : ' : ' + JSON.stringify(a) + ' au lieu de ' + JSON.stringify(b)));
+/* horloge figée : même instant pour les deux serveurs comparés (le stock à l'auge baisse avec l'heure) et pour le test.
+   Autre heure : ARV_HEURE=2026-12-25T23:58:00 node tests/corriger_gs_test.js */
+const VraieDate = Date, T0 = new VraieDate(process.env.ARV_HEURE || '2026-12-22T10:00:00').getTime();
+function figer(V) { const D = function (...a) { return a.length ? new V(...a) : new V(T0); }; D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; return D; }
+Date = figer(VraieDate);   // eslint-disable-line no-global-assign
 const p2 = n => String(n).padStart(2, '0'), iso = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
 const L = 'CLELEA00000000000001', JOUR = 864e5;
 const FICHIERS = ['apps-script/Api.gs', 'apps-script/Refus.gs', 'apps-script/Melangeuse.gs'];
@@ -19,6 +24,7 @@ const AUJ = iso(new Date());
 /* une base neuve ; code : 'neuf' ou une version git */
 function base(version, colonnes) {
   const g = F.creer({colonnes: colonnes || 26});
+  g.G.Date = figer(vm.runInContext('Date', g.G));
   if (!version) g.charger(FICHIERS);
   else FICHIERS.forEach(f => vm.runInContext(cp.execFileSync('git', ['show', version + ':' + f], {cwd: F.RACINE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}), g.G, {filename: version + '/' + f}));
   g.props.API_CLES = JSON.stringify({[L]: {prenom: 'Léa', role: 'chauffeur', actif: true}});

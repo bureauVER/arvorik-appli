@@ -101,6 +101,7 @@ function mod_melangeuse_plan_(u, p) {
       calc.tournees.forEach(function (t) { if (!t.faitAilleurs && faits[t.id] && !faits[t.id].source) delete faits[t.id]; });
     } catch (e) { vl = { erreur: String(e.message || e).slice(0, 300) }; }
   }
+  if (f.analysesErreur && vl && vl.avertissements) vl.avertissements.push("Onglet « Analyse MS » illisible : la ration garde ses matières sèches, les nouvelles mesures ne sont pas prises. Préviens Kevin.");   // v0.6.4
 
   var rv = f.reglageVache, ch = mel_chauffeurInfo_(), rj = null;
   if (u && (u.role === "kevin" || u.role === "admin")) { try { rj = mel_rationDuJour_(f, planFeuille, tz); } catch (e) { rj = { erreur: String(e.message || e).slice(0, 200) }; } }
@@ -524,13 +525,14 @@ function mel_lireFeuille_(sansCache) {
   if (!id) throw new Error("Mélangeuse pas encore reliée : Kevin doit créer la propriété de script MEL_SHEET_ID.");
   var ss = SpreadsheetApp.openById(id), tz = ss.getSpreadsheetTimeZone() || "Europe/Paris";
   var f = { reglageVache: mel_lireReglageVache_(ss, tz), ration100: mel_lireRation100_(ss), vl: mel_lirePeseeVL_(ss),
-            premix: mel_lireGenisses_(ss), plemy: mel_lirePlemy_(ss), analyses: mel_lireAnalyses_(ss, tz) };
+            premix: mel_lireGenisses_(ss), plemy: mel_lirePlemy_(ss), analyses: [] };
+  /* v0.6.4 : « Analyse MS » abîmé ne bloque plus le chargement. La ration garde les MS de Ration_100 ; le plan dit ce qui manque. */
+  try { f.analyses = mel_lireAnalyses_(ss, tz); } catch (e) { f.analysesErreur = String(e.message || e).slice(0, 120); }
   /* v0.5.6 : journées VL archivées et pesées des derniers jours (ration VL calculée par l'appli) */
   try { f.histoVL = mel_lireHistoVL_(ss, tz); } catch (e) { f.histoVL = []; }
   try { f.histoRations = mel_lireHistoRations_(ss, tz); } catch (e) { f.histoRations = []; }
   try { f.prepa = mel_lirePrepa_(ss); } catch (e) { f.prepa = null; }   // v0.5.9
-  f.alertesMS = mel_lireAlertesMS_(ss);   // v0.6.4 : écran « Tableau »
-  try { cache.put(k, JSON.stringify(f), 120); } catch (e) {}
+  if (!f.analysesErreur) try { cache.put(k, JSON.stringify(f), 120); } catch (e) {}
   return f;
 }
 function mel_valeurs_(ss, nom, lignes, cols) {
@@ -549,24 +551,45 @@ function mel_lireReglageVache_(ss, tz) {
   var pct = Number(m["% retenu"]) || Number(m["% du jour calculé"]) || 0;
   return { vaches: Number(m["Vaches à la traite"]) || 0, pct: pct, augeVide: h(m["L'auge sera vide vers"], "L'auge sera vide vers"), distribution: h(m["On distribue aujourd'hui à"], "On distribue aujourd'hui à"),
            demain: h(m["Et demain à"], "Et demain à"), heuresACouvrir: Number(m["Heures à couvrir"]) || 0, bouses: String(m["État des bouses"] || ""),
-           rumination: Number(m["Rumination min/VL/j"]) || "", affiche: aff };   // affiche (v0.6.4) : textes tels qu'on les voit, pour « Tableau »
+           rumination: Number(m["Rumination min/VL/j"]) || "" };
 }
-/* v0.6.4 : alertes de l'onglet « Analyse MS » (haut de l'onglet), fourrages sans analyse compris */
+/* v0.6.4 : tout ce qui sert SEULEMENT à l'écran « Tableau » (action jour). Lecture à part, cache à part : le plan de chargement, une
+   pesée, une correction ou une fin n'appellent jamais cette fonction, donc rien ici ne peut les bloquer.
+   Réglage vache : 60 lignes, comme l'ancien « jour ». manque = ce qu'on n'a pas pu lire, à dire à l'écran. */
+function mel_tableau_() {
+  var f = mel_lireFeuille_(), cache = CacheService.getScriptCache(), k = "mel_tableau_v064", c = cache.get(k), t = null;
+  if (c) { try { t = JSON.parse(c); } catch (e) {} }
+  if (!t) {
+    var ss = SpreadsheetApp.openById(String(PropertiesService.getScriptProperties().getProperty("MEL_SHEET_ID") || "").trim()), sh = ss.getSheetByName("Réglage vache");
+    t = { valeurs: {}, alertes: [], manque: [] };
+    if (sh) sh.getRange(1, 1, Math.min(Math.max(sh.getLastRow(), 1), 60), 2).getDisplayValues().forEach(function (r) { var x = String(r[0]).trim(); if (x) t.valeurs[x] = r[1]; });   // lecture seule
+    try { t.alertes = mel_lireAlertesMS_(ss); } catch (e) { t.manque.push("Onglet « Analyse MS » illisible : alertes de matière sèche indisponibles."); }
+    if (!t.manque.length) { try { cache.put(k, JSON.stringify(t), 120); } catch (e) {} }
+  }
+  return { valeurs: t.valeurs, alertes: t.alertes, manque: t.manque, ration: f.ration100 || [], date: mel_dateFeuille_(f, t.valeurs["Distribution précédente à"], mel_tz_()) };
+}
+/* Alertes du haut de l'onglet « Analyse MS », fourrages sans analyse compris. Onglet absent ou sans son tableau : erreur, dite par mel_tableau_. */
 function mel_lireAlertesMS_(ss) {
-  var sh = ss.getSheetByName("Analyse MS"), out = [];
-  if (!sh || sh.getLastRow() < 5) return out;
-  var v = sh.getRange(5, 1, Math.min(sh.getLastRow() - 4, 15), 6).getDisplayValues();   // lecture seule
-  for (var i = 0; i < v.length; i++) { if (!v[i][0] || v[i][0] === "Date") break; if (v[i][5]) out.push({ nom: v[i][0], alerte: v[i][5], date: v[i][2] }); }
+  var sh = ss.getSheetByName("Analyse MS"), out = [], dans = false;
+  if (!sh) throw new Error("onglet absent");
+  var v = sh.getRange(1, 1, Math.min(Math.max(sh.getLastRow(), 1), 30), 6).getDisplayValues();   // lecture seule
+  for (var i = 0; i < v.length; i++) {
+    if (v[i][0] === "Fourrage") { dans = true; continue; }
+    if (!dans) continue;
+    if (!v[i][0] || v[i][0] === "Date") break;
+    if (v[i][5]) out.push({ nom: v[i][0], alerte: v[i][5], date: v[i][2] });
+  }
+  if (!dans) throw new Error("tableau des fourrages introuvable");
   return out;
 }
 /* v0.6.4 : de quand datent VRAIMENT les chiffres de la feuille = dernière distribution qu'elle connaît (« AAAA-MM-JJ », "" si inconnue).
    Pas la case « Date » de Réglage vache : elle avance chaque matin même quand plus personne ne remplit la feuille
    (export du 25/12/2026 : case « Date » = 25/12, dernière distribution = 12/12). */
-function mel_dateFeuille_(f, tz) {
+function mel_dateFeuille_(f, precedente, tz) {
   var auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"), der = "";
   var voir = function (d) { if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d <= auj && d > der) der = d; };
   (f.histoVL || []).concat(f.histoRations || []).forEach(function (x) { voir(String(x.date || "")); });
-  var t = String(((f.reglageVache || {}).affiche || {})["Distribution précédente à"] || ""), m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?:\D|$)/.exec(t);
+  var t = String(precedente || ""), m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?:\D|$)/.exec(t);
   if (m) {   /* « 12/12 13:03 », sans l'année : la plus récente qui n'est pas dans le futur */
     var jm = "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2), a = Number(m[3] || auj.slice(0, 4));
     voir(!m[3] && a + jm > auj ? (a - 1) + jm : a + jm);

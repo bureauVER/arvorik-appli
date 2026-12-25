@@ -8,6 +8,11 @@ const F = require('./faux_google');
 let nOk = 0, nKo = 0, nSaute = 0;
 const ok = (c, m) => { if (c) nOk++; else nKo++; console.log((c ? 'OK    ' : 'ECHEC ') + m); };
 const egal = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), m + (JSON.stringify(a) === JSON.stringify(b) ? '' : ' : ' + JSON.stringify(a) + ' au lieu de ' + JSON.stringify(b)));
+/* horloge figée : même instant pour les deux serveurs comparés (le stock à l'auge baisse avec l'heure) et pour le test.
+   Autre heure : ARV_HEURE=2026-12-25T23:58:00 node tests/tableau_gs_test.js */
+const VraieDate = Date, T0 = new VraieDate(process.env.ARV_HEURE || '2026-12-22T10:00:00').getTime();
+function figer(V) { const D = function (...a) { return a.length ? new V(...a) : new V(T0); }; D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; return D; }
+Date = figer(VraieDate);   // eslint-disable-line no-global-assign
 const p2 = n => String(n).padStart(2, '0'), iso = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()), fr = d => d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4);
 const jourMoins = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return iso(d); };
 const K = 'CLEKEVIN000000000001', L = 'CLELEA00000000000001', AUJ = iso(new Date());
@@ -22,6 +27,7 @@ function onglets(ss, vaches, retenu, precedente, silo) {
 }
 function base(version, o = {}) {
   const g = F.creer();
+  g.G.Date = figer(vm.runInContext('Date', g.G));
   if (!version) g.charger(FICHIERS);
   else FICHIERS.forEach(f => vm.runInContext(cp.execFileSync('git', ['show', version + ':' + f], {cwd: F.RACINE, encoding: 'utf8', maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'ignore']}), g.G, {filename: f}));
   g.props.API_CLES = JSON.stringify({[K]: {prenom: 'Kevin', role: 'kevin', actif: true}, [L]: {prenom: 'Léa', role: 'salarie', actif: true}});
@@ -62,6 +68,47 @@ Object.keys(pannes).forEach(n => {
   ok(x.ok && x.reglage.source === 'indisponible' && x.reglage.date_feuille === '' && x.reglage.vaches === '' && !x.ration.length && !/150|70 %|Vieux silo/.test(t), `feuille ${n} : « indisponible », rien de la vieille copie`);
   egal(JSON.stringify(x.sante), sante, `feuille ${n} : liste santé intacte`);
 });
+
+/* ---------- 2 bis. « Réglage vache » : 60 lignes lues, comme l'ancien « jour » ---------- */
+{ const g2 = base(), sh = g2.G.SpreadsheetApp.openById(g2.props.MEL_SHEET_ID).getSheetByName('Réglage vache');
+  while (sh.d.length < 59) sh.d.push(['', '']);
+  sh.d.push(['Lait 50-200 j kg/VL', '47,1'], ['Concentré robot kg/VL', '5,2']);
+  const x = g2.appel(K, 'jour').reglage; egal([x.lait50200, x.concentreRobot, x.vaches], ['47,1', '', '202'], 'chiffre à la ligne 60 : lu ; ligne 61 : pas lue, comme avant'); }
+
+/* ---------- 2 ter. onglet « Analyse MS » absent ou abîmé : le chargement continue, « Tableau » dit ce qui manque ---------- */
+{ const alim = g2 => { const ss = g2.G.SpreadsheetApp.openById(g2.props.MEL_SHEET_ID), o = require('./alim_feuille_fictive')();
+    delete o['Réglage vache']; Object.keys(o).filter(n => n !== 'Analyse MS').forEach(n => { const sh = ss.insertSheet(n); o[n].forEach(l => sh.d.push(l.map(v => v && v.__d ? String(v.__d).slice(11, 16) : v))); }); return ss; };
+  const kilos = P => (P.tournees || []).map(t => [t.id, t.lignes.map(l => [l.aliment, l.cible])]);
+  const pes = {_ecriture: true, id: 'C1', tournee: 'VL', ordre: 1, code: 'A902', aliment: 'Ensilage de maïs', cible: 3000, net: 3010, heure: '07:15', lecture: 'net'};
+  const essai = (nom, casser) => {
+    const g2 = base(), ss = alim(g2); casser(g2, ss);
+    const P = g2.appel(K, 'melangeuse.plan'), r1 = g2.appel(K, 'melangeuse.pesee', {...pes, _id: '1'}), r2 = g2.appel(K, 'melangeuse.corriger', {...pes, _id: '2', n: 1, net: 2900}),
+      x = g2.appel(K, 'jour'), r3 = g2.appel(K, 'melangeuse.fin', {_ecriture: true, _id: '3', id: 'C1', tournee: 'VL', date: AUJ, lignes: [{code: 'A902', aliment: 'Ensilage de maïs', net: 2900}], repartition: {VL_BREHAND: 1}});
+    ok(P.ok && P.vl && !P.vl.erreur && r1.ok && r2.ok && r3.ok && r3.tournees.length > 0, `Analyse MS ${nom} : plan, pesée, correction et fin passent` + (P.erreur || (P.vl || {}).erreur || r1.erreur || r2.erreur || r3.erreur || ''));
+    return {P, x, k: kilos(P)};
+  };
+  const sain = essai('en bon état', () => {});
+  ok(sain.k.some(t => t[1].length > 2) && !JSON.stringify([sain.P.vl.avertissements, sain.x.alertes]).includes('illisible'), 'en bon état : des cibles, aucun avertissement');
+  const jette = () => { throw new Error('onglet abîmé'); };
+  const cas = {
+    absent: (g2, ss) => { const v = ss.getSheetByName; ss.getSheetByName = n => n === 'Analyse MS' ? null : v(n); },
+    'illisible (erreur à la lecture)': (g2, ss) => { ss.getSheetByName('Analyse MS').getRange = jette; },
+    'réduit à 3 colonnes': (g2, ss) => { ss.getSheetByName('Analyse MS').largeur(3); },
+    'réduit à 10 colonnes': (g2, ss) => { ss.getSheetByName('Analyse MS').largeur(10); },
+    vidé: (g2, ss) => { ss.getSheetByName('Analyse MS').d.length = 0; },
+    'plein de #REF!': (g2, ss) => { const d = ss.getSheetByName('Analyse MS').d; d.forEach((l, i) => { d[i] = Array(16).fill('#REF!'); }); }
+  };
+  Object.keys(cas).forEach(n => {
+    const e = essai(n, cas[n]);
+    egal(e.k, sain.k, `Analyse MS ${n} : mêmes kilos à charger`);
+    const dit = e.x.alertes.some(a => /Analyse MS.*illisible/.test(a.texte));
+    ok(e.x.reglage.source === 'feuille' && e.x.reglage.vaches === '202' && e.x.ration.length > 0 && (n === 'réduit à 10 colonnes' ? e.x.alertes.length === 2 && !dit : dit), `Analyse MS ${n} : « Tableau » garde ses autres chiffres` + (dit ? ' et dit ce qui manque' : ', alertes comprises'));
+    if (/illisible|colonnes/.test(n)) ok(e.P.vl.avertissements.some(a => /Analyse MS/.test(a)), `Analyse MS ${n} : le plan le dit`);
+  });
+  /* rien de ce qui sert seulement au « Tableau » n'est sur le chemin du chargement */
+  const e = essai('en bon état, lectures du « Tableau » toutes en panne', g2 => { g2.G.JETTE = jette; g2.executer('mel_tableau_ = mel_lireAlertesMS_ = mel_dateFeuille_ = JETTE'); });
+  egal([e.k, e.x.ok, e.x.reglage.source], [sain.k, true, 'indisponible'], 'lectures du « Tableau » en panne : mêmes kilos, « Tableau » indisponible, « jour » répond');
+}
 
 /* ---------- 3. avant / après : tout ce qui n'est pas la mélangeuse reste identique ---------- */
 let v = null; try { v = base('v0.6.3'); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec v0.6.3 : ' + String(e.message).split('\n')[0]); }
