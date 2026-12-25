@@ -15,7 +15,7 @@ try { importScripts('config.js'); } catch (e) { /* config illisible : on garde l
 const CONF = self.ARVORIK_CONFIG || {};
 const CACHE = 'arvorik-v' + (CONF.version || VERSION);
 const BASE = ['./', './index.html', './style.css', './app.js', './lecture7.js', './integres.js', './arbres.js', './config.js', './manifest.webmanifest',
-  './sante6/contrat.js', './sante6/moteur.js', './sante6/horizon.js', './sante6/doses.js', './sante6/controles.js', './sante6/paquet.js', './sante6/demo.js',
+  './sante6/contrat.js', './sante6/moteur.js', './sante6/horizon.js', './sante6/doses.js', './sante6/controles.js', './sante6/paquet.js', './sante6/hypotheses.js', './sante6/demo.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const MODULES = [];
 (CONF.modules || []).forEach(m => {

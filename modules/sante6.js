@@ -412,6 +412,10 @@ S6.rendre = async function (el, ctx) {
   if (!P && MEM.absente) return rendreV05(el, ctx, true);
   const V = vue(el, ctx, P);
   if (!P) return V.sansPaquet();
+  if (S6.complements) {                                              // sources et hypothèses : en fond, l'écran n'attend pas
+    const avant = S6.complements(ctx);
+    S6.complements.charger(ctx).then(c => { if (c && c !== avant) V.complementsArrives(); }).catch(() => {});
+  }
   return V.ouvrir(p);
 };
 
@@ -434,7 +438,8 @@ const QUESTIONS_FAITS = {
   'etat.diarrhee_depuis_h': {q: 'La diarrhée a commencé il y a combien d\'heures ?', type: 'nombre', unite: 'heures'}, 'etat.choc': {q: 'Signes de choc ?', type: 'oui_non'},
   'etat.direction_absente': {q: 'Kevin et Xavier sont absents (pas là dans le temps) ?', type: 'oui_non'}, 'etat.kevin_xavier_absents': {q: 'Kevin et Xavier sont absents (pas là dans le temps) ?', type: 'oui_non'},
   'etat.ains_aujourdhui': {q: 'Un anti-inflammatoire déjà donné aujourd\'hui ?', type: 'oui_non'}, 'etat.corticoide_aujourdhui': {q: 'Un corticoïde déjà donné aujourd\'hui ?', type: 'oui_non'},
-  'animal.categorie': {q: 'Quel animal ?', type: 'choix', options: [{v: 'vache', texte: 'Vache'}, {v: 'genisse', texte: 'Génisse'}, {v: 'veau', texte: 'Veau'}]}
+  'animal.categorie': {q: 'Quel animal ?', type: 'choix', options: [{v: 'vache', texte: 'Vache'}, {v: 'genisse', texte: 'Génisse'}, {v: 'veau', texte: 'Veau'}]},
+  'animal.resultat_labo': {q: 'Résultat du laboratoire ?', type: 'choix', options: [{v: 'germe', texte: 'Germe trouvé'}, {v: 'pas_de_pousse', texte: 'Pas de pousse'}, {v: 'attente', texte: 'Pas encore'}]}
 };
 /* raisons courantes d'arrêt d'un traitement (écran « Arrêter ce traitement », Kevin ou Xavier) */
 const RAISONS_ARRET = ['Sur avis du vétérinaire', 'Effet indésirable', 'Animal guéri : décision de Kevin ou Xavier', 'Animal sorti de la ferme', 'Erreur de saisie'];
@@ -537,8 +542,99 @@ function vue(el, ctx, P0) {
       if (c.t === 'renvoi' && mobiles.length === 1 && opts.length === 1 && mobiles[0].genre !== 'reponse') { M.choisir(mobiles[0].vers, SRC().AUTO); continue; }
       break;
     }
-    D.fin = M.fin(); D.ecran = 'case'; sauver(); dessiner();
+    D.fin = M.fin(); D.ecran = 'case';
+    if (!D.hypo && ouEnEstHypo().auto) { D.hypo = {id: ouEnEstHypo().auto}; D.ecran = 'hypo'; }
+    sauver(); dessiner();
   }
+
+  /* ---------- hypothèses, sources, prélèvement (compléments du paquet) ---------- */
+  const CASES_HYPO = ['A-0.1/01', 'A-2.1/01'];          // en haut de l'examen d'entrée, après les urgences
+  const compl = () => (S6.complements ? S6.complements(ctx) : null);
+  const tableaux = () => ((compl() || {}).differentiels || {}).tableaux || [];
+  const ciblesLa = t => S6.hypotheses.cibles(t).every(v => caseDe(P, v));      // compléments d'une autre version : pas de saut
+  /* {auto: id|null, liste: bool} : ce qu'on peut proposer sur la case courante */
+  function ouEnEstHypo() {
+    const rien = {auto: null, liste: false};
+    if (!D || D.mode !== 'A' || D.cat !== 'vache' || !D.session || !S6.hypotheses || CASES_HYPO.indexOf(D.session.case) < 0) return rien;
+    if (!S6.moteur.urgenceEcartee(D.session) || !tableaux().length) return rien;
+    if (D.attention && D.attention.niveau_alerte === 'a_surveiller') return rien;
+    const c = contexte(), t = S6.hypotheses.choisir(compl(), c.animal, D.attention, {temperature: c.etat.temperature_rectale, maintenant: c.maintenant});
+    return {auto: t && ciblesLa(t) ? t.id : null, liste: true};
+  }
+  function fermerHypo() { D.hypo = {fait: true}; D.ecran = 'case'; sauver(); dessiner(); }
+  /* « Continuer » après l'examen : une étape de trace (source « hypothese ») vers la case donnée par le tableau */
+  function allerHypo(vers, dit) {
+    const num = D.numero;
+    try { D.session = S6.moteur.aller(P, D.session, vers, {dit, t: isoLocal()}); } catch (e) { MSG = e.message || String(e); return dessiner(); }
+    D.hypo = {fait: true}; D.ecran = 'case'; D.fin = null; MSG = '';
+    const a = P.arbres[arbreIdDe(P, vers)];
+    if (a && a.type === 'T') { trace('en_cours'); sauver(); COURANT = null; return demarrerT(arbreIdDe(P, vers), '', num); }
+    avancer();
+  }
+  /* les tableaux se citent entre eux par leur code (« DX-M2 ») : à l'écran, on dit le cas en mots */
+  const enMots = x => String(x).replace(/DX-[A-Z]\d/g, id => { const t = S6.hypotheses.tableau(compl(), id); return t ? 'le cas « ' + String(t.entree).replace(/\.$/, '') + ' »' : id; });
+  function ecranHypo() {
+    const h = D.hypo || {}, t = h.id ? S6.hypotheses.tableau(compl(), h.id) : null;
+    if (!t) {
+      if (!h.liste) return fermerHypo();
+      el.innerHTML = `<div class="s6 s6-hypo">${haut(titreAnimal())}<h2 class="s6-q">Que vois-tu ?</h2>
+        <div class="s6-reps">${tableaux().filter(ciblesLa).map(x => `<button type="button" class="s6-rep" data-a="hypo_voir" data-c="${escS(x.id)}">${escS(x.entree)}</button>`).join('')}</div>
+        <button type="button" class="s6-rep principal" data-a="hypo_passer">Suivre l'examen complet</button></div>`;
+      return;
+    }
+    const appel = () => blocFormule(P) + boutonsAppel(ctx, false);
+    const r = h.ex === undefined ? null : S6.hypotheses.lire(t, h.ex, h.q);
+    const noms = {}; (t.hypotheses || []).forEach(x => { noms[x.rang] = x.nom; });
+    const src = s => s ? `${escS(s.o)}${s.p ? ', p. ' + escS(s.p) : ''}` : 'source non trouvée';
+    const an = D.animal || {}, connu = [];
+    if (an.jours_lactation !== null && an.jours_lactation !== undefined) connu.push('vêlée depuis ' + an.jours_lactation + ' jours');
+    if (an.lactation) connu.push('lactation n° ' + an.lactation);
+    if (an.mammites_lactation !== null && an.mammites_lactation !== undefined) connu.push('mammites dans la lactation : ' + an.mammites_lactation);
+    if (an.derniere_mammite) connu.push('dernière mammite : ' + an.derniere_mammite);
+    if (an.quartier_alerte) connu.push('quartier en alerte : ' + (QUARTIERS[an.quartier_alerte] || an.quartier_alerte));
+    const boutons = (e, a, choisi) => `<div class="s6-reps">${(e.si || []).map((x, i) => `<button type="button" class="s6-rep${choisi === i ? ' propose' : ''}" data-a="${a}" data-i="${i}">${escS(x.resultat || x.reponse || '')}</button>`).join('')}</div>`;
+    let fin = '';
+    if (r && r.question) fin = `<p class="s6-texte"><b>${escS(r.question.question)}</b></p>${r.question.pourquoi ? `<p class="s6-aide">${escS(r.question.pourquoi)}</p>` : ''}${boutons(r.question, 'hypo_q', h.q)}`;
+    else if (r) {
+      const q = t.question_en_plus;
+      fin = (h.q !== undefined && h.q !== null && q ? `<p class="s6-texte"><b>${escS(q.question)}</b></p>${boutons(q, 'hypo_q', h.q)}` : '') +
+        `<div class="s6-hypo-res">${r.tranche ? (r.rang ? 'Cause retenue : <b>' + escS(noms[r.rang] || '') + '</b>' : 'Aucune de ces causes.') : '<b>On ne peut pas trancher : appeler.</b>'}${r.note ? `<p>${escS(r.note)}</p>` : ''}</div>` +
+        (r.appeler ? appel() : '') +
+        (r.vers && caseDe(P, r.vers) ? '<button type="button" class="s6-rep principal" data-a="hypo_go">Continuer</button>' : '');
+    }
+    el.innerHTML = `<div class="s6 s6-hypo">${haut(titreAnimal())}${msgHtml()}
+      <h2 class="s6-q">Les causes possibles</h2><p class="s6-aide">${escS(t.entree)}<br>Ordre : avis, non sourcé.</p>
+      ${t.urgence_immediate ? `<div class="s6-hypo-urg"><b>⚠ APPELER d'abord.</b></div>${appel()}` : ''}
+      <ol class="s6-hypos">${(t.hypotheses || []).map(x => `<li><b>${escS(x.nom)}</b><ul>${(x.signes || []).map(s => `<li>${escS(s)}</li>`).join('')}</ul>
+        <details><summary>Pourquoi ?</summary>${(x.sources || []).map(s => `<p class="mut">${src(s)}</p>`).join('') || '<p class="mut">source non trouvée</p>'}</details></li>`).join('')}</ol>
+      ${connu.length ? `<p class="s6-aide">Déjà connu (à confirmer sur la vache) : ${escS(connu.join(' · '))}.</p>` : ''}
+      ${(t.appeler_si || []).length ? `<div class="s6-hypo-appel"><b>Appeler si :</b><ul>${t.appeler_si.map(x => `<li>${escS(enMots(x))}</li>`).join('')}</ul></div>` : ''}
+      ${t.priorite === 'mammites' && t.id !== 'DX-M5' && caseDe(P, 'A-1.10/02') ? '<button type="button" class="s6-rep danger" data-a="hypo_gangrene">Quartier froid ou violacé → appeler</button>' : ''}
+      ${t.prelevement ? `<p class="s6-hypo-prel">🧪 ${escS(t.prelevement)}</p>` : ''}
+      <div class="s6-hypo-exam"><b>L'examen qui tranche :</b> ${escS((t.examen || {}).geste || '')}
+        <p class="mut">${src((t.examen || {}).source && typeof t.examen.source === 'object' ? t.examen.source : null)}</p>${boutons(t.examen || {}, 'hypo_ex', h.ex)}</div>
+      ${fin}${t.limite ? `<p class="s6-aide">${escS(t.limite)}</p>` : ''}
+      <button type="button" class="s6-rep" data-a="hypo_autre">Je vois autre chose</button>
+      <button type="button" class="s6-rep" data-a="hypo_passer">Suivre l'examen complet</button></div>`;
+  }
+  /* « D'où ça vient ? » sous la case : ouvrage et page réponse par réponse, ou « source non trouvée » */
+  function sourcesHtml(c) {
+    if (!S6.sources) return '';
+    const s = S6.sources.pour(compl(), P, c);
+    const corps = s.etat === 'pas_chargees' ? '<p class="mut">Sources pas encore chargées.</p>' : s.etat === 'autre_version' ? '<p class="mut">Sources d\'une autre version de l\'encyclopédie.</p>'
+      : s.reponses.map(x => `<div class="s6-src-r">${x.r ? `<b>${escS(x.r)}</b>${x.heritee ? ' <small>(sources de la question)</small>' : ''} : ` : ''}${x.etat !== 'source' ? '<span>source non trouvée</span>'
+        : `<ul>${x.liste.map(l => `<li>${escS(l.ouvrage)}${l.page ? ', p. ' + escS(l.page) : ''}${l.seconde ? ' (notes de lecture)' : ''}${l.partiel ? ' (en partie)' : ''}${l.extrait ? `<small>« ${escS(l.extrait)} »</small>` : ''}</li>`).join('')}</ul>`}</div>`).join('');
+    return `<details class="s6-srcs"><summary>D'où ça vient ?</summary>${corps}</details>`;
+  }
+  /* prélèvement de lait : proposé seulement si l'écran des prélèvements (lot T) est là */
+  function prelevementPropose(carte) {
+    if (!D || D.mode !== 'A' || !D.numero || !S6.prelevement || !(window.ARVORIK && window.ARVORIK.modules && window.ARVORIK.modules.prelevements)) return null;
+    const a = Object.assign({}, contexte().animal);
+    const labo = (D.reponses || {})['animal.resultat_labo'] || (D.session ? S6.moteur.faits(P, D.session)['animal.resultat_labo'] : null);
+    if (labo) a.resultat_labo = labo;
+    return S6.prelevement.proposer(D.session, a, carte);
+  }
+  const prelevementHtml = carte => prelevementPropose(carte) ? '<button type="button" class="s6-rep s6-prel" data-a="prelever">🧪 Prélever le lait (2 pots)<small>avant de traire et avant tout traitement</small></button>' : '';
   function finAtteinte(f) {
     D.fin = f;
     if (f.type === 'renvoi_T') { D.ecran = 'renvoiT'; sauver(); trace('en_cours'); return dessiner(); }
@@ -584,13 +680,15 @@ function vue(el, ctx, P0) {
   function demarrerA(o) {
     const cat = catDe(o.cat || '');
     let an = null;
-    try { an = o.extra && typeof o.extra === 'object' && Object.keys(o.extra).length ? S6.horizon.animal(o.extra, {genere: o.genere || null, maintenant: isoLocal(), categorie: cat || undefined, source: o.source}) : null; } catch (e) { an = null; }
+    try { an = o.extra && typeof o.extra === 'object' && Object.keys(o.extra).length ? S6.horizon.animal(o.extra, {genere: o.genere || null, maintenant: isoLocal(), categorie: cat || undefined, source: o.source,
+      traite_recente_h: reg(ctx, 'sante.v6.traite_recente_h', defV6('sante.v6.traite_recente_h'))}) : null; } catch (e) { an = null; }
     an = Object.assign(animalVide(o.numero, cat, o.source), an || {}, {numero: String(o.numero)});
     if (!an.categorie && cat) an.categorie = cat;
     nouveauD({mode: 'A', numero: String(o.numero), cat: cat || catDe(an.categorie || ''), source: o.source || 'manuel', signaleId: o.signaleId || '', animal: an,
-      temps0: o.temperatures && typeof o.temperatures === 'object' ? o.temperatures : null});   // v0.6.1 : T° déjà prises (vache qui s'aggrave), pré-remplies
+      temps0: o.temperatures && typeof o.temperatures === 'object' ? o.temperatures : null,
+      attention: (o.extra && o.extra.attention) || null});   // v0.6.1 : T° déjà prises (vache qui s'aggrave), pré-remplies
     D.session = S6.moteur.demarrer(P, {arbre: S6.C.ARBRE_ENTREE, animal: an, mode: 'A', maintenant: isoLocal(), prerempli: reg(ctx, 'sante.v6.prerempli', defV6('sante.v6.prerempli') || 'confirmer'),
-      utilisateur: {prenom: U.prenom}, reglages: reglagesV6(ctx)});   // règles selon la personne (Mastigram+ : seulement Xavier, Kevin 20/12)
+      utilisateur: {prenom: U.prenom}, reglages: reglagesV6(ctx)});   // règles selon la personne (entrées « usage: regle » du paquet)
     chercherAnimal();
     avancer();
   }
@@ -661,6 +759,8 @@ function vue(el, ctx, P0) {
   function haut(titre, retour) {
     return `<div class="s6-haut"><button type="button" class="s6-retour" data-a="${retour || 'retour'}">‹ Retour</button><b class="s6-num">${escS(titre || '')}</b>
       <button type="button" class="s6-appel" data-a="appeler" aria-expanded="false">☎ Appeler</button></div>
+      ${D && D.mode === 'A' && D.session && D.cat !== 'veau' && D.cat !== 'genisse' && String(D.session.case).indexOf('A-0.2/') !== 0 && caseDe(P, 'A-0.2/01')
+        ? '<button type="button" class="s6-couchee" data-a="couchee">Elle est couchée</button>' : ''}
       <div class="s6-appels" hidden>${blocFormule(P)}${boutonsAppel(ctx, false)}
         <button type="button" class="btn petit" data-a="message_urgent">Message urgent à Kevin et Xavier</button><div class="s6-appels-msg"></div></div>`;
   }
@@ -680,6 +780,7 @@ function vue(el, ctx, P0) {
       else if (D.ecran === 'blocage') ecranBlocage();
       else if (D.ecran === 'fiche') ecranFiche();
       else if (D.ecran === 'renvoiT') ecranRenvoiT();
+      else if (D.ecran === 'hypo') ecranHypo();
       else ecranCase();
     } catch (e) {
       console.warn('Santé v6 : écran', e);
@@ -722,9 +823,13 @@ function vue(el, ctx, P0) {
         `<button type="button" class="s6-rep" data-a="message_urgent">Message urgent à Kevin et Xavier</button><div class="s6-appels-msg"></div>`;
       corps += ouv.map(o => `<button type="button" class="s6-rep" data-a="fiche_t" data-c="${escS(o.vers)}" data-t="${escS(o.arbre || o.vers)}">Suivre la fiche ${escS(o.arbre || o.vers)}<small>${escS(libelle(c, o))}</small></button>`).join('');
       corps += boutonsSuite(c, mob);
+      if (!mob.length || urg) corps += prelevementHtml();
     }
+    const oh = ouEnEstHypo();
+    const liens = (oh.auto ? `<button type="button" class="s6-rep" data-a="hypo_voir" data-c="${escS(oh.auto)}">Les causes possibles</button>` : '') +
+      (oh.liste ? '<button type="button" class="s6-lien" data-a="hypo_autre">Je vois autre chose</button>' : '');
     el.innerHTML = `<div class="s6 s6-case s6-t-${escS(c.t)}${urg ? ' s6-urgent' : ''}">${haut(titreAnimal())}${fil(c)}${msgHtml()}
-      <div class="s6-texte">${urg ? '<span class="s6-mot">⚠ URGENT</span>' : ''}${texteHtml(c.texte)}</div>${corps}${photoPlace(c)}</div>`;
+      ${liens}<div class="s6-texte">${urg ? '<span class="s6-mot">⚠ URGENT</span>' : ''}${texteHtml(c.texte)}</div>${corps}${sourcesHtml(c)}${photoPlace(c)}</div>`;
     const i1 = el.querySelector('[data-mes]'); if (i1 && !i1.value) setTimeout(() => { try { i1.focus({preventScroll: true}); } catch (e) { /* rien */ } }, 0);
   }
   /* boutons de suite : une seule → « Continuer » ; plusieurs (renvois d'abord, ordre du moteur) → une par suite ; aucune → Terminer */
@@ -766,7 +871,7 @@ function vue(el, ctx, P0) {
   function ouvrirCarte(code) {
     /* les réponses de sécurité valent pour CE soin (une nouvelle carte les redemande) ; le poids donné reste */
     const garde = {}; ['animal.poids_kg', 'animal.poids_source'].forEach(f => { if (D.reponses && D.reponses[f] !== undefined) garde[f] = D.reponses[f]; });
-    D.carte = code; D.choix = {}; D.lus = {}; D.ecran = 'carte'; D.reponses = garde; D.voies = {}; D.exclues = []; D.ordre = Object.keys(garde).filter(f => f === 'animal.poids_kg'); D.appel = null; D.onglons = null;
+    D.carte = code; D.choix = {}; D.lus = {}; D.ecran = 'carte'; D.reponses = Object.assign(garde, D.session && S6.moteur.faits ? S6.moteur.faits(P, D.session) : {}); D.voies = {}; D.exclues = []; D.ordre = Object.keys(garde).filter(f => f === 'animal.poids_kg'); D.appel = null; D.onglons = null;
     D.quartiers = null; D.quartiersRobot = false;
     const qa = D.animal && (D.animal.quartiers_alerte || (D.animal.quartier_alerte ? [D.animal.quartier_alerte] : []));
     if (qa && qa.length && qa.every(q => QUARTIERS[q])) { D.quartiers = qa.slice(); D.quartiersRobot = true; }
@@ -977,6 +1082,7 @@ function vue(el, ctx, P0) {
         : `<div class="s6-avert${D.lus[a.id] ? ' lu' : ''}"><span>⚠ ${escS(a.t)}</span>${D.lus[a.id] ? '<small>lu</small>' : `<button type="button" class="btn petit" data-a="lu" data-c="${escS(a.id)}">J'ai lu</button>`}</div>`).join('')}
       ${interdits ? `<details class="s6-interdits"><summary>⚠ Interdits de la carte</summary><p>${escS(interdits)}</p></details>` : ''}
       ${res.length ? `<div class="s6-reserve-bloc"><b>${fs.length ? 'Pas pour toi' : 'Geste réservé'} :</b> ${escS(res.map(nomAffiche).join(', '))}.${blocFormule(P)}${boutonsAppel(ctx, false)}<button type="button" class="s6-rep" data-a="preparer">Préparer et prévenir Kevin et Xavier</button></div>` : ''}
+      ${carte.appareil === 'mamelle' ? prelevementHtml(D.carte) : ''}
       <div class="s6-actions">
         ${peutValider ? `<button type="button" class="s6-rep principal valider" data-a="valider">${appelSeul ? "J'ai fait les consignes" : fs.length < ls.length ? 'Je valide ce que je fais' : 'Je valide ce soin'}</button>`
           : nonLus.length && (appelSeul || fs.length) ? '<p class="s6-aide">Lis les points en orange (« J\'ai lu ») pour valider.</p>' : ''}
@@ -1243,9 +1349,36 @@ function vue(el, ctx, P0) {
       if (!D) return accueil();
       if (D.ecran === 'question' || D.ecran === 'carte' || D.ecran === 'blocage') return reculerCarte();
       if (D.ecran === 'fiche') return accueil();
+      if (D.ecran === 'hypo') return fermerHypo();
       return reculer();
     },
     accueil: () => { if (D) sauver(); accueil(); },
+    couchee: () => {
+      if (!D || !D.session) return;
+      const ancien = D.session;
+      let n;
+      try { n = S6.moteur.couchee(P, ancien, {animal: contexte().animal, utilisateur: {prenom: U.prenom}, reglages: reglagesV6(ctx), maintenant: isoLocal()}); }
+      catch (e) { MSG = e.message || String(e); return dessiner(); }
+      trace('abandonne');                                            // l'ancien diagnostic reste dans la trace
+      D.session = n; D.carte = null; D.fin = null; D.reponses = {}; D.hypo = {fait: true}; D.ecran = 'case'; MSG = '';
+      avancer();
+    },
+    hypo_voir: b => { D.hypo = {id: b.dataset.c}; D.ecran = 'hypo'; sauver(); dessiner(); },
+    hypo_autre: () => { D.hypo = {liste: true}; D.ecran = 'hypo'; sauver(); dessiner(); },
+    hypo_passer: () => fermerHypo(),
+    hypo_ex: b => { D.hypo.ex = Number(b.dataset.i); D.hypo.q = null; sauver(); dessiner(); },
+    hypo_q: b => { D.hypo.q = Number(b.dataset.i); sauver(); dessiner(); },
+    hypo_go: () => {
+      const t = S6.hypotheses.tableau(compl(), D.hypo.id), r = t && S6.hypotheses.lire(t, D.hypo.ex, D.hypo.q);
+      if (r && r.vers) allerHypo(r.vers, 'hypothèse ' + t.id + ' : ' + r.resultat);
+    },
+    hypo_gangrene: () => allerHypo('A-1.10/02', 'quartier froid ou violacé'),
+    prelever: () => {
+      const p = prelevementPropose(D.carte);
+      if (!p) return;
+      sauver();
+      ctx.aller('prelevements', {animal: D.numero, quartier: (D.quartiers && D.quartiers[0]) || p.quartier, motif: p.motif});
+    },
     appeler: b => { const z = el.querySelector('.s6-appels'); if (!z) return; z.hidden = !z.hidden; b.setAttribute('aria-expanded', String(!z.hidden)); },
     message_urgent: async b => {
       b.disabled = true;
@@ -1392,7 +1525,7 @@ function vue(el, ctx, P0) {
     const b = el.querySelector('[data-a=mesures],[data-a=q_nombre],[data-a=poids]');
     if (b) { e.preventDefault(); b.click(); }
   });
-  return {ouvrir, sansPaquet, accueil};
+  return {ouvrir, complementsArrives: () => { if (actif() && D && D.ecran === 'case') dessiner(); }, sansPaquet, accueil};
 }
 
 /* =====================================================================
@@ -1523,7 +1656,8 @@ const REGLAGES_V6 = {
   'sante.v6.reprise_h': {defaut: 24, titre: 'Santé v6 : un diagnostic interrompu se reprend pendant ces heures'},
   'sante.v6.prerempli': {defaut: 'sauter', titre: 'Santé v6 : questions de l\'arbre que le robot connaît (donnée de moins de 24 h) : « sauter », « confirmer » (une touche) ou « calendrier » (seulement jours de lait, lactation, gestation, âge)'},
   'sante.v6.securite_robot': {defaut: 'confirmer', titre: 'Santé v6 : questions de sécurité : « confirmer » (le robot ne débloque jamais seul, il peut bloquer) ou « sauter » (la donnée du robot compte dans les deux sens)'},
-  'sante.v6.mastigram_pour': {defaut: 'Xavier', titre: 'Santé v6 : qui fait le test Mastigram+ (prénoms séparés par ; ; « tous » ; « non »). Les autres suivent l\'arbre sans test (décision de Kevin du 20/12)'}
+  'sante.v6.mastigram_pour': {defaut: 'Xavier', titre: 'Santé v6 : plus utilisée depuis le 25/12 (test à la ferme retiré)'},
+  'sante.v6.traite_recente_h': {defaut: 12, titre: 'Santé v6 : traite au robot depuis moins de … heures = « est-elle couchée ? » déjà répondue'}
 };
 function declarerReglages() {
   const m = A.modules.sante; if (!m) return;
