@@ -28,6 +28,8 @@
      la liste par santeAttentionPour_(liste, u) (vaches vues avec une note, qui s'aggravent, trace des notes pour la direction).
    - v0.6.4 : les chiffres du « Tableau » (action jour : reglage, ration, alertes) viennent de la feuille mélangeuse EN SERVICE, plus
      jamais de la vieille copie de la base ; chaque réponse porte versions {api, melangeuse}.
+   - v0.6.5 : ENTRÉE PAR UN CODE DONNÉ PAR KEVIN (socle.code_entree → auth.code, voir « IDENTIFICATION ») : les salariés n'ont plus
+     besoin d'adresse mail. socle.urgents : qui a lu les messages urgents, qui n'a pas l'appli (Kevin et responsables).
    ===================================================================== */
 var API_VERSION = "0.6.5";
 var API_JOURNAL = "Journal appli";
@@ -195,10 +197,10 @@ function utilisateurApi_(cle) {
 }
 function raisonRefusCleApi_(cle) {
   cle = String(cle || "");
-  if (!cle) return "Pas encore connecté : tape ton adresse mail pour recevoir un code.";
-  if (/^ap_/.test(cle)) return "Ce téléphone n'est plus reconnu (retiré par Kevin ou personne coupée). Reconnecte-toi avec ton adresse mail.";
-  if (!ancienLienActifApi_()) return "L'ancien lien personnel ne marche plus : connecte-toi avec ton adresse mail (code reçu par mail).";
-  return "Lien personnel inconnu ou désactivé. Connecte-toi avec ton adresse mail, ou demande à Kevin.";
+  if (!cle) return "Pas encore connecté : demande un code à Kevin (ou tape ton adresse mail).";
+  if (/^ap_/.test(cle)) return "Ce téléphone n'est plus reconnu (retiré par Kevin ou personne coupée). Demande un code à Kevin.";
+  if (!ancienLienActifApi_()) return "L'ancien lien personnel ne marche plus : demande un code à Kevin (ou connecte-toi avec ton adresse mail).";
+  return "Lien personnel inconnu ou désactivé. Demande un code à Kevin (ou connecte-toi avec ton adresse mail).";
 }
 /* réglage acces.ancien_lien : « oui » (défaut, transition) = les anciens liens ?cle= marchent encore ; « non » = coupés */
 function ancienLienActifApi_() { return reglageApi_("acces.ancien_lien", true) !== false; }
@@ -748,6 +750,8 @@ function messagesEffacerResumes() {
     return { effaces: n, texte: n + " ancien(s) résumé(s) automatique(s) effacé(s)." };
   });
 }
+/* un message envoyé à « a » (prénom, rôle ou « tous ») est-il pour cette personne {prenom, role} ? */
+function messagePourApi_(a, u) { return a === u.prenom || a === "tous" || a === u.role || (a === "salarie" && (u.role === "chauffeur" || u.role === "responsable")); }
 function messagesPourApi_(u) {
   var v = messagesLignesApi_();
   if (!v.length) return { liste: [], nonLus: 0 };
@@ -755,7 +759,7 @@ function messagesPourApi_(u) {
   for (var i = v.length - 1; i >= 0 && liste.length < 40; i--) {
     var r = v[i], a = String(r[3]), de = String(r[2]);
     if (!messageAffichableApi_(de, r[4])) continue;
-    if (!(de === u.prenom || a === u.prenom || a === "tous" || a === u.role || (a === "salarie" && (u.role === "chauffeur" || u.role === "responsable")))) continue;
+    if (!(de === u.prenom || messagePourApi_(a, u))) continue;
     var vis = r[8] instanceof Date ? r[8] : (r[8] ? new Date(r[8]) : null);
     if (vis && !isNaN(vis.getTime()) && vis > maintenant && de !== u.prenom) continue;   // v0.5 : hors des heures de travail de la personne
     var lus = String(r[6] || "").split(",").map(function (x) { return x.trim(); });
@@ -917,6 +921,9 @@ function journalListeApi_(u, p) {
    1. auth.demander {mail} : l'adresse doit être dans l'onglet Personnes (personne active) → code à 6 chiffres, 15 min.
    2. auth.confirmer {mail, code, appareil} : bon code → jeton d'appareil « ap_… » (gardé sur le téléphone seulement).
       5 codes faux → blocage 15 min. 3 codes envoyés au plus par quart d'heure.
+   v0.6.5, sans mail : 1. socle.code_entree {prenom} (Kevin seul) : code à 6 chiffres montré à Kevin, qui le donne à la personne.
+      2. auth.code {code, appareil} : bon code → le même jeton d'appareil. Un seul code en cours pour toute la ferme, 15 min, une seule
+      fois, annulé après 5 codes faux (pas de blocage : Kevin en refait un). Jamais pour le compte de Kevin.
    Rien de secret n'est écrit en clair : les codes et les jetons sont gardés « hachés » (SHA-256) dans les propriétés
    du script (AUTH_CODES, API_APPAREILS). Kevin retire un appareil dans Administration › Personnes.
    ===================================================================== */
@@ -1000,12 +1007,65 @@ AUTH_ACTIONS["auth.confirmer"] = function (p) {
     }
     if (!pers || !pers.actif) { delete o[cle]; ecrireJsonPropApi_("AUTH_CODES", o); throw new Error("Cette adresse n'est plus dans la liste de la ferme. Demande à Kevin."); }
     delete o[cle]; ecrireJsonPropApi_("AUTH_CODES", o);
-    var jeton = "ap_" + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "").toLowerCase();
-    var ap = appareilsApi_(), maintenant = new Date().toISOString();
-    ap[hacherApi_(jeton)] = { prenom: pers.prenom, appareil: nomAppareilApi_(p.appareil), cree: maintenant, dernier: maintenant, actif: true };
-    ecrireJsonPropApi_("API_APPAREILS", ap);
-    journalAuthApi_(pers.prenom, p.appareil, "connecté : nouvel appareil enregistré");
-    return { jeton: jeton, prenom: pers.prenom, role: pers.role };
+    return creerAppareilApi_(pers, p.appareil, "connecté : nouvel appareil enregistré");
+  });
+};
+/* jeton d'un nouveau téléphone (gardé haché) : commun au code par mail et au code de Kevin. À appeler sous verrou, code déjà effacé. */
+function creerAppareilApi_(pers, appareil, detail) {
+  var jeton = "ap_" + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "").toLowerCase();
+  var ap = appareilsApi_(), maintenant = new Date().toISOString();
+  ap[hacherApi_(jeton)] = { prenom: pers.prenom, appareil: nomAppareilApi_(appareil), cree: maintenant, dernier: maintenant, actif: true };
+  ecrireJsonPropApi_("API_APPAREILS", ap);
+  journalAuthApi_(pers.prenom, appareil, detail);
+  return { jeton: jeton, prenom: pers.prenom, role: pers.role };
+}
+
+/* ---------- v0.6.5 : entrée par un code donné par Kevin ----------
+   AUTH_CODES.entree = {prenom, sel, code (haché avec le sel), expire, essais} : UN seul code en cours (les autres clés de AUTH_CODES
+   sont des adresses hachées, jamais « entree »). Le code n'est écrit nulle part en clair : ni journal, ni onglet, ni message d'erreur. */
+var ENTREE_CLE = "entree";
+/* le même refus dans tous les cas (faux, vieux, déjà utilisé, personne coupée) : il ne dit ni un prénom, ni s'il y a un code en cours */
+var ENTREE_REFUS = "Ce code ne marche pas : chiffres faux, code déjà utilisé, ou code de plus de " + AUTH_MINUTES + " minutes. Vérifie-le, ou demande un nouveau code à Kevin.";
+function codeEntreeCreerApi_(u, p) {
+  kevinSeulApi_(u);
+  return verrouApi_(function () {
+    var pers = personneApi_(String(p.prenom || "").trim());
+    if (!pers) throw new Error("Personne inconnue.");
+    if (pers.role === "kevin") throw new Error("Pas de code pour le compte de Kevin : il se connecte avec son adresse mail.");
+    if (!pers.actif) throw new Error(pers.prenom + " est coupé dans la liste : touche « Activer » d'abord.");
+    if (!accesSemaineTestApi_(pers.prenom, pers.role)) throw new Error("L'appli n'est pas encore ouverte pour " + pers.prenom + " : change d'abord le réglage acces.semaine_test (Administration › Réglages).");
+    var code = codeAleatoireApi_(), sel = Utilities.getUuid(), o = authEtatsApi_();
+    o[ENTREE_CLE] = { prenom: pers.prenom, sel: sel, code: hacherApi_(sel + ":" + code), expire: Date.now() + AUTH_MINUTES * 60000, essais: 0 };   // remplace l'ancien
+    ecrireJsonPropApi_("AUTH_CODES", o);
+    journalApi_(u, "code d'entrée", "créé pour " + pers.prenom + " (" + AUTH_MINUTES + " min)");
+    return { code: code, prenom: pers.prenom, minutes: AUTH_MINUTES };
+  });
+}
+AUTH_ACTIONS["auth.code"] = function (p) {
+  var code = String(p.code || "").replace(/\D/g, "");
+  if (code.length !== 6) throw new Error("Le code de Kevin a 6 chiffres.");   // pas un essai : aucun code n'a cette forme
+  return verrouApi_(function () {
+    var o = authEtatsApi_(), e = o[ENTREE_CLE];
+    if (!e || !e.code) {
+      delete o[ENTREE_CLE]; ecrireJsonPropApi_("AUTH_CODES", o);
+      journalAuthApi_("?", p.appareil, "code de Kevin refusé : aucun code en cours");
+      throw new Error(ENTREE_REFUS);
+    }
+    if (hacherApi_(e.sel + ":" + code) !== e.code) {
+      e.essais = (e.essais || 0) + 1;
+      var fini = e.essais >= AUTH_ESSAIS_MAX;
+      if (fini) delete o[ENTREE_CLE];
+      ecrireJsonPropApi_("AUTH_CODES", o);
+      journalAuthApi_("?", p.appareil, "code de Kevin faux (" + e.essais + "/" + AUTH_ESSAIS_MAX + ")" + (fini ? " : code annulé" : ""));
+      throw new Error(ENTREE_REFUS);
+    }
+    delete o[ENTREE_CLE]; ecrireJsonPropApi_("AUTH_CODES", o);   // effacé AVANT le jeton : il ne peut pas servir deux fois
+    var pers = personneApi_(e.prenom);
+    if (!pers || !pers.actif || pers.role === "kevin" || !accesSemaineTestApi_(pers.prenom, pers.role)) {
+      journalAuthApi_(e.prenom, p.appareil, "code de Kevin refusé : la personne n'a plus accès");
+      throw new Error(ENTREE_REFUS);
+    }
+    return creerAppareilApi_(pers, p.appareil, "connecté avec le code de Kevin : nouvel appareil enregistré");
   });
 };
 function utilisateurAppareilApi_(jeton) {
@@ -1046,6 +1106,7 @@ function ongletJournalApi_() {
 var OBJET_CHAMPS_API = ["numero", "animal", "vache", "veau", "mere", "ref", "machine", "lot", "code_lot", "tournee", "silo", "code", "fourrage", "signe",
   "carte", "fiche", "soin", "alerte", "categorie", "onglet", "ecran", "prenom", "id"];   // v0.6.0 : carte, fiche (T), soin, alerte (santé v6)
 function objetApi_(a, p) {
+  if (/^auth/i.test(a)) return "";   // v0.6.5 : jamais un code de connexion dans le journal, même avec une action mal écrite
   for (var i = 0; i < OBJET_CHAMPS_API.length; i++) {
     var k = OBJET_CHAMPS_API[i], v = p[k];
     if (v !== undefined && v !== null && v !== "" && typeof v !== "object") return k + " " + texteCourtApi_(v, 60);
@@ -1464,6 +1525,28 @@ SOCLE_ACTIONS["socle.personne_ecrire"] = function (u, p) {
     ecrirePersonneFeuilleApi_(pers ? pers.prenom : prenom, champs);
     journalApi_(u, "personne modifiée", prenom + (p.role ? " rôle " + p.role : "") + (typeof p.actif === "boolean" ? (p.actif ? " activé" : " coupé") : "") + (p.mail !== undefined ? " adresse mail " + (p.mail ? "changée" : "effacée") : ""));
     return {};
+  });
+};
+/* v0.6.5 : Kevin seul → {code, prenom, minutes} ; le code n'est rendu qu'ici, une fois */
+SOCLE_ACTIONS["socle.code_entree"] = function (u, p) { return codeEntreeCreerApi_(u, p); };
+/* v0.6.5 : messages « URGENT… » des 14 derniers jours, du plus récent au plus vieux : [{id, quand, texte, a, luPar, pasLu, sansAppli}]
+   (rendu dans « donnees », comme toute liste). Chaque destinataire est dans UNE liste : luPar, sinon sansAppli (aucun téléphone actif
+   dans API_APPAREILS ; une entrée par l'ancien lien n'y est pas notée), sinon pasLu. Kevin ou responsable. */
+var URGENTS_JOURS = 14;
+SOCLE_ACTIONS["socle.urgents"] = function (u, p) {
+  responsableSeulApi_(u);
+  var depuis = Date.now() - URGENTS_JOURS * 86400000, avec = {}, ap = appareilsApi_(), pers = personnesApi_(false);
+  for (var h in ap) if (ap[h].actif !== false) avec[clePersApi_(ap[h].prenom)] = 1;
+  return messagesLignesApi_().filter(function (r) {
+    var q = r[1] instanceof Date ? r[1].getTime() : new Date(r[1]).getTime();
+    return /^URGENT\b/.test(String(r[4] || "").trim()) && q >= depuis;
+  }).reverse().map(function (r) {
+    var a = String(r[3]), de = String(r[2]), lus = String(r[6] || "").split(",").map(function (x) { return x.trim(); }).filter(String), pasLu = [], sans = [];
+    pers.forEach(function (x) {
+      if (x.prenom === de || lus.indexOf(x.prenom) >= 0 || !messagePourApi_(a, x)) return;
+      (avec[clePersApi_(x.prenom)] ? pasLu : sans).push(x.prenom);
+    });
+    return { id: String(r[0]), quand: quandApi_(r[1]), texte: String(r[4]), a: a, luPar: lus, pasLu: pasLu, sansAppli: sans };
   });
 };
 SOCLE_ACTIONS["socle.lien"] = function (u, p) {
