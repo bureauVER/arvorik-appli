@@ -115,6 +115,13 @@ function api_(e, body) {
       REQ_API.u = u;
       u.responsable = estResponsableApi_(u);
       if (!accesSemaineTestApi_(u.prenom, u.role)) { var exT = new Error(messageSemaineTestApi_()); exT.semaineTest = true; throw exT; }
+      /* v0.6.5 : la saisie porte le prénom de son auteur (_qui) : jamais enregistrée sous celui d'un autre. Sans _qui : téléphone
+         d'avant la 0.6.5, acceptée comme avant (sinon il ne pourrait plus rien envoyer avant sa mise à jour). */
+      var auteur = p._qui; delete p._qui;
+      if (auteur !== undefined && auteur !== null && auteur !== "" && (typeof auteur !== "string" || clePersApi_(auteur) !== clePersApi_(u.prenom))) {
+        var qa = typeof auteur === "string" ? texteCourtApi_(auteur, 40) : "quelqu'un d'autre";
+        throw new Error("Cette saisie est au nom de " + qa + ", mais ce téléphone est connecté au nom de " + u.prenom + " : elle n'est pas enregistrée. " + (qa === auteur ? qa : "Son auteur") + " doit se reconnecter sur ce téléphone.");
+      }
       if (p._ecriture && p._id && dejaFaitApi_(p._id)) {
         out = { doublon: true };
         journalAppelApi_(u, a, p, "renvoi déjà reçu (pas refait)");
@@ -160,7 +167,7 @@ function routerApi_(u, a, p) {
   var m = /^([a-z0-9_]+)\.([a-z0-9_]+)$/.exec(a);
   if (!m) throw new Error("Action inconnue : " + a);
   if (propreApi_(SOCLE_ACTIONS, a)) return SOCLE_ACTIONS[a](u, p);
-  var mod = m[1], f = GLOBAL_API["mod_" + mod + "_" + m[2] + "_"], ap = ACTIONS_PARTICULIERES_API[a] || {};
+  var mod = m[1], f = GLOBAL_API["mod_" + mod + "_" + m[2] + "_"], ap = propreApi_(ACTIONS_PARTICULIERES_API, a) || {};
   if (typeof f !== "function") throw new Error("Action inconnue : " + a);
   if (!droitModuleApi_(u, ap.droit || mod)) throw new Error("Tu n'as pas accès à cet écran. Demande à Kevin.");
   u.droits = droitsApi_()[u.prenom] || {};
@@ -535,6 +542,8 @@ function ongletApi_(nom, entetes) {
 function kevinSeulApi_(u) { if (u.role !== "kevin") throw new Error("Réservé à Kevin."); }
 function tzApi_() { return SpreadsheetApp.getActive().getSpreadsheetTimeZone(); }
 function quandApi_(d) { return d instanceof Date ? Utilities.formatDate(d, tzApi_(), "dd/MM HH:mm") : String(d || ""); }
+/* v0.6.5 : un texte venu de l'extérieur reste un texte dans la feuille (une apostrophe devant = + - @ ; Google ne la rend pas à la lecture) */
+function celluleApi_(v) { return typeof v === "string" && /^[=+\-@]/.test(v) ? "'" + v : v; }
 function texteCourtApi_(v, n) { return String(v === null || v === undefined ? "" : v).slice(0, n || 500); }
 
 /* ---------- personnes (clés dans les propriétés du script) ---------- */
@@ -581,7 +590,7 @@ function personnesTableApi_() {
   for (var k2 in t) if (ROLES_API.indexOf(t[k2].role) < 0) t[k2].role = "salarie";
   return t;
 }
-function personneApi_(prenom) { return personnesTableApi_()[clePersApi_(prenom)] || null; }
+function personneApi_(prenom) { return propreApi_(personnesTableApi_(), clePersApi_(prenom)) || null; }
 function personnesApi_(tous) {
   var t = personnesTableApi_(), out = [];
   for (var k in t) { var x = t[k]; if (!tous && !x.actif) continue; out.push({ prenom: x.prenom, role: x.role, actif: x.actif }); }
@@ -610,6 +619,7 @@ function ecrirePersonneFeuilleApi_(prenom, champs) {
   if (champs.role !== undefined && idx.role) sh.getRange(lig, idx.role).setValue(champs.role);
   if (champs.mail !== undefined && idx.adresse_mail) sh.getRange(lig, idx.adresse_mail).setValue(champs.mail);
   if (champs.actif !== undefined && idx.actif) sh.getRange(lig, idx.actif).setValue(champs.actif ? "oui" : "non");
+  SpreadsheetApp.flush();   // v0.6.5 : vraiment écrit avant de rendre le verrou et de vider le cache
   CacheService.getScriptCache().remove("personnes_v04");
 }
 function lienAppliApi_(appli, cle) {
@@ -936,6 +946,19 @@ function hacherApi_(t) {
 function lireJsonPropApi_(nom) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(nom) || "{}") || {}; } catch (x) { return {}; } }
 function ecrireJsonPropApi_(nom, o) { PropertiesService.getScriptProperties().setProperty(nom, JSON.stringify(o)); }
 function appareilsApi_() { return lireJsonPropApi_("API_APPAREILS"); }
+/* v0.6.5 : seule écriture de API_APPAREILS. Toujours sous verrou (verrouApi_), après une lecture faite sous le même verrou. */
+function ecrireAppareilsApi_(ap) { ecrireJsonPropApi_("API_APPAREILS", ap); }
+/* v0.6.5 : Google refuse une propriété de plus de 9 ko : Kevin est prévenu avant (à 70 %), à l'entrée d'un nouveau téléphone.
+   Une seule fois tant que l'alerte est ouverte. Une panne ici n'empêche jamais d'entrer. */
+var APPAREILS_TAILLE_MAX = 9216, APPAREILS_ALERTE_PCT = 70;
+function appareilsAlerteApi_(ap) {
+  try {
+    var pct = Math.round(encodeURIComponent(JSON.stringify(ap)).replace(/%[0-9A-F]{2}/g, "x").length / APPAREILS_TAILLE_MAX * 100);
+    if (pct <= APPAREILS_ALERTE_PCT) return;
+    var texte = "Trop de téléphones enregistrés : préviens Claude (mémoire remplie à " + pct + " %). Pleine, plus personne ne pourra entrer.";
+    if (!alerteApi_({ niveau: "orange", pour: "kevin", texte: texte, module: "socle", id: "appareils_memoire" }).doublon) messageApi_("Appli", "kevin", texte, "", "socle", { heures: true });
+  } catch (x) {}
+}
 function masquerMailApi_(m) { m = normMailApi_(m); var i = m.indexOf("@"); return i < 1 ? "?" : m.charAt(0) + "***" + m.slice(i); }
 function personneParMailApi_(mail) {
   mail = normMailApi_(mail); if (!mail) return null;
@@ -947,7 +970,7 @@ function codeAleatoireApi_() {
   var h = hacherApi_(Utilities.getUuid() + Utilities.getUuid() + new Date().getTime()), n = parseInt(h.slice(0, 12), 16) % 1000000;
   return ("000000" + n).slice(-6);
 }
-function nomAppareilApi_(x) { return String(x || "téléphone").replace(/[^\wÀ-ÿ\u00b7 .,()'\/+-]/g, "").slice(0, 60) || "téléphone"; }
+function nomAppareilApi_(x) { return String(typeof x === "string" && x || "téléphone").replace(/[^\wÀ-ÿ\u00b7 .,()'\/+-]/g, "").slice(0, 60) || "téléphone"; }
 function journalAuthApi_(prenom, appareil, detail) {
   if (REQ_API) REQ_API.authNote = true;
   journalAppelApi_({ prenom: prenom || "?", role: "", appareil: nomAppareilApi_(appareil) }, "auth.connexion", {}, detail, "connexion");
@@ -1015,8 +1038,9 @@ function creerAppareilApi_(pers, appareil, detail) {
   var jeton = "ap_" + (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, "").toLowerCase();
   var ap = appareilsApi_(), maintenant = new Date().toISOString();
   ap[hacherApi_(jeton)] = { prenom: pers.prenom, appareil: nomAppareilApi_(appareil), cree: maintenant, dernier: maintenant, actif: true };
-  ecrireJsonPropApi_("API_APPAREILS", ap);
+  ecrireAppareilsApi_(ap);
   journalAuthApi_(pers.prenom, appareil, detail);
+  appareilsAlerteApi_(ap);
   return { jeton: jeton, prenom: pers.prenom, role: pers.role };
 }
 
@@ -1076,7 +1100,16 @@ function utilisateurAppareilApi_(jeton) {
   if (!pers || !pers.actif) return null;
   var c = CacheService.getScriptCache();
   if (!c.get("vu_" + h.slice(0, 20))) {           // « dernière utilisation » : notée au plus une fois toutes les 6 h
-    try { a.dernier = new Date().toISOString(); ecrireJsonPropApi_("API_APPAREILS", ap); c.put("vu_" + h.slice(0, 20), "1", 21600); } catch (x) {}
+    /* v0.6.5 : sous le verrou, sur une liste relue. Verrou pris par un autre : noté au prochain appel (on n'attend pas). */
+    var l = LockService.getScriptLock(), pris = false;
+    try { pris = l.tryLock(200); } catch (x) {}
+    if (pris) {
+      try {
+        ap = appareilsApi_(); a = ap[h];
+        if (!a || a.actif === false) return null;      // retiré entre-temps
+        a.dernier = new Date().toISOString(); ecrireAppareilsApi_(ap); c.put("vu_" + h.slice(0, 20), "1", 21600);
+      } catch (x) {} finally { l.releaseLock(); }
+    }
   }
   return { prenom: pers.prenom, role: pers.role, actif: true, appareil: a.appareil || "téléphone", appareilId: h.slice(0, 10) };
 }
@@ -1194,13 +1227,13 @@ function journalEcrireLignesApi_(lignes) {
   if (!lignes || !lignes.length) return;
   var sh = ongletJournalApi_();
   sh.getRange(sh.getLastRow() + 1, 1, lignes.length, JOURNAL_ENTETES.length).setValues(lignes.map(function (r) {
-    var r2 = r.slice(0, JOURNAL_ENTETES.length); while (r2.length < JOURNAL_ENTETES.length) r2.push(""); return r2; }));
+    var r2 = r.slice(0, JOURNAL_ENTETES.length); while (r2.length < JOURNAL_ENTETES.length) r2.push(""); return r2.map(celluleApi_); }));
 }
 /* Pour les fichiers des modules : un détail de plus sur la ligne de l'appel en cours (ou une ligne à part hors appel : déclencheurs) */
 function journalApi_(u, action, detail) {
   var t = (action ? action + " : " : "") + String(detail || "");
   if (REQ_API) { REQ_API.details.push(texteCourtApi_(t, 500)); return; }
-  ongletJournalApi_().appendRow([new Date(), (u && u.prenom) || "?", action, texteCourtApi_(detail, 500), (u && u.role) || "", "automatique", "", "écriture", "", ""]);
+  ongletJournalApi_().appendRow([new Date(), (u && u.prenom) || "?", action, texteCourtApi_(detail, 500), (u && u.role) || "", "automatique", "", "écriture", "", ""].map(celluleApi_));
 }
 function journalLignesApi_(sh, maxLignes) {
   if (!sh || sh.getLastRow() < 2) return [];
@@ -1279,7 +1312,7 @@ function journalArchiver() {
         arch.appendRow([mois, f.getId(), lignes.length, new Date()]);
       }
       var fs = f.getSheets()[0], avant = fs.getLastRow();
-      fs.getRange(avant + 1, 1, lignes.length, JOURNAL_ENTETES.length).setValues(lignes);
+      fs.getRange(avant + 1, 1, lignes.length, JOURNAL_ENTETES.length).setValues(lignes.map(function (r) { return r.map(celluleApi_); }));
       SpreadsheetApp.flush();
       if (fs.getLastRow() !== avant + lignes.length) throw new Error("Archive " + mois + " incomplète : rien n'est retiré du journal.");
     });
@@ -1565,7 +1598,7 @@ SOCLE_ACTIONS["socle.appareil_retirer"] = function (u, p) {
     for (var h in ap) if (h.slice(0, 10) === id) trouve = h;
     if (!trouve) throw new Error("Appareil inconnu.");
     ap[trouve].actif = false; ap[trouve].retire = new Date().toISOString() + " par " + u.prenom;
-    ecrireJsonPropApi_("API_APPAREILS", ap);
+    ecrireAppareilsApi_(ap);
     journalApi_(u, "appareil retiré", ap[trouve].prenom + " · " + ap[trouve].appareil);
     return {};
   });

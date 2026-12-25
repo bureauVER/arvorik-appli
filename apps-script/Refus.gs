@@ -19,13 +19,13 @@ var REFUS_ENTETES = ["horodatage", "date", "heure", "prenom", "id", "code_lot", 
   "chauffe", "cas", "consigne", "consigne_imposee", "message_chauffeur", "type_message", "ne_pas_charger_avant", "gratte",
   "photo_entree", "photo_fond", "raison_sans_photo", "exemple_choisi", "consigne_faite_a", "paille", "mangeable"];   // v0.5.9 : « surtout de la paille ? » à part
 var GRATT_ENTETES = ["horodatage", "date", "heure", "prenom", "code_lot", "lot", "source", "id_refus"];
-var REFUS_LOTS = {
+var REFUS_LOTS = Object.assign(Object.create(null), {   // v0.6.5 : lecture stricte (seulement ces lots)
   VL_BREHAND: { nom: "Vaches laitières", tournee: "VL" },
   PREPA: { nom: "Prépa vêlage", tournee: "PREMIX" },
   TAR_MAGUELO: { nom: "Maguelo taries", tournee: "PREMIX" },
   GEN_HANGAR: { nom: "Génisses hangar", tournee: "PREMIX" },
   GEN_PLEMY: { nom: "Génisses Plémy", tournee: "PLEMY" }
-};
+});
 
 /* ---------- actions ---------- */
 function mod_refus_jour_(u, p) {

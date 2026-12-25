@@ -383,7 +383,7 @@ var VEAUX_COLS = [
 var VEAUX_ENT_FICHE = VEAUX_COLS.map(function (c) { return c[1]; });
 var VEAUX_ENT_HISTO = ["Horodatage", "Date", "Prénom", "N° veau", "Emplacement", "Évènement", "Détail", "Photo", "Photo prise par", "Photo prise le", "Id"];
 var VEAUX_DATES = { naissance: 1, rispoval: 1, ecornage: 1, bovigrip: 1, rappel: 1, baycox: 1, sevrage: 1, maladeDepuis: 1, traitDebut: 1, traitFin: 1, rehydDebut: 1, rehydFin: 1, revoirLe: 1 };
-var VEAUX_SOINS = { rispoval: "Rispoval", ecornage: "Écornage", bovigrip: "Bovigrip", rappel: "Rappel Bovigrip", baycox: "Baycox", sevrage: "Sevrage", sortie: "Sortie" };
+var VEAUX_SOINS = Object.assign(Object.create(null), { rispoval: "Rispoval", ecornage: "Écornage", bovigrip: "Bovigrip", rappel: "Rappel Bovigrip", baycox: "Baycox", sevrage: "Sevrage", sortie: "Sortie" });   // v0.6.5 : lecture stricte
 var VEAUX_REHYD_MAX = 3;                        // réhydratant : 3 jours au plus (demande de Kevin du 06/12/2026)
 /* Consigne tirée d'une FORMULE de l'Excel (pas d'un texte) : la case « Réhydratant » à X met le lait du veau à 0.
    C'est une consigne de soin : elle ne s'applique qu'une fois validée par le vétérinaire (enregistrée par Kevin). */
