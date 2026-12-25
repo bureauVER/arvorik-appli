@@ -350,6 +350,8 @@ function rendre(el, ctx) {
   /* v0.6.1 : ouverte depuis les refus (« Avant la mélangeuse ») : une seule fois par demande (jeton) */
   const pa = (ctx && ctx.params) || {};
   if (pa.page === 'avant' && pa.t && pa.t !== E.jetonAvant) { E.jetonAvant = pa.t; E.onglet = 'avant'; E.av = null; }
+  /* v0.6.5 : ouverte depuis la carte « Ta mélangeuse est prête » : ce chargement (sauf si un autre est en cours) */
+  if (pa.page === 'charger' && pa.t && pa.t !== E.jetonAvant) { E.jetonAvant = pa.t; E.onglet = 'chargement'; if (!E.ch || E.ch.fini) E.tournee = pa.tournee || null; }
   el.innerHTML = `<div class="mg-onglets" role="tablist"><button role="tab" data-o="avant">Avant la mélangeuse</button><button role="tab" data-o="chargement">Chargement</button><button role="tab" data-o="bouses">Bouses</button><button role="tab" data-o="ms">MS</button>${kevin(ctx) ? '<button role="tab" data-o="valider">Valider</button>' : ''}</div>
     <div class="mg-corps"><p class="mg-mut">Chargement de la ration…</p></div>`;
   el.querySelector('.mg-onglets').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b) { E.onglet = b.dataset.o; dessiner(); } });
@@ -1763,6 +1765,40 @@ function tuile(ctx) {
     etat: v === 'attendre' || v === 'refusee' ? 'alerte' : 'a_faire', badge: reste.length};
 }
 
+/* ---------- v0.6.5 : « Ta mélangeuse est prête » (carte du socle, à l'ouverture de l'appli) ----------
+   await pret(ctx) → null, ou {pour, tournee, titre, sure, aliments: [{nom, kg}], total, ouvrir()}. Elle attend le plan frais, 8 s au plus ;
+   ensuite, ou sans réseau : le dernier plan connu, seulement s'il est d'AUJOURD'HUI (le téléphone garde de vieux plans). Jamais d'erreur.
+   null : autre personne que le chauffeur du jour, mélangeuse déjà faite ou commencée, serveur d'avant la 0.6.5 (pas de « prete »).
+   sure: false = « provisoire » (refus VL pas encore notés). Mêmes kilos que l'écran « Chargement ». */
+const memeNom = (a, b) => { const f = x => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(); return !!f(a) && f(a) === f(b); };
+const planVieux = P => { if (!P || P.date !== aujourdhui()) return true; const h = minutesDe(P.heure), d = new Date(); return h === null || Math.abs(d.getHours() * 60 + d.getMinutes() - h) > 3; };
+let relecture = null;
+function relirePlan(ctx) {
+  const ouvert = () => !!(EL && document.body.contains(EL));             // l'écran Mélangeuse est ouvert : il lit son plan lui-même
+  return relecture || (relecture = (async () => {
+    CTX = CTX || ctx;
+    /* le socle rend d'abord le plan gardé sur le téléphone, et va chercher le nouveau derrière : on repasse un peu après */
+    for (const fin = Date.now() + 8000; ;) {
+      if (!ouvert()) { const P = await ctx.api('melangeuse.plan', {}); if (P && P.tournees && !ouvert()) { poserPlan(P); signaler(); } }
+      if (!planVieux(E.brut) || !navigator.onLine || Date.now() > fin) return;
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  })().catch(() => { /* pas de réseau, pas d'accès : aucun message */ }).finally(() => { relecture = null; }));
+}
+async function pret(ctx) {
+  if (!ctx || !ctx.utilisateur || !ctx.utilisateur.prenom) return null;
+  if (planVieux(E.brut)) await relirePlan(ctx);
+  const P = E.plan, x = P && P.prete;
+  if (!x || P.date !== aujourdhui() || !memeNom(x.pour, ctx.utilisateur.prenom)) return null;
+  const t = (P.tournees || []).find(y => y.id === x.tournee), ch = E.ch || store.lire();
+  if (!t || t.faitAilleurs || (P.faits || {})[t.id] || (ch && !ch.fini)) return null;
+  const fr = t.calcul === 'appli' ? null : facteurRefus(t, P.refus), fac = fr && reglages(ctx).ajusterRefus === 'oui' ? fr.facteur : ajFac(t);
+  const l = (t.lignes || []).map(y => ({nom: y.aliment, brut: (Number(y.cible) || 0) * fac})).filter(y => y.brut > 0);
+  if (!l.length) return null;
+  return {pour: x.pour, tournee: t.id, titre: t.titre || t.court || '', sure: x.sure === true, aliments: l.map(y => ({nom: y.nom, kg: Math.round(y.brut)})),
+    total: Math.round(l.reduce((a, y) => a + y.brut, 0)), ouvrir: () => ctx.aller('melangeuse', {page: 'charger', tournee: t.id, t: Date.now()})};
+}
+
 /* ---------- mode démo : ration FICTIVE (aucune donnée de la ferme), sans aucun prix ---------- */
 const D = A.demoAlim = A.demoAlim || {};
 function demoPlan() {
@@ -1813,7 +1849,25 @@ function demoPlan() {
   }
   return JSON.parse(JSON.stringify({rationJour: kevin(CTX) ? demoRationJour(m) : null, vl, date: aujourdhui(), heure: hm(now), chauffeur: m.chauffeur, chauffeurSource: m.chauffeurSource, roles: m.roles, rolesSource: m.rolesSource,
     personnes: m.personnes, tempsRef: m.tempsRef, vaches: m.vaches, pct: m.pct, rumination: m.rumination, bousesFeuille: m.bousesFeuille,
+    prete: demoPrete(tournees, faits, m.chauffeur, refus, validation),
     ration: m.ration, tournees, validation, refus, ms: m.ms, bouses: m.bouses, faits, source: 'démo (ration fictive)'}));
+}
+/* démo v0.6.5 : mêmes règles que le serveur (mel_prete_) */
+function demoPrete(tournees, faits, pour, refus, v) {
+  const t = /^(attendre|refusee)$/.test(v.etat) ? null : tournees.find(x => /^VL/.test(x.id) && !x.faitAilleurs && !(faits || {})[x.id] && x.lignes.length);
+  return t && pour ? {pour, tournee: t.id, sure: !!refus.VL_BREHAND && v.etat !== 'attente'} : null;
+}
+/* démo v0.6.5 : semaine INVENTÉE (hier : une pesée avec 2 poids tapés ; avant : des reprises) */
+function demoSemaine(d) {
+  const iso = x => x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()), auj = aujourdhui(), jours = [], compte = {total: 0, pesee: 0, declaree: 0, reprise: 0, autre: 0};
+  const c = (tournee, etiquette, par, heure, total, tapes) => ({tournee, etiquette, par, heure, total, tapes: tapes || 0});
+  for (const x = new Date((d.du || auj) + 'T12:00:00'); iso(x) <= (d.au || auj) && iso(x) <= auj; x.setDate(x.getDate() + 1)) {
+    const age = Math.round((new Date(auj + 'T12:00:00') - x) / 864e5);
+    const l = age === 0 ? [] : age === 1 ? [c('VL', 'pesée', 'Léa', '09:40', 4780, 2)] : age % 3 ? [c('VL', 'reprise', 'Léa', '10:05', 4900)] : [c('VL', 'reprise', 'Marc', '09:50', 4850), c('PREMIX', 'reprise', 'Marc', '11:20', 3020)];
+    l.forEach(y => { compte.total++; compte[y.etiquette === 'pesée' ? 'pesee' : 'reprise']++; });
+    jours.push({date: iso(x), chargements: l});
+  }
+  return {du: d.du || auj, au: d.au || auj, jours, compte};
 }
 /* démo v0.5.6 : même calcul que le serveur (Melangeuse.gs, mel_vlCalcul_), valeurs FICTIVES : hier 5 600 kg distribués à 10 h,
    mélangeuse de démo de 5 000 kg (5 500 kg au plus), demain jour prémix (une seule mélangeuse). */
@@ -1958,6 +2012,7 @@ const demo = {
     }
     return demoPlan();
   },
+  semaine: d => demoSemaine(d),
   ordre: d => { demoPlan(); D.mel.ordreVL = d.ordre; return {recu: true}; },
   vljour: d => {
     demoPlan(); const P = D.mel.vlParams = D.mel.vlParams || {};
@@ -1982,6 +2037,7 @@ A.modules.melangeuse = {
   roles: ['chauffeur', 'salarie', 'kevin'],
   remplace: ['pesee', 'question6h', 'validation'],   // écrans v0.2 (integres.js) que ce module remplace
   tuile, rendre, demo,
+  pret,   // v0.6.5 : carte « Ta mélangeuse est prête » du socle
   /* v0.6.3 : une ligne lisible dans « Saisies en attente » / « À corriger » */
   decrireSaisie: (a, d) => a === 'melangeuse.corriger' ? (d.annule ? `Pesée annulée : ${d.aliment}` : `Pesée corrigée : ${d.aliment} · ${kg(d.net)} kg`) : a === 'melangeuse.pesee' ? `Pesée : ${d.aliment} · ${kg(d.net)} kg${d.exemple ? ' (' + String(d.exemple).replace(/^poids /, '') + ')' : ''}` : a === 'melangeuse.fin' ? 'Fin du chargement ' + d.tournee : '',
   /* pour les tests */
