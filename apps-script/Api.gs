@@ -107,7 +107,7 @@ function api_(e, body) {
        au lieu d'un appel « socle.vu » par écran */
     if (Object.prototype.toString.call(p._vus) === "[object Array]") REQ_API.vus = p._vus.slice(0, 60);
     delete p._vus;
-    if (AUTH_ACTIONS[a]) {                       // connexion par code mail : pas encore de clé
+    if (propreApi_(AUTH_ACTIONS, a)) {                       // connexion par code mail : pas encore de clé
       out = AUTH_ACTIONS[a](p);
     } else {
       u = utilisateurApi_(cleU);
@@ -127,7 +127,7 @@ function api_(e, body) {
         if (a === "assistant.note" && out.note_id && typeof santeAttentionNote_ === "function") { try { santeAttentionNote_(u, p, out); } catch (xn) { if (REQ_API) REQ_API.details.push("attention : " + texteCourtApi_(xn.message, 100)); } }
         /* v0.5 : file « À valider » générique : une écriture d'un module avec _a_valider (résumé) faite par un salarié
            (pas Kevin ni un responsable) est ajoutée à la liste que Xavier valide dans l'écran Équipe */
-        if (p._ecriture && p._a_valider && !LEGACY_API[a] && !SOCLE_ACTIONS[a] && !u.responsable) {
+        if (p._ecriture && p._a_valider && !propreApi_(LEGACY_API, a) && !propreApi_(SOCLE_ACTIONS, a) && !u.responsable) {
           try { out.aValider = aValiderApi_(u, { module: moduleDeApi_(a), action: a, resume: p._a_valider, lien: p._a_valider_lien, ref: out.id || p._id, objet: objetApi_(a, p) }); }
           catch (xv) { if (REQ_API) REQ_API.details.push("à valider : " + texteCourtApi_(xv.message, 100)); }
         }
@@ -142,7 +142,7 @@ function api_(e, body) {
     if (err && err.semaineTest) out.semaineTest = true;
     /* v0.6.0 : un refus peut porter des détails pour l'écran (ex. santé v6 : blocages et écarts trouvés par le serveur) */
     if (err && err.donnees && typeof err.donnees === "object") out.donnees = err.donnees;
-    if (!AUTH_ACTIONS[a]) { try { journalAppelApi_(u || { prenom: "?", role: "", appareil: cleU ? "clé refusée" : "sans clé" }, a, p, "REFUSÉ : " + out.erreur); } catch (x) {} }
+    if (!propreApi_(AUTH_ACTIONS, a)) { try { journalAppelApi_(u || { prenom: "?", role: "", appareil: cleU ? "clé refusée" : "sans clé" }, a, p, "REFUSÉ : " + out.erreur); } catch (x) {} }
     else if (REQ_API && !REQ_API.authNote) { try { var pa = personneParMailApi_(p.mail); journalAuthApi_(pa ? pa.prenom : "?", p.appareil, "refusé : " + out.erreur); } catch (x) {} }
   }
   REQ_API = null;
@@ -156,10 +156,10 @@ function api_(e, body) {
 var ACTIONS_PARTICULIERES_API = { "assistant.note": { droit: "sante", sansVerrou: true }, "assistant.relire": { sansVerrou: true } };
 /* « module.action » → socle ou mod_<module>_<action>_ ; une action sans point = action v0.2 */
 function routerApi_(u, a, p) {
-  if (LEGACY_API[a]) return LEGACY_API[a](u, p);
+  if (propreApi_(LEGACY_API, a)) return LEGACY_API[a](u, p);
   var m = /^([a-z0-9_]+)\.([a-z0-9_]+)$/.exec(a);
   if (!m) throw new Error("Action inconnue : " + a);
-  if (SOCLE_ACTIONS[a]) return SOCLE_ACTIONS[a](u, p);
+  if (propreApi_(SOCLE_ACTIONS, a)) return SOCLE_ACTIONS[a](u, p);
   var mod = m[1], f = GLOBAL_API["mod_" + mod + "_" + m[2] + "_"], ap = ACTIONS_PARTICULIERES_API[a] || {};
   if (typeof f !== "function") throw new Error("Action inconnue : " + a);
   if (!droitModuleApi_(u, ap.droit || mod)) throw new Error("Tu n'as pas accès à cet écran. Demande à Kevin.");
@@ -177,6 +177,9 @@ function verrouApi_(fn) {
   try { return fn(); } finally { l.releaseLock(); }
 }
 
+/* lecture stricte d'une table : seulement ses propres entrées */
+function propreApi_(table, nom) { return (table && Object.prototype.hasOwnProperty.call(table, String(nom))) ? table[nom] : null; }
+
 /* ---------- utilisateurs : jeton d'appareil (v0.4) ou ancien lien personnel (clé) ---------- */
 function utilisateurApi_(cle) {
   if (!cle) return null;
@@ -184,7 +187,7 @@ function utilisateurApi_(cle) {
   if (/^ap_/.test(cle)) return utilisateurAppareilApi_(cle);
   if (!ancienLienActifApi_()) return null;
   var m = clesApi_();
-  var x = m[cle];
+  var x = propreApi_(m, cle);
   if (!x || x.actif === false) return null;
   var pers = personneApi_(x.prenom);
   if (pers && !pers.actif) return null;
@@ -1123,7 +1126,7 @@ function photoInfoApi_(p) {
   if (n) return "oui" + (n > 1 ? " (" + n + ")" : "");
   return raisons.length ? texteCourtApi_("non : " + raisons.join(" / "), 200) : "";
 }
-function moduleDeApi_(a) { if (LEGACY_API[a]) return "v0.2"; var m = /^([a-z0-9_]+)\./.exec(a); return m ? m[1] : ""; }
+function moduleDeApi_(a) { if (propreApi_(LEGACY_API, a)) return "v0.2"; var m = /^([a-z0-9_]+)\./.exec(a); return m ? m[1] : ""; }
 /* une ligne par appel (sauf relève automatique des messages) */
 function journalAppelApi_(u, a, p, detailFin, type) {
   p = p || {};
