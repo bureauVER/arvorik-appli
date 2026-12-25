@@ -107,6 +107,26 @@ def main():
             note(len(m) == 1 and m[0][2] == 'Tom' and 'Tube Charlie' in m[0][4] and 'Recompté' in m[0][4], '6. recompté, toujours loin : UN message au valideur, au nom de Tom'); image(p, '8_ecart')
             liste(p, B); p.fill('#ph-nb', '4'); enr(p); p.wait_for_timeout(500)
             note(len(feuille('Messages')[1:]) == 1, '6. compte juste : pas de question, pas de message')
+        def visible():      # « Enregistrer » sans défiler, au-dessus de la barre du bas et de son rond « + »
+            for w, h in ((390, 844), (360, 740)):
+                p.set_viewport_size({'width': w, 'height': h})
+                for cas in ('neuf', 'ajout'):
+                    if cas == 'neuf': photo(p, 'ZORALPHA 100 ml'); p.click(f'.ph-prop [data-id="{A}"]')
+                    else: p.click(f'#ph-lignes [data-id="{B}"]')
+                    p.fill('#ph-nb', '3'); p.evaluate('scrollTo(0, 0)'); p.wait_for_timeout(80)
+                    r = p.evaluate("""() => [...document.querySelectorAll('[data-inv=enregistrer]')].map(b => { const r = b.getBoundingClientRect();
+                        return [Math.round(r.bottom), [0.1, 0.5, 0.9].every(x => [4, r.height - 4].every(y => b.contains(document.elementFromPoint(r.left + r.width * x, r.top + y))))]; })""")
+                    note(len(r) == (1 if cas == 'neuf' else 2) and all(b[0] <= h and b[1] for b in r), f'9. {w} × {h}, {cas} : « Enregistrer » entier, visible sans défiler {r}')
+                    note(p.evaluate("document.querySelector('#ph-nb').getBoundingClientRect().bottom <= document.querySelector('.ph-pied, #ph-tot').getBoundingClientRect().top"), f'9. {w} × {h}, {cas} : la case du nombre n\'est pas cachée')
+                    if cas == 'neuf': p.fill('#ph-nb', ''); enr(p); note(p.evaluate("document.querySelector('#ph-msg').getBoundingClientRect().bottom < innerHeight && /Combien/.test(document.querySelector('#ph-msg').innerText)"), f'9. {w} × {h} : le message d\'erreur aussi'); p.fill('#ph-nb', '3')
+                    p.click('[data-inv=pct]:text-is("10 %")'); p.fill('[data-ph=perime]', '2099-12-31'); p.evaluate('scrollTo(0, 0)'); image(p, f'10_visible_{w}_{cas}'); p.click('[data-inv=annuler]'); p.wait_for_selector('#ph-lignes')
+            p.set_viewport_size({'width': 390, 'height': 844})
+        def autre_jour():
+            p.evaluate("""() => { const k = Object.keys(localStorage).find(x => x.startsWith('arvorik_pharmacie_inventaire_v1_')), b = JSON.parse(localStorage.getItem(k)); b.lignes.forEach(l => { l.quand -= 864e5; }); localStorage.setItem(k, JSON.stringify(b)); }""")
+            p.reload(); p.wait_for_selector('.ph-onglet[data-o=inventaire]'); p.click('.ph-onglet[data-o=inventaire]'); p.click(f'#ph-lignes [data-id="{B}"]'); p.fill('#ph-nb', '4'); t = p.inner_text('.ph-inv')
+            note(re.search(r'Ce comptage date du \d\d/\d\d\. Recompte tout ce produit\.', t) and not p.locator('[data-mode=ajouter]').count(), '10. compté un autre jour : « Recompte tout ce produit. », pas de bouton « Ajouter »'); image(p, '11_autre_jour')
+            enr(p); p.wait_for_selector('#ph-lignes'); p.wait_for_timeout(500); l = mouv()[-1]
+            note(l[2] == B and l[5] == 4 and len(json.loads(l[14])['flacons']) == 1, '10. un nouveau comptage entier part, rien d\'additionné')
         def refus():
             gs('ecrireReglageApi_(%s, "pharmacie.compteurs", "Personne", "", "pharmacie")' % K)
             liste(p, A); p.fill('#ph-nb', '2,5'); enr(p); expect(p.locator('#ph-lignes')).to_contain_text('À corriger : pas dans la base'); image(p, '9_refus')
@@ -117,7 +137,7 @@ def main():
             gs('ecrireReglageApi_(%s, "pharmacie.compteurs", "Personne", "", "pharmacie")' % K)   # Léa, chauffeur, n'a pas l'écran du tout
             y, q = tel('TOMTESTANCIENLIEN01'); note(q.locator('.ph-onglet').all_inner_texts() == ['Stock'] and not q.locator('[data-o=inventaire]').count(), '8. une personne qui ne compte pas : Stock seulement'); y.close()
 
-        for f in (defaut, compter, recharge, coupure, finir, ecart, refus, autre):
+        for f in (defaut, compter, recharge, coupure, finir, ecart, visible, autre_jour, refus, autre):
             try: f()
             except Exception as e:
                 note(False, f'{f.__name__} : {type(e).__name__} {str(e)[:300]}'); traceback.print_exc(limit=2); p.screenshot(path=str(CAPT / f'echec_{f.__name__}.png'), full_page=True)
