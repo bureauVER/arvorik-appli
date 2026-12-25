@@ -89,6 +89,9 @@ const RONDS = '①②③④⑤⑥⑦⑧⑨';
 /* voie (S6.C.VOIES) → mots simples */
 const VOIES_TXT = {IM: 'IM · dans le muscle', SC: 'SC · sous la peau', IV: 'IV · dans la veine', intramammaire: 'intramammaire', orale: 'par la bouche',
   bolus: 'bolus · par la bouche', drench: 'drench · à la sonde', locale: 'sur place', intra_uterine: 'intra-utérine', pansement: 'pansement', autre: ''};
+/* jamais la veine pour un salarié (Kevin, 20/12) : même texte que S6.doses */
+const PAS_VEINE = 'En veine : pas par un salarié';
+const estVeine = v => /(^|[^a-z0-9])iv([^a-z0-9]|$)|veine/i.test(String(v || ''));
 const voieTxt = v => VOIES_TXT[v] !== undefined ? VOIES_TXT[v] : String(v || '');
 /* texte d'une case (celui du PDF, jamais réécrit) : lignes « • … » en liste, le reste en paragraphes */
 function texteHtml(t) {
@@ -280,7 +283,10 @@ async function faireAdministration(ctx, it, o) {
   const d = {_ecriture: true, id: uid('a'), soin: it.soin, ligne: it.ligne, n: Number(it.n), fait_le: isoLocal(), quantite: o.quantite !== undefined ? o.quantite : (it.quantite ?? null),
     unite: it.unite || '', saisi_horizon: saisi, marque: o.marque !== undefined ? !!o.marque : !!(s && s.marque), remarque: o.remarque || ''};
   if (o.quartiers || it.quartiers) d.quartiers = o.quartiers || it.quartiers;
-  if (o.voie || it.voie) d.voie = o.voie || it.voie;
+  const voie = o.voie || it.voie;
+  /* un soin commencé par Kevin, ou gardé d'une ancienne version : la veine reste fermée au salarié */
+  if (estVeine(voie) && !utilisateurV6(ctx).direction) throw new Error(PAS_VEINE + '. ' + majuscule(formule(MEM.paquet)) + '.');
+  if (voie && voie !== 'autre') d.voie = voie;
   d._id = d.id;
   /* d'abord sur le téléphone (rien n'est perdu), puis la base (ou la file sans réseau) */
   const loc = soinMaj(it.soin, x => { x.faits = (x.faits || []).concat({ligne: it.ligne, n: Number(it.n), fait_le: d.fait_le, quartiers: d.quartiers || null}); if (saisi) x.saisi_horizon = true; if (d.marque) x.marque = true; });
@@ -766,7 +772,7 @@ function vue(el, ctx, P0) {
       if (garde.length) pr = S6.doses.prescrire(P, D.carte, contexte(), Object.assign({}, opts, {lignes: garde}));
     }
     /* voie choisie par le salarié (« IM ou SC ») : lue par S6.controles */
-    (pr.lignes || []).forEach(l => { if (D.voies && D.voies[l.ligne]) l.voie_choisie = D.voies[l.ligne]; });
+    (pr.lignes || []).forEach(l => { const v = D.voies && D.voies[l.ligne]; if (v && (U.direction || voiesDe(l).includes(v))) l.voie_choisie = v; });
     return pr;
   }
   /* plafond (S-10) : la dose ramenée est mise sur la ligne, puis les contrôles sont refaits (lot 3) */
@@ -882,15 +888,17 @@ function vue(el, ctx, P0) {
     return `<b>${escS(f.texte || quand(f.prevue, false))}</b>${f.cite ? `<small>${escS(f.cite)}</small>` : ''}`;
   }
   const ligneSource = l => (((P.cartes[D.carte] || {}).lignes) || []).find(x => x.id === l.ligne) || {};
-  /* voies d'une ligne : « IM ou SC » ; le paquet d'un salarié n'a déjà plus la voie IV (voies_salarie, décision de Kevin) */
+  /* voies d'une ligne : « IM ou SC ». Salarié : celles que S6.doses lui permet, jamais la veine, quel que soit le paquet
+     (décision de Kevin) ; aucune autre voie → liste vide : S6.doses a mis la ligne en « réservé », pas de choix à l'écran */
   function voiesDe(l) {
-    const src = ligneSource(l);
-    let vs = Array.isArray(src.voies) && src.voies.length ? src.voies : [l.voie];
-    if (!U.direction && Array.isArray(src.voies_salarie) && src.voies_salarie.length) vs = src.voies_salarie;
-    return vs.filter(v => v && v !== 'autre');
+    const src = ligneSource(l), toutes = Array.isArray(src.voies) && src.voies.length ? src.voies : [l.voie];
+    return (U.direction ? toutes : l.voies_permises || toutes).filter(v => v && v !== 'autre' && (U.direction || !estVeine(v)));
   }
+  /* texte de la carte qui cite la veine, montré à un salarié : le texte reste celui de la carte, l'interdit est écrit dessous */
+  const noteVeine = t => !U.direction && estVeine(t) ? `<div class="s6-pts s6-acomp">${PAS_VEINE}.</div>` : '';
   function texteReserve(l) {
-    const b = reserveDe(l.ligne), vs = voiesDe(l), qui = l.qui || [];
+    const b = reserveDe(l.ligne), vs = (l.voies || []).length ? l.voies : [l.voie], qui = l.qui || [];
+    if (!U.direction && qui.includes('salarie_forme') && vs.some(estVeine) && !voiesDe(l).length) return PAS_VEINE + '.';
     if (vs.length === 1 && vs[0] === 'IV' && qui.includes('veterinaire') && !qui.includes('direction')) return 'En veine : seulement le vétérinaire.';
     if (b && b.message) return b.message;
     return majuscule(String(l.raison || l.dose_texte || 'réservé à Kevin ou Xavier').replace(/^réservé/i, 'Réservé')) + (/[.!]$/.test(l.raison || '') ? '' : '.');
@@ -911,7 +919,7 @@ function vue(el, ctx, P0) {
     let dose = '';
     if (l.etat === 'a_completer') dose = `<div class="s6-dose s6-acomp">À compléter : ${escS(formule(P))}.</div>${U.direction ? '<div class="s6-pts">Dose pas encore écrite dans l\'appli : note la quantité donnée.</div>' : ''}`;
     else if (reserve) dose = `<div class="s6-dose s6-reserve">${escS(texteReserve(l))}</div><div class="s6-pts">${escS(majuscule(formule(P)))}.</div>`;
-    else if (l.etat === 'texte') dose = `<div class="s6-dose-texte">${escS(l.dose_texte || l.texte_source)}</div><div class="s6-pts">Dose écrite dans la carte (pas de calcul).</div>`;
+    else if (l.etat === 'texte') dose = `<div class="s6-dose-texte">${escS(l.dose_texte || l.texte_source)}</div><div class="s6-pts">Dose écrite dans la carte (pas de calcul).</div>${noteVeine(l.dose_texte || l.texte_source)}`;
     else dose = `<div class="s6-dose${doseAffichee(l, aj ? aj.dose_ml : undefined).length > 22 ? ' long' : ''}">${escS(doseAffichee(l, aj ? aj.dose_ml : undefined))}${l.etat === 'reserve' ? ' <small>geste réservé : toi</small>' : ''}</div>
       ${aj ? `<div class="s6-pts s6-ajuste">${escS(aj.raison || '')}</div>` : ''}${l.par === 'quartier' && D.quartiers ? `<div class="s6-pts">Quartier : ${escS(D.quartiers.map(q => QUARTIERS[q] || q).join(', '))}${D.quartiersRobot ? ' (robot)' : ''} <button type="button" class="s6-lien" data-a="changer_quartier">changer</button></div>` : ''}${l.points && l.points.texte ? `<div class="s6-pts">${escS(l.points.texte)}${l.points_max && l.points_max.texte && l.points_max.texte !== l.points.texte ? ' · au plus haut : ' + escS(l.points_max.texte) : ''}</div>` : ''}`;
     const adm = l.administrations || [], suivantes = adm.slice(1).filter(a => a.prevu).slice(0, 3).map(a => quand(a.prevu));
@@ -961,6 +969,7 @@ function vue(el, ctx, P0) {
       ${robotHtml()}
       ${U.direction ? (carte.bandeaux || []).map(b => `<div class="s6-qk">Règle en vigueur${b.id ? ' (' + escS(b.id) + ')' : ''} : ${escS(b.texte || '')}</div>`).join('') : ''}
       <details class="s6-source"><summary>Voir le texte de la carte${carte.page_pdf ? ' (encyclopédie p. ' + escS(carte.page_pdf) + ')' : ''}</summary>${['dose_et_consigne', 'rythme_duree', 'delai_lait', 'delai_viande'].map(k => carte.texte && carte.texte[k] ? `<p><b>${escS({dose_et_consigne: 'Dose', rythme_duree: 'Rythme', delai_lait: 'Lait', delai_viande: 'Viande'}[k])} :</b> ${escS(carte.texte[k])}</p>` : '').join('')}
+        ${noteVeine(Object.values(carte.texte || {}).join(' '))}
         ${ls.filter(l => l.detail && !estReservee(l)).map(l => `<p class="mut">${escS(l.produit_nom)} : ${escS(l.detail)}</p>`).join('')}</details></div>`;
   }
   /* gestation dans le résumé de l'animal : réponse donnée à l'écran d'abord, puis Horizon ; « inséminée » = gestante possible */
@@ -1052,7 +1061,8 @@ function vue(el, ctx, P0) {
     const fait1 = ls.length && ls.every(l => ligneFaite(s, l.ligne, 1)), C = D.coches || {};
     const robot = s.au_robot !== false, prochains = prevuesDuSoin(s).filter(x => Number(x.n) !== 1).slice(0, 4);
     const doseDe = l => doseAffichee(l, (s.ajuste || {})[l.ligne]);
-    const recap = [new Date().toLocaleDateString('fr-FR'), 'n° ' + s.numero, s.carte_nom || s.carte].concat(ls.map(l => (l.produit_nom || '') + ' ' + doseDe(l) + (l.voie && l.voie !== 'autre' ? ' ' + l.voie : '')))
+    const voieDuSoin = l => { const v = l.voie_choisie || l.voie; return v && v !== 'autre' ? v : ''; };   // la voie touchée, pas une autre
+    const recap = [new Date().toLocaleDateString('fr-FR'), 'n° ' + s.numero, s.carte_nom || s.carte].concat(ls.map(l => (l.produit_nom || '') + ' ' + doseDe(l) + (voieDuSoin(l) ? ' ' + voieDuSoin(l) : '')))
       .concat(s.fin && s.fin.lait && s.fin.lait.texte ? ['fin du lait : ' + s.fin.lait.texte] : []);
     const ctl = (s.controles_dates || []).length ? s.controles_dates.map(c => 'J' + c.j + (c.date ? ' (' + String(c.date).slice(0, 10).split('-').reverse().join('/') + ')' : '')).join(', ')
       : (s.controles || []).map(c => 'J' + c.j + (c.texte ? ' : ' + c.texte : '')).join(' ; ');
@@ -1110,7 +1120,8 @@ function vue(el, ctx, P0) {
         ${items.length ? items.map((x, i) => `<div class="s6-l${new Date(x.prevu) < new Date() ? ' du' : ''}"><div class="s6-l-h"><b>${escS(x.produit_nom || '')}</b><span class="s6-voie">${escS(voieTxt(x.voie))}</span></div>
           <div class="s6-dose">${escS(x.dose_texte || '')}</div>${x.points_texte ? `<div class="s6-pts">${escS(x.points_texte)}</div>` : ''}${x.quartiers ? `<div class="s6-pts">Quartier : ${escS([].concat(x.quartiers).map(q => QUARTIERS[q] || q).join(', '))}</div>` : ''}
           <div class="s6-quand">${escS(x.n + (x.nb ? 'e sur ' + x.nb : 'e'))} · prévu ${escS(quand(x.prevu))}${x.en_retard ? ' · en retard' : ''}</div>
-          <button type="button" class="s6-rep principal" data-a="fait" data-i="${i}">Fait</button></div>`).join('') : '<div class="alert o">Plus rien à faire pour ce soin.</div>'}
+          ${!U.direction && estVeine(x.voie) ? `<div class="s6-dose s6-reserve">${PAS_VEINE}.</div><div class="s6-pts">${escS(majuscule(formule(P)))}.</div>`
+            : `<button type="button" class="s6-rep principal" data-a="fait" data-i="${i}">Fait</button>`}</div>`).join('') : '<div class="alert o">Plus rien à faire pour ce soin.</div>'}
         ${lait ? `<div class="s6-delais"><div><span>Lait jeté jusqu'à</span><b>${escS(lait.fin_texte || quand(lait.fin, false))}</b></div></div>` : ''}
         ${U.direction && items.length ? '<button type="button" class="s6-rep" data-a="arreter">Arrêter ce traitement</button>' : ''}
         <button type="button" class="s6-rep" data-a="accueil">Retour</button></div>`;

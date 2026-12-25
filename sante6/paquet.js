@@ -204,6 +204,14 @@
     if (/avis du v[ée]t[ée]rinaire/i.test(String(l.qui_texte || ''))) t = t.replace(/\.$/, ' (sur avis du vétérinaire).');
     return t;
   }
+  /* voies ouvertes au salarié : celles de voies_salarie (sinon toutes), jamais la veine ; null = aucune voie écrite sur la ligne */
+  function estVeine(v) { return /(^|[^a-z0-9])iv([^a-z0-9]|$)|veine/i.test(String(v || '')); }
+  function voiesSalarie(l) {
+    var t = (Array.isArray(l.voies) && l.voies.length ? l.voies : [l.voie]).filter(function (v) { return v && v !== 'autre'; });
+    if (!t.length && estVeine(l.voie_texte)) t = String(l.voie_texte).split(/\s+ou\s+|\s*,\s*/i).map(function (v) { return v.trim(); }).filter(Boolean);
+    if (!t.length) return null;
+    return (Array.isArray(l.voies_salarie) ? l.voies_salarie.filter(function (v) { return t.indexOf(v) >= 0; }) : t).filter(function (v) { return !estVeine(v); });
+  }
   function masquer(l, raison, appel) {
     CHIFFRES_LIGNE.forEach(function (k) { l[k] = null; });
     l.variantes = [];
@@ -230,14 +238,16 @@
     Object.keys(p.cartes || {}).forEach(function (code) {
       var c = p.cartes[code], reserveMasquee = false;
       (c.lignes || []).forEach(function (l) {
-        /* voie en veine fermée au salarié (« IV ou IM ou SC » → « IM ou SC ») : décision de Kevin du 20/12, donnée du paquet */
-        if (Array.isArray(l.voies_salarie) && l.voies_salarie.length) {
-          l.voies = l.voies_salarie.slice(); l.voie = l.voies.length === 1 ? l.voies[0] : 'autre';
-          l.voie_texte = l.voies.join(' ou ') + ' (jamais en veine)';
+        /* voie en veine fermée au salarié (« IV ou IM ou SC » → « IM ou SC ») : décision de Kevin du 20/12, même si le paquet
+           oublie voies_salarie ou y laisse la veine ; aucune autre voie → geste réservé */
+        var ouvertes = voiesSalarie(l), fermee = !!ouvertes && !ouvertes.length;
+        if (ouvertes && ouvertes.length && (Array.isArray(l.voies_salarie) || [l.voie, l.voie_texte].concat(l.voies || []).some(estVeine))) {
+          l.voies = ouvertes; l.voies_salarie = ouvertes.slice(); l.voie = ouvertes.length === 1 ? ouvertes[0] : 'autre';
+          l.voie_texte = ouvertes.join(' ou ') + ' (jamais en veine)';
         }
         if (l.a_completer || l.verifie_pdf !== true) { masquer(l, 'non_verifiee', appel); return; }
         var qui = l.qui || [];
-        if (qui.indexOf('salarie_forme') < 0 && !voirReserve) { masquer(l, 'reserve'); reserveMasquee = true; }
+        if ((qui.indexOf('salarie_forme') < 0 || fermee) && !voirReserve) { masquer(l, 'reserve'); reserveMasquee = true; }
       });
       /* le texte de la carte cite aussi la dose des gestes réservés : remplacé pour le salarié (choix G3) */
       if (reserveMasquee && c.texte) c.texte.dose_et_consigne = 'Gestes réservés (Kevin ou Xavier, ou le vétérinaire) : la dose n\'est pas affichée ici.';
