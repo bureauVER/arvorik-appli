@@ -1,0 +1,104 @@
+"""Santé 1 – « l'appli ne trompe plus » : ce que voit la personne, appli entière en démo, téléphone 390 × 844.
+   python3 tests/sante1_v6_playwright.py [veine|incomplete|trop_tot] [dossier_captures]
+   Paquet de DÉMONSTRATION (sante6/demo.js) modifié en mémoire : aucune dose, aucun produit, aucun délai écrit ici.
+   « sans filtre » : le filtre du serveur est neutralisé (vieux paquet gardé dans le téléphone) ; l'écran doit tenir seul. """
+import os, pathlib, sys, tempfile
+from playwright.sync_api import sync_playwright
+RAC = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAC / 'tests'))
+from test_socle import serveur
+
+PARTIES = [a for a in sys.argv[1:] if a in ('veine', 'incomplete', 'trop_tot')] or ['veine', 'incomplete', 'trop_tot']
+CAPT = pathlib.Path(next((a for a in sys.argv[1:] if a not in PARTIES), pathlib.Path(tempfile.gettempdir()) / 'sante1_v6_captures'))
+CAPT.mkdir(parents=True, exist_ok=True)
+ok, ko = [], []
+
+
+def note(c, m):
+    (ok if c else ko).append(m)
+    print(('OK    ' if c else 'ECHEC ') + m)
+
+
+SANS_FILTRE = "S6.paquet.filtrer = function (p) { return JSON.parse(JSON.stringify(p)); };"
+APPEL = "Appeler Kevin ou Xavier"
+
+
+def main():
+    srv = serveur()
+    base = f'http://127.0.0.1:{srv.server_address[1]}/'
+    with sync_playwright() as p:
+        try:
+            nav = p.chromium.launch(executable_path=os.environ.get('CHROME') or None)
+        except Exception:
+            nav = p.chromium.launch(executable_path='/usr/bin/google-chrome')
+
+        def ouvrir(qui, js, params, attendre):
+            """appli en démo, avec « js » joué juste après le paquet de démonstration (P = le paquet, L(id) = une ligne)"""
+            ctx = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
+            pg = ctx.new_page()
+            pg.erreurs = []
+            pg.on('pageerror', lambda e: pg.erreurs.append(str(e)))
+            demo = (RAC / 'sante6' / 'demo.js').read_text(encoding='utf8')
+            ajout = "\n;(function () { var S6 = (window.ARVORIK && window.ARVORIK.sante6) || window.S6, P = S6.DEMO_PAQUET; function L(id) { return P.cartes[id.split('#')[0]].lignes.filter(function (l) { return l.id === id; })[0]; }\n" + js + "\n})();"
+            pg.route('**/sante6/demo.js*', lambda r: r.fulfill(body=demo + ajout, content_type='application/javascript; charset=utf-8'))
+            pg.goto(f'{base}index.html?demo={qui}&v6=tous#m/vaches_voir')
+            pg.wait_for_selector('.bv', timeout=20000)
+            # même chemin que le lien d'un message (« sante?carte=… ») : les paramètres arrivent à l'écran Santé
+            pg.evaluate("p => { const S = ARVORIK.sante6, r = S.rendre; S.rendre = (el, ctx) => { S.rendre = r; Object.assign(ctx.params || (ctx.params = {}), p); return r(el, ctx); }; location.hash = 'm/sante'; }", params)
+            pg.wait_for_selector(attendre, timeout=8000)
+            pg.wait_for_timeout(500)
+            return ctx, pg
+
+        def jusqua_la_carte(pg):
+            for _ in range(8):
+                if not pg.locator('.s6-securite').count():
+                    break
+                if pg.locator('[data-q=poids]').count():
+                    pg.fill('[data-q=poids]', '650'); pg.click('[data-a=poids][data-s=estime]')
+                elif pg.locator('[data-q=nombre]').count():
+                    pg.fill('[data-q=nombre]', '1'); pg.click('[data-a=q_nombre]')
+                elif pg.locator('[data-a=quartiers_ok]').count():
+                    pg.locator('[data-a=quartier]').first.click(); pg.click('[data-a=quartiers_ok]')
+                else:
+                    pg.click('[data-a=q_non]')
+                pg.wait_for_timeout(120)
+
+        def capture(pg, nom):
+            pg.screenshot(path=str(CAPT / f'{nom}.png'), full_page=True)
+            note(pg.evaluate('document.documentElement.scrollWidth') <= 390 and not pg.erreurs, f'{nom} : rien ne dépasse, aucune erreur ({pg.erreurs[:2]})')
+
+        CARTE = '.s6-securite, .s6-carte, .s6-bloque'
+
+        # ---------------- SD-1 : la veine ----------------
+        if 'veine' in PARTIES:
+            cas = [('absente', "delete L('X-05#4').voies_salarie;", True), ('vide', "L('X-05#4').voies_salarie = [];", False),
+                   ('avec_veine', "L('X-05#4').voies_salarie = L('X-05#4').voies.slice();", True), ('veine_seule', "var l = L('X-05#4'); l.voie = 'IV'; ['voies', 'voies_salarie', 'voie_texte'].forEach(function (k) { delete l[k]; });", False)]
+            for filtre in ('', SANS_FILTRE):
+                for nom, js, reste in cas:
+                    n = f"liste {nom}{' (sans filtre)' if filtre else ''}"
+                    ctx, pg = ouvrir('Elise', js + filtre, {'carte': 'X-05', 'numero': '3987'}, CARTE)
+                    jusqua_la_carte(pg)
+                    z = pg.locator('.s6-l[data-ligne="X-05#4"]')
+                    t = z.inner_text()
+                    note(pg.locator('.s6 [data-a=voie][data-v=IV]').count() == 0 and 'dans la veine' not in pg.inner_text('.s6'), f'{n} : la veine n\'est proposée nulle part')
+                    if reste:
+                        note(z.locator('[data-a=voie]').count() == 2 and 'dans le muscle' in t, f'{n} : les deux autres voies restent au choix')
+                        z.locator('[data-a=voie]').first.click(); pg.wait_for_timeout(100)
+                        note(z.locator('[data-a=voie][aria-pressed=true]').count() == 1, f'{n} : une voie permise se choisit')
+                    else:
+                        note(z.locator('[data-a=voie]').count() == 0 and 'En veine : pas par un salarié' in t and APPEL in t, f'{n} : pas de choix, « En veine : pas par un salarié » et la consigne d\'appel')
+                    capture(pg, f"veine_{nom}{'_sans_filtre' if filtre else ''}")
+                    ctx.close()
+            ctx, pg = ouvrir('Kevin', cas[2][1], {'carte': 'X-05', 'numero': '3987'}, CARTE)
+            jusqua_la_carte(pg)
+            note(pg.locator('.s6-l[data-ligne="X-05#4"] [data-a=voie]').count() == 3, 'Kevin : les trois voies, comme avant')
+            ctx.close()
+
+        nav.close()
+    srv.shutdown()
+    print(f'\nsante1_v6_playwright ({", ".join(PARTIES)}) : {len(ok)} OK, {len(ko)} ECHEC. Captures : {CAPT}')
+    sys.exit(1 if ko else 0)
+
+
+if __name__ == '__main__':
+    main()

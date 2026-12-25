@@ -475,20 +475,24 @@
     var g = vs.map(function (v) { return Object.prototype.hasOwnProperty.call(V, v) ? V[v] : null; });
     return g.every(function (x) { return x && x === g[0]; }) ? g[0] : null;
   }
+  /* « IV », « IV lente », « intraveineuse », « en veine » */
+  function estVeine(v) { return /(^|[^a-z0-9])iv([^a-z0-9]|$)|veine/i.test(String(v || '')); }
   /* voies de la ligne (« IV ou IM ou SC » → voies: [..]) et voies permises à cette personne : la direction toutes ;
-     un salarié celles de voies_salarie (donnée du paquet, décision de Kevin) ; sans voies_salarie, toutes sauf la veine
-     (« aucune injection en veine par un salarié », Kevin, 20/12) */
+     un salarié celles de voies_salarie (donnée du paquet), sinon toutes, et JAMAIS la veine, quel que soit le paquet
+     (« aucune injection en veine par un salarié », Kevin, 20/12). Rien d'autre que la veine → interdite : la ligne est réservée. */
   function voiesDe(l, direction) {
     var toutes = (Array.isArray(l.voies) && l.voies.length ? l.voies : [l.voie]).filter(function (v) { return typeof v === 'string' && v && v !== 'autre'; });
+    /* voies écrites seulement en texte (« IV ou IM ») */
+    if (!direction && !toutes.length && estVeine(l.voie_texte)) toutes = String(l.voie_texte).split(/\s+ou\s+|\s*,\s*/i).map(chaine).filter(Boolean);
     if (!toutes.length && typeof l.voie === 'string' && l.voie) toutes = [l.voie];
-    var permises = toutes;
-    if (!direction) permises = Array.isArray(l.voies_salarie)
-      ? l.voies_salarie.filter(function (v) { return toutes.indexOf(v) >= 0; })
-      : toutes.filter(function (v) { return v !== 'IV'; });
-    return {toutes: toutes, permises: permises, interdite: toutes.length > 0 && permises.length === 0};
+    if (direction) return {toutes: toutes, permises: toutes, interdite: false};
+    var ecrites = Array.isArray(l.voies_salarie) ? l.voies_salarie.filter(function (v) { return toutes.indexOf(v) >= 0; }) : null;
+    var ouvertes = (ecrites || toutes).filter(function (v) { return !estVeine(v); });
+    /* voies_salarie ne contient que la veine : la donnée reste lisible (voies_permises), mais la ligne est réservée */
+    return {toutes: toutes, permises: ouvertes.length || !ecrites ? ouvertes : ecrites, interdite: toutes.length > 0 && !ouvertes.length};
   }
   function texteReserve(qui, kevinSeul, nonForme, voies) {
-    if (voies && voies.interdite) return voies.toutes.indexOf('IV') >= 0 ? 'En veine : pas par un salarié' : 'Voie réservée à Kevin ou Xavier';
+    if (voies && voies.interdite) return voies.toutes.some(estVeine) ? 'En veine : pas par un salarié' : 'Voie réservée à Kevin ou Xavier';
     if (kevinSeul) return 'Réservé à Kevin';
     if (nonForme) return 'Geste réservé : salarié formé, Kevin ou Xavier';
     if (qui.indexOf('direction') >= 0 || !qui.length) return 'Réservé à Kevin ou Xavier';
@@ -612,6 +616,7 @@
       var vx = voiesDe(l, direction);
       lp.voies = vx.toutes.slice(); lp.voies_permises = vx.permises.slice();
       if (vx.permises.length === 1) lp.voie = vx.permises[0];
+      else if (!direction && vx.permises.length && estVeine(lp.voie)) lp.voie = 'autre';   // plusieurs voies permises : jamais la veine d'office
       if (!direction && vx.permises.length && vx.permises.length < vx.toutes.length) lp.voie_texte = vx.permises.join(' ou ');
       else if (!lp.voie_texte && vx.toutes.length > 1) lp.voie_texte = vx.toutes.join(' ou ');
       var geste = gesteDe(vx.permises.length ? vx.permises : vx.toutes), nonForme = !direction && qui.indexOf('salarie_forme') >= 0 && !!geste && forme[geste] === false;
@@ -721,7 +726,7 @@
     prescrire: prescrire, delais: delais, planifier: planifier, quantiteStock: quantiteStock,
     /* outils exposés pour les écrans et les tests */
     arrondir: arrondir, points: points, delaiRetenu: delaiRetenu, dateTexte: dateTexte, iso: iso, lireDate: lireDate,
-    ajouterDelai: ajouterDelai, finInstant: finInstant, heurePleine: heurePleine, duree: duree, fr: fr,
+    estVeine: estVeine, ajouterDelai: ajouterDelai, finInstant: finInstant, heurePleine: heurePleine, duree: duree, fr: fr,
     PAS: {bas: PAS_BAS, seuil: SEUIL_PAS, defaut: PAS_DEFAUT, point: PAS_POINT}
   };
 
