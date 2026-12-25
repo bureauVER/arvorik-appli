@@ -57,7 +57,8 @@ g.personnes([{prenom: 'Kevin', role: 'kevin'}, {prenom: 'Xavier', role: 'salarie
 const reglage = (c, v) => g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, ' + JSON.stringify(c) + ', ' + JSON.stringify(v) + ', "", "test")');
 reglage('acces.semaine_test', 'non');
 reglage('sante.v6.ouvert_pour', 'tous');
-g.props.ANTHROPIC_API_KEY = 'sk-ant-api03-FAUX' + 'x'.repeat(40) + '-test';
+const CLE = 'sk-ant-api03-FAUX' + 'x'.repeat(40) + '-test';   // fausse clé de test
+g.props.ANTHROPIC_API_KEY = CLE;
 g.props.MAJ_DOSSIER = 'DOSSIER_MAJ';
 g.props.MAJ_DECLENCHEUR_URL = 'https://api.anthropic.com/v1/claude_code/routines/trig_test/fire';
 g.props.MAJ_DECLENCHEUR_JETON = 'jeton-de-test-inutile';
