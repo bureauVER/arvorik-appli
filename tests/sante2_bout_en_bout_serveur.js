@@ -82,9 +82,11 @@ function vache(numero, o = {}) {
     mesures: {dernieres_24h: Object.assign({lait: 40, rumination: 500, ingestion: 300, temp_lait_max: 38.6}, o.d || {})}, normale: Object.assign({}, NORM, o.n || {}),
     v6: Object.assign({quartiers: o.q || {AVG: {conductivite: 5}, AVD: {conductivite: 5}, ARG: {conductivite: 5}, ARD: {conductivite: 5}}}, o.v6 || {})};
 }
-const c1 = reels ? cas(reels, 'cas1-6465-2212') : null, c2 = reels ? cas(reels, 'cas2a') : null, c3 = reels ? cas(reels, 'cas3a') : null;
+const c1 = reels ? cas(reels, 'cas1-') : null, c2 = reels ? cas(reels, 'cas2a') : null, c3 = reels ? cas(reels, 'cas3a') : null;
 const d1 = dec ? cas(dec, 'DEC-01') : null;
-const autres = c2 ? ['6452', '6515', '6673'].map(fin => c2.vaches.find(n => n.endsWith(fin))) : ['9802', '9803', '9804'];
+/* les 3 vaches du lot qui ont fini d'apprendre le plus récemment (numéros lus dans le cas, jamais écrits ici) */
+const fins = c2 ? c2.fin_apprentissage : null;
+const autres = fins ? Object.keys(fins).filter(n => fins[n]).sort((a, b) => fins[b].localeCompare(fins[a])).slice(0, 3) : ['9802', '9803', '9804'];
 const N = {apprend: c1 ? c1.vache : '9801', pousse: autres[0], grave: autres[1], fini: autres[2], mamelle: c3 ? c3.vache : '9850', cellules: d1 ? d1.animal : '9860'};
 const NOTE = c1 ? c1.note_kevin.texte_propre : 'Toutes ces vaches viennent de Plessala et ne connaissent pas le robot de traite. C\'est normal qu\'elles ne viennent pas au robot.';
 
@@ -96,7 +98,7 @@ const champs = (h, genere, o) => {
 };
 const vivant = (numero, h, genere, o = {}) => vache(numero, {jours: o.jours === undefined ? 40 : o.jours, lactation: o.lactation, v6: champs(h, genere, o), d: o.d, n: o.n, pourquoi: o.pourquoi});
 
-/* scène 2 : le lendemain. 6465 apprend toujours ; « grave » a un vrai signe (T° du lait 40,2, construit) ; « fini » a fini d'apprendre */
+/* scène 2 : le lendemain. « apprend » apprend toujours ; « grave » a un vrai signe (T° du lait 40,2, construit) ; « fini » a fini d'apprendre */
 function scene2(genere) {
   let vaches, entete = {};
   const apprend = vivant(N.apprend, c1 ? c1.heures_sans_traite : 14.3, genere, {apprend: true, jours: 3, lactation: 3});

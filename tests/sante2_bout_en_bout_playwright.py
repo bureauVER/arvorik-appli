@@ -61,6 +61,8 @@ class Pont(Test):
         return c, p
 
     def liste(self, p):
+        # l'écran garde sa liste 60 s : l'horloge du téléphone (figée) avance de 61 s avant d'y revenir
+        self.quand += datetime.timedelta(seconds=61); p.clock.set_fixed_time(self.quand)
         p.evaluate("location.hash = 'accueil'"); p.wait_for_timeout(300)
         p.evaluate("location.hash = 'm/vaches_voir'"); self.pret(p); p.wait_for_timeout(700)
 
@@ -109,7 +111,7 @@ def reponses_v6(T, p, n_max=25, vu=None):
         if vu and vu(t):
             break
         choix = None
-        for sel in ('[data-a=terminer]', '[data-a=hypo_passer]', '.s6-rep[data-r="Non"]', '[data-a=mesures]', '[data-a=cible]', '.s6-rep[data-a=rep]'):
+        for sel in ('[data-a=terminer]', '[data-a=hypo_passer]', '.s6-rep[data-r="Non"]', '[data-a=mesures]', '[data-a=cible]', '.s6-rep[data-a=rep]', '[data-a=poids][data-s=estime]', 'button:has-text("Continuer le diagnostic sans ce soin")'):
             l = p.locator('#v-module .s6 ' + sel)
             if l.count():
                 choix = l.first; break
@@ -118,6 +120,8 @@ def reponses_v6(T, p, n_max=25, vu=None):
         if choix.get_attribute('data-a') == 'mesures':
             for i in range(p.locator('#v-module [data-mes]').count()):
                 p.locator('#v-module [data-mes]').nth(i).fill('38,6')
+        if choix.get_attribute('data-a') == 'poids':                    # fiche « avant de traiter » (paquet de démo)
+            p.locator('#v-module .s6 [data-q=poids]').fill('650')
         fin = choix.get_attribute('data-a') == 'terminer'
         choix.click()
         if fin:
@@ -170,12 +174,12 @@ def main():
     ex = p.locator('#v-module [data-sa=maj], #v-module .bv-grise')
     T.note(ex.count() == 0, '(a) liste fraîche : ni grise, ni bouton de relance pour une salariée')
     T.capture(p, 'a_liste_haut'); T.capture(p, 'a_liste_entiere', plein=True)
-    T.note(court(g.get(pousse)) == 'pousser' and T.NOTE[:30] in T.carte(p, pousse).inner_text(), f'(b) lendemain : {pousse} ne revient pas pour le retard (expliqué par la note)')
+    T.note(court(g.get(pousse)) == 'pousser' and 'Expliqué : elle apprend le robot' in T.carte(p, pousse).inner_text(), f'(b) lendemain : {pousse} ne revient pas pour le retard (expliqué par la règle)')
     T.note(court(g.get(grave)) == 'a_examiner' and '40,2' in T.carte(p, grave).inner_text(), f'(b) lendemain : {grave} a un vrai signe (T° du lait 40,2) : revient « À examiner »')
     T.capture(p, 'b2_expliquee', sur=f'.vache[data-n="{pousse}"]'); T.capture(p, 'b2_vrai_signe', sur=f'.vache[data-n="{grave}"]')
     T.propre(p, '22/12, liste')
 
-    # ---------- (d) diagnostic de la 9500 ----------
+    # ---------- (d) diagnostic de la vache à la mamelle ----------
     T.note(court(g.get(cellules)) == 'a_prelever', f'(e) {cellules} (cellules > 1 million, sans signe) : « À prélever »')
     T.carte(p, mamelle).locator('[data-act=diag]').click()
     p.wait_for_selector('#v-module .s6')
@@ -246,7 +250,7 @@ def main():
     T.carte(p, mamelle).locator('[data-act=diag]').click(); p.wait_for_selector('#v-module .s6'); p.wait_for_timeout(2500)
     t = p.locator('#v-module .s6').first.inner_text()
     print('       écran :', ' | '.join(t.split('\n'))[:400])
-    T.note('Le robot dit' not in t and mamelle in t, '(c) diagnostic à la main : ouvert, rien de prérempli par le robot')
+    T.note(mamelle in t and 'proposé par le robot' not in t and ('Le robot dit' not in t or 'donnée de plus de 24 h' in t), '(c) diagnostic à la main : ouvert, aucune réponse préremplie (au plus un indice marqué « de plus de 24 h »)')
     T.capture(p, 'c_diagnostic_manuel')
     T.propre(p, '(c)'); c.close()
 
