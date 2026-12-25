@@ -486,15 +486,17 @@ function veauxPlan_() {
 
 /* ---------- veaux.niches : allée, veaux présents (et sevrés depuis 15 jours), plan lacté, consignes ---------- */
 function mod_veaux_niches_(u, p) {
-  var auj = veauxAujourdhui_(), lim = veauxPlusJours_(auj, -15);
-  var veaux = veauxFicheLire_().filter(function (v) {
+  var auj = veauxAujourdhui_(), lim = veauxPlusJours_(auj, -15), toutes = veauxFicheLire_();
+  /* SD-11 : jour de la dernière fiche modifiée, veaux sortis compris (bandeau « Veaux pas à jour depuis le … ») */
+  var majLe = toutes.reduce(function (m, v) { var j = String(v.modifieLe || "").slice(0, 10); return veauxDateOk_(j) && j > m ? j : m; }, "");
+  var veaux = toutes.filter(function (v) {
     if (v.statut === "sorti") return false;
     return v.statut !== "sevré" || !v.sevrage || v.sevrage >= lim;
   }).map(function (v) { delete v._ligne; return v; });
   var resp = veauxResponsable_(u);
   /* consignes de l'Excel : les salariés ne reçoivent QUE celles validées par le vétérinaire (texte jamais envoyé avant) */
   var consignes = veauxConsignes_().filter(function (c) { return resp || c.statut === "validée"; });
-  return { aujourdhui: auj, allee: veauxAlleeLire_(), veaux: veaux, plan: veauxPlan_(), consignes: consignes, responsable: resp, kevin: veauxEstKevin_(u) };
+  return { aujourdhui: auj, majLe: majLe, allee: veauxAlleeLire_(), veaux: veaux, plan: veauxPlan_(), consignes: consignes, responsable: resp, kevin: veauxEstKevin_(u) };
 }
 
 /* ---------- veaux.veau : fiche + historique complet d'un veau ---------- */

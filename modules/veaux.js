@@ -229,6 +229,14 @@ function etatVeau(v, plan, auj, opts) {
   ech.forEach(e => { tags.push({t: e.titre + (e.etat === 'retard' ? ' en retard' : ' à faire'), c: e.etat === 'retard' ? 'orange' : 'jaune'}); monte(e.etat === 'retard' ? 'orange' : 'jaune'); });
   return {couleur: c, tags, echeances: ech, lait: laitDuVeau(v, plan, auj, opts)};
 }
+/* SD-11 : fiches pas à jour : jour de la dernière fiche modifiée (serveur : majLe, qui compte aussi les veaux sortis ; sinon le plus récent
+   « modifié le » reçu). Plus de FICHES_VIEILLES_JOURS jours → ce jour ; sinon, ou si on ne sait pas, ''. Aucun chiffre n'est changé. */
+const FICHES_VIEILLES_JOURS = 3;
+function fichesVieilles(D, auj) {
+  const l = [D && D.majLe].concat(((D && D.veaux) || []).map(v => v.modifieLe)).map(x => String(x ?? '').slice(0, 10)).filter(x => jourNum(x) !== null).sort();
+  const der = l[l.length - 1];
+  return der && ecartJours(der, auj) > FICHES_VIEILLES_JOURS ? der : '';
+}
 /* consignes : validée = statut « validée » (le vétérinaire, enregistré par Kevin) */
 function consigneValidee(consignes, id) { return (consignes || []).some(c => c.id === id && c.statut === 'validée'); }
 function lieuDe(allee, nom, v) {
@@ -437,7 +445,7 @@ const MEM = {D: null, quand: 0, prom: null, fiches: null};
 function preparerDonnees(r, ctx) {
   r = r || {};
   return {aujourdhui: r.aujourdhui || (ctx && ctx.aujourdhui) || maintenant().date, allee: r.allee || [], veaux: r.veaux || [],
-    consignes: r.consignes || [], responsable: !!r.responsable, kevin: !!r.kevin, plan: normaliserPlan(r.plan || null), historique: []};
+    consignes: r.consignes || [], responsable: !!r.responsable, kevin: !!r.kevin, plan: normaliserPlan(r.plan || null), historique: [], majLe: r.majLe || ''};
 }
 function chargerNiches(ctx, force) {
   if (!force && MEM.D && Date.now() - MEM.quand < 120000) return Promise.resolve(MEM.D);
@@ -510,7 +518,9 @@ function lireChips(racine, nom) {
 }
 
 /* ---------- onglet « Niches » ---------- */
-function vueNiches(zone, ctx, veauDirect) {
+const ECRIT_FICHE = ['veau_ecrire', 'soin', 'malade', 'suivi', 'traitement_fin', 'rehydratant'];
+function vueNiches(zone, ctx, veauDirect, majAvis) {
+  const avis = () => { if (typeof majAvis === 'function') majAvis(); };
   const u = ctx.utilisateur || {}, kevin = estKevin(u), prenom = u.prenom || '';
   const S = {tableau: typeof matchMedia === 'function' && matchMedia('(min-width: 900px)').matches, ecran: 'liste', numero: null};
   let D = null;
@@ -520,7 +530,7 @@ function vueNiches(zone, ctx, veauDirect) {
   const bandeau = (m, n) => { if (typeof ctx.bandeau === 'function') ctx.bandeau(m, n); };
   zone.innerHTML = '<p class="mut">Chargement des niches…</p>';
   chargerNiches(ctx, true).then(x => {
-    D = x;
+    D = x; avis();
     const v = veauDirect && D.veaux.find(y => y.numero === String(veauDirect));
     if (v) ecranVeau(v.numero); else liste();
   }).catch(e => { zone.innerHTML = `<div class="alert b">Niches pas lues : ${escH(e.message)}</div><button type="button" class="btn" data-a="recharger">Réessayer</button>`; });
@@ -537,8 +547,9 @@ function vueNiches(zone, ctx, veauDirect) {
     if (r.allee) D2.allee = r.allee;
     if (r.enAttente && D2.historique[0]) D2.historique[0].attente = true;
     D2.historique = D2.historique.concat(D.historique || []).slice(0, 50);
+    if (ECRIT_FICHE.includes(action)) D2.majLe = a;
     D = D2; MEM.D = D2; MEM.quand = Date.now();
-    evtTuile();
+    evtTuile(); avis();
     return Object.assign({}, local, r);
   }
 
@@ -555,7 +566,7 @@ function vueNiches(zone, ctx, veauDirect) {
     if (t.dataset.pasconsigne) return consigne(t.dataset.pasconsigne, 'pas une consigne');
     const v = S.numero && D && D.veaux.find(x => x.numero === S.numero);
     switch (a) {
-      case 'recharger': return vueNiches(zone, ctx);
+      case 'recharger': return vueNiches(zone, ctx, null, majAvis);
       case 'retour': return liste();
       case 'veau': return ecranVeau(S.numero);
       case 'vue': S.tableau = !S.tableau; return liste();
@@ -1170,14 +1181,21 @@ function rendre(el, ctx) {
   let onglet = ['niches', 'naissances', 'lait'].includes(P.onglet) ? P.onglet : 'niches', veauDirect = P.veau || null;
   el.innerHTML = `<div class="veaux vx"><div class="vx-tete"><h2>Veaux</h2>
     <div class="vx-onglets" role="tablist">${[['niches', 'Niches'], ['naissances', 'Naissances'], ['lait', 'Lait tank 2']].map(([k, t]) => `<button type="button" role="tab" class="vx-onglet" data-onglet="${k}">${t}</button>`).join('')}</div></div>
-    <div class="vx-ecran"></div></div>`;
+    <div class="vx-avis"></div><div class="vx-ecran"></div></div>`;
+  /* bandeaux en haut de l'écran */
+  const majAvis = () => {
+    const z = el.querySelector('.vx-avis'); if (!z) return;
+    const D = MEM.D, vieux = onglet === 'niches' && D ? fichesVieilles(D, maintenant().date) : '';
+    z.innerHTML = vieux ? `<div class="alert w vx-vieux" role="status"><b>Veaux pas à jour depuis le ${escH(jjmm(vieux))}.</b> Les chiffres ci-dessous peuvent être faux.</div>` : '';
+  };
   const corps = el.querySelector('.vx-ecran');
   const montrer = o => {
     onglet = o;
     el.querySelectorAll('[data-onglet]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.onglet === o)));
     corps.innerHTML = '<div class="veaux-zone"></div>';
     const z = corps.firstChild;
-    if (o === 'niches') vueNiches(z, ctx, veauDirect); else vueNaissances(z, ctx, o);
+    majAvis();
+    if (o === 'niches') vueNiches(z, ctx, veauDirect, majAvis); else vueNaissances(z, ctx, o);
     veauDirect = null;
   };
   el.querySelector('.vx-onglets').addEventListener('click', e => { const b = e.target.closest('[data-onglet]'); if (b) montrer(b.dataset.onglet); });
@@ -1307,7 +1325,7 @@ G.ARVORIK.modules.veaux = {
   demo: {'liste': demoListe, 'veaux.liste': demoListe, 'naissance': demoNaissance, 'veaux.naissance': demoNaissance, 'buvee': demoBuvee, 'veaux.buvee': demoBuvee, 'lait': demoLait, 'veaux.lait': demoLait},
   /* fonctions pures (tests node) */
   _calc: {jourNum, plusJours, ecartJours, joursDeVie, normaliserPlan, verifierPlan, palierDu, laitDuVeau, totauxTaxi, echeances, etatVeau, alertesDe,
-    alleeAvecVeaux, lireAllee, ecrireAllee, appliquer, consigneValidee, texteLait, rehydActif, traitementEnCours, PLAN_DEFAUT, TYPES, MOMENTS},
+    fichesVieilles, alleeAvecVeaux, lireAllee, ecrireAllee, appliquer, consigneValidee, texteLait, rehydActif, traitementEnCours, PLAN_DEFAUT, TYPES, MOMENTS},
   _demo: {demoNiches, reinit: () => { DEMO_N = null; MEM.D = null; MEM.fiches = null; MEM.essaiTuile = false; }}
 };
 Object.keys(demoN).forEach(k => { G.ARVORIK.modules.veaux.demo[k] = demoN[k]; G.ARVORIK.modules.veaux.demo['veaux.' + k] = demoN[k]; });
