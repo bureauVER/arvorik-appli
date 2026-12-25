@@ -895,11 +895,16 @@ function vue(el, ctx, P0) {
 
   /* ---------- la carte elle-même ---------- */
   const ajusteDe = ligne => { const l = ((PR && PR.lignes) || []).find(x => x.ligne === ligne); return l && l.ajuste ? {dose_ml: l.dose_ml, raison: l.ajuste} : null; };
+  /* carte incomplète : jamais « aucun délai » ni « pas de lait jeté », la ligne à compléter peut en avoir un */
+  const delaiInconnu = (f, carte) => (!f || (f.type !== 'interdit' && f.type !== 'a_completer' && (!f.prevue && !f.au_moins && !f.h))) && carteIncomplete(carte)
+    ? 'Délai : carte incomplète, demande ' + (U.direction ? 'au vétérinaire' : 'à Xavier') + '.' : '';
   function finTexte(f, sorte) {
+    const inconnu = delaiInconnu(f, P.cartes[D.carte]);
+    if (inconnu) return `<b class="s6-acomp">${inconnu}</b>`;
     if (!f) return `<b>${sorte === 'lait' ? 'pas de lait jeté' : 'aucun délai'}</b>`;
     if (f.type === 'interdit') return `<b class="s6-jamais">jamais (${sorte === 'lait' ? 'lait interdit' : 'interdit'})</b>`;
     if (f.type === 'a_completer') return `<b class="s6-acomp">[À COMPLÉTER]</b><small>${escS(f.texte || '')}</small>`;
-    return `<b>${escS(f.texte || quand(f.prevue, false))}</b>${f.cite ? `<small>${escS(f.cite)}</small>` : ''}`;
+    return `<b>${escS(f.texte || quand(f.prevue, false))}</b>${f.cite && sansChiffres(P.cartes[D.carte], f.cite) ? `<small>${escS(sansChiffres(P.cartes[D.carte], f.cite))}</small>` : ''}`;
   }
   /* carte incomplète → la phrase à montrer à la place de son texte brut (dose, rythme, délais) ; '' si elle est complète */
   const carteIncomplete = c => S6.paquet.incomplete(c, U.direction);
@@ -965,6 +970,7 @@ function vue(el, ctx, P0) {
     const deux = (carte.lignes || []).some(l => Number(l.choix) === 2) && !Object.keys(D.choix || {}).length;
     const peutValider = !autres().length && (appelSeul || fs.length) && !nonLus.length;
     const incomplete = carteIncomplete(carte), interdits = sansChiffres(carte, (carte.texte || {}).interdits), consignes = (carte.consignes || []).map(x => sansChiffres(carte, x)).filter(Boolean);
+    const retirees = incomplete && (carte.phrases_retirees || interdits !== ((carte.texte || {}).interdits || '') || consignes.join() !== (carte.consignes || []).join());
     el.innerHTML = `<div class="s6 s6-carte">${haut(titreAnimal())}${msgHtml()}
       <h2 class="s6-carte-t">${escS(D.carte)} · ${escS(carte.nom || '')}</h2>
       <p class="s6-anim">${escS(D.numero)}${poids ? ' · ' + escS(poids) : ''}${PR.poids_kg ? ' <button type="button" class="s6-lien" data-a="changer_poids">changer</button>' : ''}${escS(gestationTexte())}</p>
@@ -975,6 +981,7 @@ function vue(el, ctx, P0) {
       ${!appelSeul && consignes.length ? `<ul class="s6-consignes">${consignes.map(x => `<li>${escS(x)}</li>`).join('')}</ul>` : ''}
       ${avert.map(a => (a.lignes || []).length > 1 ? `<div class="s6-avert col"><span>⚠ ${escS(a.t)}</span>${a.lignes.map(id => { const x = ls.find(y => y.ligne === id) || {}; return `<button type="button" class="btn petit" data-a="garder" data-c="${escS(a.lignes.join('|'))}" data-g="${escS(id)}">Garder : ${escS(x.condition || x.produit_nom || id)}</button>`; }).join('')}</div>`
         : `<div class="s6-avert${D.lus[a.id] ? ' lu' : ''}"><span>⚠ ${escS(a.t)}</span>${D.lus[a.id] ? '<small>lu</small>' : `<button type="button" class="btn petit" data-a="lu" data-c="${escS(a.id)}">J'ai lu</button>`}</div>`).join('')}
+      ${retirees ? `<div class="s6-avert"><span>⚠ Des consignes de cette carte ne sont pas montrées. Demande ${U.direction ? 'au vétérinaire' : 'à Xavier'} avant de traiter.</span></div>` : ''}
       ${interdits ? `<details class="s6-interdits"><summary>⚠ Interdits de la carte</summary><p>${escS(interdits)}</p></details>` : ''}
       ${res.length ? `<div class="s6-reserve-bloc"><b>${fs.length ? 'Pas pour toi' : 'Geste réservé'} :</b> ${escS(res.map(nomAffiche).join(', '))}.${blocFormule(P)}${boutonsAppel(ctx, false)}<button type="button" class="s6-rep" data-a="preparer">Préparer et prévenir Kevin et Xavier</button></div>` : ''}
       <div class="s6-actions">
@@ -987,7 +994,7 @@ function vue(el, ctx, P0) {
       ${U.direction ? (carte.bandeaux || []).map(b => `<div class="s6-qk">Règle en vigueur${b.id ? ' (' + escS(b.id) + ')' : ''} : ${escS(b.texte || '')}</div>`).join('') : ''}
       <details class="s6-source"><summary>Voir le texte de la carte${carte.page_pdf ? ' (encyclopédie p. ' + escS(carte.page_pdf) + ')' : ''}</summary>${incomplete ? `<p class="s6-acomp"><b>${escS(incomplete)}</b></p>` : ['dose_et_consigne', 'rythme_duree', 'delai_lait', 'delai_viande'].map(k => carte.texte && carte.texte[k] ? `<p><b>${escS({dose_et_consigne: 'Dose', rythme_duree: 'Rythme', delai_lait: 'Lait', delai_viande: 'Viande'}[k])} :</b> ${escS(carte.texte[k])}</p>` : '').join('')}
         ${incomplete ? '' : noteVeine(Object.values(carte.texte || {}).join(' '))}
-        ${ls.filter(l => l.detail && !estReservee(l)).map(l => `<p class="mut">${escS(l.produit_nom)} : ${escS(l.detail)}</p>`).join('')}</details></div>`;
+        ${incomplete ? '' : ls.filter(l => l.detail && !estReservee(l)).map(l => `<p class="mut">${escS(l.produit_nom)} : ${escS(l.detail)}</p>`).join('')}</details></div>`;
   }
   /* gestation dans le résumé de l'animal : réponse donnée à l'écran d'abord, puis Horizon ; « inséminée » = gestante possible */
   function gestationTexte() {
@@ -1080,9 +1087,10 @@ function vue(el, ctx, P0) {
     const fait1 = lsJ.length > 0 && lsJ.every(l => ligneFaite(s, l.ligne, 1)), C = D.coches || {};
     const robot = s.au_robot !== false, prochains = prevuesDuSoin(s).filter(x => Number(x.n) !== 1 || plusTard.includes(x.ligne)).sort((a, b) => new Date(a.prevu) - new Date(b.prevu)).slice(0, 4);
     const doseDe = l => doseAffichee(l, (s.ajuste || {})[l.ligne]);
+    const inconnu = k => s.appel_seul ? '' : delaiInconnu(s.fin && s.fin[k], P.cartes[s.carte]);
     const voieDuSoin = l => { const v = l.voie_choisie || l.voie; return v && v !== 'autre' ? v : ''; };   // la voie touchée, pas une autre
     const recap = [new Date().toLocaleDateString('fr-FR'), 'n° ' + s.numero, s.carte_nom || s.carte].concat(ls.map(l => (l.produit_nom || '') + ' ' + doseDe(l) + (voieDuSoin(l) ? ' ' + voieDuSoin(l) : '')))
-      .concat(s.fin && s.fin.lait && s.fin.lait.texte ? ['fin du lait : ' + s.fin.lait.texte] : []);
+      .concat(s.fin && s.fin.lait && s.fin.lait.texte && !inconnu('lait') ? ['fin du lait : ' + s.fin.lait.texte] : []);
     const ctl = (s.controles_dates || []).length ? s.controles_dates.map(c => 'J' + c.j + (c.date ? ' (' + String(c.date).slice(0, 10).split('-').reverse().join('/') + ')' : '')).join(', ')
       : (s.controles || []).map(c => 'J' + c.j + (c.texte ? ' : ' + c.texte : '')).join(' ; ');
     const coche = (k, n, titre, sous, off) => `<label class="s6-coche${C[k] || fait1 ? ' ok' : ''}"><input type="checkbox" data-a="coche" data-c="${k}" ${C[k] || fait1 ? 'checked' : ''} ${off || fait1 ? 'disabled' : ''}><span><b>${n}. ${escS(titre)}</b>${sous ? `<small>${escS(sous)}</small>` : ''}</span></label>`;
@@ -1099,8 +1107,8 @@ function vue(el, ctx, P0) {
       <div class="s6-suite">
         ${prochains.length ? `<div><span>Prochains gestes</span><b>${escS(prochains.map(x => quand(x.prevu) + ' : ' + (x.produit_nom || '')).join(' · '))}</b></div>` : ''}
         ${ctl ? `<div><span>Contrôles</span><b>${escS(ctl)}</b></div>` : ''}
-        ${s.fin && s.fin.lait ? `<div><span>Fin du lait jeté</span><b>${escS(s.fin.lait.type === 'interdit' ? 'jamais' : s.fin.lait.texte || quand(s.fin.lait.prevue, false))}</b></div>` : ''}
-        ${s.fin && s.fin.viande ? `<div><span>Viande</span><b>${escS(s.fin.viande.type === 'interdit' ? 'jamais' : s.fin.viande.texte || quand(s.fin.viande.prevue, false))}</b></div>` : ''}
+        ${inconnu('lait') ? `<div><span>Fin du lait jeté</span><b>${inconnu('lait')}</b></div>` : s.fin && s.fin.lait ? `<div><span>Fin du lait jeté</span><b>${escS(s.fin.lait.type === 'interdit' ? 'jamais' : s.fin.lait.texte || quand(s.fin.lait.prevue, false))}</b></div>` : ''}
+        ${inconnu('viande') ? `<div><span>Viande</span><b>${inconnu('viande')}</b></div>` : s.fin && s.fin.viande ? `<div><span>Viande</span><b>${escS(s.fin.viande.type === 'interdit' ? 'jamais' : s.fin.viande.texte || quand(s.fin.viande.prevue, false))}</b></div>` : ''}
       </div>
       ${(s.rappels || []).filter(r => r.message && !/horizon/i.test(r.message) && !/v[ée]t[ée]rinaire par t[ée]l[ée]phone/i.test(r.message)).map(r => `<div class="s6-avert"><span>${escS(r.message)}</span></div>`).join('')}
       <div class="s6-actions">
@@ -1146,6 +1154,8 @@ function vue(el, ctx, P0) {
         ${U.direction && items.length ? '<button type="button" class="s6-rep" data-a="arreter">Arrêter ce traitement</button>' : ''}
         <button type="button" class="s6-rep" data-a="accueil">Retour</button></div>`;
       el.dataset.ecran = 'soin';
+      const encore = Math.max(0, ...items.map(x => (tropTot(x) || {}).encore || 0));   // double toucher arrêté : le bouton revient tout seul
+      if (encore) setTimeout(() => { if (!D && actif() && el.querySelector('.s6-soin')) dessinerSoin(); }, encore + 500);
       ACTIONS.fait = async b => {
         const x = items[+b.dataset.i]; if (!x || Date.now() - note < 1000) return;   // 2e toucher du même geste : le bouton d'une autre ligne a pris la place
         b.disabled = true; MSG = '';
