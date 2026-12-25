@@ -151,7 +151,7 @@ function stocksEcartInventaire_(o, q) {
     var r = o.dernierReleve;
     attendu = !r ? null : r.date === q.jour ? r.calculeKg : o.stockCalcule;   // recompté le même jour : on compare au calcul, pas au comptage d'avant
     if (attendu === null || attendu === undefined) return null;
-    attendu = Math.max(0, attendu); compte = stocksKg_(o, q.valeur, q.unite, q.entame); pas = STOCKS_POIDS[q.unite] ? Number(o[STOCKS_POIDS[q.unite]]) : 1;
+    attendu = Math.max(0, attendu); compte = stocksKg_(o, q.valeur, q.unite, q.entame); pas = Number(o[STOCKS_POIDS[q.unite] || STOCKS_POIDS[o.mesure]]) || 1;   // compté en kg, mais l'aliment est en sacs : 1 unité = 1 sac
   }
   if (compte === null) return null;
   var d = Math.abs(compte - attendu);
@@ -472,6 +472,8 @@ const sigInv = l => JSON.stringify([String(l.v ?? '').trim(), l.u || '', Number(
 const etatLigne = l => !l ? 'vide' : l.env && l.env.sig === sigInv(l) ? l.env.etat : String(l.v ?? '').trim() === '' ? 'vide' : l.env ? 'modifie' : 'a_cocher';
 const OUVERTS = new Set();   // envois faits depuis l'ouverture de la page (pas encore rangés dans la file)
 let VUE = null;                // écran Stocks ouvert : {maj(), recu(E)}
+/* le serveur a trouvé un gros écart : qui est prévenu */
+function noterEcart(env, id, r) { if (r && (r.ecarts || []).some(e => e.id === id)) { env.gros = true; env.prevenus = (r.prevenus || []).join(', '); } }
 /* la file du téléphone dit ce que devient chaque envoi, même quand l'écran Stocks est fermé */
 function suiviFile(type, d) {
   if (!d || !/^stocks\./.test(String(d.action || ''))) return;
@@ -484,7 +486,7 @@ function suiviFile(type, d) {
       x.etat = type === 'arvorik:envoye' ? 'parti' : type === 'arvorik:refuse' ? 'refuse' : 'garde';
       x.msg = type === 'arvorik:refuse' ? String(d.erreur || '') : '';
     };
-    Object.keys(b.lignes).forEach(k => suivre(b.lignes[k], 'env'));
+    Object.keys(b.lignes).forEach(k => { suivre(b.lignes[k], 'env'); if (type === 'arvorik:envoye' && b.lignes[k].env && b.lignes[k].env._id === d._id) noterEcart(b.lignes[k].env, k, d.reponse); });
     suivre(b, 'fini');
     if (touche) brouillon.garder(cle);
   });
@@ -509,7 +511,7 @@ function controlerLigne(x, l, E, auj) {
   const v = nb(l.v), u = l.u || x.defaut, s = x.o;
   if (v === null) return {err: 'Tape un nombre, en chiffres (0 s\'il n\'y a plus rien).'};
   if (!u) return {err: 'Choisis l\'unité.'};
-  const q = {id: x.id, valeur: v, unite: u, hauteur: null, entame: 0, source: 'tapé', mots: '', photo: l.photo || ''};
+  const q = {id: x.id, valeur: v, unite: u, hauteur: null, entame: 0, source: 'tapé', mots: '', photo: l.photo || '', recompte: !!l.recompte && l.recompte === sigInv(l)};
   if (u === 'm') {
     if (v > 200) return {err: 'Plus de 200 mètres : vérifie.'};
     if (String(l.h ?? '').trim() !== '') { q.hauteur = nb(l.h); if (q.hauteur === null || q.hauteur < 0.1 || q.hauteur > 8) return {err: 'Hauteur du front : un nombre de mètres, 8 au plus.'}; }
@@ -632,7 +634,7 @@ function rendre(el, ctx) {
   /* --- 2. Inventaire : tous les aliments en une liste, à la main ---
      Chaque ligne cochée part tout de suite par la file du téléphone (rien n'attend le réseau pour être gardé) ; « J'ai fini » clôt.
      La liste n'est JAMAIS redessinée par une réponse du serveur : seuls les états des lignes changent. */
-  const BADGE = {envoi: ['w', 'Je garde…'], garde: ['w', 'En attente : gardé sur le téléphone'], parti: ['o', 'Parti'], refuse: ['b', 'Refusé'], modifie: ['w', 'Changé : à cocher']};
+  const BADGE = {envoi: ['w', 'Je garde…'], garde: ['w', 'En attente : gardé sur le téléphone'], parti: ['o', 'Parti'], refuse: ['b', 'À corriger'], modifie: ['w', 'Changé : à cocher']};
   function vueInventaire(c) {
     const E = etat.E, B = brouillon.lire(CLE_INV), objets = objetsInventaire(E), ids = objets.map(x => x.id).join();
     if (B.fini) return vueInvFini(c, B, objets);
@@ -687,8 +689,9 @@ function rendre(el, ctx) {
       if (k.err) { info.innerHTML = `<div class="alert b">${esc(k.err)}</div>`; return false; }
       const sig = sigInv(l);
       if (k.ecart && k.ecart.gros && l.recompte !== sig) {
+        /* comme pour les médicaments : le chiffre attendu n'est pas montré (on recompte, on ne recopie pas) */
         const u = k.ecart.unite;
-        info.innerHTML = `<div class="alert w"><b>Recompte.</b> C'est loin de ce que l'appli attend : environ ${esc(fr(k.ecart.attendu, u === 'kg' ? 0 : 1))} ${u}, et tu en comptes ${esc(fr(k.ecart.compte, u === 'kg' ? 0 : 1))}.</div>
+        info.innerHTML = `<div class="alert w"><b>Recompte.</b> C'est loin du stock calculé. Tu en comptes ${esc(fr(k.ecart.compte, u === 'kg' ? 0 : 1))} ${u} : regarde aussi dans les autres endroits, et l'unité.</div>
           <div class="btns deux"><button type="button" class="btn ok stk-recompte">J'ai recompté, c'est juste</button><button type="button" class="btn stk-corrige">Je corrige</button></div>`;
         return false;
       }
@@ -697,7 +700,7 @@ function rendre(el, ctx) {
       l.env = {_id, sig, etat: 'envoi', msg: ''}; garder(); majInventaire();
       try {
         const rep = await ctx.api('stocks.inventaire', {_ecriture: true, _file: true, _id, inventaire: B.id, lignes: [k.q]});
-        if (l.env && l.env._id === _id && l.env.etat === 'envoi') l.env.etat = enAttente(rep) ? 'garde' : 'parti';
+        if (l.env && l.env._id === _id && l.env.etat === 'envoi') { l.env.etat = enAttente(rep) ? 'garde' : 'parti'; noterEcart(l.env, x.id, rep); }
         if (rep && rep.silos) { garderEtat(ctx, rep); etat.E = rep; }
         garder(); majInventaire(); return true;
       } catch (e) {
@@ -772,7 +775,8 @@ function rendre(el, ctx) {
       r.dataset.etat = et; if (l && (l.v || l.nPhotos)) r.classList.add('ouvert');
       const b = BADGE[et], fait = ['envoi', 'garde', 'parti'].includes(et), k = fait ? controlerLigne(x, l, etat.E, isoLocal()) : null, m = k && k.q ? manquePourKilos(x, k.q) : '';
       r.querySelector('.stk-inv-etat').innerHTML = (b ? `<span class="badge ${b[0]}">${esc(b[1])}</span> ` : '') + (l && l.nPhotos ? `<span class="badge i">${l.nPhotos > 1 ? l.nPhotos + ' photos gardées' : 'Photo gardée'}</span>` : '')
-        + (et === 'refuse' ? `<div class="alert b">Le serveur a répondu : ${esc(l.env.msg)} Corrige la ligne, puis coche encore.</div>` : '') + (m ? `<div class="mut stk-petit">${esc(m)}</div>` : '');
+        + (et === 'refuse' ? `<div class="alert b">Le serveur a répondu : ${esc(l.env.msg)} Corrige la ligne, puis coche encore.</div>` : '') + (m ? `<div class="mut stk-petit">${esc(m)}</div>` : '')
+        + (et === 'parti' && l.env.gros ? `<div class="mut stk-petit">Loin du stock calculé${l.env.prevenus ? ' : ' + esc(l.env.prevenus) + ' est prévenu' : ''}.</div>` : '');
       const en = r.querySelector('.stk-entame'), u = (l && l.u) || x.defaut;
       if (en) { en.classList.toggle('hide', !STOCKS_POIDS[u]); en.querySelectorAll('[data-e]').forEach(z => z.setAttribute('aria-pressed', Number(z.dataset.e) === (Number(l && l.e) || 0))); }
       const co = r.querySelector('.stk-coche'); co.textContent = fait ? '✓ Compté' : et === 'modifie' ? 'Enregistrer la correction' : 'C\'est compté'; co.setAttribute('aria-pressed', fait);
@@ -785,7 +789,7 @@ function rendre(el, ctx) {
     L.forEach(x => { const e = etatLigne(B.lignes[x.id]); et[e] = (et[e] || 0) + 1; });
     const attente = et.envoi + et.garde;
     c.innerHTML = `<div class="card stk-inv-fini"><h3>Inventaire fini</h3>
-        ${et.refuse ? `<div class="alert b">${et.refuse} ligne(s) refusée(s) par le serveur : touche « J'ai oublié quelque chose » pour corriger.</div>` : attente ? `<div class="alert w">${attente} ligne(s) en attente : gardées sur le téléphone, elles partent dès que le réseau revient.</div>` : '<div class="alert o">Tout est parti. Merci.</div>'}
+        ${et.refuse ? `<div class="alert b">${et.refuse} ligne(s) à corriger, pas dans la base : touche « J'ai oublié quelque chose » pour corriger.</div>` : attente ? `<div class="alert w">${attente} ligne(s) en attente : gardées sur le téléphone, elles partent dès que le réseau revient.</div>` : '<div class="alert o">Tout est parti. Merci.</div>'}
         ${L.map(x => { const l = B.lignes[x.id], b = BADGE[etatLigne(l)] || ['i', '']; return `<div class="stk-ligne"><span>${esc(x.nom)}</span><span><b>${esc(stocksTexteCompte_(String(l.v).replace(/\s/g, '').replace(',', '.'), l.u || x.defaut, l.e))}</b> <span class="badge ${b[0]}">${esc(b[1])}</span></span></div>`; }).join('')}
         <div class="btns"><button type="button" class="btn p stk-voir">Voir les stocks</button><button type="button" class="btn stk-oubli">J'ai oublié quelque chose</button><button type="button" class="btn stk-neuf">Nouvel inventaire</button></div></div>`;
     c.querySelector('.stk-voir').addEventListener('click', () => { etat.onglet = 'stocks'; etat.choisi = true; dessiner(); });

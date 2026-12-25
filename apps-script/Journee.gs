@@ -35,7 +35,7 @@ var JR_POSTES_DEFAUT = {
 var JR_RECURRENTES_DEFAUT = [
   { id: "bottes", titre: "Bottes coupées", sous: "foin, paille : nombre et ration en remarque", jours: JR_TOUS_JOURS },
   { id: "aliments_sol", titre: "Aliments stockés au sol", sous: "nettoyer, repousser, remettre en tas", jours: [1, 4, 6] },
-  { id: "inventaire", titre: "Inventaire du stock", sous: "le mercredi", jours: [3], module: "stocks" },
+  { id: "inventaire", titre: "Inventaire du stock", sous: "le mercredi", jours: [3], module: "stocks", params: { onglet: "inventaire" } },
   { id: "releve_silos", titre: "Relevé du front des silos", sous: "trait sur le mur, mètres avancés", jours: [3], module: "stocks", params: { onglet: "releve" } }
 ];
 /* modules dont la base demande les alertes (mod_<module>_alertes_(u) → [{niveau, texte, lien, id}]) ; les autres
