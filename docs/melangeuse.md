@@ -2,6 +2,17 @@
 
 > **v0.6.4 (25/12/2026, décision de Kevin)** : le plafond après un aliment trop chargé passe de 11 000 à **10 500 kg** (`melangeuse.vl_max_ajuste_kg`, défaut du code et réglage de la base). Les proportions sont gardées, le reste monte ; un écart dans la tolérance (la plus grande de : le % de l'aliment, 10 kg ; ± 5 % pour les additifs) est seulement noté ; les autres aliments ne descendent jamais sous le plan de départ ; si un vrai trop ne tient pas sous 10 500 kg : « Appelle Kevin ». Une pesée se corrige ou s'annule jusqu'à « Terminé » (`melangeuse.corriger`, qui ajoute une ligne). Les mentions « 11 000 » plus bas décrivent l'état d'avant la v0.6.4.
 
+## v0.6.5 – « Ta mélangeuse est prête » et « La semaine »
+- `melangeuse.plan` rend aussi `prete` : `{pour, tournee, sure}` ou `null` : la prochaine mélangeuse des vaches laitières pas faite, pour le
+  chauffeur du jour. `sure: false` = « provisoire » (refus VL pas notés, ou validation de Kevin attendue). `null` : rien à charger, chauffeur
+  inconnu, ration pas calculée, ou Kevin demande d'attendre.
+- Module : `await pret(ctx)` → `null`, ou `{pour, tournee, titre, sure, aliments: [{nom, kg}], total, ouvrir()}`. Attend le plan frais 8 s au plus ;
+  sans réseau, le plan gardé s'il est d'aujourd'hui. `null` si un chargement est en cours sur ce téléphone. `ouvrir()` ouvre ce chargement.
+- `melangeuse.semaine {du, au}` (Kevin et responsables, 31 jours au plus, lecture seule) → `{jours: [{date, chargements: [{tournee, etiquette, par,
+  heure, total, tapes}]}], compte}`. Étiquettes : pesée, déclarée, reprise, à vérifier.
+- Écran « La semaine » (`modules/semaine.js`) : ces mélangeuses et les messages urgents (`socle.urgents`, voir `docs/socle.md`). Relu sans réseau.
+- Tests : `tests/semaine_gs_test.js`, `tests/semaine_playwright.py`, `tests/entree_prete_playwright.py` (de bout en bout, avec l'entrée par code).
+
 ## v0.6.1 (20/12/2026, Kevin) – mélangeuse de 10 t et page « Avant la mélangeuse »
 - **10 000 kg au plus** par mélangeuse dans tous les calculs (planning de la semaine, calcul « jour » de la v0.5.6, ± heures, page « Avant »,
   arrondis compris) : réglage déclaré `melangeuse.vl_max_kg` (défaut **10 000**, avant 10 500). **Jusqu'à 11 000 kg seulement après une erreur

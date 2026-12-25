@@ -47,7 +47,7 @@ const faits = g => JSON.parse(JSON.stringify(g.executer(`mel_vlFaitsJour_({histo
 /* ---------- 1. corriger : une ligne de plus, l'origine intacte, une seule fois ---------- */
 let g = base(), r = g.appel(L, 'melangeuse.pesee', pesee());
 ok(r.ok && r.recu === true && !r.deja, 'pesée reçue : ' + JSON.stringify(r));
-egal(r.versions, {api: '0.6.4', melangeuse: '0.6.4'}, 'versions {api, melangeuse}'); ok(r.version === '0.6.4', 'version 0.6.4');
+egal(r.versions, {api: '0.6.5', melangeuse: '0.6.5'}, 'versions {api, melangeuse}'); ok(r.version === '0.6.5', 'version 0.6.5');
 egal(g.executer('MEL_ENT_CHARG.slice(-4).join()'), 'marque,origine,auge_avant,auge_chauffe', '4 colonnes à la fin');
 egal(g.executer('MEL_ENT_CHARG.slice(0, 39).join().length') > 0 && g.executer('MEL_ENT_CHARG[38]'), 'autre_lot_kg', 'les 39 premières ne bougent pas');
 const origine = JSON.stringify(g.feuilles.Chargements.d[1]);
@@ -126,7 +126,7 @@ egal(g.executer('mel_vlCaps_()').capMax, 10500, 'plafond après erreur : 10 500 
 /* ---------- 7. téléphones 0.6.2 et 0.6.3 : mêmes réponses qu'avec l'ancien serveur ---------- */
 let vieux = null; try { vieux = base('v0.6.3', 200); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec v0.6.3 : ' + String(e.message).split('\n')[0]); }
 if (vieux) {
-  const neuf = base(null, 200), net = x => { const y = JSON.parse(JSON.stringify(x)); delete y.version; delete y.versions; delete y.heure; if (y.ms_alerte === null) delete y.ms_alerte; if (y.vl) delete y.vl.heure; return JSON.stringify(y); };
+  const neuf = base(null, 200), net = x => { const y = JSON.parse(JSON.stringify(x)); delete y.version; delete y.versions; delete y.heure; if (y.ms_alerte === null) delete y.ms_alerte; delete y.prete; if (y.vl) delete y.vl.heure; return JSON.stringify(y); };
   const envois = [['melangeuse.plan', {}], ['melangeuse.pesee', pesee({_id: 'x1'})], ['melangeuse.pesee', pesee({_id: 'x1'})], ['melangeuse.pesee', pesee({_id: 'x2'})],
     ['melangeuse.pesee', pesee({_id: 'x3', ordre: 2, exemple: '', _envoi: undefined})], ['melangeuse.pesee', pesee({_id: 'x4', ordre: 3, net: 'abc'})], ['melangeuse.pesee', pesee({_id: 'x5', ordre: 0})], ['melangeuse.pesee', pesee({_id: 'x6', ordre: 4, cible: ''})],
     ['melangeuse.fin', fin({_id: 'x7'})], ['melangeuse.fin', fin({_id: 'x8'})], ['melangeuse.bouses', {_ecriture: true, _id: 'x9', niveau: 'normales'}], ['melangeuse.plan', {}], ['refus.jour', {}]];
