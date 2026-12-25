@@ -627,7 +627,8 @@
       var txtReserve = texteReserve(qui, l.kevin_seul === true, nonForme, !direction && qui.indexOf('salarie_forme') >= 0 ? vx : null);
 
       // la dose
-      if (l.a_completer) { lp.etat = 'a_completer'; lp.raison = 'à compléter'; lp.dose_texte = '[À COMPLÉTER]'; }
+      /* salarié : une ligne pas vérifiée vaut « à compléter » (comme dans le filtre du paquet), jamais son texte brut */
+      if (l.a_completer || (!direction && l.verifie_pdf !== true)) { lp.etat = 'a_completer'; lp.raison = 'à compléter'; lp.dose_texte = '[À COMPLÉTER]'; }
       else if (l.verifie_pdf !== true) { lp.etat = 'texte'; lp.raison = 'ligne non vérifiée sur le PDF'; lp.dose_texte = lp.texte_source; }
       else {
         var r = calculerDose(l, poids, pas, opts);

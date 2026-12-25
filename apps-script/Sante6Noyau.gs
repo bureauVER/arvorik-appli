@@ -9,9 +9,9 @@
      sante6/contrat.js  sha256 895e00c07b3782d7
      sante6/moteur.js  sha256 bcabff4e4ff12e33
      sante6/horizon.js  sha256 46a38a74dac85c84
-     sante6/doses.js  sha256 16b6201cfc2b6d47
+     sante6/doses.js  sha256 f4e6a1ab0c03debf
      sante6/controles.js  sha256 e5865b21a1a26c9b
-     sante6/paquet.js  sha256 a6a78f421125c167
+     sante6/paquet.js  sha256 92c11e0f2457a3c8
    ===================================================================== */
 /* ======================= sante6/contrat.js (recopié tel quel) ======================= */
 /* Arvorik v0.6.0 – santé v6 – CONTRAT : constantes et petits outils communs à tous les fichiers de la santé v6.
@@ -1818,7 +1818,8 @@
       var txtReserve = texteReserve(qui, l.kevin_seul === true, nonForme, !direction && qui.indexOf('salarie_forme') >= 0 ? vx : null);
 
       // la dose
-      if (l.a_completer) { lp.etat = 'a_completer'; lp.raison = 'à compléter'; lp.dose_texte = '[À COMPLÉTER]'; }
+      /* salarié : une ligne pas vérifiée vaut « à compléter » (comme dans le filtre du paquet), jamais son texte brut */
+      if (l.a_completer || (!direction && l.verifie_pdf !== true)) { lp.etat = 'a_completer'; lp.raison = 'à compléter'; lp.dose_texte = '[À COMPLÉTER]'; }
       else if (l.verifie_pdf !== true) { lp.etat = 'texte'; lp.raison = 'ligne non vérifiée sur le PDF'; lp.dose_texte = lp.texte_source; }
       else {
         var r = calculerDose(l, poids, pas, opts);
@@ -2675,18 +2676,41 @@
     if (!t.length) return null;
     return (Array.isArray(l.voies_salarie) ? l.voies_salarie.filter(function (v) { return t.indexOf(v) >= 0; }) : t).filter(function (v) { return !estVeine(v); });
   }
+  /* ---------- carte incomplète : ni dose, ni rythme, ni délai ----------
+     Une carte est incomplète si son statut le dit ou si une de ses lignes est « à compléter » (pour un salarié : ou pas vérifiée).
+     P.incomplete(carte, direction) → '' ou la phrase à montrer À LA PLACE du texte brut de la carte (qui mélange toutes les lignes :
+     on ne peut pas en garder une partie). Les lignes complètes de la carte gardent leur dose calculée. */
+  P.incomplete = function (carte, direction) {
+    var ls = (carte && carte.lignes) || [], inc = ls.filter(function (l) { return l && (l.a_completer || (!direction && l.verifie_pdf !== true)); });
+    if (!inc.length && !(carte && carte.statut === 'a_completer')) return '';
+    var noms = [];
+    if (inc.length && inc.length < ls.length) inc.forEach(function (l) { var n = String(l.produit_nom || '').replace(/^\s*\[À COMPLÉTER\]\s*/i, ''); if (n && noms.indexOf(n) < 0 && !P.chiffree(n)) noms.push(n); });
+    return 'Carte incomplète : pas de dose' + (noms.length ? ' pour ' + noms.join(', ') : '') + '. Appelle Xavier ou le vétérinaire.';
+  };
+  /* phrase qui donne une quantité, un rythme ou un délai de lait ou de viande (« … mL », « … fois par jour », « lait : … jours ») */
+  P.chiffree = function (t) {
+    t = String(t || '');
+    return /\d\s*(ml|cl|dl|l|cc|mg|µg|g|kg|ui|litres?|grammes?|seringues?|tubes?|bolus|flacons?|doses?|comprim[ée]s?|sachets?|ampoules?|injections?|piq[ûu]res?|ml\/kg)(?![a-zà-ÿ])/i.test(t) ||
+      /\d\s*(fois|x\s*(\/|par))|toutes les \d|\d\s*(\/|par)\s*(jour|j|kg)(?![a-zà-ÿ])|(?:pendant|tous les) \d/i.test(t) ||
+      /(lait|viande|d[ée]lai|attente)[^.;\n]*\d+\s*(j|jours?|h|heures?|traites?)(?![a-zà-ÿ])/i.test(t);
+  };
+  /* consignes et interdits d'une carte incomplète : sans les phrases chiffrées (le reste, interdits compris, est gardé) */
+  P.sansChiffres = function (t) { return String(t || '').replace(/;|\n|\.\s/g, '$&\u0001').split('\u0001').filter(function (x) { return !P.chiffree(x); }).join('').replace(/[\s;]+$/, ''); };
   function masquer(l, raison, appel) {
     CHIFFRES_LIGNE.forEach(function (k) { l[k] = null; });
+    if (l.dose_texte) l.dose_texte = '';
     l.variantes = [];
     l.masquee = raison;
     if (raison === 'reserve') {
       l.mode = 'texte';
       l.texte_source = reserveA(l);
     } else {
-      l.a_completer = true; l.mode = 'texte';
+      l.a_completer = true; l.mode = 'texte'; l.rythme_texte = '';
+      ['nb', 'nb_max', 'intervalle_h', 'duree_j', 'duree_j_max', 'debut_h', 'plan_h'].forEach(function (k) { if (l[k] !== undefined) l[k] = null; });
       ['lait', 'viande'].forEach(function (k) {
         if (l.delai && l.delai[k] && l.delai[k].type !== 'sans_objet') l.delai[k] = {h: 0, type: 'a_completer', notice_h: null, minimum_h: null, ordonnance_h: null, texte: '[À COMPLÉTER]', cite: ''};
       });
+      ['lait', 'viande'].forEach(function (k) { var d = l.delai && l.delai[k]; if (d && d.type === 'sans_objet' && /\d/.test(d.texte)) d.texte = ''; });
       l.texte_source = '[À COMPLÉTER] : ' + (appel || '');
     }
   }
@@ -2712,6 +2736,13 @@
         var qui = l.qui || [];
         if ((qui.indexOf('salarie_forme') < 0 || fermee) && !voirReserve) { masquer(l, 'reserve'); reserveMasquee = true; }
       });
+      /* carte incomplète : son texte brut (dose, rythme, délais) n'est pas servi, qu'elle ait ou non un geste réservé */
+      var inc = P.incomplete(c, false);
+      if (inc) {
+        if (c.texte) { ['dose_et_consigne', 'rythme_duree', 'delai_lait', 'delai_viande'].forEach(function (k) { if (c.texte[k]) c.texte[k] = inc; }); c.texte.interdits = P.sansChiffres(c.texte.interdits); }
+        c.consignes = (c.consignes || []).map(P.sansChiffres).filter(Boolean);
+        return;
+      }
       /* le texte de la carte cite aussi la dose des gestes réservés : remplacé pour le salarié (choix G3) */
       if (reserveMasquee && c.texte) c.texte.dose_et_consigne = 'Gestes réservés (Kevin ou Xavier, ou le vétérinaire) : la dose n\'est pas affichée ici.';
     });

@@ -72,7 +72,8 @@ def main():
         # ---------------- SD-1 : la veine ----------------
         if 'veine' in PARTIES:
             cas = [('absente', "delete L('X-05#4').voies_salarie;", True), ('vide', "L('X-05#4').voies_salarie = [];", False),
-                   ('avec_veine', "L('X-05#4').voies_salarie = L('X-05#4').voies.slice();", True), ('veine_seule', "var l = L('X-05#4'); l.voie = 'IV'; ['voies', 'voies_salarie', 'voie_texte'].forEach(function (k) { delete l[k]; });", False)]
+                   ('avec_veine', "L('X-05#4').voies_salarie = L('X-05#4').voies.slice();", True),
+                   ('veine_seule', "var l = L('X-05#4'); l.voie = 'IV'; ['voies', 'voies_salarie', 'voie_texte'].forEach(function (k) { delete l[k]; });", False)]
             for filtre in ('', SANS_FILTRE):
                 for nom, js, reste in cas:
                     n = f"liste {nom}{' (sans filtre)' if filtre else ''}"
@@ -92,6 +93,42 @@ def main():
             ctx, pg = ouvrir('Kevin', cas[2][1], {'carte': 'X-05', 'numero': '3987'}, CARTE)
             jusqua_la_carte(pg)
             note(pg.locator('.s6-l[data-ligne="X-05#4"] [data-a=voie]').count() == 3, 'Kevin : les trois voies, comme avant')
+            ctx.close()
+
+        # ---------------- SD-2 : la carte incomplète ----------------
+        if 'incomplete' in PARTIES:
+            # carte entièrement incomplète ; puis carte où un geste incomplet, réservé ET en veine voisine avec des lignes complètes.
+            # Les phrases chiffrées sont prises à d'autres lignes du paquet de démonstration (rien d'écrit ici).
+            brut = "var s = L('X-01#2'); function mettre(c) { c.texte = {dose_et_consigne: 'TEMOIN ' + s.exemple.dose, rythme_duree: 'TEMOIN ' + s.rythme_texte, delai_lait: 'TEMOIN lait ' + s.delai.lait.texte, delai_viande: 'TEMOIN viande ' + s.delai.viande.texte, interdits: 'GARDE : jamais chez une autre bête ; TEMOIN ' + s.exemple.dose + ' au plus.'}; c.consignes = ['GARDE : isoler la bête.', 'TEMOIN : donner ' + s.exemple.dose + '.']; }\n"
+            vide = brut + "mettre(P.cartes['X-03']); L('X-03#1').texte_source = L('X-03#1').rythme_texte = 'TEMOIN ' + s.exemple.dose;"
+            mixte = brut + "mettre(P.cartes['X-05']); var i = L('X-05#4'); i.a_completer = true; i.qui = ['veterinaire']; i.voie = 'IV'; i.voies = ['IV']; delete i.voies_salarie; i.texte_source = i.dose_texte = i.rythme_texte = 'TEMOIN ' + s.exemple.dose; i.delai.lait.texte = i.delai.viande.texte = 'TEMOIN ' + s.delai.lait.texte;"
+            for qui in ('Elise', 'Kevin'):
+                for filtre in ('', SANS_FILTRE) if qui == 'Elise' else ('',):
+                    for code, js in (('X-03', vide), ('X-05', mixte)):
+                        n = f"{qui}, {'carte vide' if code == 'X-03' else 'geste incomplet + réservé + en veine'}{' (sans filtre)' if filtre else ''}"
+                        ctx, pg = ouvrir(qui, js + filtre, {'carte': code, 'numero': '3987'}, CARTE)
+                        jusqua_la_carte(pg)
+                        pg.evaluate("document.querySelectorAll('.s6 details').forEach(d => { d.open = true; })")
+                        t = pg.inner_text('.s6')
+                        note('TEMOIN' not in t, f'{n} : ni dose, ni rythme, ni délai, nulle part (textes dépliés)')
+                        if code == 'X-03':      # rien de donnable : écran rouge, sans texte de carte
+                            note('Pas ce traitement' in t and APPEL.lower() in t.lower() and pg.locator('[data-a=valider]').count() == 0, f'{n} : « Pas ce traitement », consigne d\'appel, pas de « valider »')
+                            capture(pg, f"incomplete_{qui}_{code}{'_sans_filtre' if filtre else ''}")
+                            ctx.close()
+                            continue
+                        note('GARDE : isoler' in t and 'GARDE : jamais' in t, f'{n} : les consignes et interdits sans chiffre restent')
+                        s = pg.inner_text('.s6-source', timeout=3000)
+                        note('Carte incomplète : pas de dose' in s and 'Appelle Xavier ou le vétérinaire.' in s, f'{n} : « Voir le texte de la carte » dit « Carte incomplète… » ({s[-90:]!r})')
+                        if code == 'X-05':
+                            note('talonnette' in t, f'{n} : la ligne complète de la même carte garde sa dose')
+                        if qui == 'Elise' and not filtre:
+                            note('TEMOIN' not in pg.evaluate(f"JSON.stringify(ARVORIK.sante6.paquet.courant.cartes['{code}'])"), f'{n} : rien non plus dans le paquet reçu par le téléphone')
+                        capture(pg, f"incomplete_{qui}_{code}{'_sans_filtre' if filtre else ''}")
+                        ctx.close()
+            ctx, pg = ouvrir('Elise', '', {'carte': 'X-01', 'numero': '3987'}, CARTE)
+            jusqua_la_carte(pg)
+            pg.evaluate("document.querySelectorAll('.s6 details').forEach(d => { d.open = true; })")
+            note('Dose' in pg.inner_text('.s6-source') and 'incomplète' not in pg.inner_text('.s6'), 'carte complète : le texte de la carte reste lisible, comme avant')
             ctx.close()
 
         nav.close()
