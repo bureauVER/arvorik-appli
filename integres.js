@@ -117,7 +117,12 @@ setInterval(veillerDate, 60000);
 /* v0.6.0 : la santé v6 est-elle ouverte pour cette personne, avec l'encyclopédie reçue ? (sinon : écran v0.5, inchangé) */
 const S6E = () => (A.sante6 && A.sante6.ecran) || null;
 const v6Ouverte = ctx => { try { const e = S6E(); return !!(e && e.ouvert(ctx)); } catch (x) { return false; } };
+let vuEcritures = 0;
 async function bovins(ctx, force) {
+  /* santé 2 : une saisie faite sur un autre écran (prélèvement, diagnostic) change la liste : ni l'ancienne liste de cet écran,
+     ni l'ancienne réponse gardée par le téléphone ne sont réaffichées */
+  const n = ctx.ecritures ? ctx.ecritures() : 0;
+  if (n !== vuEcritures) { vuEcritures = n; J = null; BV = null; if (ctx.lecturesFraiches) ctx.lecturesFraiches(); }
   const V6 = v6Ouverte(ctx);
   if (!force && BV && Date.now() - BVt < 60000 && !!BV.v6 === V6) return BV;
   const P6 = V6 ? await S6E().paquet(ctx, 1500).catch(() => null) : null;
