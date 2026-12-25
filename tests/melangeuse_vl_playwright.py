@@ -100,8 +100,10 @@ with sync_playwright() as p:
     page.click("#mg-tape")   # v0.5.9 : « Non, je tape »
     page.fill("#mg-val", str(round(base[0][1] * 1.2)))
     expect(page.locator("#mg-ecart")).to_contain_text("les aliments suivants seront augmentés")
-    expect(page.locator("#mg-ok")).to_have_text("Garder quand même · aliment suivant")
+    expect(page.locator("#mg-ok")).to_have_text("Garder ce poids")
     page.click("#mg-ok")
+    expect(page.locator(".mg-t6 tbody tr")).to_have_count(len(base) - 1)   # v0.6.4, écran 6 : avant → après
+    page.click("#mg-compris")
     expect(page.locator(".mg-note.w").filter(has_text="Recalculé en direct")).to_contain_text("+20,0 %")
     g = grille(page)
     for (a, c0, _), (_, c1, _) in zip(base[1:], g[1:]):
@@ -112,10 +114,10 @@ with sync_playwright() as p:
         page.click("[data-photo] .t-demo-ph")
         expect(page.locator("#mg-lu")).to_contain_text("J'ai lu")
         charges.append(nb(page.locator("#mg-val").input_value()))
-        page.click("#mg-ok")
+        page.click("#mg-bon")
     expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     page.click("#mg-melok")
-    page.click("#mg-distdeb")   # v0.5.9 : je commence la distribution
+    page.click("[data-auge=vide]")   # v0.6.4 : l'état de l'auge = la distribution commence
     page.click("#mg-fin")
     expect(page.locator(".mg-note.ok").last).to_contain_text("Chargement enregistré")
     expect(page.locator(".t-barre")).to_be_visible()   # fini : on retrouve les bandeaux

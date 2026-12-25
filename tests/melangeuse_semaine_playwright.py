@@ -105,7 +105,7 @@ with sync_playwright() as p:
         page.click("#mg-melok")
         expect(page.locator("#mg-autre")).to_have_value("400")
         page.fill("#mg-autre", "380")
-        page.click("#mg-distdeb")
+        page.click("[data-auge=vide]")   # v0.6.4 : l'état de l'auge = la distribution commence
         expect(page.locator(".mg-cours")).to_contain_text("Distribution en cours")
         page.screenshot(path=str(SORTIE / f"{nom}_05_distribution.png"))
         page.click("#mg-fin")

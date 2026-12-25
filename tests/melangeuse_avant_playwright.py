@@ -163,7 +163,7 @@ with sync_playwright() as p:
     page.wait_for_function("(ARVORIK.demoAlim.mel.vlParams || {}).mel2Quand === 'matin'")
     charger_tout(page)
     expect(page.locator("#mg-autre")).to_have_value("350")   # part de la prépa gardée sur la 10 t
-    page.click("#mg-distdeb")
+    page.click("[data-auge=vide]")   # v0.6.4 : l'état de l'auge = la distribution commence
     page.click("#mg-fin")
     expect(page.locator(".mg-note.ok").filter(has_text="Chargement enregistré")).to_be_visible()
     expect(page.locator("#mg-action .mg-d2")).to_contain_text(": à la suite")
