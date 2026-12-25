@@ -49,7 +49,7 @@ const SAISIES_DEFAUT = {
   melangeuse: [{titre: 'Mélangeuse', sous: 'chargements et pesées du jour'}],
   sante: [{titre: 'Vache ou veau malade', sous: 'Qu\'est-ce qui ne va pas ?', params: {nouveau: 1}}],
   veaux: [{titre: 'Veaux', sous: 'buvées, colostrum, veau malade'}],
-  stocks: [{titre: 'Stocks', sous: 'photo de jauge, livraison'}],
+  stocks: [{titre: 'Inventaire des aliments', sous: 'à la main, photo si tu veux', params: {onglet: 'inventaire'}}, {titre: 'Bon de livraison', sous: 'photo du bon', params: {onglet: 'bons'}}],
   gnr: [{titre: 'Plein de GNR', sous: 'carnet des pleins', params: {onglet: 'plein'}}],
   pharmacie: [{titre: 'Pharmacie', sous: 'stock des médicaments'}]
 };

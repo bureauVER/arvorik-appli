@@ -131,6 +131,28 @@ t('gros écart : plus de 20 % ET une unité entière ; rien au premier inventair
   const o = {dernierReleve: {date: '2026-01-01'}, stockCalcule: 40, poids_sac_kg: 20};
   assert.strictEqual(e(o, {jour: '2026-01-02', valeur: 1, unite: 'sacs', entame: 0.5}).gros, false, '25 %, mais un demi-sac'); assert.strictEqual(e(o, {jour: '2026-01-02', valeur: 1, unite: 'sacs', entame: 0}).gros, true);
 });
+/* --- assemblage : gros écart dit au valideur, comme pour la pharmacie --- */
+function avecSante() { const g = base(); g.charger(['apps-script/Sante.gs']); g.feuilles.Personnes.appendRow(['Xavier', 'salarie', '', 'oui', 'test']); delete g.cache.personnes_v04; g.messages = () => g.lignes('Messages'); return g; }
+t('gros écart confirmé : UN message dans l\'appli à Xavier, au nom de la personne ; ni au premier inventaire, ni pour un compte juste, ni deux fois', () => {
+  const g = avecSante(); g.inv([{id: 'silo8', valeur: 5, unite: 't'}, {id: 'silo4', valeur: 30, unite: 'm', hauteur: 3}], {_cree: +hier()});
+  assert.strictEqual(g.messages().length, 0, 'premier inventaire'); g.inv([{id: 'silo8', valeur: 4.5, unite: 't'}]); assert.strictEqual(g.messages().length, 0, '10 %');
+  const r = g.inv([{id: 'silo8', valeur: 3, unite: 't', recompte: true}]); assert.deepStrictEqual(r.prevenus, ['Xavier']);
+  let m = g.messages(); assert.strictEqual(m.length, 1); assert.strictEqual(m[0].De, 'Léa'); const txt = Object.values(m[0]).join(' ');
+  assert(/Xavier/.test(txt) && /Stocks, inventaire : Silo 8/.test(txt) && /Compté 3 tonnes \(3000 kg\), l'appli calculait 5000 kg/.test(txt) && /Recompté : c'est bien ça/.test(txt), txt);
+  assert.deepStrictEqual(g.inv([{id: 'silo8', valeur: 3, unite: 't', recompte: true}]).prevenus, []); assert.strictEqual(g.messages().length, 1, 'même compte renvoyé');
+  g.inv([{id: 'silo8', valeur: 4.9, unite: 't'}]); m = g.messages(); assert.strictEqual(m.length, 2); assert(/Ce n'est plus un gros écart/.test(Object.values(m[1]).join(' ')));
+  g.inv([{id: 'silo4', valeur: 10, unite: 'm', hauteur: 3}]); m = g.messages(); assert.strictEqual(m.length, 3); assert(/10 mètres \([\d,]+ t MS\)/.test(Object.values(m[2]).join(' ')) && /Pas recompté/.test(Object.values(m[2]).join(' ')), Object.values(m[2]).join(' '));
+  assert.strictEqual(g.boite.length, 0, 'aucun mail');
+});
+t('le valideur qui compte ne s\'écrit pas à lui-même ; sans Sante.gs, le comptage est gardé quand même', () => {
+  const g = avecSante(); g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "sante.valideurs", "Léa", "", "sante")'); g.inv([{id: 'silo8', valeur: 5, unite: 't'}], {_cree: +hier()});
+  let r = g.inv([{id: 'silo8', valeur: 3, unite: 't', recompte: true}]); assert(r.ok && r.ecarts.length === 1 && !r.prevenus.length); assert.strictEqual(g.messages().length, 0);
+  const h = base(); h.inv([{id: 'silo8', valeur: 5, unite: 't'}], {_cree: +hier()}); r = h.inv([{id: 'silo8', valeur: 3, unite: 't'}]); assert(r.ok && r.ecarts.length === 1 && !r.prevenus.length);
+});
+t('aliment en sacs compté en kilos : « 1 unité entière » reste 1 sac', () => {
+  const g = base(), e = v => g.executer('stocksEcartInventaire_(' + JSON.stringify({dernierReleve: {date: '2026-01-01'}, stockCalcule: 40, mesure: 'sacs', poids_sac_kg: 25}) + ',' + JSON.stringify({jour: '2026-01-02', valeur: v, unite: 'kg'}) + ').gros');
+  assert.strictEqual(e(20), false, '20 kg de moins, un sac = 25 kg'); assert.strictEqual(e(10), true);
+});
 t('photo de l\'inventaire : gardée par photos.enregistrer, retrouvée par son numéro dans la ligne', () => {
   const g = base(); const r = g.appel(L, 'photos.enregistrer', {_ecriture: true, _id: 'photo77', module: 'stocks', cle: 'stocks_inventaire', ref: 'silo8 inv1', photo: PHOTO}); assert(r.ok && g.drive.fichiers[r.fichier]);
   g.inv([{id: 'silo8', valeur: 5, unite: 't', photo: 'photo77'}]);
