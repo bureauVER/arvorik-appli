@@ -184,18 +184,19 @@ def main():
         # ---------------- G. Kevin : la trace des notes ----------------
         ctx, pg = nouvelle('Kevin', 'tous')
         c = carte(pg, '7002')
-        tr = c.locator('.bv-trace')
-        note(tr.count() == 1, 'Kevin : « Notes de l\'équipe » sur la carte')
+        # santé 2 (demande de Kevin) : la note une seule fois, réécrite ; le texte dicté à ouvrir, sans doublon
+        tr = c.locator('.bv-dicte')
+        note(tr.count() == 1 and c.inner_text().count('Grumeaux légers') == 1 and "un peu de grumeaux à l'avant droit" not in c.inner_text(), 'Kevin : la réécriture une seule fois ; le texte dicté fermé')
         tr.locator('summary').click(); pg.wait_for_timeout(200)
-        t = tr.inner_text()
-        note('Elise' in t and 'dictée' in t and "un peu de grumeaux à l'avant droit" in t and 'Claude : « Grumeaux légers' in t, 'trace : salarié, heure, texte dicté, réécriture de Claude')
+        t = c.inner_text()
+        note('Elise' in t and 'Texte dicté' in t and t.count("un peu de grumeaux à l'avant droit") == 1 and t.count('Grumeaux légers') == 1, 'trace : salarié, heure, texte dicté, réécriture de Claude, chacun une fois')
         pg.locator('.bv-vues > summary').click(); pg.wait_for_timeout(200)
-        note('Matteo' in pg.locator('.bv-vues').inner_text() and pg.locator('.bv-vues .bv-trace').count() >= 1, 'Kevin : trace des vaches vues avec une note')
+        note('Matteo' in pg.locator('.bv-vues').inner_text() and pg.locator('.bv-vues .bv-dicte').count() >= 1, 'Kevin : texte d\'origine des vaches vues avec une note')
         cap(pg, 'kevin_trace', plein=True)
         note(not pg.erreurs, 'Kevin : aucune erreur dans la console ' + str(pg.erreurs[:3]))
         ctx.close()
         ctx, pg = nouvelle('Elise', 'tous')
-        note(carte(pg, '7002').locator('.bv-trace').count() == 0, 'Elise (salariée) : pas la trace des notes')
+        note(carte(pg, '7002').locator('.bv-trace, .bv-dicte').count() == 0, 'Elise (salariée) : pas la trace des notes')
         ctx.close()
 
         # ---------------- H. v6 fermée : écran v0.5 gardé + Note ou vocal et Autre ----------------
