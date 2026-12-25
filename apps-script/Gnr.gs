@@ -396,7 +396,7 @@ function gnrDossier_() {
 
 /* ---------- petits outils ---------- */
 function gnrAutorise_(u) { if (!u || u.role === "nutritionniste") throw new Error("Le carnet GNR n'est pas ouvert pour toi."); }
-function gnrEstKevin_(u) { return !!u && (u.role === "kevin" || (u.droits || []).indexOf("admin") >= 0); }
+function gnrEstKevin_(u) { return !!u && (u.role === "kevin" || (Array.isArray(u.droits) && u.droits.indexOf("admin") >= 0)); }
 function gnrKevin_(u) { if (!gnrEstKevin_(u)) throw new Error("Réservé à Kevin."); }
 function gnrVerrou_(f) {
   var l = LockService.getScriptLock();
