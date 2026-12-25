@@ -1,6 +1,6 @@
 """Test navigateur du module Stocks en mode démo (Chromium sans écran).
 Lancer : python3 tests/stocks_playwright.py [dossier_captures]
-Vérifie : aucune erreur console, onglets, relevé avec photo et sans photo, silo couloir, bon de livraison, réglages de Kevin."""
+Vérifie : aucune erreur console, onglets, inventaire (recompte, sacs sans poids, photo), silo couloir, bon de livraison, réglages de Kevin."""
 import pathlib, sys
 from playwright.sync_api import sync_playwright
 
@@ -20,7 +20,7 @@ def ouvrir(nav, role):
     p.on("console", lambda m: m.type == "error" and erreurs.append(f"{role}: {m.text}"))
     p.on("pageerror", lambda e: erreurs.append(f"{role}: {e}"))
     p.goto(PAGE + "?role=" + role)
-    p.wait_for_selector(".stk-rel, .stk-silo")
+    p.wait_for_selector(".stk-inv, .stk-silo")
     return p
 
 
@@ -29,27 +29,35 @@ with sync_playwright() as pw:
     # --- salarié : le mercredi, l'appli ouvre le relevé
     p = ouvrir(nav, "salarie")
     p.wait_for_selector(".tuile.a_faire", timeout=3000)  # tuile du mercredi « à faire »
-    assert p.locator('.stk-onglets [data-o="releve"][aria-pressed="true"]').count() == 1
+    assert p.locator('.stk-onglets [data-o="inventaire"][aria-pressed="true"]').count() == 1
     assert p.locator('[data-o="reglages"]').count() == 0, "un salarié voit les réglages"
-    capture(p, "1_releve_salarie")
-    carte = p.locator('.stk-rel[data-id="silo8"]')
-    carte.locator(".stk-go").click()
-    carte.locator(".pe-photo").click()
-    assert carte.locator(".stk-val").input_value() == "7750", "chiffre lu pas repris"
-    carte.locator(".stk-ok").click()
-    p.wait_for_selector(".stk-msg .alert.o")
-    assert "7 750 kg enregistrés" in p.locator(".stk-msg").inner_text().replace(" ", " ")
-    carte = p.locator('.stk-rel[data-id="silo_atelier"]')
-    carte.locator(".stk-go").click()
-    carte.locator(".pe-sans").click()
-    carte.locator('[data-r="appareil en panne"]').click()
-    carte.locator(".stk-val").fill("52")
-    carte.locator('[data-u="pct"]').click()
-    carte.locator(".stk-ok").click()
-    p.wait_for_selector('.stk-rel[data-id="silo_atelier"] .badge.o')
-    capture(p, "2_releves_faits")
+    capture(p, "1_inventaire_salarie")
+    L = lambda i: p.locator(f'.stk-inv[data-id="{i}"]')
+    # gros écart : « Recompte » d'abord, rien n'est envoyé ; puis la correction passe (la démo attend environ 7 750 kg)
+    L("silo8").locator('[data-f="v"]').fill("3000")
+    L("silo8").locator(".stk-coche").click()
+    assert "Recompte" in L("silo8").inner_text(), "gros écart pas signalé"
+    assert L("silo8").get_attribute("data-etat") == "a_cocher"
+    L("silo8").locator('[data-f="v"]').fill("7750")
+    L("silo8").locator(".stk-coche").click()
+    p.wait_for_selector('.stk-inv[data-id="silo8"][data-etat="parti"]')
+    # sacs : poids inconnu, entamé
+    L("silo9v2").locator('[data-f="v"]').fill("4")
+    L("silo9v2").locator('[data-e="0.5"]').click()
+    L("silo9v2").locator(".stk-inv-photo").click()
+    p.wait_for_selector('.stk-inv[data-id="silo9v2"] .badge:has-text("Photo gardée")')
+    L("silo9v2").locator(".stk-coche").click()
+    p.wait_for_selector('.stk-inv[data-id="silo9v2"][data-etat="parti"]')
+    assert "pas de kilos" in L("silo9v2").inner_text()
+    # unité jamais choisie d'avance pour la paille broyée
+    L("paille_broyee").locator('[data-f="v"]').fill("6")
+    L("paille_broyee").locator(".stk-coche").click()
+    assert "Choisis l'unité" in L("paille_broyee").inner_text()
+    capture(p, "2_inventaire_en_cours")
     # stocks : un salarié ne voit pas « commander avant »
     p.click('[data-o="stocks"]')
+    assert "4 sacs" in p.locator('.stk-silo:has-text("ZeoBooster")').inner_text()
+    capture(p, "2b_stocks")
     assert p.locator(".stk-cmd").count() == 0
     # silos couloirs
     p.click('[data-o="couloirs"]')

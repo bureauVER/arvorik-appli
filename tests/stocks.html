@@ -51,7 +51,7 @@ label{display:block;font-weight:600;margin-top:8px}
 (function () {
   const role = new URLSearchParams(location.search).get('role') || 'salarie';
   document.getElementById('role').textContent = role;
-  try { localStorage.removeItem('arvorik_stocks_etat'); } catch (e) {}
+  try { if (!new URLSearchParams(location.search).get('garde')) localStorage.clear(); } catch (e) {}
   const M = ARVORIK.modules.stocks;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const journal = t => { const j = document.getElementById('journal'); j.textContent = (j.textContent === '—' ? '' : j.textContent + '\n') + t; };
@@ -62,6 +62,7 @@ label{display:block;font-weight:600;margin-top:8px}
     esc, fr: (n, d = 0) => Number(n).toLocaleString('fr-FR', {minimumFractionDigits: d, maximumFractionDigits: d}),
     num: s => { const v = parseFloat(String(s ?? '').replace(/\s/g, '').replace('%', '').replace(',', '.')); return isNaN(v) ? null : v; },
     api: (action, d) => new Promise((ok, ko) => setTimeout(() => {
+      if (action === 'photos.enregistrer') { journal('photo gardée : ' + d.ref); return ok({ok: true, enAttente: true, _id: d._id}); }
       const f = M.demo[action] || M.demo[action.split('.').pop()];
       if (!f) return ko(new Error('Action démo inconnue : ' + action));
       try { ok(JSON.parse(JSON.stringify(f(JSON.parse(JSON.stringify(d || {})))))); } catch (e) { ko(e); }
@@ -69,6 +70,7 @@ label{display:block;font-weight:600;margin-top:8px}
     bandeau: m => journal('bandeau : ' + m),
     aller: (n, p) => journal('aller : ' + n),
     reglage: (k, d) => d,
+    photo: () => Promise.resolve({base64: 'ZGVtbw==', type: 'image/jpeg', largeur: 1600, hauteur: 1200}),
     messages: {envoyer: m => journal('→ ' + m.a + ' : ' + m.texte)},
     /* photo presque obligatoire (simulée) */
     photoEtape: (el, o) => new Promise(res => {

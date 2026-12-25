@@ -1,6 +1,7 @@
 /* =====================================================================
    Module Stocks – API v0.3 (Ferme d'Arvorik). Quantités seulement : AUCUN prix, aucun montant.
-   Actions appelées par le socle (Api.gs) : stocks.etat, stocks.releve, stocks.couloir, stocks.bon, stocks.reglages
+   Actions appelées par le socle (Api.gs) : stocks.etat, stocks.inventaire, stocks.releve, stocks.couloir, stocks.bon, stocks.reglages
+     (releve et couloir restent pour les téléphones pas encore à jour)
      -> fonctions mod_stocks_<action>_(u, p).
    Sources :
    - Livraisons : le fichier le plus récent « Livraisons d'aliments (quantités) » du dossier 04 de Claude Arvorik
@@ -25,6 +26,10 @@ var STOCKS_DOSSIER_NOM = "04_Bons_de_livraison";
 var STOCKS_DOSSIER_EFFECTIFS_NOM = "08_Reproduction_renouvellement";
 var STOCKS_PHOTOS_RACINE = "Arvorik – Photos (privé)";
 var STOCKS_ENTETES_CALC = ["date", "code_ferme", "id_stock", "stock_calcule_kg", "releve_kg", "ecart_kg", "jours_restants", "commander_avant_le", "date_maj"];
+
+/* inventaire : 4 (silos, sacs) et 3 (couloirs) colonnes de plus, À DROITE des colonnes prévues au départ */
+var STOCKS_ENTETES_RELEVES = ["Horodatage", "Date", "Prénom", "id_stock", "code_ferme", "valeur", "unite", "kg", "photo_id", "raison_sans_photo", "choix_exemple", "chiffre_lu", "entame", "source", "mots", "inventaire"];
+var STOCKS_ENTETES_COULOIRS = ["Horodatage", "Date", "Prénom", "id_silo", "code_ferme", "longueur_restante_m", "hauteur_front_m", "photo_id", "raison_sans_photo", "choix_exemple", "source", "mots", "inventaire"];
 
 /* MOTEUR-DEBUT : calcul des stocks. Ce bloc est copié tel quel dans apps-script/Stocks.gs (tests/stocks_test.js vérifie). */
 var STOCKS_DEFAUTS = {
@@ -54,12 +59,19 @@ var STOCKS_DEFAUTS = {
      et « Historique MS ferme – v1 » (Claude Arvorik) ; S3 : silos n°2 et n°3 (Plémy) mesurés et saisis par Kevin (saisie_kevin). */
   silos: [
     {id: 'silo8', nom: 'Silo 8 (vis 1) – Dual Soy (silo VL)', codes: ['A027'], lieu: 'Bréhand', capacite_kg: 9500, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'melangeuse'},
-    {id: 'silo9v2', nom: 'Silo 9 (vis 2) – ZeoBooster', codes: ['A123'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: 'Vitalac', delai_livraison_j: null, conso: 'melangeuse'},
+    /* inventaire : le ZeoBooster est EN SACS (Kevin, 24/12/2026), pas dans un silo ; l'id reste le même. Poids d'un sac : pas connu. */
+    {id: 'silo9v2', nom: 'ZeoBooster (en sacs)', ancien_nom: 'Silo 9 (vis 2) – ZeoBooster', codes: ['A123'], lieu: 'Bréhand', capacite_kg: null, mesure: 'sacs', poids_sac_kg: null, fournisseur: 'Vitalac', delai_livraison_j: null, conso: 'melangeuse'},
     {id: 'silo_prepa', nom: 'Silo paille côté prépa – orge / maïs', codes: ['A016'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'melangeuse'},
     {id: 'silo_atelier', nom: 'Silo contre atelier – minéral VTLC 1800 Frafat', codes: ['A083'], lieu: 'Bréhand', capacite_kg: 3000, mesure: 'kg', fournisseur: 'Vitalac', delai_livraison_j: null, conso: 'melangeuse'},
     {id: 'silo_genisses', nom: 'Silo génisses – Cartalim génisse', codes: ['A115'], lieu: 'Bréhand', capacite_kg: 9000, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'melangeuse'},
     {id: 'kaolin', nom: 'Kaolin', codes: ['A135'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: '', delai_livraison_j: null, conso: 'melangeuse'},
-    {id: 'robots', nom: 'Silos des robots – concentré VL', codes: ['A056', 'P02', 'P28', 'P39'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'robot'}
+    {id: 'robots', nom: 'Silos des robots – concentré VL', codes: ['A056', 'P02', 'P28', 'P39'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'robot'},
+    /* inventaire : aliments distribués mais jamais suivis (codes lus dans Consommations_jour). mesure 'choix' = la personne
+       choisit l'unité ; on ne sait pas encore comment ils se comptent, ni combien pèse une botte ou un big bag. */
+    {id: 'paille_broyee', nom: 'Paille broyée', codes: ['A134'], lieu: '', capacite_kg: null, mesure: 'choix', fournisseur: '', delai_livraison_j: null, conso: 'melangeuse'},
+    {id: 'foin_broye', nom: 'Foin broyé', codes: ['A133'], lieu: '', capacite_kg: null, mesure: 'choix', fournisseur: '', delai_livraison_j: null, conso: 'melangeuse'},
+    {id: 'foin_rgi', nom: 'Foin de RGI (Plémy)', codes: ['A129'], lieu: 'Plémy', capacite_kg: null, mesure: 'choix', fournisseur: '', delai_livraison_j: null, conso: 'melangeuse'},
+    {id: 'vitacarte_taries', nom: 'Vitacarte Taries', codes: ['A117'], lieu: '', capacite_kg: null, mesure: 'choix', fournisseur: '', delai_livraison_j: null, conso: 'melangeuse'}
   ],
   /* ferme : silo pas encore ouvert (rien de distribué). compter_report : false tant que le silo n'est pas confirmé.
      recolte_estimee_t_ms : capacité de conception du Sheet (dimensions × densité de conception), rien de pesé en 2026. */
@@ -97,9 +109,13 @@ function stocksFusionner_(R) {
   for (k in STOCKS_DEFAUTS) out[k] = STOCKS_DEFAUTS[k];
   for (k in R) if (R[k] !== null && R[k] !== undefined && R[k] !== '') out[k] = R[k];
   var fus = function (liste, defauts) {
-    return (liste && liste.length ? liste : defauts).map(function (x) {
+    liste = liste && liste.length ? liste : defauts;
+    /* un aliment ajouté plus tard dans la liste par défaut se voit aussi quand une ancienne liste est enregistrée */
+    var manquants = defauts.filter(function (d) { return !liste.some(function (x) { return x.id === d.id; }); });
+    return liste.concat(manquants).map(function (x) {
       var d = defauts.filter(function (y) { return y.id === x.id; })[0], o = {}, j;
       if (d) for (j in d) o[j] = d[j];
+      if (d && d.ancien_nom && x.nom === d.ancien_nom) { var y = {}; for (j in x) if (j !== 'nom' && j !== 'mesure') y[j] = x[j]; x = y; }   // ancienne liste : ancien nom et ancienne unité
       for (j in x) if (!(d && (x[j] === null || x[j] === undefined || x[j] === '') && d[j] !== null && d[j] !== undefined && d[j] !== '')) o[j] = x[j];
       return o;
     });
@@ -116,6 +132,53 @@ function stocksFusionner_(R) {
   for (k in (R.effectifs_lots || {})) if (Array.isArray(R.effectifs_lots[k])) el[k] = R.effectifs_lots[k].filter(function (x) { return x; });
   out.effectifs_lots = el;
   return out;
+}
+/* ---------- inventaire : unités, poids, écarts ---------- */
+var STOCKS_UNITES = {kg: ['kg', 'kg'], t: ['tonne', 'tonnes'], pct: ['% plein', '% plein'], sacs: ['sac', 'sacs'], bigbags: ['big bag', 'big bags'], bottes: ['botte', 'bottes'], m: ['mètre', 'mètres']};
+var STOCKS_POIDS = {sacs: 'poids_sac_kg', bigbags: 'poids_bigbag_kg', bottes: 'poids_botte_kg'};
+/* unités proposées pour un aliment ; la première = celle de l'aliment, sauf mesure « choix » : rien n'est choisi d'avance */
+function stocksUnites_(s) {
+  var m = s.mesure || 'kg';
+  if (m === 'choix') return ['bottes', 'bigbags', 'sacs', 't', 'kg'];
+  if (STOCKS_POIDS[m]) return [m, 'kg', 't'];
+  var l = ['kg', 't']; if (s.capacite_kg) l.push('pct');
+  return m === 't' || (m === 'pct' && s.capacite_kg) ? [m].concat(l.filter(function (x) { return x !== m; })) : l;
+}
+/* kilos d'un comptage, ou null quand on ne sait pas (poids du sac inconnu) : jamais un poids inventé */
+function stocksKg_(s, valeur, unite, entame) {
+  if (valeur === null || valeur === undefined || valeur === '' || isNaN(Number(valeur))) return null;
+  var v = Number(valeur), p = STOCKS_POIDS[unite];
+  if (p) { var n = v + (Number(entame) || 0); return n === 0 ? 0 : Number(s[p]) > 0 ? Math.round(n * Number(s[p])) : null; }
+  if (unite === 'pct') return s.capacite_kg ? Math.round(v / 100 * s.capacite_kg) : null;
+  return unite === 't' ? Math.round(v * 1000) : unite === 'kg' || !unite ? Math.round(v) : null;
+}
+/* t MS d'un silo couloir mesuré en mètres, ou null (largeur, densité ou hauteur du front inconnue) */
+function stocksTmsFront_(c, longueur, hauteur) {
+  var h = Number(hauteur) || Number(c.hauteur_m) || 0, d = Number(c.densite_kg_ms_m3 || c.densite) || 0;
+  return Number(c.largeur_m) && d && h ? Number(longueur) * Number(c.largeur_m) * h * d / 1000 : null;
+}
+/* « 4 sacs, plus un entamé (1/2) » */
+function stocksTexteCompte_(valeur, unite, entame) {
+  var u = STOCKS_UNITES[unite] || [unite || '', unite || ''], v = Number(valeur), e = Number(entame) || 0;
+  return String(v).replace('.', ',') + ' ' + u[Math.abs(v) >= 2 ? 1 : 0] + (e ? ', plus un' + (unite === 'bottes' ? 'e' : '') + ' entamé' + (unite === 'bottes' ? 'e' : '') + ' (' + (e === 0.25 ? '1/4' : e === 0.5 ? '1/2' : e === 0.75 ? '3/4' : String(e).replace('.', ',')) + ')' : '');
+}
+/* Gros écart (décision du 25/12/2026) : plus de 20 % ET au moins 1 unité entière. Rien au premier inventaire.
+   o : silo ou couloir calculé par stocksCalculer_ AVANT ce comptage ; q : {jour, valeur, unite, entame, hauteur}.
+   → {attendu, compte, unite: 'kg' | 't MS', pct, gros} ou null quand rien n'est comparable. */
+function stocksEcartInventaire_(o, q) {
+  var attendu, compte, pas, u = 'kg';
+  if (q.unite === 'm') {
+    if (!o.releve || o.releve.date === q.jour || o.releve.tMs === null || o.calc1 === null || o.calc1 === undefined) return null;
+    attendu = Math.max(0, o.calc1); compte = stocksTmsFront_(o, q.valeur, q.hauteur); pas = stocksTmsFront_(o, 1, q.hauteur); u = 't MS';
+  } else {
+    var r = o.dernierReleve;
+    attendu = !r ? null : r.date === q.jour ? r.calculeKg : o.stockCalcule;   // recompté le même jour : on compare au calcul, pas au comptage d'avant
+    if (attendu === null || attendu === undefined) return null;
+    attendu = Math.max(0, attendu); compte = stocksKg_(o, q.valeur, q.unite, q.entame); pas = STOCKS_POIDS[q.unite] ? Number(o[STOCKS_POIDS[q.unite]]) : 1;
+  }
+  if (compte === null) return null;
+  var d = Math.abs(compte - attendu);
+  return {attendu: stocksArr_(attendu), compte: stocksArr_(compte), unite: u, pct: attendu > 0 ? stocksArr_((compte - attendu) / attendu * 100) : null, gros: d >= pas && d > attendu * 0.2};
 }
 function stocksCleCol_(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); }
 
@@ -203,13 +266,27 @@ function stocksCalculer_(B, R, auj) {
   var silos = R.silos.map(function (s) {
     var codes = s.codes && s.codes.length ? s.codes : [s.code];
     var o = {id: s.id, nom: s.nom, codes: codes, lieu: s.lieu || '', capacite_kg: s.capacite_kg || null, capacite_a_confirmer: !!s.capacite_a_confirmer,
-             mesure: s.mesure || 'kg', poids_sac_kg: s.poids_sac_kg || null, conso: s.conso || 'melangeuse',
+             mesure: s.mesure || 'kg', poids_sac_kg: s.poids_sac_kg || null, poids_bigbag_kg: s.poids_bigbag_kg || null, poids_botte_kg: s.poids_botte_kg || null, dernierCompte: null, conso: s.conso || 'melangeuse',
              fournisseur: s.fournisseur || '', delai_livraison_j: s.delai_livraison_j === null || s.delai_livraison_j === undefined || s.delai_livraison_j === '' || isNaN(Number(s.delai_livraison_j)) ? null : Number(s.delai_livraison_j),
              stockCalcule: null, consoJour: null, joursRestants: null, rupture: null, commanderAvant: null, niveau: 'inconnu', dernierReleve: null, releveSemaine: false};
     o.delaiSource = o.delai_livraison_j !== null ? 'silo' : null;
     if (o.delai_livraison_j === null && o.fournisseur && R.delais_fournisseurs[o.fournisseur] !== undefined) { o.delai_livraison_j = Number(R.delais_fournisseurs[o.fournisseur]); o.delaiSource = 'fournisseur'; }
-    var rs = rel.filter(function (r) { return r.id === s.id && r.date <= auj && r.kg !== null && r.kg !== '' && !isNaN(Number(r.kg)); });
-    var dernier = rs.length ? rs[rs.length - 1] : null;
+    /* comptage en sacs sans poids connu : kg vide. Il sera converti le jour où Kevin saisit le poids. */
+    var tous = rel.filter(function (r) { return r.id === s.id && r.date <= auj; }).map(function (r) {
+      if (r.kg !== null && r.kg !== undefined && r.kg !== '') return r;
+      var c = {}, j; for (j in r) c[j] = r[j];
+      c.kg = stocksKg_(s, r.valeur, r.unite, r.entame); return c;
+    });
+    var rs = tous.filter(function (r) { return r.kg !== null && !isNaN(Number(r.kg)); });
+    var vu = tous.length ? tous[tous.length - 1] : null;
+    if (vu) {
+      var brut = vu.valeur !== null && vu.valeur !== undefined && vu.valeur !== '' && vu.unite;
+      o.dernierCompte = {date: vu.date, heure: vu.heure || '', valeur: brut ? Number(vu.valeur) : Number(vu.kg), unite: brut ? vu.unite : 'kg', entame: Number(vu.entame) || 0,
+                         kg: vu.kg === null ? null : Number(vu.kg), par: vu.par || '', photo: !!vu.photo};
+      o.releveSemaine = vu.date >= mercredi;
+    }
+    /* le dernier comptage n'a pas de kilos : l'ancien relevé en kilos ne vaut plus rien, on ne calcule pas */
+    var dernier = rs.length && rs[rs.length - 1] === vu ? vu : null;
     var avant = dernier ? rs.filter(function (r) { return r.date < dernier.date; }).pop() : null;
     o.livraisons7j = somme(liv, codes, stocksJour_(auj, -7), demain);
     o.consoSource = null;
@@ -220,7 +297,6 @@ function stocksCalculer_(B, R, auj) {
     }
     if (dernier) {
       o.dernierReleve = {date: dernier.date, heure: dernier.heure || '', kg: Number(dernier.kg), par: dernier.par || '', photo: !!dernier.photo, raison: dernier.raison || ''};
-      o.releveSemaine = dernier.date >= mercredi;
       if (avant && o.conso === 'melangeuse') {
         var calc = Number(avant.kg) + somme(liv, codes, avant.date, dernier.date) - somme(cons, codes, avant.date, dernier.date);
         o.dernierReleve.calculeKg = Math.round(calc);
@@ -286,10 +362,13 @@ function stocksCalculer_(B, R, auj) {
     if (!c.largeur_m || !dens) o.manque.push('largeur et densité (pour le relevé)');
     if (recolte !== null && o.distribueTms !== null) o.calc2 = stocksArr_(recolte - o.distribueTms);
     var r = rc.filter(function (x) { return x.id === c.id && x.date <= auj && Number(x.longueurRestante) >= 0; }).pop();
-    if (r && c.largeur_m && dens && (Number(r.hauteurFront) || Number(c.hauteur_m))) {
-      var h = Number(r.hauteurFront) || Number(c.hauteur_m) || 0, tR = Number(r.longueurRestante) * Number(c.largeur_m) * h * dens / 1000;
-      o.releve = {date: r.date, heure: r.heure || '', longueurRestante: Number(r.longueurRestante), hauteurFront: h, par: r.par || '', photo: !!r.photo, raison: r.raison || '', tMs: stocksArr_(tR)};
+    var h = r ? Number(r.hauteurFront) || Number(c.hauteur_m) || 0 : 0, tR = r ? stocksTmsFront_(c, r.longueurRestante, r.hauteurFront) : null;
+    if (r) {   // sans hauteur, largeur ou densité : les mètres sont gardés, et l'écran dit ce qui manque pour avoir les tonnes
+      o.releve = {date: r.date, heure: r.heure || '', longueurRestante: Number(r.longueurRestante), hauteurFront: h || null, par: r.par || '', photo: !!r.photo, raison: r.raison || '', tMs: tR === null ? null : stocksArr_(tR),
+                  manque: [h ? '' : 'hauteur du front', c.largeur_m ? '' : 'largeur', dens ? '' : 'densité'].filter(function (x) { return x; })};
       o.releveSemaine = r.date >= mercredi;
+    }
+    if (tR !== null) {
       o.calc1 = stocksArr_(tR - (distTms(r.date, demain) || 0));
       if (recolte !== null && c.ouverture && ms) {
         var c2r = recolte - distTms(c.ouverture, r.date);
@@ -340,7 +419,7 @@ function stocksCalculer_(B, R, auj) {
   });
 
   return {aujourdhui: auj, mercredi: mercredi, joursConso: joursConnus.length, silos: silos, couloirs: couloirs, report: report, alertes: alertes, prevision: P,
-          releveAFaire: silos.filter(function (s) { return !s.releveSemaine; }).length + couloirs.filter(function (c) { return c.largeur_m && c.densite && !c.ferme && !c.releveSemaine; }).length};
+          releveAFaire: silos.filter(function (s) { return !s.releveSemaine; }).length + couloirs.filter(function (c) { return !c.ferme && !c.releveSemaine; }).length};
 }
 /* MOTEUR-FIN */
 
@@ -354,10 +433,10 @@ function mod_stocks_releve_(u, p) {
   if (s.capacite_kg && kg > s.capacite_kg * 1.2) throw new Error(s.nom + " : " + kg + " kg, plus que la capacité. Vérifie l'unité.");
   var photoId = stocksPhoto_(p.photo, "Relevés", s.id), tz = stocksTz_();
   if (!photoId && !p.raison) throw new Error("Prends la photo, ou choisis pourquoi tu n'en prends pas.");
+  var g = stocksGeste_(p, tz);
   stocksAvecVerrou_(function () {
-    stocksOnglet_(STOCKS_ONGLET_RELEVES, ["Horodatage", "Date", "Prénom", "id_stock", "code_ferme", "valeur", "unite", "kg", "photo_id", "raison_sans_photo", "choix_exemple", "chiffre_lu"])
-      .appendRow([new Date(), stocksAuj_(tz), u.prenom, s.id, (s.codes || [])[0] || "", stocksTexte_(p.valeur, 20), stocksTexte_(p.unite, 10), kg, photoId,
-                  stocksTexte_(p.raison, 200), stocksTexte_(stocksExemple_(p.choixExemple), 100), p.chiffreLu === null || p.chiffreLu === undefined ? "" : stocksTexte_(p.chiffreLu, 20)]);
+    stocksAjouter_(STOCKS_ONGLET_RELEVES, STOCKS_ENTETES_RELEVES, [{ Horodatage: g.quand, Date: g.jour, "Prénom": u.prenom, id_stock: s.id, code_ferme: (s.codes || [])[0] || "", valeur: stocksTexte_(p.valeur, 20),
+      unite: stocksTexte_(p.unite, 10), kg: kg, photo_id: photoId, raison_sans_photo: stocksTexte_(p.raison, 200), choix_exemple: stocksTexte_(stocksExemple_(p.choixExemple), 100), chiffre_lu: stocksChiffreLu_(p.chiffreLu), mots: g.remarque }]);
   });
   stocksJournal_(u, "stocks : relevé", s.nom + " : " + kg + " kg" + (photoId ? "" : " (sans photo : " + p.raison + ")"));
   return stocksEtat_(u, {ecrireIds: [s.id]});
@@ -372,12 +451,79 @@ function mod_stocks_couloir_(u, p) {
   if (!c.largeur_m || !c.densite_kg_ms_m3) throw new Error(c.nom + " : largeur et densité à saisir par Kevin dans Réglages.");
   var photoId = stocksPhoto_(p.photo, "Fronts des silos", c.id), tz = stocksTz_();
   if (!photoId && !p.raison) throw new Error("Prends la photo, ou choisis pourquoi tu n'en prends pas.");
+  var g = stocksGeste_(p, tz);
   stocksAvecVerrou_(function () {
-    stocksOnglet_(STOCKS_ONGLET_COULOIRS, ["Horodatage", "Date", "Prénom", "id_silo", "code_ferme", "longueur_restante_m", "hauteur_front_m", "photo_id", "raison_sans_photo", "choix_exemple"])
-      .appendRow([new Date(), stocksAuj_(tz), u.prenom, c.id, (c.codes || [])[0] || "", l, h, photoId, stocksTexte_(p.raison, 200), stocksTexte_(stocksExemple_(p.choixExemple), 100)]);
+    stocksAjouter_(STOCKS_ONGLET_COULOIRS, STOCKS_ENTETES_COULOIRS, [{ Horodatage: g.quand, Date: g.jour, "Prénom": u.prenom, id_silo: c.id, code_ferme: (c.codes || [])[0] || "", longueur_restante_m: l,
+      hauteur_front_m: h, photo_id: photoId, raison_sans_photo: stocksTexte_(p.raison, 200), choix_exemple: stocksTexte_(stocksExemple_(p.choixExemple), 100), mots: g.remarque }]);
   });
   stocksJournal_(u, "stocks : front de silo", c.nom + " : " + l + " m restants" + (h !== "" ? ", front " + h + " m" : ""));
   return stocksEtat_(u, {ecrireIds: [c.id]});
+}
+
+/* Inventaire des aliments, à la main : une ou plusieurs lignes en un envoi, une par aliment.
+   p : {inventaire: id, lignes: [{id, valeur, unite, hauteur, entame, source, mots, photo}], fini, comptes, pas_comptes}
+     unite : kg, t, pct (% plein), sacs, bigbags, bottes ; « m » pour un silo couloir (hauteur = hauteur du front, facultative)
+     photo : l'_id de la photo envoyée à part par photos.enregistrer (onglet Photos) ; facultative
+     fini : true quand la personne touche « J'ai fini » (une ligne au journal, rien d'autre)
+   Tout est vérifié AVANT d'écrire : une ligne fausse = rien d'écrit, la saisie reste « À corriger » sur le téléphone.
+   Poids du sac inconnu : le nombre est gardé, kg reste vide. Silo sans largeur, densité ou hauteur : les mètres sont gardés.
+   → l'état des stocks + ecarts: [{id, nom, attendu, compte, unite, pct, gros}] (gros écarts seulement) + sans_poids: [id] */
+function mod_stocks_inventaire_(u, p) {
+  var R = stocksReglages_(), tz = stocksTz_(), g = stocksGeste_(p, tz), inv = stocksTexte_(p.inventaire, 40).replace(/[^\w.-]/g, "");
+  var L = Array.isArray(p.lignes) ? p.lignes : [], vus = {};
+  if (!L.length && p.fini !== true) throw new Error("Inventaire vide : rien à enregistrer.");
+  if (L.length > 60) throw new Error("Trop de lignes en un envoi (60 au plus).");
+  var Q = L.map(function (x) {
+    var id = String((x && x.id) || ""), s = (R.silos || []).filter(function (y) { return y.id === id; })[0], c = s ? null : (R.couloirs || []).filter(function (y) { return y.id === id; })[0];
+    if (!s && !c) throw new Error("Aliment inconnu : " + stocksTexte_(id, 40));
+    if (vus[id]) throw new Error((s || c).nom + " est deux fois dans le même envoi.");
+    vus[id] = true;
+    var q = { id: id, s: s, c: c, jour: g.jour, source: /^(tapé|dit|photo)$/.test(x.source) ? x.source : "tapé", mots: [stocksLitteral_(x.mots, 200), g.remarque].filter(String).join(" · "),
+              entame: "", hauteur: "" };
+    if (c) {
+      q.unite = "m"; q.valeur = stocksNombre_(x.valeur, 0, 200, c.nom + ", longueur qui reste (m)");
+      if (x.hauteur !== null && x.hauteur !== undefined && x.hauteur !== "") q.hauteur = stocksNombre_(x.hauteur, 0.1, 8, c.nom + ", hauteur du front (m)");
+    } else {
+      q.unite = String(x.unite || "");
+      if (!STOCKS_UNITES[q.unite] || q.unite === "m") throw new Error(s.nom + " : unité inconnue.");
+      if (q.unite === "pct" && !s.capacite_kg) throw new Error(s.nom + " : capacité du silo pas connue, le « % plein » ne marche pas.");
+      q.valeur = stocksNombre_(x.valeur, 0, q.unite === "pct" ? 110 : q.unite === "t" ? 200 : q.unite === "kg" ? 200000 : 2000, s.nom);
+      if (STOCKS_POIDS[q.unite] && x.entame) q.entame = stocksNombre_(x.entame, 0, 0.99, s.nom + ", part entamée");
+      q.kg = stocksKg_(s, q.valeur, q.unite, q.entame);
+      if (s.capacite_kg && q.kg !== null && q.kg > s.capacite_kg * 1.2) throw new Error(s.nom + " : " + q.kg + " kg, plus que la capacité. Vérifie l'unité.");
+    }
+    q.photo = x.photo;
+    return q;
+  });
+  var D = stocksDonnees_(R, tz), ids = Q.map(function (q) { return q.id; }), ecarts = [];
+  if (Q.length) {
+    /* ce que l'appli attendait, sans les comptages du jour de ces aliments */
+    var garder = function (r) { return ids.indexOf(r.id) < 0 || r.date < g.jour; };
+    var B0 = {}, k; for (k in D.B) B0[k] = D.B[k];
+    B0.releves = D.B.releves.filter(garder); B0.relevesCouloirs = D.B.relevesCouloirs.filter(garder);
+    var E0 = stocksCalculer_(B0, R, g.jour);
+    Q.forEach(function (q) {
+      var o = E0[q.c ? "couloirs" : "silos"].filter(function (x) { return x.id === q.id; })[0], e = o ? stocksEcartInventaire_(o, q) : null;
+      if (e && e.gros) { e.id = q.id; e.nom = o.nom; ecarts.push(e); }
+      q.photoId = stocksPhoto_(q.photo, "Inventaires", q.id);
+    });
+    var base = function (q) { return { Horodatage: g.quand, Date: g.jour, "Prénom": u.prenom, code_ferme: ((q.s || q.c).codes || [])[0] || "", photo_id: q.photoId, source: q.source, mots: q.mots, inventaire: inv }; };
+    var lignesS = Q.filter(function (q) { return q.s; }).map(function (q) { var o = base(q); o.id_stock = q.id; o.valeur = q.valeur; o.unite = q.unite; o.kg = q.kg === null ? "" : q.kg; o.entame = q.entame; return o; });
+    var lignesC = Q.filter(function (q) { return q.c; }).map(function (q) { var o = base(q); o.id_silo = q.id; o.longueur_restante_m = q.valeur; o.hauteur_front_m = q.hauteur; return o; });
+    stocksAvecVerrou_(function () {
+      if (lignesS.length) stocksAjouter_(STOCKS_ONGLET_RELEVES, STOCKS_ENTETES_RELEVES, lignesS);
+      if (lignesC.length) stocksAjouter_(STOCKS_ONGLET_COULOIRS, STOCKS_ENTETES_COULOIRS, lignesC);
+    });
+    D.B.releves = stocksLireReleves_(tz); D.B.relevesCouloirs = stocksLireCouloirs_(tz);
+    stocksJournal_(u, "stocks : inventaire", Q.map(function (q) { return (q.s || q.c).nom + " : " + stocksTexteCompte_(q.valeur, q.unite, q.entame); }).join(" ; ") + (g.remarque ? " (" + g.remarque + ")" : "")
+      + (ecarts.length ? " ; gros écart : " + ecarts.map(function (e) { return e.nom + " (attendu " + e.attendu + ", compté " + e.compte + " " + e.unite + ")"; }).join(", ") : ""));
+  }
+  if (p.fini === true) stocksJournal_(u, "stocks : inventaire fini", (stocksNombreOuVide_(p.comptes, 0, 200) || 0) + " aliment(s) compté(s), " + (stocksNombreOuVide_(p.pas_comptes, 0, 200) || 0) + " pas compté(s)");
+  var E = stocksEtat_(u, { ecrireIds: ids.length ? ids : null, donnees: D });
+  E.ecarts = ecarts;
+  E.sans_poids = Q.filter(function (q) { return q.s && q.kg === null; }).map(function (q) { return q.id; });
+  E.inventaire = inv;
+  return E;
 }
 
 function mod_stocks_bon_(u, p) {
@@ -395,7 +541,7 @@ function mod_stocks_bon_(u, p) {
   stocksAvecVerrou_(function () {
     stocksOnglet_(STOCKS_ONGLET_BONS, ["Horodatage", "date_bon", "Prénom", "id_stock", "code_ferme", "aliment_autre", "quantite_lue", "unite", "kg", "n_bon", "chiffre_lu", "photo_id", "raison_sans_photo", "statut_a_l_envoi", "livraison_connue_kg", "ecart_pct"])
       .appendRow([new Date(), date, u.prenom, s.id, bon.code, s.id === "autre" ? s.nom : "", stocksTexte_(p.valeur, 20), stocksTexte_(p.unite, 10), kg, bon.nBon,
-                  p.chiffreLu === null || p.chiffreLu === undefined ? "" : stocksTexte_(p.chiffreLu, 20), photoId, stocksTexte_(p.raison, 200), cp.statut,
+                  stocksChiffreLu_(p.chiffreLu), photoId, stocksTexte_(p.raison, 200), cp.statut,
                   cp.livraison ? cp.livraison.kg : "", cp.ecartPct === null || cp.ecartPct === undefined ? "" : cp.ecartPct]);
   });
   stocksJournal_(u, "stocks : bon de livraison", s.nom + " : " + kg + " kg (" + cp.statut + ")");
@@ -425,7 +571,8 @@ function mod_stocks_reglages_(u, p) {
   out.silos = (N.silos || D.silos).map(function (s) {
     return {id: stocksTexte_(s.id, 30), nom: stocksTexte_(s.nom, 80), codes: (s.codes || []).map(function (c) { return stocksTexte_(c, 8).toUpperCase(); }).filter(String),
             lieu: stocksTexte_(s.lieu, 30), capacite_kg: stocksNombreOuVide_(s.capacite_kg, 0, 100000),
-            mesure: ["kg", "sacs", "pct"].indexOf(s.mesure) >= 0 ? s.mesure : "kg", poids_sac_kg: stocksNombreOuVide_(s.poids_sac_kg, 0, 1000), fournisseur: stocksTexte_(s.fournisseur, 40),
+            mesure: ["kg", "t", "pct", "sacs", "bigbags", "bottes", "choix"].indexOf(s.mesure) >= 0 ? s.mesure : "kg",
+            poids_sac_kg: stocksNombreOuVide_(s.poids_sac_kg, 0.1, 100), poids_bigbag_kg: stocksNombreOuVide_(s.poids_bigbag_kg, 1, 3000), poids_botte_kg: stocksNombreOuVide_(s.poids_botte_kg, 1, 2000), fournisseur: stocksTexte_(s.fournisseur, 40),
             delai_livraison_j: stocksNombreOuVide_(s.delai_livraison_j, 0, 60), conso: s.conso === "robot" || s.conso === "aucune" ? s.conso : "melangeuse"};
   });
   out.couloirs = (N.couloirs || D.couloirs).map(function (c) {
@@ -453,13 +600,15 @@ function stocksQuotidien() {
 }
 
 /* ---------- calcul de l'état ---------- */
+function stocksDonnees_(R, tz, livraisons) {
+  var L = livraisons || stocksLivraisons_(), PV = stocksPrevisionServeur_(R);
+  return {L: L, PV: PV, B: {livraisons: L.lignes, consommations: stocksConsommations_(tz), releves: stocksLireReleves_(tz), relevesCouloirs: stocksLireCouloirs_(tz),
+          bons: stocksBonsPourCalcul_(tz), prevision: PV.prevision}};
+}
 function stocksEtat_(u, opt) {
   opt = opt || {};
   var tz = stocksTz_(), auj = stocksAuj_(tz), R = stocksReglages_();
-  var L = opt.livraisons || stocksLivraisons_();
-  var PV = stocksPrevisionServeur_(R);
-  var B = {livraisons: L.lignes, consommations: stocksConsommations_(tz), releves: stocksLireReleves_(tz), relevesCouloirs: stocksLireCouloirs_(tz),
-           bons: stocksBonsPourCalcul_(tz), prevision: PV.prevision};
+  var D = opt.donnees || stocksDonnees_(R, tz, opt.livraisons), L = D.L, PV = D.PV, B = D.B;
   var E = stocksCalculer_(B, R, auj);
   E.maj = Utilities.formatDate(new Date(), tz, "dd/MM/yyyy HH:mm");
   E.livraisonsFichier = L.fichier;
@@ -636,8 +785,9 @@ function stocksLireReleves_(tz) {
   var T = stocksTable_(STOCKS_ONGLET_RELEVES), h = T.h, i = function (n) { return h.indexOf(n); };
   return T.v.map(function (r) {
     return {id: String(r[i("id_stock")]), date: stocksIso_(r[i("date")], tz), heure: r[i("horodatage")] instanceof Date ? Utilities.formatDate(r[i("horodatage")], tz, "HH:mm:ss") : "",
-            kg: stocksNum_(r[i("kg")]), par: String(r[i("prenom")] || ""), photo: !!r[i("photo_id")], raison: String(r[i("raison_sans_photo")] || "")};
-  }).filter(function (r) { return r.date && r.kg !== null; });
+            kg: stocksNum_(r[i("kg")]), valeur: stocksNum_(r[i("valeur")]), unite: String(r[i("unite")] || ""), entame: stocksNum_(r[i("entame")]),
+            par: String(r[i("prenom")] || ""), photo: !!r[i("photo_id")], raison: String(r[i("raison_sans_photo")] || "")};
+  }).filter(function (r) { return r.date && (r.kg !== null || r.valeur !== null); });   // sans kg : un nombre de sacs dont le poids n'est pas connu
 }
 function stocksLireCouloirs_(tz) {
   var T = stocksTable_(STOCKS_ONGLET_COULOIRS), h = T.h, i = function (n) { return h.indexOf(n); };
@@ -677,6 +827,8 @@ function stocksEcrireCalcules_(E, auj, ids, releves, relevesCouloirs, R) {
   E.silos.forEach(function (s) {
     if (ids && ids.indexOf(s.id) < 0) return;
     var r = relJour(releves, s.id), d = s.dernierReleve;
+    if (r && r.kg === null) r = null;                         // compté en sacs, poids inconnu : pas de kilos à écrire
+    if (s.stockCalcule === null && !r) return;                // rien à dire : pas de ligne vide (372 lignes sans un seul kg au 24/12/2026)
     lignes.push([auj, s.codes[0] || "", s.id, s.stockCalcule === null ? "" : s.stockCalcule, r ? r.kg : "",
                  r && d && d.ecartKg !== undefined ? d.ecartKg : "", s.joursRestants === null ? "" : s.joursRestants, s.commanderAvant || "", maj]);
   });
@@ -684,12 +836,15 @@ function stocksEcrireCalcules_(E, auj, ids, releves, relevesCouloirs, R) {
     if (ids && ids.indexOf(c.id) < 0) return;
     var ms = Number(c.ms_pct) / 100, brut = function (t) { return t === null || t === undefined || !ms ? "" : Math.round(t * 1000 / ms); };
     var r = relJour(relevesCouloirs, c.id);
+    if (r && (!c.releve || c.releve.tMs === null)) r = null;   // mètres sans tonnes
+    if (brut(c.calc2 !== null ? c.calc2 : c.restantTms) === "" && !r) return;
     lignes.push([auj, c.codes[0] || "", c.id, brut(c.calc2 !== null ? c.calc2 : c.restantTms), r && c.releve ? brut(c.releve.tMs) : "",
                  r && c.releve && c.calc2AuReleve !== undefined ? brut(c.releve.tMs - c.calc2AuReleve) : "", c.joursRestants === null ? "" : c.joursRestants, "", maj]);
   });
-  if (!lignes.length) return;
   stocksAvecVerrou_(function () {
     var sh = stocksOnglet_(STOCKS_ONGLET_CALC, STOCKS_ENTETES_CALC);
+    if (!lignes.length) return;
+    stocksPlace_(sh, lignes.length);
     sh.getRange(sh.getLastRow() + 1, 1, lignes.length, STOCKS_ENTETES_CALC.length).setValues(lignes);
   });
 }
@@ -702,6 +857,7 @@ function stocksMarquerAlertes_(alertes) {
     if (n > 0) sh.getRange(sh.getLastRow() - n + 1, 2, n, 1).getValues().forEach(function (r) { vus[r[0]] = true; });
     var neuves = [];
     alertes.forEach(function (a) { a.nouvelle = !vus[a.id]; if (a.nouvelle) { vus[a.id] = true; neuves.push([new Date(), a.id, a.niveau, a.type, a.texte]); } });
+    if (neuves.length) stocksPlace_(sh, neuves.length);
     if (neuves.length) sh.getRange(sh.getLastRow() + 1, 1, neuves.length, 5).setValues(neuves);
   });
 }
@@ -716,6 +872,8 @@ function stocksReglages_() {
   } catch (e) { v = null; }
   var R = JSON.parse(JSON.stringify(STOCKS_DEFAUTS));
   if (v && typeof v === "object") for (var k in v) if (v[k] !== null && v[k] !== undefined) R[k] = v[k];
+  /* une liste enregistrée avant l'inventaire n'a pas les nouveaux aliments : ils s'ajoutent (même règle que le calcul) */
+  var F = stocksFusionner_(R); R.silos = F.silos; R.couloirs = F.couloirs;
   return R;
 }
 function stocksEcrireReglages_(R) {
@@ -727,8 +885,8 @@ function stocksEcrireReglages_(R) {
 function stocksPhoto_(photo, sousDossier, nom) {
   if (!photo) return "";
   if (typeof photo === "string") return photo.length < 100 ? photo : "";            // déjà envoyée par le socle : identifiant Drive
-  if (photo.id) return String(photo.id);
-  if (!photo.base64) return "";
+  /* le téléphone met un « id » (à lui) sur chaque photo : ce n'est PAS un fichier Drive. L'image, quand elle est là, passe toujours avant. */
+  if (!photo.base64) return photo.id ? String(photo.id).slice(0, 100) : "";
   if (typeof enregistrerPhotoApi_ === "function") return enregistrerPhotoApi_(photo, "Stocks/" + sousDossier, nom);
   var b64 = String(photo.base64).replace(/^data:[^,]*,/, "");
   var type = /^image\/(jpeg|png|webp)$/.test(photo.type) ? photo.type : "image/jpeg";
@@ -760,6 +918,25 @@ function stocksNombre_(v, min, max, quoi) {
   return n;
 }
 function stocksNombreOuVide_(v, min, max) { var n = stocksNum_(v); return n === null || n < min || n > max ? null : n; }
+/* chiffre lu par l'appareil sur la photo : un nombre, ou rien. Le socle envoie {nombre (dans la case), lu (par l'appareil), texte, confiance}. */
+function stocksChiffreLu_(c) {
+  var n = c && typeof c === "object" ? (c.lu !== undefined ? c.lu : c.nombre) : c;
+  n = typeof n === "object" ? null : stocksNum_(n);
+  return n === null ? "" : n;
+}
+/* texte d'une personne dans une case : jamais pris pour une formule */
+function stocksLitteral_(v, n) { var t = stocksTexte_(v, n).replace(/\s+/g, " ").trim(); return /^[=+\-@]/.test(t) ? "'" + t : t; }
+/* Jour et heure du GESTE, pas de la réception : une saisie peut attendre le réseau. _cree et _envoi viennent de la même horloge
+   (celle du téléphone) : leur différence est le temps d'attente, même si cette horloge est fausse.
+   Plus de 7 jours, ou dans le futur : date du jour, et « date à vérifier ». */
+function stocksGeste_(p, tz) {
+  var now = Date.now(), cree = Number(p && p._cree), envoi = Number(p && p._envoi);
+  if (!cree) return { quand: new Date(now), jour: stocksAuj_(tz), remarque: "" };
+  var t = envoi ? now - (envoi - cree) : cree;
+  if (!(t > now - 7 * 864e5 && t < now + 5 * 60000)) return { quand: new Date(now), jour: stocksAuj_(tz), remarque: "date à vérifier" };
+  t = Math.min(t, now);
+  return { quand: new Date(t), jour: Utilities.formatDate(new Date(t), tz, "yyyy-MM-dd"), remarque: "" };
+}
 function stocksTexte_(v, n) { return v === null || v === undefined ? "" : String(v).slice(0, n); }
 function stocksExemple_(c) { return c && typeof c === "object" ? (c.titre || c.id || "") : (c || ""); }
 function stocksIso_(v, tz) {
@@ -774,6 +951,29 @@ function stocksOnglet_(nom, entetes) {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(nom);
   if (!sh) { sh = ss.insertSheet(nom); sh.getRange(1, 1, 1, entetes.length).setValues([entetes]).setFontWeight("bold"); sh.setFrozenRows(1); }
   return sh;
+}
+/* place pour n lignes de plus : un onglet a 1 000 lignes au départ, écrire au-delà avec getRange est une erreur */
+function stocksPlace_(sh, n) {
+  if (typeof sh.getMaxRows !== "function") return;
+  var manque = sh.getLastRow() + n - sh.getMaxRows();
+  if (manque > 0) sh.insertRowsAfter(sh.getMaxRows(), manque + 200);
+}
+/* Ajoute des lignes {en-tête: valeur}, rangées par NOM de colonne. Les en-têtes qui manquent à un onglet plus ancien se posent à droite ; rien ne bouge. */
+function stocksAjouter_(nom, entetes, objets) {
+  var sh = stocksOnglet_(nom, entetes), n = Math.max(sh.getLastColumn(), 1);
+  var h = sh.getRange(1, 1, 1, n).getValues()[0].map(function (x) { return String(x); }), cles = h.map(stocksCle_);
+  var neufs = entetes.filter(function (e) { return cles.indexOf(stocksCle_(e)) < 0; });
+  if (neufs.length) {
+    if (typeof sh.getMaxColumns === "function" && sh.getMaxColumns() < n + neufs.length) sh.insertColumnsAfter(sh.getMaxColumns(), n + neufs.length - sh.getMaxColumns());
+    sh.getRange(1, n + 1, 1, neufs.length).setValues([neufs]);
+    h = h.concat(neufs); cles = h.map(stocksCle_);
+  }
+  var lignes = objets.map(function (o) {
+    var c = {}, k; for (k in o) c[stocksCle_(k)] = o[k];
+    return cles.map(function (x) { return c[x] === undefined || c[x] === null ? "" : c[x]; });
+  });
+  stocksPlace_(sh, lignes.length);
+  sh.getRange(sh.getLastRow() + 1, 1, lignes.length, cles.length).setValues(lignes);
 }
 function stocksJournal_(u, action, detail) { if (typeof journalApi_ === "function") journalApi_(u, action, detail); }
 function stocksAvecVerrou_(f) {
