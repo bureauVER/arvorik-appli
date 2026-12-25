@@ -47,7 +47,7 @@ PLAN = {'ok': True, 'tournees': [TOUR('VL1'), TOUR('VL2')], 'faits': {'VL1': {'c
 
 class Tel:
     def __init__(self, nav, base, prenom='Kevin', role='kevin', absentes=(), plan=None, responsable=None):
-        self.appels, self.err, self.coupe, self.base, self.plan, self.absentes = [], [], False, base, plan or {}, absentes
+        self.reprise = 0; self.appels, self.err, self.coupe, self.base, self.plan, self.absentes = [], [], False, base, plan or {}, absentes
         util = {'prenom': prenom, 'role': role}
         if responsable is not None: util['responsable'] = responsable
         profil = {'utilisateur': util, 'droits': {}, 'reglages': {'acces.semaine_test': 'non'}, 'personnes': []}
@@ -57,7 +57,9 @@ class Tel:
             d = json.loads(route.request.post_data or '{}'); a = d.get('action'); self.appels.append(d)
             if a in self.absentes: r = {'ok': False, 'erreur': 'Action inconnue : ' + a}
             elif a == 'socle.demarrer': r = dict(profil, ok=True)
-            elif a == 'melangeuse.semaine': r = semaine(d)
+            elif a == 'melangeuse.semaine':
+                r = semaine(d)
+                if self.reprise and not r['compte']['total']: r['compte'].update(total=1, reprise=1)
             elif a == 'socle.urgents': r = dict(URGENTS)
             elif a == 'melangeuse.plan': r = dict(PLAN, date=str(AUJ), heure=datetime.datetime.now().strftime('%H:%M'), **self.plan) if 'date' not in self.plan else dict(PLAN, heure='08:00', **self.plan)
             else: r = {'ok': True}
@@ -90,6 +92,11 @@ def kevin(T):
     p.wait_for_timeout(300); p.screenshot(path=str(CAPT / '1_semaine.png'), full_page=True)
     note(p.is_disabled('[data-sem="7"]'), "1. pas de semaine d'après"); p.click('[data-sem="-7"]'); expect(p.locator('.sem-gros')).to_have_text('Aucune mélangeuse notée')
     note('Rien de noté' in t.txt('.sem-jour >> nth=0') and p.is_enabled('[data-sem="7"]'), "1. semaine d'avant, vide"); p.click('[data-sem="7"]'); expect(p.locator('.sem-gros')).to_contain_text('sur 18')
+    # « Actualiser » : on reste sur la semaine affichée
+    p.click('[data-sem="-7"]'); expect(p.locator('.sem-gros')).to_have_text('Aucune mélangeuse notée'); per = t.txt('.sem-per'); p.click('[data-sem="7"]'); expect(p.locator('.sem-gros')).to_contain_text('sur 18')
+    p.evaluate("Object.assign(window, {vraie: Date.now}); Date.now = () => vraie() + 3600000"); t.reprise = 1; p.click('[data-sem="-7"]'); p.click('#bActualiser'); p.wait_for_timeout(600)
+    note(t.txt('.sem-per') == per and '1 reprise' in t.txt('.sem-mel'), f"1. « Actualiser » reste sur la semaine affichée ({t.txt('.sem-per')}), avec les nouveaux chiffres")
+    p.evaluate("location.hash = 'messages'"); p.wait_for_timeout(200); p.evaluate("location.hash = 'm/semaine'"); expect(p.locator('.sem-gros')).to_contain_text('sur 18'); note(p.is_disabled('[data-sem="7"]'), "1. rouvrir l'écran : la semaine en cours")
     note(not t.err, f'1. aucune erreur {t.err[:2]}')
 
 

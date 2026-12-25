@@ -56,8 +56,10 @@ function urgentsHtml(l) {
   }).join('')}</div>`;
 }
 
+let SEMAINE_VUE = '';
 function rendre(el, ctx) {
-  let du = lundi(ctx.aujourdhui), tour = 0;
+  /* « Actualiser » (ctx.redessin) : on reste sur la semaine affichée ; ouvrir l'écran : la semaine en cours */
+  let du = (ctx.redessin && SEMAINE_VUE) || lundi(ctx.aujourdhui), tour = 0;
   el.classList.add('sem');
   el.innerHTML = `<h2>La semaine</h2>
     <div class="sem-nav"><button class="btn" type="button" data-sem="-7" aria-label="Semaine d'avant">‹</button><b class="sem-per" aria-live="polite"></b><button class="btn" type="button" data-sem="7" aria-label="Semaine d'après">›</button></div>
@@ -78,7 +80,7 @@ function rendre(el, ctx) {
     const b = z.querySelector('[data-encore]'); if (b) b.addEventListener('click', () => partie(z, titre, appel, html, enAttendant, bonne));
   }
   function melangeuses() {
-    const t = ++tour, d = du;
+    const t = ++tour, d = SEMAINE_VUE = du;
     el.querySelector('.sem-per').textContent = periodeTxt(d);
     el.querySelector('[data-sem="7"]').disabled = d >= lundi(ctx.aujourdhui);
     return partie(zMel, 'Mélangeuses', () => ctx.api('melangeuse.semaine', {du: d, au: plus(d, 6)}), semaineHtml, 'l\'écran Mélangeuse marche comme avant.', () => t === tour);
