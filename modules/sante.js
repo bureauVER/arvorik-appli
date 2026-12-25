@@ -59,14 +59,14 @@ var MASQUE_MOTS = new RegExp("\\b(?:" + [
   "injecteurs?|seringues?|tubes?|flacons?|ampoules?|sachets?|bouteilles?|pots?|cuilleres?|gouttes?|implants?|oblets?|sprays?|pulveris\\w*|mesures?|dos(?:e|es|age|ages|er)|posologies?",
   "fois|jours?|journees?|quotidien\\w*|heures?|semaines?|mois|matins?|soirs?|midi|nuits?|pendant|durant|durees?|duree|renouvel\\w*|repet\\w*|refaire|chaque|toute?s les|tous les|" +
   "traites?|laits?|viandes?|abattoirs?|abattages?|delais?|attente",
-  "veines?|\\w*veineu\\w*|perfus\\w*|iv|im|sc|inject\\w*|piq\\w*|sous cutan\\w*"
+  "veines?|\\w*veineu\\w*|perfus\\w*|i ?v|i ?m|s ?c|inject\\w*|piq\\w*|sous cutan\\w*"
 ].join("|") + ")\\b");
 /* tournures sans danger, enlevées avant le contrôle */
 var MASQUE_NEUTRES = /\bdans l heure\b|\bbilan du jour\b|\baujourd hui\b/g;
 /* questions dont l'aide est le mode d'emploi d'un examen (étapes photo) : une durée ou une goutte de réactif y reste permise */
 var MASQUE_EXAMENS = ["TEMP", "TEMPV", "BHB", "CMT", "BOUSE", "SG09_GRAVE", "SV01_SANG", "SV01_OEIL", "SG13_ASPECT", "MAMELLE", "SG08_GRADE", "SG08_MASTI", "SG18_GROS",
   "BOITE", "SG05_APPUI", "SG05_PIED", "DEBOUT", "SG21_ASPECT", "SG17_TYPE", "SV03_CHAUD", "SG24_QUOI", "PHOTO"];
-var MASQUE_SOIN = /\b(?:dos(?:e|es|age|er)|posologies?|delais?|laits? \w+ \d|viandes?|abattoirs?|renouvel\w*|donn\w*|administr\w*|bolus|drench\w*|veines?|\w*veineu\w*|perfus\w*|iv|im|sc|inject\w*|piq\w*)\b/;
+var MASQUE_SOIN = /\b(?:dos(?:e|es|age|er)|posologies?|delais?|laits? \w+ \d|viandes?|abattoirs?|renouvel\w*|donn\w*|administr\w*|bolus|drench\w*|veines?|\w*veineu\w*|perfus\w*|i ?v|i ?m|s ?c|inject\w*|piq\w*)\b/;
 function masqueNorm_(texte) { return String(texte === undefined || texte === null ? "" : texte).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
 function masqueMots_(texte) { return masqueNorm_(texte).replace(/[^a-z0-9]+/g, " ").trim(); }
 /* noms à reconnaître : nom entier (4 lettres ou plus) et, s'il en a 5, son premier mot */
