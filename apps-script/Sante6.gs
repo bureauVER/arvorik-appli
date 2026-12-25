@@ -1080,6 +1080,10 @@ function mod_sante_v6_administration_(u, p) {
     "n° " + n + " noté DEUX FOIS (déjà par " + autre.par + " à " + sante6Heure_(autre.fait_le) + ")");
   var faitLe = sante6Date_(p.fait_le) || maint;
   if (faitLe.getTime() > maint.getTime() + 10 * 60000) faitLe = maint;
+  /* « Fait » touché deux fois : la prise d'un autre jour, ou juste après celle d'avant, n'est pas notée (S6.doses.tropTot, même règle
+     qu'au téléphone). L'écran envoie « prevu » avec chaque « Fait » ; sans lui, Kevin ou Xavier saisissent après coup : permis. */
+  var tot = !dir || p.prevu ? S6.doses.tropTot(l, n, s.adm, sante6Iso_(faitLe)) : null;
+  if (tot) refuser(tot.texte + " Rien n'est noté.", "n° " + n + " noté TROP TÔT (" + tot.texte.replace(/^Trop tôt : |\.$/g, "") + ")");
   /* décision de Kevin du 20/12 : jamais d'injection en veine par un salarié ; puis les autres gestes réservés (Kevin ou la direction) */
   if (!dir && (sante6EstIV_(choisie) || sante6SansVoieSalarie_(vi))) refuser("Pas d'injection en veine par un salarié (" + nomP + ") : Kevin ou Xavier, ou le vétérinaire. " + sante6Majuscule_(sante6Formule_()) + ".",
     "injection en veine notée par " + u.prenom);

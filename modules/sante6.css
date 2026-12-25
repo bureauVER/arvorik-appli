@@ -57,6 +57,7 @@
 
 /* urgence : fond rouge */
 .s6-urgent .s6-texte{background:var(--badbg);border:2px solid var(--bad);color:var(--ink)}
+.s6-tot{background:var(--soft);border-radius:10px;padding:10px 12px;font-size:17px}
 .s6-formule{background:var(--badbg);border-left:6px solid var(--bad);border-radius:10px;padding:10px 12px;margin:8px 0 10px;font-size:17px}
 .s6-tels{display:flex;flex-direction:column;gap:8px;margin:0 0 10px}
 .s6-tel{display:flex;flex-direction:column;justify-content:center;min-height:56px;padding:8px 14px;border-radius:14px;background:var(--card);border:2px solid var(--act);color:var(--act);text-decoration:none;font-size:18px}
