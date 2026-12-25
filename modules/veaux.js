@@ -455,8 +455,56 @@ function responsables(ctx) {
 const evtTuile = () => { try { document.dispatchEvent(new CustomEvent('arvorik:tuile', {detail: {module: 'veaux'}})); } catch (e) {} };
 
 /* données des niches, gardées 2 minutes (accueil, tuile, alertes de « Ma journée ») */
+const ECRIT_FICHE = ['veau_ecrire', 'soin', 'malade', 'suivi', 'traitement_fin', 'rehydratant'];   // actions qui modifient la fiche d'un veau
 const MEM = {D: null, quand: 0, prom: null, fiches: null, buvees: null};
 const recevoirBuvees = r => { if (r && Array.isArray(r.buvees)) MEM.buvees = r.buvees; };
+/* SD-13 : « aujourd'hui » = le vrai jour du téléphone, même si la réponse affichée a été gardée un autre jour
+   (jamais avant le jour donné par la base : téléphone mal réglé en retard) */
+const jourDe = D => { const t = maintenant().date, b = String((D && D.aujourdhui) || ''); return jourNum(b) !== null && b > t ? b : t; };
+
+/* SD-13 : saisies pas encore vues dans la réponse du serveur (hors réseau, ou envoi en cours) : gardées ici SANS la photo et remises par-dessus
+   la dernière lecture, pour qu'un veau noté malade ne redevienne pas « sain » à l'écran. La vraie saisie est dans la file du socle ; ceci ne sert
+   qu'à l'affichage. Retirée quand : abandonnée par la personne, ou partie ET vue dans la fiche relue (sinon au bout d'un jour). */
+const CLE_ATTENTE = 'arvorik_veaux_attente';
+const attenteLire = () => { try { const l = JSON.parse(localStorage.getItem(CLE_ATTENTE) || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return MEM.attente || []; } };
+const attenteEcrire = l => { MEM.attente = l; try { if (l.length) localStorage.setItem(CLE_ATTENTE, JSON.stringify(l)); else localStorage.removeItem(CLE_ATTENTE); } catch (e) {} };
+function noterAttente(r, action, d, prenom, auj) {
+  if (!r || !r.enAttente || !r._id) return;
+  const x = Object.assign({}, d); ['_ecriture', '_file'].forEach(k => delete x[k]);
+  x.photo = d.photo ? {base64: 'gardée dans la file'} : null;
+  attenteEcrire(attenteLire().concat({_id: r._id, action, d: x, prenom, auj, quand: maintenant().date + ' ' + maintenant().heure, t: Date.now()}));
+}
+/* celles à remettre : {…, enFile} ; dejaVue(e) dit si la réponse lue contient déjà la saisie */
+async function attentes(ctx, dejaVue) {
+  const l = attenteLire(); if (!l.length) return l;
+  let ids = null;
+  try { if (typeof ctx.saisiesGardees === 'function') ids = new Set((await ctx.saisiesGardees()).map(x => x._id)); } catch (e) { ids = null; }
+  const enFile = e => !ids || ids.has(e._id), garde = l.filter(e => enFile(e) || (Date.now() - e.t < 864e5 && dejaVue(e) !== true));
+  if (garde.length !== l.length) { const partis = new Set(l.filter(e => !garde.includes(e)).map(e => e._id)); attenteEcrire(attenteLire().filter(e => !partis.has(e._id))); }
+  return garde.map(e => Object.assign({}, e, {enFile: enFile(e)}));
+}
+async function remettreAttentes(ctx, D) {
+  const veauDe = e => D.veaux.find(v => v.numero === String(e.d.numero)), l = await attentes(ctx, e => {
+    if (e.action === 'buvee') return undefined;                    // vu par remettreBuvees
+    const v = veauDe(e); return ECRIT_FICHE.includes(e.action) ? (v ? String(v.modifieLe || '') >= e.quand : e.action !== 'veau_ecrire') : true;
+  });
+  l.filter(e => e.action !== 'buvee').forEach(e => {
+    try {
+      appliquer(D, e.action, copie(e.d), e.prenom, e.auj);
+      if (D.historique[0]) Object.assign(D.historique[0], {quand: e.quand, attente: e.enFile});
+      if (ECRIT_FICHE.includes(e.action) && e.auj > String(D.majLe || '')) D.majLe = e.auj;
+    } catch (x) { /* la fiche a changé entre-temps : on montre celle du serveur ; la saisie reste dans la file */ }
+  });
+  await remettreBuvees(ctx, MEM.buvees);
+}
+async function remettreBuvees(ctx, buvees) {
+  if (buvees) buvees = buvees.filter(b => !b.local);                // celles remises à la lecture d'avant : recalculées ici
+  const vue = e => (buvees || []).some(b => b.moment === e.d.moment && b.par === e.prenom && (!b.date || b.date === e.auj) && b.tous === e.d.tous);
+  const l = (await attentes(ctx, e => e.action === 'buvee' ? vue(e) : undefined)).filter(e => e.action === 'buvee' && !vue(e));
+  if (buvees || l.length) MEM.buvees = (buvees || []).concat(l.map(e => ({date: e.auj, moment: e.d.moment, par: e.prenom, heure: e.quand.slice(11), tous: e.d.tous, pasBu: e.d.pasBu || '', attente: e.enFile, local: true})));
+}
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('arvorik:abandon', ev => { const id = (ev.detail || {})._id, l = attenteLire(); if (l.some(e => e._id === id)) { attenteEcrire(l.filter(e => e._id !== id)); MEM.D = null; } });
+
 function preparerDonnees(r, ctx) {
   r = r || {}; recevoirBuvees(r);
   return {aujourdhui: r.aujourdhui || (ctx && ctx.aujourdhui) || maintenant().date, allee: r.allee || [], veaux: r.veaux || [],
@@ -465,7 +513,7 @@ function preparerDonnees(r, ctx) {
 function chargerNiches(ctx, force) {
   if (!force && MEM.D && Date.now() - MEM.quand < 120000) return Promise.resolve(MEM.D);
   if (MEM.prom) return MEM.prom;
-  MEM.prom = Promise.resolve(ctx.api('veaux.niches', {})).then(r => { MEM.D = preparerDonnees(r, ctx); MEM.quand = Date.now(); return MEM.D; })
+  MEM.prom = Promise.resolve(ctx.api('veaux.niches', {})).then(async r => { const D = preparerDonnees(r, ctx); await remettreAttentes(ctx, D); MEM.D = D; MEM.quand = Date.now(); return D; })
     .finally(() => { MEM.prom = null; });
   return MEM.prom;
 }
@@ -533,13 +581,12 @@ function lireChips(racine, nom) {
 }
 
 /* ---------- onglet « Niches » ---------- */
-const ECRIT_FICHE = ['veau_ecrire', 'soin', 'malade', 'suivi', 'traitement_fin', 'rehydratant'];
 function vueNiches(zone, ctx, veauDirect, majAvis) {
   const avis = () => { if (typeof majAvis === 'function') majAvis(); };
   const u = ctx.utilisateur || {}, kevin = estKevin(u), prenom = u.prenom || '';
   const S = {tableau: typeof matchMedia === 'function' && matchMedia('(min-width: 900px)').matches, ecran: 'liste', numero: null};
   let D = null;
-  const auj = () => (D && D.aujourdhui) || ctx.aujourdhui || maintenant().date;
+  const auj = () => jourDe(D);
   const resp = () => kevin || !!(D && D.responsable) || responsables(ctx).map(normPrenom).includes(normPrenom(prenom));
   const opts = () => ({rehydSansLait: consigneValidee(D.consignes, 'rehydratant_sans_lait')});
   const bandeau = (m, n) => { if (typeof ctx.bandeau === 'function') ctx.bandeau(m, n); };
@@ -561,7 +608,8 @@ function vueNiches(zone, ctx, veauDirect, majAvis) {
     if (r.consignes) D2.consignes = r.consignes;
     if (r.allee) D2.allee = r.allee;
     if (r.enAttente && D2.historique[0]) D2.historique[0].attente = true;
-    D2.historique = D2.historique.concat(D.historique || []).slice(0, 50);
+    noterAttente(r, action, d, prenom, a);
+    D2.historique = D2.historique.slice(0, 50);
     if (ECRIT_FICHE.includes(action)) D2.majLe = a;
     D = D2; MEM.D = D2; MEM.quand = Date.now();
     evtTuile(); avis();
@@ -996,8 +1044,9 @@ function vueNaissances(zone, ctx, montrer, majAvis) {
   const etat = {vue: 'accueil', liste: null, lait: null};
 
   async function charger() {
-    try { etat.liste = await ctx.api('veaux.liste', {}); recevoirBuvees(etat.liste); majAvis(); }
+    try { etat.liste = await ctx.api('veaux.liste', {}); }
     catch (e) { etat.liste = {erreur: e.message}; }
+    await remettreBuvees(ctx, etat.liste.buvees); etat.liste.buvees = MEM.buvees || []; majAvis();
     try { etat.lait = await ctx.api('veaux.lait', {jours: 7}); }
     catch (e) { etat.lait = {erreur: e.message}; }
     if (etat.vue === 'accueil') accueil();
@@ -1179,8 +1228,9 @@ function vueNaissances(zone, ctx, montrer, majAvis) {
       const d = {_ecriture: true, date: maintenant().date, moment: v.moment, tous: v.tous, pasBu: v.tous === 'non' ? nums : '', remarque: zone.querySelector('#vxRqB').value.trim(),
         photo: photoRefus && photoRefus.fait ? {photo: photoRefus.photo || null, raison: photoRefus.raison || null} : null};
       try {
-        await ctx.api('veaux.buvee', d);
-        msg.innerHTML = '<div class="alert o">Buvée enregistrée. Merci.</div>';
+        const r = await ctx.api('veaux.buvee', d);
+        noterAttente(r, 'buvee', d, (ctx.utilisateur || {}).prenom || '', d.date);
+        msg.innerHTML = `<div class="alert o">Buvée enregistrée${r && r.enAttente ? ' sur le téléphone, envoi dès que possible' : ''}. Merci.</div>`;
         setTimeout(() => { accueil(); charger(); }, 1000);
       } catch (e) { msg.innerHTML = `<div class="alert b">${escH(e.message)}</div>`; }
     });
@@ -1327,7 +1377,7 @@ G.ARVORIK.modules.veaux = {
       if (!MEM.essaiTuile && ctx && typeof ctx.api === 'function') { MEM.essaiTuile = true; chargerNiches(ctx).then(evtTuile).catch(() => {}); }
       return {titre: 'Veaux', sous: 'niches, taxi à lait, soins', etat: 'ok'};
     }
-    const a = D.aujourdhui, o = {rehydSansLait: consigneValidee(D.consignes, 'rehydratant_sans_lait')};
+    const a = jourDe(D), o = {rehydSansLait: consigneValidee(D.consignes, 'rehydratant_sans_lait')};
     const t = totauxTaxi(D.veaux, D.plan, a, o), al = alertesDe(D, D.plan, a);
     const fort = al.filter(x => x.couleur === 'rouge' || x.couleur === 'orange').length, afaire = al.filter(x => x.couleur === 'jaune').length;
     return {titre: 'Veaux', sous: `${D.veaux.filter(present).length} veaux · taxi ${frL(t.matin.total)} L matin, ${frL(t.soir.total)} L soir`,
@@ -1335,13 +1385,13 @@ G.ARVORIK.modules.veaux = {
   },
   /* « Ma journée » : [{id, module, niveau (urgent | retard | a_faire | en_cours), couleur (rouge | orange | jaune | bleu), titre, texte, lien, animaux}] */
   async alertes(ctx) {
-    try { const D = await chargerNiches(ctx); return alertesDe(D, D.plan, D.aujourdhui); } catch (e) { return []; }
+    try { const D = await chargerNiches(ctx); return alertesDe(D, D.plan, jourDe(D)); } catch (e) { return []; }
   },
   rendre,
   demo: {'liste': demoListe, 'veaux.liste': demoListe, 'naissance': demoNaissance, 'veaux.naissance': demoNaissance, 'buvee': demoBuvee, 'veaux.buvee': demoBuvee, 'lait': demoLait, 'veaux.lait': demoLait},
   /* fonctions pures (tests node) */
   _calc: {jourNum, plusJours, ecartJours, joursDeVie, normaliserPlan, verifierPlan, palierDu, laitDuVeau, totauxTaxi, echeances, etatVeau, alertesDe,
-    fichesVieilles, etatBuvee, texteBuvee, alleeAvecVeaux, lireAllee, ecrireAllee, appliquer, consigneValidee, texteLait, rehydActif, traitementEnCours, PLAN_DEFAUT, TYPES, MOMENTS},
+    fichesVieilles, jourDe, etatBuvee, texteBuvee, alleeAvecVeaux, lireAllee, ecrireAllee, appliquer, consigneValidee, texteLait, rehydActif, traitementEnCours, PLAN_DEFAUT, TYPES, MOMENTS},
   _demo: {demoNiches, reinit: () => { DEMO_N = null; MEM.D = null; MEM.buvees = null; MEM.fiches = null; MEM.essaiTuile = false; }}
 };
 Object.keys(demoN).forEach(k => { G.ARVORIK.modules.veaux.demo[k] = demoN[k]; G.ARVORIK.modules.veaux.demo['veaux.' + k] = demoN[k]; });
