@@ -69,4 +69,55 @@ const tol = (l, x, t = T) => Math.round(M.toleranceKg(t, l, x, s) * 10) / 10;
 egal(tol({aliment: 'Orge-farine'}, 164), 10); egal(tol({aliment: 'Maïs Plémy'}, 3218), 64.4); egal(tol({aliment: 'Paille'}, 40), 10);
 egal(tol({aliment: 'ZeoBooster'}, 10), 0.5, 'ZeoBooster : un sac oublié se voit'); egal(tol({aliment: 'Sel', lot: 'PREPA'}, 150), 7.5, 'additif d\'un lot : ± 5 %');
 egal(tol({aliment: 'Foin'}, 200, {lots: ['GEN_HANGAR']}), 4, 'autres lots : le % seulement');
+
+/* ---------- contrôle qualité du 25/12 (E1, E2) : un écart DANS la tolérance ne recalcule rien et n'ouvre aucun écran ---------- */
+const PLAFOND = 10500, bougent = (x, y, k0) => CLES.some((k, i) => k !== k0 && !y.faits.has(k) && Math.abs(x.r.cibles[i] - y.r.cibles[i]) > 0.5);
+const etape = pesees => Object.assign(calcul(pesees), {faits: new Set(pesees.map(x => x[0]))});
+/* dernière pesée de la liste : écran ou pas ? */
+const ecran = pesees => { const av = etape(pesees.slice(0, -1)), ap = etape(pesees), k = pesees[pesees.length - 1][0]; return M.ouvreEcranTrop(av.r, ap.r, CLES.indexOf(k), 'peser', bougent(av, ap, k)); };
+vrai(ecran(A), 'a : l\'écran sort pour l\'orge');
+[330, 335].forEach(n => { const p = A.concat([['mineral', n]]), x = calcul(p); vrai(!ecran(p) && !x.r.appelle, 'a, puis minéral ' + n + ' : aucun écran'); ['herbe', 'soja', 'plemy', 'silo4'].forEach(k => egal(x[k], calcul(A)[k], 'minéral ' + n + ' : ' + k + ' ne bouge pas')); });
+/* 345 pour 329 : + 16 kg, au-delà des 10 kg : vrai trop, le reste redescend un peu, 10 500 tenus */
+o = calcul(A.concat([['mineral', 345]])); vrai(!o.r.appelle && ecran(A.concat([['mineral', 345]])), 'minéral 345 : vrai trop, pas « Appelle Kevin »'); proche(o.r.total, 10500, 'minéral 345 : total'); proche(o.silo4, 2327 * (10500 - 940) / 9163, 'minéral 345 : silo 4'); vrai(o.silo4 < 2432 && o.silo4 > 2327, 'minéral 345 : entre le plan et avant');
+/* E2 : trop pas plafonné (herbe 3 094), puis orge 181 pour 172 : petit écart */
+const E2 = [['herbe', 3094], ['orge', 181]]; o = calcul(E2); vrai(!ecran(E2) && !o.r.appelle && !o.r.plafond, 'E2 : aucun écran'); proche(o.silo4, 2327 * 3094 / 2948, 'E2 : le silo 4 ne bouge pas');
+/* vrai 2e trop après plafond : on redescend */
+const D2 = A.concat([['plemy', 3500]]); o = calcul(D2); vrai(ecran(D2) && !o.r.appelle, '2e trop : écran, pas « Appelle Kevin »'); proche(o.r.total, 10500, '2e trop : total'); vrai(o.silo4 >= 2327 && o.silo4 < 2432, '2e trop : le reste baisse, pas sous le plan');
+/* vrai trop qui ne tient pas */
+const G = A.concat([['plemy', 4200]]); o = calcul(G); vrai(ecran(G) && o.r.appelle && o.r.plafondKg === PLAFOND, 'trop qui ne tient pas : « Appelle Kevin », plafond dit'); egal(o.silo4, 2327, 'le reste au plan de départ');
+const G2 = G.concat([['herbe', 2950]]); vrai(calcul(G2).r.appelle && !ecran(G2), 'petit écart après « Appelle Kevin » : pas un deuxième écran');
+const G3 = G.concat([['silo4', 1200]]); vrai(!calcul(G3).r.appelle, 'un manque refait de la place : plus d\'alerte');
+vrai(!ecran(G3.concat([['herbe', 2955]])) && !calcul(G3.concat([['herbe', 2955]])).r.appelle, 'et un petit écart ne la remet pas');
+
+/* ---------- 2 000 chargements au hasard (graine fixe) ---------- */
+let graine = 20261225; const alea = () => { graine = (graine + 0x6D2B79F5) | 0; let x = Math.imul(graine ^ graine >>> 15, 1 | graine); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
+const compte = {pesees: 0, toleres: 0, trops: 0, ecrans: 0, appelle: 0, auDessus: 0};
+for (let n = 0; n < 2000; n++) {
+  const ordre = CLES.slice(); for (let i = ordre.length - 1; i > 0; i--) { const j = Math.floor(alea() * (i + 1)); [ordre[i], ordre[j]] = [ordre[j], ordre[i]]; }
+  const p = []; let av = etape(p), tolere = 0, tropQuiNeTientPas = false;
+  ordre.forEach(k => {
+    const i = CLES.indexOf(k), cible = av.r.cibles[i], tolK = M.toleranceKg(T, T.lignes[i], cible, s), h = alea();
+    const net = Math.round(h < 0.6 ? cible + (alea() * 2 - 1) * tolK : h < 0.75 ? cible * (0.6 + alea() * 0.4) : h < 0.95 ? cible * (1 + alea() * 0.25) : cible * (1 + alea()));
+    p.push([k, net]);
+    const ap = etape(p), ec = net - cible, dit = 'tirage ' + n + ' ' + JSON.stringify(p), bouge = bougent(av, ap, k), ouvre = M.ouvreEcranTrop(av.r, ap.r, i, 'peser', bouge);
+    compte.pesees++;
+    if (ec <= tolK) {
+      assert.ok(!ouvre, 'écran pour un écart toléré : ' + dit); assert.ok(!bouge, 'reste recalculé sans trop : ' + dit); assert.ok(!ap.r.appelle || av.r.appelle, '« Appelle Kevin » pour un écart toléré : ' + dit);
+      if (ec > 0) { tolere += ec; compte.toleres++; }
+    } else {
+      compte.trops++;
+      const charge = p.reduce((a, x) => a + x[1], 0), planReste = CLES.reduce((a, c) => a + (ap.faits.has(c) ? 0 : PLAN[c]), 0);
+      tropQuiNeTientPas = charge + planReste > PLAFOND + 0.5;
+      assert.strictEqual(ap.r.appelle, tropQuiNeTientPas, '« Appelle Kevin » = un trop qui ne tient pas : ' + dit);
+    }
+    CLES.forEach((c, j) => { if (!ap.faits.has(c)) assert.ok(ap.r.cibles[j] >= base[j] - 1e-6, 'cible sous le plan de départ : ' + dit); });
+    if (ap.r.appelle) { assert.ok(tropQuiNeTientPas, 'alerte sans trop : ' + dit); assert.strictEqual(ap.r.plafondKg, PLAFOND, 'plafond pas dit : ' + dit); compte.appelle++; }
+    else { assert.ok(ap.r.total <= PLAFOND + tolere + 0.51, 'total ' + ap.r.total + ' : ' + dit); if (ap.r.total > PLAFOND + 0.5) compte.auDessus++; }
+    if (ouvre) compte.ecrans++;
+    av = ap;
+  });
+  ok++;
+}
+vrai(compte.toleres > 1000 && compte.trops > 1000 && compte.appelle > 100 && compte.auDessus > 100, 'le tirage passe bien par tous les cas');
+console.log('2 000 tirages : ' + JSON.stringify(compte));
 console.log('regle_10500_test : ' + ok + ' vérifications OK');

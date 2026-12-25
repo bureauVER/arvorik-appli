@@ -5,7 +5,8 @@
    3. écran 6 « avant → après », un seul message à Kevin, son état vrai ; « Appelle Kevin » ; aucun message si le chauffeur est Kevin ;
    4. corriger, annuler, repeser : le reste recalculé, action melangeuse.corriger du contrat ; plus possible après « Terminé » ;
    5. fin : l'état de l'auge en un toucher ; 6. chargement de la 0.6.3 repris ; 7. serveur encore en 0.6.1 ;
-   8. réseau coupé du début à la fin ; 9. page rechargée en pleine correction ; 10. mode démo (tests/alim.html)."""
+   8. réseau coupé du début à la fin ; 9. page rechargée en pleine correction ; 10. mode démo (tests/alim.html) ;
+   11. petit écart après un trop : aucun écran ; vrai 2e trop ; « Appelle Kevin » après un premier message."""
 import copy, os, pathlib, re, sys, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pesee_v063_playwright as Q
@@ -111,6 +112,27 @@ def trop(T):
     note(not t.de('messages.envoyer') and t.texte('#mg-msgk') == '', '3. le chauffeur est Kevin : pas de message'); note(not t.err, f'3. aucune erreur de page {t.err[:2]}')
 
 
+def tolere_apres_plafond(T):
+    A = ((360, FOIN), (235, ORGE))
+    t = T(); p = t.p; t.commencer(); [t.peser(*x) for x in A]; p.click('#mg-compris'); t.peser(330)
+    note(p.locator('#mg-compris').count() == 0 and t.cur() == HERBE and t.cibles()[HERBE:] == [3081, 700, 3363, 2432] and 'Noté, rien ne change' in t.info() and 'Appelle' not in t.texte('.mg-mode'), f'11. à 10 500, puis minéral 330 pour 329 : la liste continue, aucun écran ({t.info()!r})')
+    t.image('11_330.png'); t.corriger(MIN, 335); note(p.locator('#mg-compris').count() == 0 and t.cible(SILO4) == 2432, '11. corrigé à 335 : pas d\'écran non plus')
+    note(len(t.de('messages.envoyer')) == 1, '11. et pas d\'autre message')
+    # vrai 2e trop : le reste baisse, et l'écran le dit ; pas de faux « message parti »
+    t.peser(3500, PLEMY); txt = t.texte('#mg-action'); note('Le reste baisse pour tenir 10 500 kg' in txt and 'Appelle' not in txt and 'Total mélangeuse 10 500 kg' in txt, f'11. vrai 2e trop : {txt[:200]!r}')
+    note('Pas de nouveau message' in t.texte('#mg-msgk') and len(t.de('messages.envoyer')) == 1, f"11. {t.texte('#mg-msgk')!r}"); p.click('#mg-compris')
+    # vrai « Appelle Kevin » après un premier message : un deuxième message, une seule fois, avec son propre état
+    t = T(); p = t.p; t.commencer(); [t.peser(*x) for x in A]; expect(p.locator('#mg-msgk')).to_have_text('Message à Kevin : parti.'); p.click('#mg-compris')
+    t.retenir.add('messages.envoyer'); t.lire(4200); t.choisir(PLEMY); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); p.wait_for_selector('#mg-compris'); txt = t.texte('#mg-action'); t.image('11_appelle.png')
+    note('Appelle Kevin.' in txt and 'Le reste revient au plan de départ' in txt and 'plus que 10 500 kg' in txt, f'11. trop qui ne tient pas : {txt[:200]!r}')
+    note('parti.' not in t.texte('#mg-msgk'), f"11. deuxième message en route : pas dit « parti » ({t.texte('#mg-msgk')!r})"); t.lacher(); expect(p.locator('#mg-msgk')).to_have_text('Message à Kevin : parti.')
+    m = t.de('messages.envoyer'); note(len(m) == 2 and 'attend ta réponse' in m[1]['texte'] and 'attend ta réponse' not in m[0]['texte'], '11. deux messages : l\'équilibre, puis « Appelle Kevin »')
+    p.click('#mg-compris'); t.peser(3300, HERBE); note('Appelle Kevin' in t.texte('#mg-action') and len(t.de('messages.envoyer')) == 2 and 'Pas de nouveau message' in t.texte('#mg-msgk'), '11. encore un trop : pas de troisième message, et l\'écran le dit')
+    # trop pas plafonné, puis petit écart (E2)
+    t = T(); p = t.p; t.commencer(); t.peser(3094, HERBE); p.click('#mg-compris'); t.peser(181, ORGE); txt = t.texte('.mg-mode')
+    note(p.locator('#mg-compris').count() == 0 and 'Appelle' not in txt and 'plus que' not in txt and not t.de('messages.envoyer'), '11. herbe 3 094 puis orge 181 : aucun écran, aucun « 0 kg », aucun message'); note(not t.err, f'11. aucune erreur de page {t.err[:2]}')
+
+
 CHAMPS = {'id', 'ordre', 'n', 'annule', 'tournee', 'seq', 'code', 'aliment', 'lot', 'cible', 'lu', 'saisi', 'net', 'ecart', 'horsTolerance', 'tolerance', 'lecture', 'corrige', 'heure', 'photo', 'raison', 'marque', 'exemple', 'ration', 'chauffeur'}
 
 
@@ -211,7 +233,7 @@ def main():
             try: f(*(a or (T,)))
             except Exception as e: note(False, f'{nom} : arrêté ({str(e).splitlines()[0][:160]})'); os.environ.get('DETAIL') and traceback.print_exc()
             for t in ts: t.ctx.close()
-        for nom, f in (('ordre libre', ordre_libre), ('touchers, petit écart, manque', touchers), ('trop d\'un aliment', trop), ('corriger, annuler', corriger), ('fin et auge', fin), ('chargement de la 0.6.3', reprise_063),
+        for nom, f in (('ordre libre', ordre_libre), ('touchers, petit écart, manque', touchers), ('trop d\'un aliment', trop), ('petit écart après un trop', tolere_apres_plafond), ('corriger, annuler', corriger), ('fin et auge', fin), ('chargement de la 0.6.3', reprise_063),
                        ('serveur encore en 0.6.1', vieux_serveur), ('sans réseau', sans_reseau), ('page rechargée', recharge)): partie(nom, f)
         partie('mode démo', demo, nav)
         nav.close()

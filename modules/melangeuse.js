@@ -520,7 +520,9 @@ const dateFr = d => d ? String(d).slice(8, 10) + '/' + String(d).slice(5, 7) : '
 /* v0.6.4 (Kevin, 25/12) : trop d'un aliment → on garde les proportions, les aliments RESTANTS montent, plafond 10 500 kg
    (réglage melangeuse.vl_max_ajuste_kg ; la tournée le porte dans plafondMax). On rejoue les pesées dans l'ordre RÉEL (seq) :
    - à chaque « trop », les cibles du reste sont fixées ; elles ne bougent plus jusqu'au « trop » suivant (un manque ne se rattrape pas) ;
-   - le reste ne descend jamais sous le plan de départ ; s'il ne tient plus sous le plafond : « Appelle Kevin » (appelle) ;
+   - déjà au plafond et nouveau « trop » : le reste redescend vers le plan de départ, jamais en dessous ; si même le plan de départ ne
+     tient plus sous le plafond : « Appelle Kevin » (appelle). Un écart dans la tolérance ne déclenche jamais rien, même si le total
+     dépasse alors le plafond de quelques kilos (la balance va de 5 en 5) ;
    - equilibre « impossible » : il faudrait dépasser le plafond (besoin = kg qu'il faudrait).
    Une pesée corrigée garde son rang : corrigée ou annulée, tout est rejoué et on retrouve les cibles d'avant. */
 function compenser(t, ch, base, s) {
@@ -530,12 +532,17 @@ function compenser(t, ch, base, s) {
   const L = ch.lignes || [], rang = i => Number(L[i].seq) || i + 1, C = out.cibles;
   const faits = base.map((c, i) => i).filter(i => L[i]).sort((a, b) => rang(a) - rang(b)), vus = new Set();
   const plafond = Math.max(Number(t.plafondMax) || (s && s.capMax) || 10500, prevu);
+  const resteDe = X => X.reduce((a, c, j) => a + (vus.has(j) ? 0 : c), 0);
   let kMax = 1;
   faits.forEach(i => {
     const net = Number(L[i].net) || 0;
     vus.add(i); out.charge += net;
-    if (t.calcul !== 'appli' || !(base[i] > 0) || !(net > C[i] + toleranceKg(t, t.lignes[i], C[i], s))) return;
-    const k = net / base[i], resteBase = base.reduce((a, c, j) => a + (vus.has(j) ? 0 : c), 0);
+    if (t.calcul !== 'appli' || !(base[i] > 0) || !(net > C[i] + toleranceKg(t, t.lignes[i], C[i], s))) {
+      if (out.appelle && out.charge + resteDe(C) <= plafond + 0.5) out.appelle = false;   // un manque a refait de la place
+      return;
+    }
+    const k = net / base[i], resteBase = resteDe(base);
+    out.appelle = out.charge + resteBase > plafond + 0.5;
     out.k = k; out.cause = t.lignes[i].aliment; out.causeI = i; out.prevuTrop = C[i]; out.trop.push(i); kMax = Math.max(kMax, k);
     const kr = resteBase > 0 ? Math.max(1, Math.min(k, (plafond - out.charge) / resteBase)) : 1;
     if (resteBase > 0) { out.kr = kr; base.forEach((c, j) => { if (!vus.has(j)) C[j] = c * kr; }); }
@@ -544,9 +551,15 @@ function compenser(t, ch, base, s) {
   out.reste = base.reduce((a, c, i) => a + (L[i] ? 0 : C[i]), 0);
   out.total = out.charge + out.reste;
   if (out.plafond) { out.equilibre = 'impossible'; out.besoin = prevu * kMax; }
-  out.appelle = out.trop.length > 0 && out.total > plafond + 0.5;
   faits.forEach(i => { if (L[i].cible !== undefined) C[i] = L[i].cible; });   // aliment chargé : la cible montrée au moment de sa pesée
   return out;
+}
+/* faut-il l'écran 6 ? Pesée : seulement si CET aliment est un « trop » (hors tolérance) qui change le reste ou ne tient pas.
+   Correction, annulation : seulement si la liste des « trop » change, ou si on doit appeler Kevin alors qu'avant non. */
+function ouvreEcranTrop(avant, apres, i, geste, bouge) {
+  if (!apres.trop.length) return false;
+  if (geste === 'peser') return apres.trop.includes(i) && (bouge || apres.appelle);
+  return (bouge && (apres.trop.join() !== avant.trop.join() || apres.trop.includes(i))) || (apres.appelle && !avant.appelle);
 }
 function carteVL(P, t) {
   const V = P.vl;
@@ -1218,7 +1231,7 @@ function suite(ch, t, s, i, avant, geste) {
   avancer(ch, t);
   if (geste === 'annuler' && i <= finMelange(t) && !(ch.sais && ch.sais.ph)) ch.i = i;
   ch.trop = null; E.info = null;
-  if (ap.trop.length && (bouge || ap.appelle && (!avant.appelle || geste === 'peser' && l && l.net > l.cible && l.hors))) {
+  if (ouvreEcranTrop(avant, ap, i, geste, bouge)) {
     ch.trop = {i: ap.causeI, net: ch.lignes[ap.causeI].net, prevu: ap.prevuTrop, avant: rest.map(k => [k, avant.cibles[k]])};
     if (ch.msgK && ch.msgK.etat === 'echec') ch.msgK = null;
     return;
@@ -1276,25 +1289,36 @@ async function corrigerPesee(t, ch, i, poids, s) {
 
 /* ---------- écran 6 : trop d'un aliment, « avant → après » ---------- */
 const MSGK = {envoi: 'Message à Kevin : envoi en cours…', garde: 'Message à Kevin : gardé sur le téléphone, pas encore parti.', parti: 'Message à Kevin : parti.', echec: 'Message à Kevin : pas parti. Appelle Kevin.', doute: 'Message à Kevin : pas sûr qu\'il soit parti. Appelle Kevin.'};
-const msgKTxt = ch => !ch || !ch.msgK ? '' : ch.msgK.etat === 'garde' && navigator.onLine ? 'Message à Kevin : gardé sur le téléphone, envoi en cours.' : MSGK[ch.msgK.etat === 'envoi' && E.msgKEnRoute !== ch.id ? 'doute' : ch.msgK.etat] || '';
+/* l'état vrai : celui du message de CET écran (trop.msg) ; sinon on dit que Kevin a été prévenu d'un écart d'avant, et à quelle heure */
+function msgKTxt(ch) {
+  const k = ch && ch.msgK; if (!k) return '';
+  const etat = k.etat === 'envoi' && E.msgKEnRoute !== k.j ? 'doute' : k.etat;
+  if (ch.trop && !ch.trop.msg) return !ch.trop.plafond || etat === 'echec' ? '' : `Pas de nouveau message. Celui de ${hFr(k.h)}, pour un écart d'avant, est ${etat === 'parti' ? 'parti' : 'encore sur le téléphone'}.`;
+  return etat === 'garde' && navigator.onLine ? 'Message à Kevin : gardé sur le téléphone, envoi en cours.' : MSGK[etat] || '';
+}
 function majMsgK() { const z = EL && EL.querySelector('#mg-msgk'); if (z) z.textContent = msgKTxt(E.ch); }
-/* une fois par chargement ; jamais à soi-même ; l'écran dit l'état vrai */
-function prevenirKevin(ch, texte) {
-  if (ch.msgK || kevin(CTX) || !CTX.messages || typeof CTX.messages.envoyer !== 'function') return;
-  ch.msgK = {etat: 'envoi'}; E.msgKEnRoute = ch.id; store.ecrire(ch);
-  const noter = x => { const C = E.ch && E.ch.id === ch.id ? E.ch : ch; C.msgK = x; if (C === E.ch) store.ecrire(C); majMsgK(); };
+/* un message par chargement, plus un seul autre si on en arrive à « Appelle Kevin » (grave) ; jamais à soi-même */
+function prevenirKevin(ch, texte, grave) {
+  if (ch.trop.msg || (ch.msgK && (!grave || ch.msgK.grave)) || kevin(CTX) || !CTX.messages || typeof CTX.messages.envoyer !== 'function') return;
+  const j = nid(), base = {j, h: hm(new Date()), grave: !!grave};
+  ch.msgK = Object.assign({etat: 'envoi'}, base); ch.trop.msg = true; E.msgKEnRoute = j; store.ecrire(ch);
+  /* la réponse d'un premier message, arrivée en retard, ne touche pas à l'état du deuxième */
+  const noter = x => { const C = E.ch && E.ch.id === ch.id ? E.ch : ch; if (!C.msgK || C.msgK.j !== j) return; C.msgK = Object.assign(x, base); if (C === E.ch) store.ecrire(C); majMsgK(); };
   Promise.resolve().then(() => CTX.messages.envoyer({a: 'kevin', texte, lien: 'melangeuse', heures: false}))
     .then(r => noter(r && r.enAttente ? {etat: 'garde', _id: r._id} : {etat: 'parti'}), () => noter({etat: 'echec'}));
 }
 function ecranTrop(zone, t, ch, cibles) {
   const T = ch.trop, comp = compenser(t, ch, ciblesBase(t, ch), reglages(CTX)), nom = t.lignes[T.i].aliment, moi = kevin(CTX), plaf = kg(comp.plafondKg);
+  /* ce que fait le reste, par rapport à ce qui était affiché juste avant */
+  const d = T.avant.reduce((a, [k, v]) => a + cibles[k] - v, 0), sens = !T.avant.length ? '' : d > 0.5 ? 'monte' : d < -0.5 ? 'baisse' : 'egal';
+  T.plafond = comp.plafond;
   const phrase = `${nom} : ${kg(T.net)} kg pour ${kg(T.prevu)} prévus.`, besoin = kg(Math.round(comp.besoin / 50) * 50);
   if (comp.plafond) prevenirKevin(ch, `Mélangeuse ${t.court || t.titre}, ${prenom()}, ${hFr(hm(new Date()))}. ${phrase} ` + (comp.appelle ? `La mélangeuse ferait ${kg(comp.total)} kg, plus que ${plaf} kg. ${prenom()} attend ta réponse.`
-    : `L'équilibre complet n'est pas possible sans dépasser ${plaf} kg (il faudrait environ ${besoin} kg). Le reste est monté, total ${kg(comp.total)} kg.`));
+    : `L'équilibre complet n'est pas possible sans dépasser ${plaf} kg (il faudrait environ ${besoin} kg). ${{monte: 'Le reste est monté, total', baisse: 'Le reste a baissé pour tenir, total'}[sens] || 'Total'} ${kg(comp.total)} kg.`), comp.appelle);
   zone.innerHTML = `<div class="mg-q mg-q6">${esc0(phrase)}</div>
-    ${comp.appelle ? `<div class="mg-note w mg-gn"><b>${moi ? 'À toi de décider.' : 'Appelle Kevin.'}</b> ${T.avant.length ? 'Le reste est gardé au plan de départ. ' : ''}La mélangeuse ferait ${kg(comp.total)} kg, plus que ${plaf} kg.</div>`
-    : comp.plafond ? `<div class="mg-note w mg-gn">L'équilibre complet n'est pas possible sans dépasser ${plaf} kg (il faudrait environ ${besoin} kg).</div>`
-      : '<div class="mg-note ok mg-gn">Le reste monte dans les mêmes proportions.</div>'}
+    ${comp.appelle ? `<div class="mg-note w mg-gn"><b>${moi ? 'À toi de décider.' : 'Appelle Kevin.'}</b> ${{baisse: 'Le reste revient au plan de départ. ', egal: 'Le reste est gardé au plan de départ. ', monte: 'Le reste est au plan de départ. '}[sens] || ''}La mélangeuse ferait ${kg(comp.total)} kg, plus que ${plaf} kg.</div>`
+    : comp.plafond ? `<div class="mg-note w mg-gn">L'équilibre complet n'est pas possible sans dépasser ${plaf} kg (il faudrait environ ${besoin} kg).${sens === 'baisse' ? ` Le reste baisse pour tenir ${plaf} kg.` : ''}</div>`
+      : `<div class="mg-note ok mg-gn">Le reste ${sens === 'baisse' ? 'baisse' : 'monte'} dans les mêmes proportions.</div>`}
     <div class="mg-mk" id="mg-msgk" aria-live="polite">${esc0(msgKTxt(ch))}</div>
     <div class="mg-carte">${T.avant.length ? `<div class="mg-q">Ce qu'il te reste à charger</div>
       <table class="mg-tab mg-t6"><thead><tr><th scope="col">Aliment</th><th scope="col" class="d">Avant</th><th scope="col" class="d">Après</th></tr></thead><tbody>
@@ -1976,7 +2000,7 @@ A.modules.melangeuse = {
     'melangeuse.vl_heure_min': {defaut: '07:30', titre: 'Mélangeuse VL : 1re distribution au plus tôt (avertissement sur la page « Avant la mélangeuse »)'}
   },
   /* pour les tests */
-  regleRation, bandeauRefus, facteurRefus, consommations, toleranceDe, toleranceKg, estPetit, reglagesDe: reglages, compenser,
+  regleRation, bandeauRefus, facteurRefus, consommations, toleranceDe, toleranceKg, estPetit, reglagesDe: reglages, compenser, ouvreEcranTrop,
   avantCalcul, lireHeure, tourneeVL, quandTxt, reglagesServeur, retourAvant10
 };
 
