@@ -58,9 +58,14 @@ const RX_SURVEILLE = /temperature|control|surveill|revoir|regarde|traire/i;   //
 function donneDose(base, texte) {
   const t = sansAccent(texte);
   if (RX_QUANTITE.test(t) || RX_DELAI.test(t) || (RX_RYTHME.test(t) && !RX_SURVEILLE.test(t))) return true;
-  const n = norm(t);
+  return nommeProduit(base, texte);
+}
+function nommeProduit(base, texte) {
+  const n = norm(sansAccent(texte));
   return Object.values((base && base.pharmacie) || {}).some(x => { const k = norm(x && x.nom); return k.length > 3 && n.includes(k); });
 }
+/* aide sous une question : pour une mesure ou un test, le mode d'emploi (quantité de réactif, durée) reste ; jamais un produit, une dose, un délai ou la veine */
+const aideMontree = (base, q, mesure) => !q.aide || !MASQUER_ANCIENNES_DOSES || !(mesure ? RX_DELAI.test(sansAccent(q.aide)) || nommeProduit(base, q.aide) : donneDose(base, q.aide)) ? q.aide || '' : '';
 /* lignes à afficher : toutes si l'interrupteur est à false, sinon sans celles qui donnent une dose */
 const sansDose = (base, lignes) => (lignes || []).filter(x => !MASQUER_ANCIENNES_DOSES || !donneDose(base, x));
 
@@ -1009,7 +1014,7 @@ function vue(el, ctx) {
     }
     const src = S.src[k] === 'horizon' ? '<div class="sante-src">lu dans Horizon</div>' : S.src[k] === 'claude' ? '<div class="sante-src">noté au diagnostic : vérifie</div>' : S.src[k] === 'image' ? '<div class="sante-src">rempli par l\'image choisie : vérifie</div>' : '';
     return `<div class="card sante-q" id="sq-${esc(k)}" data-q="${esc(k)}"${questionVisible(q, S.rep) ? '' : ' hidden'}><div class="sante-qt">${esc(q.texte)}</div>${w}
-      ${q.aide && q.type !== 'photo' ? `<div class="mut">${esc(q.aide)}</div>` : ''}${q.materiel ? `<div class="mut">Matériel : ${esc(q.materiel)}</div>` : ''}
+      ${q.type !== 'photo' && aideMontree(base, q, q.type === 'nombre' || !!q.materiel || !!etapes()[q.cle]) ? `<div class="mut">${esc(q.aide)}</div>` : ''}${q.materiel ? `<div class="mut">Matériel : ${esc(q.materiel)}</div>` : ''}
       <div class="sante-srcz">${src}</div><div class="sante-lu"></div>${S.conf[k] ? `<div class="sante-ph" data-ph="${esc(k)}"></div>` : ''}</div>`;
   }
   function majCarte(k) {
@@ -1226,7 +1231,7 @@ function vue(el, ctx) {
     const pourquoi = resumeReponses();
     const aSavoir = sansDose(base, [].concat(...S.chaine.map(id => signe(id).a_savoir || [])));
     el.innerHTML = `<div class="sante">${entete(animalTxt(), 'Ce que tu fais maintenant', 'consigne', nmax !== 'rouge')}${pasapas(ch && ch.traitement && ch.traitement.type === 'protocole_valide' ? 4 : 3)}
-      <div class="sante-niv ${esc(nmax)}"><b>${esc(N.nom || nmax)}</b><span>${esc((ch && ch.appel) || N.appel || '')}</span></div>
+      <div class="sante-niv ${esc(nmax)}"><b>${esc(N.nom || nmax)}</b><span>${esc(sansDose(base, [(ch && ch.appel) || '', N.appel || '']).filter(Boolean)[0] || '')}</span></div>
       ${nmax === 'rouge' || nmax === 'orange' ? blocAppel(nmax, nmax === 'rouge') : ''}
       <div class="card sante-prob"><div class="mut">Hypothèse la plus probable</div><div class="sante-prob-t">${esc(ch ? ch.quand : 'Pas de consigne trouvée')}</div>
         ${(ch && ch.pathologies || []).length && base.pathologies ? `<div class="mut">${esc(ch.pathologies.map(p => base.pathologies[p]).filter(Boolean).join(' ; '))}</div>` : ''}
@@ -1273,7 +1278,9 @@ function vue(el, ctx) {
   }
   /* SD-3 : la consigne qui remplace l'ancien traitement, avec un bouton vers le Diagnostic v6 s'il est ouvert pour la personne */
   const CONSIGNE_TRAITEMENT = consigneTraitementTexte(valideursNoms(ctx)[0] || 'Kevin');
-  const v6Ouverte = () => v6(ctx, 'rendre');
+  /* cet écran peut être dessiné DANS la santé v6 (« Contrôles à revoir », « Photos ») : params.v05 fait alors dire « fermée » à ouvertPour,
+     on demande donc sans lui ; 'serveur' = santé v6 pas encore sur le serveur, le Diagnostic ne s'ouvrirait pas */
+  const v6Ouverte = () => (ctx.params || {}).v05 !== 'serveur' && v6(Object.assign({}, ctx, {params: Object.assign({}, ctx.params, {v05: 0})}), 'rendre');
   function consigneTraitement() {
     return `<p class="sante-masque"><b>${esc(CONSIGNE_TRAITEMENT)}</b></p>${v6Ouverte() ? '<button type="button" class="btn p" data-act="diag6">Ouvrir Diagnostic</button>' : ''}`;
   }
@@ -1520,12 +1527,14 @@ function vue(el, ctx) {
       REVOIR = null;
       const qui = (r && r.message && r.message.length) ? r.message.join(', ') : valideursNoms(ctx).join(', ');
       el.querySelector('.sante-go').outerHTML = `<div class="alert ${CTRL.etat === 'pire' ? 'b' : 'o'}">${r && r.enAttente ? 'Pas de réseau : le contrôle partira dès que possible.' : 'Contrôle enregistré.'}
-        ${CTRL.etat === 'pire' ? ` Message envoyé à ${esc(qui)} : il décide de la suite.` : ''}</div>
+        ${CTRL.etat === 'pire' ? ` Message envoyé à ${esc(qui)} : il décide de la suite.` : ''}</div>${signeGrave(d.remarque)}
         ${CTRL.etat === 'pire' ? `<button type="button" class="sante-go" data-act="repasser" data-n="${esc(soin.animal)}">Refaire un passage santé pour ${esc(soin.animal)}</button>` : ''}
         <button type="button" class="sante-noir" data-act="onglet" data-o="revoir">Retour à la liste</button>`;
       if (CTRL.etat === 'pire' && ctx.bandeau) ctx.bandeau('PIRE : message envoyé à ' + qui + '.', 'w');
     } catch (e) { msg.innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; if (b) b.disabled = false; }
   }
+  /* remarque avec un signe grave (« couchée », « ne mange plus »…) : la même phrase que dans « Bovins à consulter » (integres.js) */
+  function signeGrave(texte) { const g = ARV.signeGrave; return g && g.est(texte) ? g.html : ''; }
   function ecranDecider(id) {
     const s0 = ((REVOIR && REVOIR.recents) || []).find(x => x.id === id) || ((REVOIR && REVOIR.dus) || []).map(d => d.soin).find(x => x.id === id);
     if (!s0) return ecranRevoir();
