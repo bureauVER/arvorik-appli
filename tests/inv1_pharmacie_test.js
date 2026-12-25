@@ -20,5 +20,6 @@ let c = 0;
 [fl, {unite: 'ml', contenance: 100, unite_contenance: 'ml'}, {unite: 'ml', contenance: 1, unite_contenance: 'L'}, {unite: 'ml', contenance: '', unite_contenance: ''}, {unite: 'kg', contenance: 10, unite_contenance: 'kg'}, {unite: 'boîte', contenance: 20, unite_contenance: 'seringues'}, {unite: 'unité', contenance: '', unite_contenance: ''}]
   .forEach(p => [null, 0, 0.5, 1, 4, 5, 10, 100, 1000, 5000].forEach(k => [0, 0.5, 1, 3, 4, 5, 6, 8, 12, 90, 200, 1500, 4000, 6000].forEach(q => { c++; assert.strictEqual(O.grosEcart(q, k, p), g.G.pharmaGrosEcart_(q, k, p), JSON.stringify([p, k, q])); })));
 ok(c === 980, 'gros écart : téléphone et serveur d\'accord sur 980 cas');
+ok(['flacon', 'seau', 'bolus', 'ml', 'kg', 'boîte', 'unité', 'UI', 'fût'].every(x => [0, 1, 1.5, 2, 5].every(k => O.pluriel(x, k) === g.G.pharmaPluriel_(x, k))) && O.pluriel('flacon', 5) === 'flacons' && O.pluriel('flacon', 1.5) === 'flacon' && O.pluriel('seau', 3) === 'seaux' && O.pluriel('ml', 40) === 'ml', 'pluriel : téléphone et serveur d\'accord');
 ok(M.decrireSaisie('pharmacie.inventaire', {comptes: [{nom: 'Produit A', confirme: true, remarque: '3 flacons'}]}) === 'Inventaire : Produit A · 3 flacons', '« À corriger » dit de quel médicament il s\'agit');
 console.log('OK : ' + n + ' vérifications (inventaire V1 pharmacie, téléphone).');

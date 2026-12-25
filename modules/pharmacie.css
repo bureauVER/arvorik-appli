@@ -70,3 +70,7 @@
 .ph-choix{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:56px;padding:8px 12px;text-align:left;border:1px solid var(--line,#D5DBD6);border-left:6px solid var(--p-vert);border-radius:12px;background:var(--card,#fff);color:var(--ink,#17211B);font:400 16px Inter,system-ui,sans-serif;cursor:pointer}
 .ph-choix.gris{border-left-color:var(--mut,#7A857F)}.ph-choix b{font-size:17px;overflow-wrap:anywhere}.ph-choix small{font-size:13px;color:var(--mut,#4A5650)}.ph-choix small.ph-ok{color:var(--p-vert)}
 .ph-it-r.orange{border-left-color:var(--p-orange)}.ph-it-r small.ph-ok{color:var(--p-vert)}.ph-it-r small.ph-attn{color:var(--p-orange)}.ph-it-r small.ph-attente{color:var(--p-bleu);font-weight:700}
+/* « Enregistrer » toujours visible : collé juste au-dessus de la barre du bas (64 px + le rond « + » qui dépasse) */
+.ph-pied{position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));z-index:3;display:flex;flex-direction:column;gap:6px;margin:0 -8px;padding:8px;background:var(--bg,#EEF0F2);border-radius:14px;box-shadow:0 -4px 12px rgba(0,0,0,.12)}
+.ph-pied .ph-tot:empty,.ph-pied #ph-msg:empty{display:none}.ph-pied .ph-tot{font-size:17px}.ph-pied #ph-enr{flex-direction:row}.ph-pied #ph-enr .btn{flex:1;min-width:0}.ph-inv input{scroll-margin-bottom:290px}
+@media (min-width:1024px){.ph-pied{bottom:12px}}
