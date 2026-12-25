@@ -14,6 +14,7 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.6.3 (25/12/2026) : téléphone seulement. Pesée : un ancien chiffre ne revient plus après une photo illisible, « Je lis la photo… » pendant la lecture, poids marqué « lu », « tapé » ou « tapé, sans photo », photo gardée dès qu'elle est prise, « Mélangeuse de 10 t » avec confirmation et annulation. File d'attente : une saisie refusée par le serveur reste sur le téléphone, « À corriger ». Refus : brouillon par lot, état vrai sans réseau (« Gardé sur le téléphone, pas encore parti »), et l'assistant donne la même consigne que l'écran Refus pour chaque lot.
 - v0.6.2 (25/12/2026) : le téléphone n'appelle plus `sante.choix`, qui échouait à chaque fois. « Signaler » (v0.5) et « Veau malade »
   montrent le produit « retenu » de la fiche, comme quand l'appel échouait ; un ancien choix gardé sur le téléphone est effacé.
   Le serveur ne change pas (API 0.6.1). Tests : `python3 tests/sans_choix_playwright.py`, `python3 tests/maj_version_playwright.py`.
