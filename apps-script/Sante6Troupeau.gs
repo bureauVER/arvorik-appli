@@ -14,7 +14,11 @@
    - Calcul : sante6TroupeauVeille_() (appelée par rapportsVeille de Rapports.gs toutes les 10 min) ne recalcule que si la liste
      santé, les soins, les KPI, les veaux, le jour ou le passage (réglage troupeau.passages) ont changé. troupeau.etat lit le
      dernier calcul (cache 6 h) ou le refait s'il manque.
-   - Une alerte rouge part UNE fois par jour et par déclencheur (alerteApi_ : message aux responsables et à Kevin).
+   - Pas de nouvelle alerte sans nouvelle donnée (25/12/2026) : si les chiffres des robots n'ont pas bougé depuis un jour déjà
+     traité, une alerte déjà notée n'est ni réécrite ni renvoyée. Elle reste visible à l'écran, avec la date de ses chiffres. À la
+     place : une ligne orange par jour « Pas de nouvelles données des robots depuis le JJ/MM… » (Kevin, sans message URGENT).
+   - Un URGENT par problème : une alerte rouge part une fois, puis seulement si elle s'aggrave (S6T_URGENT_AGGRAVATION_PCT) ou
+     après S6T_URGENT_RAPPEL_JOURS jours de données nouvelles (alerteApi_ : message aux responsables et à Kevin).
    - Actions : troupeau.etat (v6 ouverte) | troupeau.suivi (écriture : fiche suivie) | troupeau.alertes (Ma journée).
    Onglet (créé au premier usage) : Sante6_troupeau (Horodatage | Jour | Passage | Id alerte | Déclencheur | Fiche | Niveau |
    Valeur | Détail | Suivi par | Suivi le | Id diagnostic) : une ligne par alerte et par jour, mise à jour sur place.
@@ -24,7 +28,14 @@ var S6T_ONGLET = "Sante6_troupeau";
 var S6T_ENTETES = ["Horodatage", "Jour", "Passage", "Id alerte", "Déclencheur", "Fiche", "Niveau", "Valeur", "Détail", "Suivi par", "Suivi le", "Id diagnostic"];
 var S6T_CACHE = "s6t_etat_v1";            // dernier calcul (CacheService, 6 h)
 var S6T_PROP_SIG = "S6T_SIGNATURE";       // signature des données du dernier calcul (propriété du script)
-var S6T_PROP_ROUGES = "S6T_ROUGES";       // rouges déjà envoyés aujourd'hui : {jour, ids: [...]}
+/* mémoire des envois (propriété du script) : {jour, ids: rouges traités ce jour, envois: {déclencheur: {j: jour du dernier URGENT,
+   v: valeur envoyée, n: jours de données nouvelles depuis, d: dernier jour compté}}, donnees: {jour, cles}, pauses: [jours], ligne} */
+var S6T_PROP_ROUGES = "S6T_ROUGES";
+/* ----- répétition des alertes : à changer ICI (aucun seuil de santé : ne dit pas QUAND le troupeau est en alerte) ----- */
+var S6T_URGENT_RAPPEL_JOURS = 3;          // rouge toujours vraie : nouvel URGENT après ce nombre de jours AVEC données nouvelles
+var S6T_URGENT_AGGRAVATION_PCT = 10;      // rouge « aggravée » : valeur plus mauvaise d'au moins ce % que celle du dernier URGENT
+var S6T_PAUSE_LIGNE_DES = "12:00";        // la ligne « en pause » attend cette heure (la liste du matin arrive entre 5 h et 10 h)
+var S6T_MESURES_DUREE = ["veau_pas_mieux"];   // valeur = nombre de jours : elle monte toute seule, ce n'est pas une aggravation
 var S6T_PASSAGES_DEFAUT = "05:00 ; 13:00 ; 17:00";
 var S6T_OUVERT_DEFAUT = "Kevin ; Xavier";
 var S6T_DIRECTION_DEFAUT = "Xavier";
@@ -695,6 +706,9 @@ function s6tEvaluer_(d, D, seuilsK, paquet) {
     if (s6tSeuilUtile_(orange)) st.push(s6tSeuilTexte_(opO, orange, d.unite) + " (orange)");
     if (s6tSeuilUtile_(rouge)) st.push(s6tSeuilTexte_(opR, rouge, d.unite) + " (rouge)");
     r.seuil = "Seuil " + r.source_seuil + " : " + st.join(", ");
+    /* sens où la valeur s'aggrave (1 : plus haut, -1 : plus bas, 0 : inconnu ou durée) : sert seulement à la répétition */
+    r.sens = S6T_MESURES_DUREE.indexOf(nomM) >= 0 || typeof (s6tSeuilUtile_(rouge) ? rouge : orange) === "object" ? 0
+      : /^>/.test(s6tSeuilUtile_(rouge) ? opR : opO) ? 1 : /^</.test(s6tSeuilUtile_(rouge) ? opR : opO) ? -1 : 0;
   }
   r.etat = r.niveau ? (r.routine ? "rappel" : "alerte") : "rien";
   return r;
@@ -725,17 +739,98 @@ function s6tCalculer_(maintenant) {
       var cleM = (r.mesure || d.mesure || "") + "|" + (r.detail || "");
       if (vuesMesure[cleM]) { if (r.niveau === "rouge") vuesMesure[cleM].niveau = "rouge"; return; }
       var a = { id: d.id + "|" + jour, declencheur: d.id, fiche: d.fiche, fiche_titre: base.fiche_titre, niveau: r.niveau, titre: d.titre,
-        detail: r.detail, seuil: r.seuil || "", valeur: r.valeur, texte_source: d.texte_source, page_pdf: d.page_pdf, depuis: out.calcule_le, suivi: null };
+        detail: r.detail, seuil: r.seuil || "", valeur: r.valeur, sens: r.sens || 0, texte_source: d.texte_source, page_pdf: d.page_pdf, depuis: out.calcule_le, suivi: null };
       vuesMesure[cleM] = a; out.alertes.push(a);
     }
   });
   /* fiche de contrôle quotidien (titre « … de chaque jour », ex. pédiluve) : rappel de Ma journée tous les jours */
   out.fiches.forEach(function (f) { if (/de chaque jour/.test(s6tNorm_(f.titre)) && !out.rappels.some(function (x) { return x.fiche === f.id; })) out.rappels.push({ id: f.id + "|quotidien|" + jour, declencheur: "", fiche: f.id, fiche_titre: f.titre, niveau: "jaune", titre: f.titre, detail: "contrôle du jour", valeur: null }); });
+  out.donnees = s6tEmpreintes_(D);
   out.alertes.sort(function (x, y) { return (x.niveau === "rouge" ? 0 : 1) - (y.niveau === "rouge" ? 0 : 1); });
   return out;
 }
 
-/* ---------- onglet Sante6_troupeau : une ligne par alerte et par jour ---------- */
+/* ---------- données nouvelles ou déjà traitées ? ---------- */
+/* petite empreinte d'un texte (32 bits + longueur) */
+function s6tEmpreinte_(t) { var h = 5381; t = String(t); for (var i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h.toString(36) + "." + t.length; }
+/* Ce qui vient du logiciel des robots, SANS rien qui change avec la date du jour : {source: {e: empreinte, j: jour des données}}.
+   Source illisible ou vide = absente (une panne de lecture n'est pas une donnée nouvelle). Ne compte pas : l'âge du fichier (une
+   liste réécrite avec les mêmes mesures n'est pas nouvelle), ni les colonnes estimées ou venues d'ailleurs (laiterie, relevé). */
+function s6tEmpreintes_(D) {
+  var o = {}, L = D.lire("liste"), K = D.lire("kpi_jours"), M = D.lire("kpi_mois");
+  if (L) {
+    var mes = false, vs = L.vaches.map(function (v) {
+      var m = v.mesures || null; if (m && /\d/.test(JSON.stringify(m))) mes = true;
+      return String(v.numero) + JSON.stringify(m);
+    }).sort();
+    if (mes || L.genere) o.liste = { e: s6tEmpreinte_(mes ? vs.join("|") : L.genere), j: s6tJourCellule_(L.genere) || "" };
+  }
+  if (K) {
+    var ks = [];
+    K.dates.forEach(function (d) {
+      var v = (K.jours[d] && K.jours[d].v) || {}, x = ["lait_l", "rumination", "ingestion"].map(function (c) { return s6tNum_(v[c]); });
+      if (x.some(function (n) { return n !== null; })) ks.push([d].concat(x).join(","));
+    });
+    if (ks.length) o.kpi = { e: s6tEmpreinte_(ks.slice(-30).join("|")), j: ks[ks.length - 1].slice(0, 10) };
+  }
+  if (M) {
+    var ids = {}; Object.keys(S6T_PAR_ID).forEach(function (k) { if (S6T_PAR_ID[k].kpi) ids[S6T_PAR_ID[k].kpi] = true; }); ids.mammites_pct = true;
+    var ms = []; Object.keys(M).sort().slice(-2).forEach(function (mo) { Object.keys(ids).sort().forEach(function (k) { if (M[mo][k] !== undefined) ms.push(mo + k + M[mo][k]); }); });
+    if (ms.length) o.mois = { e: s6tEmpreinte_(ms.join("|")), j: "" };
+  }
+  try { var sh = s6tFeuille_("Horizon_traitements"); if (sh && sh.getLastRow() > 1) o.horizon = { e: String(sh.getLastRow()), j: "" }; } catch (e) { /* illisible : absente */ }
+  return o;
+}
+function s6tMemoire_() {
+  var m = {};
+  try { m = JSON.parse(PropertiesService.getScriptProperties().getProperty(S6T_PROP_ROUGES) || "{}") || {}; } catch (e) { m = {}; }
+  return m;
+}
+/* Met la mémoire au jour du calcul et pose etat.pause = {depuis} quand aucune donnée des robots n'est arrivée aujourd'hui.
+   Première fois (mémoire de l'ancienne version) : jour des données = date de la liste santé ; les rouges déjà partis sont repris. */
+function s6tPause_(etat, M) {
+  var P = etat.donnees || {}, avant = M.donnees, cles = {}, neuf = false;
+  if (!M.envois) {
+    M.envois = {};
+    var L = s6tLignesOnglet_();
+    (M.jour ? M.ids || [] : []).forEach(function (id) {
+      var v = null; L.forEach(function (l) { if (l.decl === id && l.niveau === "rouge" && l.jour <= M.jour) v = s6tNum_(l.valeur); });
+      M.envois[id] = { j: M.jour, v: v, n: 0, d: M.jour };
+    });
+  }
+  if (avant) Object.keys(avant.cles || {}).forEach(function (k) { cles[k] = avant.cles[k]; });   // source illisible cette fois : gardée
+  Object.keys(P).forEach(function (k) {
+    /* source vue pour la première fois : nouvelle seulement si ses chiffres sont du jour */
+    if (cles[k] === undefined ? P[k].j === etat.jour : cles[k] !== P[k].e) neuf = true;
+    cles[k] = P[k].e;
+  });
+  var j = avant && avant.jour;
+  if (!avant) { j = (P.liste && P.liste.j) || etat.jour; if (j > etat.jour) j = etat.jour; }
+  else if (neuf || !Object.keys(cles).length) j = etat.jour;
+  M.donnees = { jour: j, cles: cles };
+  M.pauses = (M.pauses || []).filter(function (x) { return x !== etat.jour && s6tEcartJours_(x, etat.jour) <= 60; });
+  if (j < etat.jour) { M.pauses.push(etat.jour); etat.pause = { depuis: j }; }
+  if (M.jour !== etat.jour) { M.jour = etat.jour; M.ids = []; }
+}
+/* valeur plus mauvaise d'au moins S6T_URGENT_AGGRAVATION_PCT % que « avant » (sens inconnu ou durée : jamais) */
+function s6tAggrave_(a, avant) {
+  var v = s6tNum_(a.valeur), x = s6tNum_(avant);
+  if (!a.sens || v === null || x === null) return false;
+  var e = (v - x) * a.sens;
+  return e > 0 && e >= Math.abs(x) * S6T_URGENT_AGGRAVATION_PCT / 100 - 1e-9;
+}
+function s6tJM_(iso) { return iso.slice(8, 10) + "/" + iso.slice(5, 7); }
+function s6tPauseTexte_(p) { return "Pas de nouvelles données des robots depuis le " + s6tJM_(p.depuis) + " : alertes de troupeau en pause."; }
+/* une ligne par jour au plus, à Kevin, orange : liste des alertes seulement, jamais de message URGENT */
+function s6tPauseLigne_(etat, M) {
+  if (!etat.pause || M.ligne === etat.jour || etat.calcule_le.slice(11, 16) < S6T_PAUSE_LIGNE_DES || typeof alerteApi_ !== "function") return;
+  try {
+    alerteApi_({ niveau: "orange", pour: "kevin", module: "troupeau", id: "troupeau_pause|" + etat.jour, lien: "troupeau", texte: s6tPauseTexte_(etat.pause) });
+    M.ligne = etat.jour;
+  } catch (e) { /* réessayé au prochain calcul */ }
+}
+
+/* ---------- onglet Sante6_troupeau : une ligne par alerte et par jour (de données nouvelles) ---------- */
 function s6tOnglet_() {
   return typeof santeOnglet_ === "function" ? santeOnglet_(S6T_ONGLET, S6T_ENTETES) : ongletApi_(S6T_ONGLET, S6T_ENTETES);
 }
@@ -746,20 +841,25 @@ function s6tLignesOnglet_() {
   return v.map(function (r, i) { return { ligne: d0 + i, horodatage: r[0], jour: s6tJourCellule_(r[1]), passage: String(r[2] || "").replace(/^'/, ""), id: String(r[3] || ""), decl: String(r[4] || ""),
     fiche: String(r[5] || ""), niveau: String(r[6] || ""), valeur: r[7], detail: String(r[8] || ""), suiviPar: String(r[9] || ""), suiviLe: r[10], diag: String(r[11] || "") }; });
 }
-/* écrit les alertes du calcul (nouvelles : ajoutées ; changées : mises à jour) et calcule « depuis » (jours de suite) */
-function s6tEnregistrer_(etat) {
+/* écrit les alertes du calcul (nouvelles : ajoutées ; changées : mises à jour) et calcule « depuis » (jours de suite ; un jour en
+   pause ne coupe pas la suite). En pause : une alerte déjà notée depuis l'arrivée de ces données n'est pas réécrite (a.ancien : mêmes chiffres),
+   sauf si elle passe à l'orange → rouge ou s'aggrave (ex. : soin saisi à la main dans l'appli). */
+function s6tEnregistrer_(etat, M) {
   if (!etat.alertes.length) return;
   var L = s6tLignesOnglet_(), parId = {}, sh = s6tOnglet_();
   L.forEach(function (l) { parId[l.id] = l; });
   etat.alertes.forEach(function (a) {
     var det = String(a.detail || "") + (a.seuil ? " · " + a.seuil : "");
     var l = parId[a.id], ligne = [new Date(), "'" + etat.jour, "'" + etat.passage, a.id, a.declencheur, a.fiche, a.niveau, a.valeur === null || a.valeur === undefined ? "" : a.valeur, det.slice(0, 500)];
-    if (!l) sh.appendRow(ligne.concat(["", "", ""]));
+    var der = null;
+    if (etat.pause && !(l && l.niveau)) L.forEach(function (x) { if (x.decl === a.declencheur && x.niveau && x.jour >= etat.pause.depuis) der = x; });
+    if (der && !(a.niveau === "rouge" && der.niveau !== "rouge") && !s6tAggrave_(a, der.valeur)) a.ancien = String(der.valeur) === String(a.valeur);   // déjà notée : pas de ligne
+    else if (!l) sh.appendRow(ligne.concat(["", "", ""]));
     else if (l.niveau !== a.niveau || String(l.valeur) !== String(a.valeur) || l.detail !== det.slice(0, 500)) sh.getRange(l.ligne, 3, 1, 7).setValues([ligne.slice(2)]);
     /* depuis : premier jour d'une suite de jours avec ce déclencheur (aujourd'hui compris) */
     var jours = {}; L.forEach(function (x) { if (x.decl === a.declencheur && x.jour) jours[x.jour] = x.horodatage; });
-    var j = etat.jour, premier = l ? l.horodatage : null;
-    while (jours[s6tDecale_(j, -1)]) { j = s6tDecale_(j, -1); premier = jours[j]; }
+    var j = etat.jour, premier = l ? l.horodatage : null, pauses = M.pauses || [];
+    while (jours[s6tDecale_(j, -1)] || pauses.indexOf(s6tDecale_(j, -1)) >= 0) { j = s6tDecale_(j, -1); premier = jours[j] || premier; }
     if (premier instanceof Date) a.depuis = s6tIso_(premier);
   });
 }
@@ -769,22 +869,29 @@ function s6tSuivis_(jour) {
   s6tLignesOnglet_().forEach(function (l) { if (l.jour === jour && l.suiviPar) o[l.id] = { par: l.suiviPar, a: l.suiviLe instanceof Date ? s6tHm_(l.suiviLe) : String(l.suiviLe || "").slice(11, 16) || String(l.suiviLe || ""), diagnostic: l.diag }; });
   return o;
 }
-/* alertes rouges : un message par jour et par déclencheur (alerteApi_ : responsables et Kevin) */
-function s6tRouges_(etat) {
+/* alertes rouges : UN message URGENT par problème (alerteApi_ : responsables et Kevin). Il part : la première fois ; si la valeur
+   s'est aggravée depuis le dernier envoi ; ou après S6T_URGENT_RAPPEL_JOURS jours de données nouvelles (les jours en pause ne
+   comptent pas). Rouge éteinte par des données nouvelles : oubliée, elle repartira si elle revient (pas deux fois le même jour). */
+function s6tRouges_(etat, M) {
   if (typeof alerteApi_ !== "function") return 0;
-  var props = PropertiesService.getScriptProperties(), m = {};
-  try { m = JSON.parse(props.getProperty(S6T_PROP_ROUGES) || "{}") || {}; } catch (e) { m = {}; }
-  if (m.jour !== etat.jour) m = { jour: etat.jour, ids: [] };
-  var n = 0;
+  var n = 0, rouges = {}, inconnus = {};
+  (etat.sans_donnee || []).forEach(function (x) { inconnus[x.id] = true; });
   etat.alertes.forEach(function (a) {
-    if (a.niveau !== "rouge" || m.ids.indexOf(a.declencheur) >= 0) return;
-    try {
-      alerteApi_({ niveau: "rouge", pour: "responsables ; kevin", module: "troupeau", id: a.id, lien: "troupeau?alerte=" + encodeURIComponent(a.id),
-        texte: "Santé du troupeau : " + a.titre + " (" + String(a.detail || "").slice(0, 160) + ") → suivre la fiche " + a.fiche + "." });
-      m.ids.push(a.declencheur); n++;
-    } catch (e) { /* réessayé au prochain calcul */ }
+    if (a.niveau !== "rouge") return;
+    var id = a.declencheur, v = M.envois[id], pire = !!v && s6tAggrave_(a, v.v);
+    rouges[id] = true;
+    if (v && !etat.pause && v.d !== etat.jour) { v.n = (v.n || 0) + 1; v.d = etat.jour; }
+    if (!v || pire || v.n >= S6T_URGENT_RAPPEL_JOURS) {
+      try {
+        /* 2e envoi du même jour (aggravée) : autre id, sinon alerteApi_ le prend pour un doublon */
+        alerteApi_({ niveau: "rouge", pour: "responsables ; kevin", module: "troupeau", id: a.id + (v && v.j === etat.jour ? "|" + a.valeur : ""), lien: "troupeau?alerte=" + encodeURIComponent(a.id),
+          texte: "Santé du troupeau : " + (pire ? "ça s'aggrave. " : "") + a.titre + " (" + String(a.detail || "").slice(0, 160) + ") → suivre la fiche " + a.fiche + "." });
+        M.envois[id] = { j: etat.jour, v: s6tNum_(a.valeur), n: 0, d: etat.jour }; n++;
+      } catch (e) { return; /* réessayé au prochain calcul */ }
+    }
+    if (M.ids.indexOf(id) < 0) M.ids.push(id);
   });
-  props.setProperty(S6T_PROP_ROUGES, JSON.stringify(m).slice(0, 8000));
+  if (!etat.pause) Object.keys(M.envois).forEach(function (id) { if (!rouges[id] && !inconnus[id] && M.envois[id].j !== etat.jour) delete M.envois[id]; });
   return n;
 }
 function s6tGarder_(etat) { try { CacheService.getScriptCache().put(S6T_CACHE, JSON.stringify(etat), 21600); } catch (e) { /* trop gros : refait à la demande */ } }
@@ -800,8 +907,12 @@ function sante6TroupeauCalculer_(maintenant) {
     try { verrou = LockService.getScriptLock(); if (!verrou.tryLock(5000)) verrou = null; } catch (e) { verrou = null; }
     if (verrou) {
       try {
-        try { s6tEnregistrer_(etat); } catch (e) { etat.avertissement = "Onglet " + S6T_ONGLET + " : " + String((e && e.message) || e).slice(0, 120); }
-        etat.rouges_envoyes = s6tRouges_(etat);
+        var M = s6tMemoire_();
+        s6tPause_(etat, M);
+        try { s6tEnregistrer_(etat, M); } catch (e) { etat.avertissement = "Onglet " + S6T_ONGLET + " : " + String((e && e.message) || e).slice(0, 120); }
+        etat.rouges_envoyes = s6tRouges_(etat, M);
+        s6tPauseLigne_(etat, M);
+        PropertiesService.getScriptProperties().setProperty(S6T_PROP_ROUGES, JSON.stringify(M));
       } finally { try { verrou.releaseLock(); } catch (e) { /* rien */ } }
     } else etat.avertissement = "Calcul fait, enregistrement au prochain relevé (opération en cours).";
   }
@@ -810,7 +921,7 @@ function sante6TroupeauCalculer_(maintenant) {
 }
 /* signature des données lues : si rien n'a changé, la veille ne recalcule pas */
 function s6tSignature_(maintenant) {
-  var ss = SpreadsheetApp.getActive(), parts = [s6tJour_(maintenant), s6tPassage_(maintenant)];
+  var ss = SpreadsheetApp.getActive(), parts = [s6tJour_(maintenant), s6tPassage_(maintenant), s6tHm_(maintenant) >= S6T_PAUSE_LIGNE_DES ? "ligne" : ""];
   ["Sante_soins", "Sante6_soins", "Horizon_traitements", "Sante_signales", "Sante_revisites", "Sante6_traces", "Veaux – fiche", "Veaux – historique", "Veaux – naissances", "Refus", "KPI – jours", "KPI – mois"]
     .forEach(function (n) { var sh = ss.getSheetByName(n); parts.push(sh ? sh.getLastRow() : "-"); });
   try { var L = typeof santeApi_ === "function" ? santeApi_() : null; parts.push(L ? String(L.genere || "") + "|" + String(L.passage || "") : "-"); } catch (e) { parts.push("liste?"); }
@@ -832,8 +943,11 @@ function sante6TroupeauVeille_(precedent) {
   var e = sante6TroupeauCalculer_(now);
   pr.setProperty(S6T_PROP_SIG, sig.slice(0, 8000));
   return { quand: typeof quandApi_ === "function" ? quandApi_(now) : "", passage: e.passage, alertes: e.alertes.length,
-    rouges: e.alertes.filter(function (a) { return a.niveau === "rouge"; }).length, envoyes: e.rouges_envoyes || 0, erreur: e.erreur || undefined };
+    rouges: e.alertes.filter(function (a) { return a.niveau === "rouge"; }).length, envoyes: e.rouges_envoyes || 0, pause: e.pause ? e.pause.depuis : undefined, erreur: e.erreur || undefined };
 }
+
+/* constat affiché : une alerte déjà notée avant la pause dit de quand sont ses chiffres (l'écran ne fait pas croire à du neuf) */
+function s6tDetail_(a, e) { return String(a.detail || "") + (a.ancien && e.pause ? " · chiffres du " + s6tJM_(e.pause.depuis) + ", rien de nouveau depuis" : ""); }
 
 /* ---------- actions ---------- */
 /* {} → {calcule_le, passage, alertes: [AlerteT], fiches: [{id, titre}], rappels, direction, sans_donnee?, sans_seuil? (direction)} */
@@ -844,9 +958,10 @@ function mod_troupeau_etat_(u, p) {
   var suivis = {}; try { suivis = s6tSuivis_(e.jour); } catch (x) { suivis = {}; }
   var dir = s6tDirection_(u);
   var out = { calcule_le: e.calcule_le, jour: e.jour, passage: e.passage, paquet: e.paquet, direction: dir, formule_appel: S6T_FORMULE_APPEL,
-    alertes: (e.alertes || []).map(function (a) { var c = {}; for (var k in a) c[k] = a[k]; c.suivi = suivis[a.id] || null; return c; }),
+    alertes: (e.alertes || []).map(function (a) { var c = {}; for (var k in a) c[k] = a[k]; c.detail = s6tDetail_(a, e); c.suivi = suivis[a.id] || null; return c; }),
     rappels: e.rappels || [], fiches: e.fiches || [] };
   if (e.erreur) out.erreur = e.erreur;
+  if (e.pause) out.pause = { depuis: e.pause.depuis, texte: s6tPauseTexte_(e.pause) };
   if (dir) { out.sans_donnee = e.sans_donnee || []; out.sans_seuil = e.sans_seuil || []; }
   return out;
 }
@@ -873,7 +988,7 @@ function mod_troupeau_alertes_(u, p) {
   if (!mod_troupeau_ouvert_(u)) return { alertes: [] };
   var e = s6tGarde_(); if (!e) return { alertes: [] };
   var l = (e.alertes || []).map(function (a) {
-    return { id: a.id, niveau: a.niveau, texte: "Santé du troupeau : " + a.titre + " → fiche " + a.fiche, sous: String(a.detail || ""), lien: "troupeau?alerte=" + encodeURIComponent(a.id), messageEnvoye: a.niveau === "rouge" };
+    return { id: a.id, niveau: a.niveau, texte: "Santé du troupeau : " + a.titre + " → fiche " + a.fiche, sous: s6tDetail_(a, e), lien: "troupeau?alerte=" + encodeURIComponent(a.id), messageEnvoye: a.niveau === "rouge" };
   });
   (e.rappels || []).forEach(function (r) { l.push({ id: r.id, niveau: r.niveau || "jaune", texte: r.titre + " → fiche " + r.fiche, sous: r.detail || "", lien: "sante?fiche=" + encodeURIComponent(r.fiche) }); });
   return { alertes: l };
