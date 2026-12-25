@@ -557,6 +557,11 @@ function htmlFiche(F, id) {
   return h + '<p class="mut">À suivre telle qu\'elle est. Un doute : appeler Kevin (sinon Xavier).</p></div>';
 }
 
+/* signe grave : mêmes mots et même phrase que « Bovins à consulter » (integres.js, ARVORIK.signeGrave), pour les signes touchés et le texte écrit */
+function signeGraveVeau(...textes) {
+  const g = G.ARVORIK.signeGrave;
+  return g && typeof g.est === 'function' && g.est(textes.flat().filter(Boolean).join('. ')) ? `<div class="vx-grave" role="alert">${g.html}</div>` : '';
+}
 const SIGNES = ['Diarrhée', 'Ne boit pas / boit mal', 'Mou, ne se lève pas', 'Respire mal / tousse', 'Fièvre', 'Nombril', 'Boite / articulation', 'Autre'];
 const SOINS = [['rispoval', 'Rispoval'], ['ecornage', 'Écornage'], ['bovigrip', 'Bovigrip'], ['rappel', 'Rappel Bovigrip'], ['baycox', 'Baycox'], ['sevrage', 'Sevrage']];
 const ROBES = ['pie noire', 'pie rouge', 'noire', 'rouge', 'blanche', 'pie bleue', 'bleue', 'rouanne', 'fauve', 'grise'];
@@ -589,6 +594,7 @@ function lireChips(racine, nom) {
 function vueNiches(zone, ctx, veauDirect, majAvis) {
   const avis = () => { if (typeof majAvis === 'function') majAvis(); };
   const u = ctx.utilisateur || {}, kevin = estKevin(u), prenom = u.prenom || '';
+  const graves = {};                                             // n° → texte écrit avec un signe grave (cet écran)
   const S = {tableau: typeof matchMedia === 'function' && matchMedia('(min-width: 900px)').matches, ecran: 'liste', numero: null};
   let D = null;
   const auj = () => jourDe(D);
@@ -758,7 +764,9 @@ function vueNiches(zone, ctx, veauDirect, majAvis) {
     S.ecran = 'veau'; S.numero = numero;
     const a = auj(), e = etatVeau(v, D.plan, a, opts()), l = e.lait, ou = lieuDe(D.allee, v.emplacement, v);
     const ligneSoin = ([k, t]) => { const ec = e.echeances.find(x => x.cle === k); const val = v[k] ? (jourNum(v[k]) !== null ? dateFr(v[k]) : v[k]) : ''; return `<tr><td>${t}</td><td class="${ec ? 'vx-c-' + (ec.etat === 'retard' ? 'orange' : 'jaune') : ''}">${escH(val || (ec ? (ec.etat === 'retard' ? 'en retard' : 'à faire') : '—'))}${k === 'ecornage' && v.ecornageRmq ? ' · ' + escH(v.ecornageRmq) : ''}</td><td>${val ? '' : `<button type="button" class="btn petit" data-a="soins" data-type="${k}">Fait</button>`}</td></tr>`; };
-    zone.innerHTML = `<button type="button" class="btn" data-a="retour">← Niches</button>
+    /* le signe grave reste en tête tant que le veau est malade et qu'il n'est pas noté « mieux » */
+    const grave = v.maladeDepuis ? signeGraveVeau(/^mieux/i.test(v.dernierSuivi || '') ? '' : v.signes, graves[v.numero]) : '';
+    zone.innerHTML = `<button type="button" class="btn" data-a="retour">← Niches</button>${grave}
       <div class="card vx-fiche vx-b-${e.couleur || 'aucun'}">
         <div class="vx-fiche-t"><h3>Veau ${escH(v.numero)}</h3><span class="vx-j vx-gros-j">${l.j ? 'J' + l.j : '—'}</span></div>
         <p><b>${escH(ou)}</b>${v.statut && v.statut !== 'présent' ? ' · ' + escH(v.statut) : ''} · ${escH([v.sexe, v.race, v.robe].filter(Boolean).join(' · ') || 'sexe, race, robe à noter')}</p>
@@ -912,6 +920,7 @@ function vueNiches(zone, ctx, veauDirect, majAvis) {
       <div class="vx-ph" data-ph="malade"></div>
       <p class="mut">Photo obligatoire. Elle est enregistrée avec ton prénom (${escH(prenom)}) et l'heure de la photo.</p>
       <label for="vxMo">Ce que tu vois</label><textarea id="vxMo" rows="2" maxlength="500" placeholder="bouses, oreilles, boit le lait ou pas…"></textarea>
+      <div class="vx-grave-z"></div>
       <div class="vx-faire"><h4>Ce qu'il faut faire</h4>
         ${ctx.voit && ctx.voit('sante') ? '<div class="btns"><button type="button" class="btn" data-a="sante">Consigne guidée (module Santé)</button>' + boutonDiag6() + '</div>' : ''}
         ${consignesValidees()}
@@ -928,10 +937,14 @@ function vueNiches(zone, ctx, veauDirect, majAvis) {
       const f = q('#vxMf').value, fiche = f ? (q('#vxMf').selectedOptions[0] || {}).textContent : '', rh = lireChips(zone, 'rehyd');
       const debut = val(q, '#vxMd'), fin = val(q, '#vxMe');
       if (f && !fin) throw new Error('Note la date de fin du traitement (fiche).');
+      graves[v.numero] = val(q, '#vxMo');
       const r = await ecrire('malade', {_file: true, numero: v.numero, signes, observations: val(q, '#vxMo'), photo: {base64: st.photo.base64, type: st.photo.type || 'image/jpeg'}, photoLe: st.le,
         choixExemple: st.exemple || '', fiche, traitDebut: f || fin ? debut : '', traitFin: fin, rehydratant: !!rh, rehydJours: rh ? +rh : 0, rehydDebut: a, revoirLe: val(q, '#vxMr')});
       return {texte: `Veau ${v.numero} noté malade. Photo enregistrée (${prenom}, ${String(st.le).slice(11, 16)})${r.enAttente ? ' – envoi dès que le réseau revient' : ''}.`};
     }, 'Enregistrer le veau malade');
+    /* dès qu'on touche ou écrit un signe grave, avant la photo et même sans réseau */
+    const majGrave = () => { const z = zone.querySelector('.vx-grave-z'); if (z) z.innerHTML = signeGraveVeau(lireChips(zone, 'signes') || [], zone.querySelector('#vxMo').value); };
+    zone.querySelector('[data-g="signes"]').addEventListener('click', majGrave); zone.querySelector('#vxMo').addEventListener('input', majGrave); majGrave();
     const garder = x => { if (x && x.photo) { st.photo = x.photo; st.le = st.le || (maintenant().date + ' ' + maintenant().heure); } if (x && x.choixExemple) st.exemple = x.choixExemple.titre || x.choixExemple.id || ''; };
     etapePhoto(ctx, zone.querySelector('[data-ph="malade"]'), {cle: 'veaux_malade', titre: 'Photo du veau malade', aide: 'Le veau entier, ou ce qui ne va pas (bouses, nombril…).',
       exemples: 'veau_diarrhee', obligatoire: 'oui', ref: v.numero, surChange: garder}).then(garder).catch(() => {});
@@ -953,6 +966,7 @@ function vueNiches(zone, ctx, veauDirect, majAvis) {
       <p class="mut">« Pire » : un message part à ${escH(dest === 'kevin' ? 'Kevin' : dest)}.</p>`, async q => {
       const r = lireChips(zone, 'res'); if (!r) throw new Error('Mieux, pareil ou pire ?');
       if (!st.photo && !st.raison) throw new Error('Prends une photo (ou choisis pourquoi pas de photo).');
+      graves[v.numero] = val(q, '#vxUr');
       await ecrire('suivi', {_file: !!st.photo, numero: v.numero, resultat: r, remarque: val(q, '#vxUr'), revoirLe: val(q, '#vxUd'),
         photo: st.photo ? {base64: st.photo.base64, type: st.photo.type || 'image/jpeg'} : null, raison: st.raison || ''});
       if (r === 'pire' && ctx.messages && typeof ctx.messages.envoyer === 'function') {
