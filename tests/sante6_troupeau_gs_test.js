@@ -2,7 +2,7 @@
    1. apps-script/Sante6Troupeau.gs avec les services Google imités (tests/faux_google.js) et le paquet inventé
       (tests/donnees/sante6_paquet_FAUX.json) : droits, seuils écrits seulement, donnée absente = « sans_donnee », 5 mammites en
       7 jours → rouge + fiche T-7.1, un seul message rouge par jour, seuils choisis par Kevin, suivi, Ma journée, veille.
-   2. Socle : même version partout (config.js, sw.js, API_VERSION, S6.C), scripts sante6/*.js dans index.html et sw.js, modules
+   2. Socle : même version sur le téléphone (config.js, sw.js) et côté serveur (API_VERSION, S6.C), scripts sante6/*.js dans index.html et sw.js, modules
       dans config.js, lectures gardées, ouvertPour lu avant « Kevin voit tout » (téléphone et serveur), bloc v6 de la liste santé,
       réglages de la santé v6 (décisions de Kevin du 20/12).
    3. modules/troupeau.js (affichage sans navigateur) : seulement l'orange et le rouge, « Rien à signaler », bouton de la fiche.
@@ -157,7 +157,9 @@ ok(r.ok && /paquet/.test(r.erreur || '') && r.alertes.length === 0, 'paquet abse
 const conf = lireF('config.js'), sw = lireF('sw.js'), api = lireF('apps-script/Api.gs'), app = lireF('app.js'), html = lireF('index.html');
 const vConf = (/version:\s*"([^"]+)"/.exec(conf) || [])[1], vSw = (/const VERSION = '([^']+)'/.exec(sw) || [])[1], vApi = (/var API_VERSION = "([^"]+)"/.exec(api) || [])[1];
 const S6 = require(path.join(RACINE, 'sante6/contrat.js'));
-ok(vConf === '0.6.1' && vSw === vConf && vApi === vConf && S6.C.VERSION_APPLI === vConf, `même version partout : config ${vConf}, sw ${vSw}, API ${vApi}, contrat ${S6.C.VERSION_APPLI}`);
+/* v0.6.2 ne change que le téléphone : le serveur (Api.gs) et le contrat commun (contrat.js = Sante6Noyau.gs) restent en 0.6.1 */
+ok(vConf === '0.6.2' && vSw === vConf, `même version sur le téléphone : config ${vConf}, sw ${vSw}`);
+ok(vApi === '0.6.1' && S6.C.VERSION_APPLI === vApi, `même version côté serveur : API ${vApi}, contrat ${S6.C.VERSION_APPLI}`);
 const NOYAU = ['contrat', 'moteur', 'horizon', 'doses', 'controles', 'paquet', 'demo'];
 const posH = NOYAU.map(n => html.indexOf('src="sante6/' + n + '.js"'));
 ok(posH.every(p => p > 0) && posH.every((p, i) => !i || p > posH[i - 1]) && posH[0] > html.indexOf('src="arbres.js"'), 'index.html : sante6/*.js chargés après arbres.js, dans l\'ordre du contrat');

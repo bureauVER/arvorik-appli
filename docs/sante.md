@@ -173,7 +173,8 @@ Les alertes de « Ma journée » sont faites à partir de la même liste.
 | `santeRapportMensuelAuto()` | déclencheur | rapport du mois fini |
 | `santeInstallerDeclencheurs()` | Kevin, une fois | pose les deux déclencheurs (7 h chaque jour, le 1er du mois à 6 h) |
 
-`sante.choix` passe d'abord par l'**API Partie Kevin** (`choix_traitements`, jeton « ferme ») si `PK_API_URL` et `PK_JETON_FERME` sont réglés,
+Depuis la v0.6.2, le téléphone n'appelle plus `sante.choix` ; l'action reste sur le serveur pour les téléphones pas encore à jour.
+Elle passe d'abord par l'**API Partie Kevin** (`choix_traitements`, jeton « ferme ») si `PK_API_URL` et `PK_JETON_FERME` sont réglés,
 sinon il lit le classeur comme en v0.4.
 
 Nouveaux onglets : `Sante_soins`, `Sante_controles`, `Sante_propositions`, `Sante_rapport_mensuel`, `Horizon_traitements`
@@ -255,13 +256,11 @@ Chaque étape d'observation affiche un bloc photo (`ctx.photoEtape`) avec la gal
 
 ## Traitements (antibiotiques, anti-inflammatoires)
 
-- Fiche TS citée par le chemin. Pour chaque étape, l'appli cherche dans **Choix_traitements** (Partie Kevin) la ligne du même protocole et de la même étape avec `valide_veto = oui` :
-  - **Proposition 1** = `produit_retenu` ;
-  - **Proposition 2 (si pas en stock)** = `produit_secours` ;
+- Fiche TS citée par le chemin. Depuis la v0.6.2, l'appli ne lit plus **Choix_traitements** (Partie Kevin). Pour chaque étape :
+  - **Proposition 1** = le produit **« retenu » de la fiche TS**, sinon le seul produit proposé par l'étape ;
   - **Pour toutes** = les produits « tous » de la fiche.
-- Sans ligne validée, l'appli affiche le produit **« retenu » de la fiche TS**. Si la fiche n'a pas de produit retenu, elle dit « demande à Kevin lequel prendre ».
+- Si l'étape a plusieurs produits et aucun « retenu », l'appli dit « demande à Kevin lequel prendre ».
 - **Dose** : celle de la fiche validée par le vétérinaire. Si le produit n'est pas dans la fiche, l'appli écrit « celle de l'étiquette ». Elle n'invente jamais de dose. Elle affiche aussi le lait à séparer (délai lait et viande de la pharmacie de la base).
-- Les lignes `valide_veto = non` ne sont jamais montrées aux salariés. Kevin les voit en petit (« en attente du vétérinaire »).
 - Soins simples (eau, isolement, drench, calcium, propylène glycol…) : affichés comme dans la base, avec « Conseil de Claude, à valider par Kevin » et la dose de la base, sinon celle de l'étiquette.
 - Protocoles PR (ex. PR05 entérites, PR17 Mastigram+) : affichés tels quels, par sections.
 
@@ -270,7 +269,7 @@ Chaque étape d'observation affiche un bloc photo (`ctx.photoEtape`) avec la gal
 | Action | Rôle | Réponse |
 |---|---|---|
 | `sante.base` {version} | Lit `base_sante_v3.json` dans Drive (propriété `SANTE_BASE_FICHIER`). Allège le fichier pour le téléphone et retire toute phrase sur l'argent. Envoie aussi `reglages` et `stock_ferme`. Refuse les prénoms exclus (SA3). | `{base, version}` ou `{inchange:true}` si le téléphone a déjà cette version |
-| `sante.choix` | Ouvre le plus récent classeur « Partie Kevin – vN » du dossier (propriété `SANTE_PK_DOSSIER`) et lit **uniquement l'onglet Choix_traitements**, colonnes connues seulement. Salariés : lignes `valide_veto = oui`, sans la raison. Cache 10 min. | `{source, lignes}` |
+| `sante.choix` | **Plus appelée par le téléphone depuis la v0.6.2** (gardée pour les téléphones pas encore à jour). Ouvre le plus récent classeur « Partie Kevin – vN » du dossier (propriété `SANTE_PK_DOSSIER`) et lit **uniquement l'onglet Choix_traitements**, colonnes connues seulement. Salariés : lignes `valide_veto = oui`, sans la raison. Cache 10 min. | `{source, lignes}` |
 | `sante.animal` {numero} | Fiche de l'animal (fichier `SANTE_ANIMAUX_FICHIER` si réglé, sinon liste santé de 5 h 30) | `{trouve, animal}` |
 | `sante.passage` | Une ligne dans **Sante_passages** (une ligne de plus à chaque correction, avec la même id et la révision suivante) | `{enregistre}` |
 | `sante.photo` {id, cle, animal, base64} | Photo dans Drive (dossier `SANTE_PHOTOS_DOSSIER`, sinon « Arvorik – photos santé » est créé) et une ligne dans **Sante_photos** | `{enregistre, fichier}` |
@@ -307,7 +306,7 @@ Vide = valeur de la base santé v3 (bloc `reglages`). Ces clés sont déclarées
 ## Hors réseau
 
 - La base santé reste sur le téléphone (localStorage `arvorik_sante_base`). Ce n'est pas un prix. Seule la version change, et l'API ne renvoie la base que si elle a changé.
-- Les choix validés par le véto sont aussi gardés sur le téléphone (`arvorik_sante_choix`), sans la colonne « raison ».
+- Depuis la v0.6.2, aucun choix du véto n'est gardé sur le téléphone : l'ancienne clé `arvorik_sante_choix` et la dernière réponse de `sante.choix` sont effacées à l'ouverture.
 - Les écritures partent avec `_ecriture: true` : c'est la file d'attente du socle qui les gère.
 - Sans base (première ouverture sans réseau), le module affiche seulement « Appelle Kevin ».
 
@@ -348,7 +347,7 @@ Un bandeau dit « Démo : extrait de 3 signes, pas une consigne réelle ». La v
 6. `ctx.params` (facultatif) : `ctx.aller('sante', {numero:'3550'})` ouvre le module avec le numéro rempli ; `{nouveau:true}` recommence un passage.
 7. Rôle de Kevin : `role` vaut `kevin` (v0.3) ou `admin` (v0.2) ; les deux sont acceptés.
 8. `ctx.reglage(cle, defaut)` est synchrone. Les valeurs de liste peuvent être un tableau ou un texte séparé par des virgules.
-9. Le service worker ne doit pas mettre en cache les réponses de `sante.choix` côté Kevin (elles contiennent la raison du choix).
+9. Le téléphone n'appelle plus `sante.choix` (v0.6.2) et n'en garde aucune réponse ; le service worker ne met jamais en cache une réponse de l'API.
 
 ## Reste à faire
 

@@ -10,7 +10,7 @@
    - le nom du cache contient le numéro de version : changer VERSION (ici ET dans config.js) à chaque mise en ligne.
    v0.6.0 (santé v6) : le noyau commun sante6/*.js fait partie des fichiers obligatoires : le diagnostic, la carte et les
    contrôles de sécurité marchent sans réseau (le paquet de données, lui, est gardé par l'appli dans IndexedDB, jamais ici). */
-const VERSION = '0.6.1';
+const VERSION = '0.6.2';
 try { importScripts('config.js'); } catch (e) { /* config illisible : on garde la liste de base */ }
 const CONF = self.ARVORIK_CONFIG || {};
 const CACHE = 'arvorik-v' + (CONF.version || VERSION);

@@ -14,6 +14,9 @@ reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée)
 - **Installer** : iPhone, Safari › Partager › « Sur l'écran d'accueil » ; Android, Chrome › ⋮ › « Installer l'application ».
 
 Journal des versions
+- v0.6.2 (25/12/2026) : le téléphone n'appelle plus `sante.choix`, qui échouait à chaque fois. « Signaler » (v0.5) et « Veau malade »
+  montrent le produit « retenu » de la fiche, comme quand l'appel échouait ; un ancien choix gardé sur le téléphone est effacé.
+  Le serveur ne change pas (API 0.6.1). Tests : `python3 tests/sans_choix_playwright.py`, `python3 tests/maj_version_playwright.py`.
 - v0.6.1 (20/12/2026, « Note globale partie 3 » de Kevin) : **Messages** : une seule porte, le bouton du bas « Messages (N) » ;
   plus de résumés automatiques ; il reste les messages des personnes et les alertes urgentes (vache qui se dégrade, stock de médicament
   sous le minimum). **Cartes d'attention santé** en une ligne (« Suspicion mammite · arrière gauche · grave »), cause écrite tout de suite
