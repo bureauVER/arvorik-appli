@@ -9,9 +9,9 @@
      sante6/contrat.js  sha256 895e00c07b3782d7
      sante6/moteur.js  sha256 bcabff4e4ff12e33
      sante6/horizon.js  sha256 46a38a74dac85c84
-     sante6/doses.js  sha256 bd219b12f4292af2
+     sante6/doses.js  sha256 00369913e902a13b
      sante6/controles.js  sha256 e5865b21a1a26c9b
-     sante6/paquet.js  sha256 92c11e0f2457a3c8
+     sante6/paquet.js  sha256 17921e0292e3402a
    ===================================================================== */
 /* ======================= sante6/contrat.js (recopié tel quel) ======================= */
 /* Arvorik v0.6.0 – santé v6 – CONTRAT : constantes et petits outils communs à tous les fichiers de la santé v6.
@@ -1476,13 +1476,12 @@
   }
 
   /* ---------- « Fait » touché trop tôt ----------
-     S6.doses.tropTot(ligne, n, faites, quand) → null (on peut noter) | {motif: 'jour'|'ecart', prevu, texte}
+     S6.doses.tropTot(ligne, n, faites, quand) → null (on peut noter) | {motif: 'jour'|'double', prevu, texte, encore}
      Même règle au téléphone et au serveur, tirée du seul plan de la carte (ligne.administrations) :
        jour  : la prise n est prévue un autre jour, plus tard (jour du calendrier) ;
-       ecart : la prise d'avant (même ligne) vient d'être notée : moins d'un tiers du temps prévu par la carte entre les deux
-               (2 prises le même jour) ; écart pas écrit → seul le double toucher est arrêté (DOUBLE_TOUCHER).
-     Une prise en retard, ou en avance de quelques heures le jour prévu, passe sans question. */
-  var DOUBLE_TOUCHER = 10 * 60000;   // 10 minutes : garde technique contre le doigt, pas un rythme de traitement
+       double : la prise d'avant (même ligne) a été notée il y a moins de 2 minutes (DOUBLE_TOUCHER).
+     Une prise en retard ou en avance le jour prévu passe sans question, même si celle d'avant, oubliée, vient d'être rattrapée. */
+  var DOUBLE_TOUCHER = 2 * 60000;   // garde technique contre le doigt, pas un rythme de traitement
   function tropTot(l, n, faites, quand) {
     var t = lireDate(quand), plan = liste(l && l.administrations); n = Number(n);
     if (!t) return null;
@@ -1492,9 +1491,9 @@
     var avant = null;
     lireAdmins(faites).forEach(function (a) { if (a.ligne === String(l.ligne) && Number(a.n) !== n && a.t <= t && (!avant || a.t > avant)) avant = a.t; });
     if (!avant) return null;
-    var pa = prevue(n - 1), ecart = pv && pa && pv > pa ? (pv.getTime() - pa.getTime()) / 3 : DOUBLE_TOUCHER;
-    if (t.getTime() - avant.getTime() >= ecart) return null;
-    return {motif: 'ecart', prevu: iso(pv), texte: 'Trop tôt : la prise d\'avant est notée ' + dateTexte(avant, t) + (pv && pv > t ? ', celle-ci est prévue ' + dateTexte(pv, t) : '') + '.'};
+    var encore = DOUBLE_TOUCHER - (t.getTime() - avant.getTime());   // ms avant de pouvoir noter
+    if (encore <= 0) return null;
+    return {motif: 'double', prevu: iso(pv), encore: encore, texte: 'Trop tôt : la prise d\'avant vient d\'être notée' + (pv && pv > t ? ', celle-ci est prévue ' + dateTexte(pv, t) : '. Attends 2 minutes pour noter celle-ci') + '.'};
   }
 
   /* ---------- fins de délai (prescription ou administrations notées) ---------- */
@@ -2702,22 +2701,49 @@
      Une carte est incomplète si son statut le dit ou si une de ses lignes est « à compléter » (pour un salarié : ou pas vérifiée).
      P.incomplete(carte, direction) → '' ou la phrase à montrer À LA PLACE du texte brut de la carte (qui mélange toutes les lignes :
      on ne peut pas en garder une partie). Les lignes complètes de la carte gardent leur dose calculée. */
+  P.FILTRE = 2;   // à augmenter à CHAQUE changement de P.filtrer : il entre dans la version servie, tous les téléphones redemandent le paquet
   P.incomplete = function (carte, direction) {
     var ls = (carte && carte.lignes) || [], inc = ls.filter(function (l) { return l && (l.a_completer || (!direction && l.verifie_pdf !== true)); });
     if (!inc.length && !(carte && carte.statut === 'a_completer')) return '';
     var noms = [];
     if (inc.length && inc.length < ls.length) inc.forEach(function (l) { var n = String(l.produit_nom || '').replace(/^\s*\[À COMPLÉTER\]\s*/i, ''); if (n && noms.indexOf(n) < 0 && !P.chiffree(n)) noms.push(n); });
-    return 'Carte incomplète : pas de dose' + (noms.length ? ' pour ' + noms.join(', ') : '') + '. Appelle Xavier ou le vétérinaire.';
+    return 'Carte incomplète : pas de dose' + (noms.length ? ' pour ' + noms.join(', ') : '') + '. Appelle ' + (direction ? '' : 'Xavier ou ') + 'le vétérinaire.';
   };
-  /* phrase qui donne une quantité, un rythme ou un délai de lait ou de viande (« … mL », « … fois par jour », « lait : … jours ») */
+  /* Une phrase libre d'une carte incomplète peut-elle donner une dose, un rythme ou un délai ? Volontairement large (mieux vaut retirer
+     trop) : tout chiffre, tout nombre en lettres (« un » et « une » compris), toute unité, tout mot de rythme, de durée ou de délai. */
+  var MOTS_CHIFFRES = ('zero|une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente|quarante|cinquante|soixante|' +
+    'septante|huitante|octante|nonante|cents?|milles?|millions?|milliards?|[a-z]*(?:aine|ieme)s?|demie?s?|moities?|tiers|quarts?|doubles?|doubler|triples?|tripler|premiere?s?|seconde?s?|' +
+    'ml|cl|dl|cc|cm3|mg|mcg|kg|ui|litres?|millilitres?|centilitres?|decilitres?|grammes?|milligrammes?|kilos?|kilogrammes?|unites?|seringues?|tubes?|injecteurs?|bolus|flacons?|doses?|doser|dosages?|' +
+    'comprimes?|sachets?|ampoules?|injections?|piqures?|cachets?|pilules?|gouttes?|cuilleres?|cuillerees?|pots?|bouteilles?|poches?|implants?|oblets?|pulverisations?|gelules?|bouffees?|pressions?|volumes?|verres?|' +
+    'fois|quotidien[a-z]*|journalier[a-z]*|hebdomadaire[a-z]*|mensuel[a-z]*|matins?|midis?|soirs?|nuits?|pendant|durant|renouvel[a-z]*|repet[a-z]*|redonner|reinjecter|recommencer|poursuivre|prolonger|chaque|' +
+    'jours?|journees?|semaines?|mois|ans?|annees?|heures?|minutes?|lendemain|demain|surlendemain|traites?|laits?|laitiers?|laitieres?|viandes?|abattoirs?|abattages?|abattre|abattue?s?|delais?|attentes?|attendre').split('|');
+  var CHIFFREE = new RegExp('(^|[^a-z])(' + MOTS_CHIFFRES.join('|') + ')(?![a-z])|[0-9%\\u2030\\u00bc-\\u00be\\u00b2\\u00b3]|tou(?:te)?s les ');
   P.chiffree = function (t) {
-    t = String(t || '');
-    return /\d\s*(ml|cl|dl|l|cc|mg|µg|g|kg|ui|litres?|grammes?|seringues?|tubes?|bolus|flacons?|doses?|comprim[ée]s?|sachets?|ampoules?|injections?|piq[ûu]res?|ml\/kg)(?![a-zà-ÿ])/i.test(t) ||
-      /\d\s*(fois|x\s*(\/|par))|toutes les \d|\d\s*(\/|par)\s*(jour|j|kg)(?![a-zà-ÿ])|(?:pendant|tous les) \d/i.test(t) ||
-      /(lait|viande|d[ée]lai|attente)[^.;\n]*\d+\s*(j|jours?|h|heures?|traites?)(?![a-zà-ÿ])/i.test(t);
+    t = String(t || '').replace(/œ/g, 'oe').toLowerCase();
+    if (/[\u00bc-\u00be\u2150-\u215e\u2160-\u2188\u2460-\u24ff]/.test(t)) return true;                  // ½, ⅓, Ⅳ, ②
+    return CHIFFREE.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
   };
-  /* consignes et interdits d'une carte incomplète : sans les phrases chiffrées (le reste, interdits compris, est gardé) */
-  P.sansChiffres = function (t) { return String(t || '').replace(/;|\n|\.\s/g, '$&\u0001').split('\u0001').filter(function (x) { return !P.chiffree(x); }).join('').replace(/[\s;]+$/, ''); };
+  /* consignes, interdits et autres textes libres d'une carte incomplète : sans les phrases chiffrées. D'une phrase d'interdit, le début sans
+     chiffre est gardé (« … interdit chez la vache pleine (…) » → sans la parenthèse) : on ne tait pas un interdit qu'on peut dire. */
+  P.sansChiffres = function (t) {
+    return String(t || '').replace(/;|\n|\.\s/g, '$&\u0001').split('\u0001').map(function (x) {
+      var non = /interdit|jamais|ne (pas|plus) /i;
+      if (!P.chiffree(x) && (!estVeine(x) || non.test(x))) return x;            // « en veine lente » : retirée ; « jamais en veine » : gardée
+      var debut = x.replace(/\s*[:(][\s\S]*$/, '');
+      return debut !== x && non.test(debut) && !P.chiffree(debut) ? debut + ' ; ' : '';
+    }).join('').replace(/[\s;]+$/, '');
+  };
+  /* tous les textes libres d'un objet (détail, citation, ce qui manque…), sauf les champs « garde » */
+  function sansChiffresPartout(o, garde) {
+    Object.keys(o || {}).forEach(function (k) {
+      if (garde[k] || o[k] === null) return;
+      if (typeof o[k] === 'string') o[k] = P.sansChiffres(o[k]); else if (typeof o[k] === 'object') sansChiffresPartout(o[k], k === 'lait' || k === 'viande' || k === 'delai' ? GARDE_DELAI : GARDE_DEDANS);
+    });
+  }
+  function champs(l) { var o = {}; l.split(' ').forEach(function (k) { o[k] = 1; }); return o; }
+  var GARDE_CARTE = champs('code nom appareil statut qui qui_texte qui_pdf ordonnance texte lignes controles photos page_pdf'),
+    GARDE_LIGNE = champs('id produit produit_nom choix groupe condition categorie voie voie_texte voies voies_salarie mode unite qui qui_texte qui_pdf masquee arrondi rythme_texte dose_texte texte_source exemple variantes plan_h'),
+    GARDE_DELAI = champs('texte type depart'), GARDE_DEDANS = champs('date');
   function masquer(l, raison, appel) {
     CHIFFRES_LIGNE.forEach(function (k) { l[k] = null; });
     if (l.dose_texte) l.dose_texte = '';
@@ -2732,7 +2758,7 @@
       ['lait', 'viande'].forEach(function (k) {
         if (l.delai && l.delai[k] && l.delai[k].type !== 'sans_objet') l.delai[k] = {h: 0, type: 'a_completer', notice_h: null, minimum_h: null, ordonnance_h: null, texte: '[À COMPLÉTER]', cite: ''};
       });
-      ['lait', 'viande'].forEach(function (k) { var d = l.delai && l.delai[k]; if (d && d.type === 'sans_objet' && /\d/.test(d.texte)) d.texte = ''; });
+      ['lait', 'viande'].forEach(function (k) { var d = l.delai && l.delai[k]; if (d && d.type === 'sans_objet') { d.h = 0; d.notice_h = d.minimum_h = d.ordonnance_h = null; if (P.chiffree(d.texte)) d.texte = ''; } });
       l.texte_source = '[À COMPLÉTER] : ' + (appel || '');
     }
   }
@@ -2761,8 +2787,14 @@
       /* carte incomplète : son texte brut (dose, rythme, délais) n'est pas servi, qu'elle ait ou non un geste réservé */
       var inc = P.incomplete(c, false);
       if (inc) {
-        if (c.texte) { ['dose_et_consigne', 'rythme_duree', 'delai_lait', 'delai_viande'].forEach(function (k) { if (c.texte[k]) c.texte[k] = inc; }); c.texte.interdits = P.sansChiffres(c.texte.interdits); }
+        if (c.texte) { ['dose_et_consigne', 'rythme_duree', 'delai_lait', 'delai_viande'].forEach(function (k) { if (c.texte[k]) c.texte[k] = inc; }); }
+        /* phrases libres sans nombre, sans unité, sans rythme ni délai ; « phrases_retirees » : l'écran dit qu'il en manque */
+        var avant = JSON.stringify([c.consignes, (c.texte || {}).interdits]);
+        if (c.texte) c.texte.interdits = P.sansChiffres(c.texte.interdits);
         c.consignes = (c.consignes || []).map(P.sansChiffres).filter(Boolean);
+        if (JSON.stringify([c.consignes, (c.texte || {}).interdits]) !== avant) c.phrases_retirees = true;
+        sansChiffresPartout(c, GARDE_CARTE);
+        (c.lignes || []).forEach(function (l) { sansChiffresPartout(l, GARDE_LIGNE); });
         return;
       }
       /* le texte de la carte cite aussi la dose des gestes réservés : remplacé pour le salarié (choix G3) */

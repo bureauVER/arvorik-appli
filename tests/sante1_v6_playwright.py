@@ -1,5 +1,5 @@
 """Santé 1 – « l'appli ne trompe plus » : ce que voit la personne, appli entière en démo, téléphone 390 × 844.
-   python3 tests/sante1_v6_playwright.py [veine|incomplete|trop_tot] [dossier_captures]
+   python3 tests/sante1_v6_playwright.py [veine|incomplete|trop_tot|passe2] [dossier_captures]
    Paquet de DÉMONSTRATION (sante6/demo.js) modifié en mémoire : aucune dose, aucun produit, aucun délai écrit ici.
    « sans filtre » : le filtre du serveur est neutralisé (vieux paquet gardé dans le téléphone) ; l'écran doit tenir seul. """
 import os, pathlib, sys, tempfile
@@ -8,7 +8,7 @@ RAC = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAC / 'tests'))
 from test_socle import serveur
 
-PARTIES = [a for a in sys.argv[1:] if a in ('veine', 'incomplete', 'trop_tot')] or ['veine', 'incomplete', 'trop_tot']
+PARTIES = [a for a in sys.argv[1:] if a in ('veine', 'incomplete', 'trop_tot', 'passe2')] or ['veine', 'incomplete', 'trop_tot', 'passe2']
 CAPT = pathlib.Path(next((a for a in sys.argv[1:] if a not in PARTIES), pathlib.Path(tempfile.gettempdir()) / 'sante1_v6_captures'))
 CAPT.mkdir(parents=True, exist_ok=True)
 ok, ko = [], []
@@ -99,7 +99,7 @@ def main():
         if 'incomplete' in PARTIES:
             # carte entièrement incomplète ; puis carte où un geste incomplet, réservé ET en veine voisine avec des lignes complètes.
             # Les phrases chiffrées sont prises à d'autres lignes du paquet de démonstration (rien d'écrit ici).
-            brut = "var s = L('X-01#2'); function mettre(c) { c.texte = {dose_et_consigne: 'TEMOIN ' + s.exemple.dose, rythme_duree: 'TEMOIN ' + s.rythme_texte, delai_lait: 'TEMOIN lait ' + s.delai.lait.texte, delai_viande: 'TEMOIN viande ' + s.delai.viande.texte, interdits: 'GARDE : jamais chez une autre bête ; TEMOIN ' + s.exemple.dose + ' au plus.'}; c.consignes = ['GARDE : isoler la bête.', 'TEMOIN : donner ' + s.exemple.dose + '.']; }\n"
+            brut = "var s = L('X-01#2'); function mettre(c) { c.texte = {dose_et_consigne: 'TEMOIN ' + s.exemple.dose, rythme_duree: 'TEMOIN ' + s.rythme_texte, delai_lait: 'TEMOIN lait ' + s.delai.lait.texte, delai_viande: 'TEMOIN viande ' + s.delai.viande.texte, interdits: 'GARDE : jamais chez la bête pleine ; TEMOIN ' + s.exemple.dose + ' au plus.'}; c.consignes = ['GARDE : isoler la bête.', 'TEMOIN : donner ' + s.exemple.dose + '.']; }\n"
             vide = brut + "mettre(P.cartes['X-03']); L('X-03#1').texte_source = L('X-03#1').rythme_texte = 'TEMOIN ' + s.exemple.dose;"
             mixte = brut + "mettre(P.cartes['X-05']); var i = L('X-05#4'); i.a_completer = true; i.qui = ['veterinaire']; i.voie = 'IV'; i.voies = ['IV']; delete i.voies_salarie; i.texte_source = i.dose_texte = i.rythme_texte = 'TEMOIN ' + s.exemple.dose; i.delai.lait.texte = i.delai.viande.texte = 'TEMOIN ' + s.delai.lait.texte;"
             for qui in ('Elise', 'Kevin'):
@@ -118,7 +118,7 @@ def main():
                             continue
                         note('GARDE : isoler' in t and 'GARDE : jamais' in t, f'{n} : les consignes et interdits sans chiffre restent')
                         s = pg.inner_text('.s6-source', timeout=3000)
-                        note('Carte incomplète : pas de dose' in s and 'Appelle Xavier ou le vétérinaire.' in s, f'{n} : « Voir le texte de la carte » dit « Carte incomplète… » ({s[-90:]!r})')
+                        note('Carte incomplète : pas de dose' in s and ('Appelle Xavier ou le vétérinaire.' if qui == 'Elise' else '. Appelle le vétérinaire.') in s, f'{n} : « Voir le texte de la carte » dit « Carte incomplète… » ({s[-90:]!r})')
                         if code == 'X-05':
                             note('talonnette' in t, f'{n} : la ligne complète de la même carte garde sa dose')
                         if qui == 'Elise' and not filtre:
@@ -164,6 +164,41 @@ def main():
             note(dites(pg) == ['X-01#1 n1'] and '1re administration faite' in t, f"« C'est fait » : seule la ligne du jour est notée ({dites(pg)})")
             note('demain' in t and 'Produit B' in t.split('Prochains gestes')[-1], 'la ligne de demain est dans « Prochains gestes »')
             capture(pg, 'trop_tot_fiche')
+            ctx.close()
+
+        # ---------------- 2e passe (contrôle qualité) ----------------
+        if 'passe2' in PARTIES:
+            # ligne à compléter « sans objet » (F2), phrases libres (F1), détail et citation (F7) ; la ligne 1 reste complète
+            piege = "var c = P.cartes['X-05'], i = L('X-05#4'); i.a_completer = true; ['lait', 'viande'].forEach(function (k) { c.lignes.forEach(function (l) { l.delai[k].type = 'sans_objet'; l.delai[k].h = 0; }); }); c.consignes = ['GARDE : isoler la bête.', 'TEMOIN renouveler plus tard, deux fois.']; c.texte.interdits = 'Produit D interdit chez la bête pleine (TEMOIN J1) ; TEMOIN abattoir';"
+            for qui in ('Elise', 'Xavier'):
+                for filtre in ('', SANS_FILTRE):
+                    n = f"{qui}{' (sans filtre)' if filtre else ''}"
+                    ctx, pg = ouvrir(qui, piege + filtre, {'carte': 'X-05', 'numero': '3987'}, CARTE)
+                    jusqua_la_carte(pg)
+                    pg.evaluate("document.querySelectorAll('.s6 details').forEach(d => { d.open = true; })")
+                    t = pg.inner_text('.s6')
+                    note('TEMOIN' not in t and 'GARDE : isoler' in t and 'Produit D interdit chez la bête pleine' in t, f'{n} : phrases à nombre en lettres, rythme ou abattoir retirées ; l\'interdit sans chiffre reste')
+                    note('ne sont pas montrées' in t, f'{n} : l\'écran dit que des consignes manquent')
+                    d = pg.inner_text('.s6-delais')
+                    a_qui = 'à Xavier' if qui == 'Elise' else 'au vétérinaire'
+                    note('aucun délai' not in t and 'pas de lait jeté' not in t and d.count(f'Délai : carte incomplète, demande {a_qui}.') == 2, f'{n} : jamais « aucun délai » ({d!r})')
+                    note(('Appelle Xavier' not in t and 'Appelle le vétérinaire.' in t) if qui == 'Xavier' else 'Appelle Xavier ou le vétérinaire.' in t, f'{n} : la phrase dit qui appeler')
+                    capture(pg, f"passe2_{qui}{'_sans_filtre' if filtre else ''}")
+                    ctx.close()
+            # la fiche de soin (le salarié valide la ligne complète) dit la même chose
+            ctx, pg = ouvrir('Elise', piege + "c.lignes = [L('X-05#1'), i];", {'carte': 'X-05', 'numero': '3987'}, CARTE)
+            jusqua_la_carte(pg)
+            for _ in range(pg.locator('[data-a=lu]').count()):
+                pg.locator('[data-a=lu]').first.click(); pg.wait_for_timeout(100)
+            pg.click('[data-a=valider]', timeout=5000); pg.wait_for_selector('.s6-fiche', timeout=5000)
+            t = pg.inner_text('.s6-fiche')
+            note(t.count('Délai : carte incomplète, demande à Xavier.') == 2 and 'aucun délai' not in t, 'fiche de soin : « Délai : carte incomplète, demande à Xavier. », jamais « aucun délai »')
+            capture(pg, 'passe2_fiche')
+            ctx.close()
+            # carte complète : « aucun délai » reste
+            ctx, pg = ouvrir('Elise', "P.cartes['X-05'].lignes = [L('X-05#1')];", {'carte': 'X-05', 'numero': '3987'}, CARTE)
+            jusqua_la_carte(pg)
+            note('aucun délai' in pg.inner_text('.s6-delais'), 'carte complète : « aucun délai » reste, comme avant')
             ctx.close()
 
         nav.close()
