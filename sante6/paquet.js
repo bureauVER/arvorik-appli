@@ -231,8 +231,10 @@
     'ml|cl|dl|cc|cm3|mg|mcg|kg|ui|litres?|millilitres?|centilitres?|decilitres?|grammes?|milligrammes?|kilos?|kilogrammes?|unites?|seringues?|tubes?|injecteurs?|bolus|flacons?|doses?|doser|dosages?|' +
     'comprimes?|sachets?|ampoules?|injections?|piqures?|cachets?|pilules?|gouttes?|cuilleres?|cuillerees?|pots?|bouteilles?|poches?|implants?|oblets?|pulverisations?|gelules?|bouffees?|pressions?|volumes?|verres?|' +
     'fois|quotidien[a-z]*|journalier[a-z]*|hebdomadaire[a-z]*|mensuel[a-z]*|matins?|midis?|soirs?|nuits?|pendant|durant|renouvel[a-z]*|repet[a-z]*|redonner|reinjecter|recommencer|poursuivre|prolonger|chaque|' +
-    'jours?|journees?|semaines?|mois|ans?|annees?|heures?|minutes?|lendemain|demain|surlendemain|traites?|laits?|laitiers?|laitieres?|viandes?|abattoirs?|abattages?|abattre|abattue?s?|delais?|attentes?|attendre').split('|');
-  var CHIFFREE = new RegExp('(^|[^a-z])(' + MOTS_CHIFFRES.join('|') + ')(?![a-z])|[0-9%\\u2030\\u00bc-\\u00be\\u00b2\\u00b3]|tou(?:te)?s les ');
+    'jours?|journees?|semaines?|mois|ans?|annees?|heures?|minutes?|lendemain|demain|surlendemain|traites?|laits?|laitiers?|laitieres?|viandes?|abattoirs?|abattages?|abattre|abattue?s?|delais?|attentes?|attendre|' +
+    /* mots de l'autre filtre (ancienne base, bloc MASQUE de modules/sante.js) : tests/sante1_regle_forte_test.js vérifie que les deux en refusent autant */
+    'quelques|plusieurs|quintuples?|mesures?|posologies?|capsules?|sprays?|microgrammes?|durees?|refaire|tous les|toutes les|inject[a-z]*|perfus[a-z]*|intramusculaires?|sous[- ]cutane[a-z]*|im|sc|i\\.m|s\\.c|i\\.v').split('|');
+  var CHIFFREE = new RegExp('(^|[^a-z])(' + MOTS_CHIFFRES.join('|') + ')(?![a-z])|[0-9%\\u00b5\\u03bc\\u2030\\u00bc-\\u00be\\u00b2\\u00b3]|tou(?:te)?s les ');
   P.chiffree = function (t) {
     t = String(t || '').replace(/œ/g, 'oe').toLowerCase();
     if (/[\u00bc-\u00be\u2150-\u215e\u2160-\u2188\u2460-\u24ff]/.test(t)) return true;                  // ½, ⅓, Ⅳ, ②

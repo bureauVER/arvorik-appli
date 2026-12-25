@@ -54,15 +54,17 @@ const estKevin = u => ['kevin', 'admin'].includes(String((u || {}).role || '').t
    produit de sa pharmacie → la phrase entière est retirée. Mieux vaut retirer trop. */
 var MASQUE_MOTS = new RegExp("\\b(?:" + [
   "une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente|quarante|cinquante|soixante|cents?|mille|millions?|" +
-  "demie?s?|moitie|tiers|quarts?|double|triple|dizaine|douzaine|quinzaine|quelques|plusieurs",
+  "zero|septante|octante|nonante|milliards?|demie?s?|moities?|tiers|quarts?|doubles?|doubler|triples?|tripler|quintuples?|(?:diz|douz|quinz|vingt|trent|quarant|cinquant|soixant|cent)aines?|" +
+  "premiere?s?|seconde?s?|\\w+iemes?|quelques|plusieurs",
   "[mcd]l|cc|mg|kg|ui|litres?|(?:milli|centi|deci)litres?|(?:milli|micro|kilo)?grammes?|kilos?|unites?|comprimes?|cachets?|pilules?|bolus|gelules?|capsules?|" +
-  "injecteurs?|seringues?|tubes?|flacons?|ampoules?|sachets?|bouteilles?|pots?|cuilleres?|gouttes?|implants?|oblets?|sprays?|pulveris\\w*|mesures?|dos(?:e|es|age|ages|er)|posologies?",
+  "injecteurs?|seringues?|tubes?|flacons?|ampoules?|sachets?|bouteilles?|pots?|cuilleres?|cuillerees?|gouttes?|bouffees?|poches?|verres?|volumes?|pressions?|mcg|implants?|oblets?|sprays?|pulveris\\w*|mesures?|dos(?:e|es|age|ages|er)|posologies?",
   "fois|jours?|journees?|quotidien\\w*|heures?|semaines?|mois|matins?|soirs?|midi|nuits?|pendant|durant|durees?|duree|renouvel\\w*|repet\\w*|refaire|chaque|toute?s les|tous les|" +
-  "traites?|laits?|viandes?|abattoirs?|abattages?|delais?|attente",
-  "veines?|\\w*veineu\\w*|perfus\\w*|i ?v|i ?m|s ?c|inject\\w*|piq\\w*|sous cutan\\w*"
+  "(?:sur)?(?:len)?demain|minutes?|ans?|annees?|mensuel\\w*|hebdomadaire\\w*|journalier\\w*|recommencer|prolonger|poursuivre|redonner|" +
+  "traites?|laits?|laitieres?|viandes?|abattoirs?|abattages?|abattre|delais?|attentes?|attendre",
+  "veines?|\\w*veineu\\w*|perfus\\w*|i ?v|i ?m|s ?c|inject\\w*|piq\\w*|sous cutan\\w*|intramuscul\\w*"
 ].join("|") + ")\\b");
 /* tournures sans danger, enlevées avant le contrôle */
-var MASQUE_NEUTRES = /\bdans l heure\b|\bbilan du jour\b|\baujourd hui\b/g;
+var MASQUE_NEUTRES = /\bdans l heure\b|\bbilan du jour\b|\baujourd hui\b|\bpremiers? jets?\b/g;
 /* questions dont l'aide est le mode d'emploi d'un examen (étapes photo) : une durée ou une goutte de réactif y reste permise */
 var MASQUE_EXAMENS = ["TEMP", "TEMPV", "BHB", "CMT", "BOUSE", "SG09_GRAVE", "SV01_SANG", "SV01_OEIL", "SG13_ASPECT", "MAMELLE", "SG08_GRADE", "SG08_MASTI", "SG18_GROS",
   "BOITE", "SG05_APPUI", "SG05_PIED", "DEBOUT", "SG21_ASPECT", "SG17_TYPE", "SV03_CHAUD", "SG24_QUOI", "PHOTO"];
@@ -83,7 +85,7 @@ function masqueChiffree_(noms, texte) {
   var t = masqueMots_(texte);
   if (t === "separer le lait") return false;                              // protection, sans chiffre : elle reste
   t = t.replace(MASQUE_NEUTRES, " ");
-  return /[0-9%\u00bc-\u00be\u00b2\u00b3\u00b9\u2150-\u218f\u2460-\u24ff]/.test(masqueNorm_(texte)) || MASQUE_MOTS.test(t) || masqueProduit_(noms, texte);
+  return /[0-9%\u00b5\u03bc\u00bc-\u00be\u00b2\u00b3\u00b9\u2150-\u218f\u2460-\u24ff]/.test(masqueNorm_(texte)) || MASQUE_MOTS.test(t) || masqueProduit_(noms, texte);
 }
 /* jours de contrôle lus dans une phrase de recontrôle (« dans 2 jours », « demain ») ; duree = durée de traitement comptée */
 function masqueJours_(texte, duree) {

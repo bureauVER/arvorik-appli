@@ -6,8 +6,11 @@
    2. Santé v6 → « Photos » → « Signaler »          3. contrôle « Pire » → « Refaire un passage » = Diagnostic v6
    4. Veaux → « Veau malade » → « Fiche suivie »    5. santé v6 fermée : « Signaler », diagnostic guidé, veau
    6. phrase « Signe grave » : bovin signalé (réseau, sans réseau), remarque d'un contrôle.
+   7. réponses BRUTES du vrai serveur (.gs du dossier, faux Google) reçues par le téléphone d'un salarié : paquet, « Je valide », « À continuer
+      aujourd'hui », sante.base : aucune valeur piégée ; le téléphone vient de la version en ligne (e61ded6, 0.6.4) et garde sa mémoire :
+      son ancien paquet et son ancienne base sont remplacés.
    PREUVE=1 : interrupteurs remis à « false » dans la page ; le test DOIT alors échouer (le piège est bien vu)."""
-import os, pathlib, re, sys, tempfile
+import http.server, io, json, os, pathlib, re, subprocess, sys, tarfile, tempfile, threading, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_socle import serveur
 from playwright.sync_api import sync_playwright
@@ -43,6 +46,67 @@ PIEGE = """() => {
     b.protocoles_valides.concat(b.protocoles_pr || []).forEach(fiche); return r; };
   d['sante.base'] = f; if (d.base) d.base = f;
   localStorage.removeItem('arvorik_sante_base'); }"""
+
+
+ICI = pathlib.Path(__file__).resolve().parent.parent
+BRUT = re.compile(r'.{0,30}(?:PIEGE|(?<![\d.])7777(?!\d)).{0,30}', re.S)
+API = 'https://api-test.invalid/exec'
+
+
+class Dossier(http.server.SimpleHTTPRequestHandler):
+    racine = None
+    def translate_path(self, path): self.directory = str(Dossier.racine); return super().translate_path(path)
+    def end_headers(self): self.send_header('Cache-Control', 'no-store'); super().end_headers()
+    def log_message(self, *a): pass
+
+
+def serveur_gs(racine):
+    p = subprocess.Popen(['node', str(racine / 'tests' / 'sante1_bout_en_bout_serveur.js')], stdout=subprocess.PIPE, text=True)
+    return p, int(p.stdout.readline())
+
+
+def reponses_brutes(nav):
+    with tempfile.TemporaryDirectory() as tmp:
+        vieux = pathlib.Path(tmp)
+        tarfile.open(fileobj=io.BytesIO(subprocess.run(['git', 'archive', 'e61ded6'], cwd=ICI, capture_output=True, check=True).stdout)).extractall(vieux, filter='data')
+        for f in ('sante1_v6_outils.js', 'sante1_bout_en_bout_serveur.js'): (vieux / 'tests' / f).write_bytes((ICI / 'tests' / f).read_bytes())
+        Dossier.racine = vieux; site = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Dossier); threading.Thread(target=site.serve_forever, daemon=True).start()
+        gs, port = serveur_gs(vieux); etat, recus = {'port': port}, []
+        c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
+
+        def demander(chemin, corps=''): return urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{etat['port']}{chemin}", data=corps.encode() or b' ')).read().decode()
+        def api(r):
+            t = demander('/exec', r.request.post_data or ''); recus.append((json.loads(r.request.post_data or '{}').get('action'), t))
+            r.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=t)
+        c.route('**/config.js*', lambda r: r.fulfill(content_type='application/javascript', body=re.sub(r'apiUrl: "[^"]*"', f'apiUrl: "{API}"', (Dossier.racine / 'config.js').read_text(encoding='utf8'))))
+        c.route(API + '**', api); c.route('https://cdn.jsdelivr.net/**', lambda r: r.abort())
+        p = c.new_page(); p.set_default_timeout(15000); base = f'http://127.0.0.1:{site.server_address[1]}/'
+        def ouvrir(q=''):
+            p.goto('about:blank'); p.goto(f'{base}index.html{q}#m/sante'); p.wait_for_selector('.s6-accueil'); p.wait_for_timeout(1500)
+            p.evaluate("ARVORIK.socle.api('sante.base', {})"); p.click('[data-a="v05"][data-c="revoir"]'); p.wait_for_selector('.sante-onglets'); p.wait_for_timeout(800)
+        def memoire():
+            return p.evaluate('''async () => { const e = await ARVORIK.sante6.paquet.lireStocke('Matteo');
+                return {paquet: JSON.stringify(e && e.paquet), version: e && e.version, base: localStorage.getItem('arvorik_sante_base') || '', tout: JSON.stringify(Object.assign({}, localStorage))}; }''')
+        try:
+            ouvrir('?cle=MATTEOTESTANCIENLIEN'); av = memoire()
+            note(BRUT.search(av['paquet']) and BRUT.search(av['base']), 'préalable : le téléphone en 0.6.4 garde bien les valeurs piégées (paquet et ancienne base)')
+            # mise en ligne : serveur, puis téléphone ; même adresse, même mémoire
+            gs.kill(); gs, etat['port'] = serveur_gs(ICI); Dossier.racine = ICI; recus.clear()
+            k = json.loads(demander('/kevin')); note(k.get('ok') and BRUT.search(json.dumps(k)), 'préalable : Kevin valide la carte entière, lui reçoit tout')
+            ouvrir(); ap = memoire()
+            note(any(a == 'sante.v6_paquet' and '"paquet":{' in t for a, t in recus) and ap['version'] != av['version'] and '#f' in ap['version'], 'téléphone venu de la 0.6.4 : le paquet santé est redemandé et remplacé (numéro de filtre)')
+            for nom, x in (('paquet gardé', ap['paquet']), ('ancienne base gardée', ap['base']), ('toute la mémoire locale', ap['tout'])):
+                m = BRUT.search(x); note(x and not m, f'téléphone mis à jour, {nom} : aucune valeur piégée' + (f' (vu : {m.group(0)})' if m else ''))
+            r = p.evaluate("f => ARVORIK.socle.api('sante.v6_valider', Object.assign({_ecriture: true}, f)).catch(e => ({erreur: String(e.message || e)}))", json.loads(demander('/fiche')))
+            note(r.get('enregistre') is True, f"« Je valide » du salarié (ligne complète seule) : accepté {r.get('erreur', '')}")
+            e = p.evaluate("ARVORIK.socle.api('sante.v6_en_cours', {})"); note(any(x['ligne'] == 'X-01#1' for x in e.get('a_faire', [])), '« À continuer aujourd\'hui » : la ligne validée par Kevin y est, sans sa dose')
+            p.evaluate("ARVORIK.socle.api('sante.v6_animal', {numero: '9902'})")
+            vues = {a for a, _ in recus}
+            note({'sante.v6_paquet', 'sante.v6_valider', 'sante.v6_en_cours', 'sante.base', 'sante.v6_animal'} <= vues, f'réponses brutes lues : {len(recus)}, dont paquet, « Je valide », « À continuer », sante.base')
+            for a in sorted(vues, key=str):
+                m = next((BRUT.search(t) for b, t in recus if b == a and BRUT.search(t)), None)
+                if m or a.startswith('sante'): note(not m, f'réponse brute {a} : aucune valeur piégée' + (f' (vu : {m.group(0)})' if m else ''))
+        finally: gs.kill(); c.close(); site.shutdown()
 
 
 def main():
@@ -193,6 +257,7 @@ def main():
         note(GRAVE in t and GRAVE in p.inner_text('#bv-msg') and 'Pas de réseau' in p.inner_text('#bv-msg'), 'sans réseau : la phrase reste à l\'écran')
         lire(p, 'Bovins à consulter')
         note(not p.erreurs, f'signaler : aucune erreur de page {p.erreurs[:3]}'); c.close()
+        if not PREUVE: reponses_brutes(nav)      # 7.
         nav.close()
     srv.shutdown()
     note(len(vus) >= 40, f'{len(vus)} écrans lus en entier')
