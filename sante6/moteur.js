@@ -9,6 +9,7 @@
      choisir(paquet, session, cible, {src?, t?}?) → session        cible = id de case ou d'arbre proposé par la case
      revenir(paquet, session, {t?}?) → session                    case précédente ; rien n'est effacé (étape « annule »)
      fin(paquet, session) → null | {type: 'carte'|'fin'|'appel'|'renvoi_T', cartes, case, appel, suite, + arbres, feuilles}
+     aller(paquet, session, vers, {dit, t}) · couchee(paquet, session, {animal, …}) · faits(paquet, session)   (25/12)
      verifier(paquet) → [erreurs]                                 intégrité : cibles, impasses, cases atteignables, boucles
      recalculer(paquet, session) → session                        refait l'état à partir de la trace (retour arrière, reprise)
    La session est modifiée sur place ET rendue. Elle est sérialisable en JSON (c'est aussi le brouillon de reprise).
@@ -507,6 +508,57 @@
     avancer(P, s, c, o, pl, {r: o.genre === 'reponse' ? o.r : (o.r || ''), src: opt.src || SRC('SALARIE', 'salarie'), v: null, t: t});
     if (o.action !== 'ouvrir') sauterRobot(P, s, t);
     return s;
+  };
+
+  /* aller droit à une case (écran des hypothèses) : seulement APRÈS une urgence répondue « Non » ; une seule étape de trace
+     (src « hypothese »), aucune autre suite mise en attente ; une fiche T s'ouvre à part et le diagnostic reste où il est */
+  var CASES_URGENCE = ['A-0/02', 'A-0/07', 'A-0/08'];
+  M.urgenceEcartee = function (s) {
+    return liste(s && s.etapes).some(function (e) { return !e.annule && CASES_URGENCE.indexOf(e.case) >= 0 && norm(e.r) === 'non'; });
+  };
+  M.aller = function (P, s, vers, opt) {
+    opt = opt || {};
+    var c = caseCourante(P, s);
+    if (!c) throw new Error('Aucune case en cours.');
+    if (!M.urgenceEcartee(s)) throw new Error("D'abord l'urgence : réponds aux premières questions.");
+    var d = resoudre(P, s, vers);
+    if (!d || !caseDe(P, d.cas)) throw new Error('Case « ' + vers + ' » absente du paquet.');
+    var t = horloge(opt.t), aPart = s.mode === 'A' && d.type === 'T';
+    var o = {genre: 'reponse', r: '', vers: vers, cas: d.cas, arbre: d.arbre, type: d.type, action: aPart ? 'ouvrir' : 'repondre'};
+    avancer(P, s, c, o, plan(P, s, c), {r: '', src: SRC('HYPOTHESE', 'hypothese'), v: null, t: t, dit: opt.dit});
+    if (!aPart) sauterRobot(P, s, t);
+    return s;
+  };
+
+  /* bouton « Elle est couchée » : le diagnostic en cours est fermé (trace gardée) et un nouveau va droit à la vache couchée ;
+     le robot ne répond à rien tout seul (mode « confirmer »). Marche aussi avec un paquet d'avant le 25/12. */
+  M.couchee = function (P, s, o) {
+    o = o || {};
+    var n = M.demarrer(P, {arbre: entree(), mode: 'A', animal: o.animal || (s && s.animal) || null, prerempli: 'confirmer',
+      utilisateur: o.utilisateur, reglages: o.reglages, maintenant: o.maintenant});
+    for (var i = 0; i < 12 && String(n.case).indexOf('A-0.2/') !== 0; i++) {
+      var pl = plan(P, n, caseCourante(P, n));
+      var vers = pl.options.filter(function (x) { return x.vers === 'A-0.2'; })[0];
+      var par = function (r) { return pl.rep.filter(function (x) { return x.r === r; })[0]; };
+      if (vers) M.choisir(P, n, 'A-0.2', {t: o.maintenant});
+      else if (par('Vache')) M.repondre(P, n, {r: 'Vache', t: o.maintenant});
+      else if (par('Oui')) M.repondre(P, n, {r: 'Oui', t: o.maintenant});
+      else M.repondre(P, n, {r: pl.suites[0] ? pl.suites[0].r : '', t: o.maintenant});
+    }
+    if (String(n.case).indexOf('A-0.2/') !== 0) throw new Error('Vache couchée : ouvre la fiche A-0.2 et appelle.');
+    if (s) { s.statut = 'abandonne'; s.remplacee_par = n.id; }
+    return n;
+  };
+
+  /* faits donnés par les réponses du diagnostic (sortie « faits » du paquet, ex. résultat du laboratoire) */
+  M.faits = function (P, s) {
+    var out = {};
+    liste(s && s.etapes).forEach(function (e) {
+      if (e.annule) return;
+      var c = caseDe(P, e.case);
+      liste(c && c.sorties).forEach(function (x) { if (x.faits && x.r === e.r) Object.keys(x.faits).forEach(function (k) { out[k] = x.faits[k]; }); });
+    });
+    return out;
   };
 
   M.revenir = function (P, s, opt) {

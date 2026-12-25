@@ -6,9 +6,9 @@
    Pour le mettre à jour après un changement de sante6/*.js : node outils/sante6_noyau_gs.js, puis recopier ce fichier dans
    l'éditeur Apps Script (fichier « Sante6Noyau »).
    Sources :
-     sante6/contrat.js  sha256 895e00c07b3782d7
-     sante6/moteur.js  sha256 bcabff4e4ff12e33
-     sante6/horizon.js  sha256 46a38a74dac85c84
+     sante6/contrat.js  sha256 ced1f22ffec4e932
+     sante6/moteur.js  sha256 a1c4870514272c57
+     sante6/horizon.js  sha256 268be9f86e343c4b
      sante6/doses.js  sha256 bd219b12f4292af2
      sante6/controles.js  sha256 e5865b21a1a26c9b
      sante6/paquet.js  sha256 92c11e0f2457a3c8
@@ -35,7 +35,8 @@
     /* source d'une réponse dans la trace (Etape.src) */
     SRC: {SALARIE: 'salarie', HORIZON_CONFIRME: 'horizon_confirme', HORIZON_CORRIGE: 'horizon_corrige', MESURE: 'mesure', AUTO: 'auto',
       ROBOT: 'robot',    // robot : case sautée, répondue par une donnée du robot de moins de 24 h (décision G1 de Kevin, 20/12)
-      REGLE: 'regle'},   // regle : case répondue d'office par une règle de Kevin selon la personne (ex. Mastigram+ : seulement Xavier, 20/12)
+      REGLE: 'regle',
+      HYPOTHESE: 'hypothese'},   // hypothese : on va droit à la case donnée par l'examen qui tranche (25/12)   // regle : case répondue d'office par une règle de Kevin selon la personne (ex. Mastigram+ : seulement Xavier, 20/12)
     /* valeurs à saisir sur une case (Case.mesures) : clé → {unite, min, max} (bornes de saisie seulement, pas des seuils médicaux) */
     MESURES: {
       temperature_rectale: {titre: 'Température rectale', unite: '°C', min: 30, max: 44},
@@ -65,7 +66,7 @@
 
     /* actions de l'API (noms exacts, voir docs/sante_v6.md § API) */
     ACTIONS: {
-      PAQUET: 'sante.v6_paquet', ANIMAL: 'sante.v6_animal', TRACE: 'sante.v6_trace', VALIDER: 'sante.v6_valider',
+      PAQUET: 'sante.v6_paquet', COMPLEMENTS: 'sante.v6_complements', ANIMAL: 'sante.v6_animal', TRACE: 'sante.v6_trace', VALIDER: 'sante.v6_valider',
       ADMINISTRATION: 'sante.v6_administration', ARRETER: 'sante.v6_arreter', EN_COURS: 'sante.v6_en_cours',
       REGISTRE: 'sante.v6_registre', ALERTES: 'sante.v6_alertes',
       TROUPEAU_ETAT: 'troupeau.etat', TROUPEAU_SUIVI: 'troupeau.suivi', TROUPEAU_ALERTES: 'troupeau.alertes',
@@ -88,7 +89,8 @@
       'sante.v6.reprise_h': 24,
       'sante.v6.prerempli': 'sauter',                 // décision de Kevin du 20/12 (G1) : sauter | confirmer | calendrier
       'sante.v6.securite_robot': 'confirmer',         // questions de SÉCURITÉ : le robot bloque seul, ne débloque jamais seul (Kevin, 20/12) ; « sauter » possible
-      'sante.v6.mastigram_pour': 'Xavier',             // décision de Kevin du 20/12 (QK-09) : seul Xavier fait le Mastigram+ ; les autres : arbre « sans test »
+      'sante.v6.mastigram_pour': 'Xavier',             // plus utilisée depuis le 25/12 (test retiré) ; gardée pour les paquets d'avant
+      'sante.v6.traite_recente_h': 12,                 // traite au robot depuis moins de n heures : « est-elle couchée ? » déjà répondue
       'troupeau.passages': '05:00 ; 13:00 ; 17:00',
       'troupeau.seuils': ''
     },
@@ -96,7 +98,7 @@
     /* onglets de la base (créés au premier usage) et propriétés de script */
     ONGLETS: {TRACES: 'Sante6_traces', SOINS: 'Sante6_soins', REGISTRE: 'Sante6_registre', ORDONNANCES: 'Sante6_ordonnances',
       TROUPEAU: 'Sante6_troupeau', CORRECTIONS: 'Sante6_corrections'},
-    PROPRIETES: {PAQUET: 'SANTE6_PAQUET_FICHIER', ORDONNANCES: 'SANTE6_ORDONNANCES_DOSSIER'},
+    PROPRIETES: {PAQUET: 'SANTE6_PAQUET_FICHIER', ORDONNANCES: 'SANTE6_ORDONNANCES_DOSSIER', COMPLEMENTS: 'SANTE6_COMPLEMENTS_FICHIER'},
     /* stockage sur le téléphone */
     STOCKAGE: {BASE_IDB: 'arvorik_sante6', MAGASIN: 'paquet', SESSION: 'arvorik_s6_session_', SOINS: 'arvorik_s6_soins'},
     CACHE_MORCEAU: 90000
@@ -227,6 +229,7 @@
      choisir(paquet, session, cible, {src?, t?}?) → session        cible = id de case ou d'arbre proposé par la case
      revenir(paquet, session, {t?}?) → session                    case précédente ; rien n'est effacé (étape « annule »)
      fin(paquet, session) → null | {type: 'carte'|'fin'|'appel'|'renvoi_T', cartes, case, appel, suite, + arbres, feuilles}
+     aller(paquet, session, vers, {dit, t}) · couchee(paquet, session, {animal, …}) · faits(paquet, session)   (25/12)
      verifier(paquet) → [erreurs]                                 intégrité : cibles, impasses, cases atteignables, boucles
      recalculer(paquet, session) → session                        refait l'état à partir de la trace (retour arrière, reprise)
    La session est modifiée sur place ET rendue. Elle est sérialisable en JSON (c'est aussi le brouillon de reprise).
@@ -727,6 +730,57 @@
     return s;
   };
 
+  /* aller droit à une case (écran des hypothèses) : seulement APRÈS une urgence répondue « Non » ; une seule étape de trace
+     (src « hypothese »), aucune autre suite mise en attente ; une fiche T s'ouvre à part et le diagnostic reste où il est */
+  var CASES_URGENCE = ['A-0/02', 'A-0/07', 'A-0/08'];
+  M.urgenceEcartee = function (s) {
+    return liste(s && s.etapes).some(function (e) { return !e.annule && CASES_URGENCE.indexOf(e.case) >= 0 && norm(e.r) === 'non'; });
+  };
+  M.aller = function (P, s, vers, opt) {
+    opt = opt || {};
+    var c = caseCourante(P, s);
+    if (!c) throw new Error('Aucune case en cours.');
+    if (!M.urgenceEcartee(s)) throw new Error("D'abord l'urgence : réponds aux premières questions.");
+    var d = resoudre(P, s, vers);
+    if (!d || !caseDe(P, d.cas)) throw new Error('Case « ' + vers + ' » absente du paquet.');
+    var t = horloge(opt.t), aPart = s.mode === 'A' && d.type === 'T';
+    var o = {genre: 'reponse', r: '', vers: vers, cas: d.cas, arbre: d.arbre, type: d.type, action: aPart ? 'ouvrir' : 'repondre'};
+    avancer(P, s, c, o, plan(P, s, c), {r: '', src: SRC('HYPOTHESE', 'hypothese'), v: null, t: t, dit: opt.dit});
+    if (!aPart) sauterRobot(P, s, t);
+    return s;
+  };
+
+  /* bouton « Elle est couchée » : le diagnostic en cours est fermé (trace gardée) et un nouveau va droit à la vache couchée ;
+     le robot ne répond à rien tout seul (mode « confirmer »). Marche aussi avec un paquet d'avant le 25/12. */
+  M.couchee = function (P, s, o) {
+    o = o || {};
+    var n = M.demarrer(P, {arbre: entree(), mode: 'A', animal: o.animal || (s && s.animal) || null, prerempli: 'confirmer',
+      utilisateur: o.utilisateur, reglages: o.reglages, maintenant: o.maintenant});
+    for (var i = 0; i < 12 && String(n.case).indexOf('A-0.2/') !== 0; i++) {
+      var pl = plan(P, n, caseCourante(P, n));
+      var vers = pl.options.filter(function (x) { return x.vers === 'A-0.2'; })[0];
+      var par = function (r) { return pl.rep.filter(function (x) { return x.r === r; })[0]; };
+      if (vers) M.choisir(P, n, 'A-0.2', {t: o.maintenant});
+      else if (par('Vache')) M.repondre(P, n, {r: 'Vache', t: o.maintenant});
+      else if (par('Oui')) M.repondre(P, n, {r: 'Oui', t: o.maintenant});
+      else M.repondre(P, n, {r: pl.suites[0] ? pl.suites[0].r : '', t: o.maintenant});
+    }
+    if (String(n.case).indexOf('A-0.2/') !== 0) throw new Error('Vache couchée : ouvre la fiche A-0.2 et appelle.');
+    if (s) { s.statut = 'abandonne'; s.remplacee_par = n.id; }
+    return n;
+  };
+
+  /* faits donnés par les réponses du diagnostic (sortie « faits » du paquet, ex. résultat du laboratoire) */
+  M.faits = function (P, s) {
+    var out = {};
+    liste(s && s.etapes).forEach(function (e) {
+      if (e.annule) return;
+      var c = caseDe(P, e.case);
+      liste(c && c.sorties).forEach(function (x) { if (x.faits && x.r === e.r) Object.keys(x.faits).forEach(function (k) { out[k] = x.faits[k]; }); });
+    });
+    return out;
+  };
+
   M.revenir = function (P, s, opt) {
     var e = null;
     for (var i = liste(s.etapes).length - 1; i >= 0; i--) if (!s.etapes[i].annule) { e = s.etapes[i]; break; }
@@ -1083,7 +1137,9 @@
         c = suivante(P, s.vers);
       } else if (c.t === 'renvoi') {
         var cibles = liste(c.arbres).filter(function (x) { return P.arbres[x]; });
-        if (!via || !cibles.length) return null;
+        /* sans réponse connue on s'arrête, sauf au passage « Quel animal ? » → examen d'entrée dans l'arbre d'entrée
+           (depuis le 25/12, une vache va de « couchée ? » → « Non » au renvoi sans qu'une donnée ait répondu) */
+        if (!cibles.length || (!via && arbreIci !== ent)) return null;
         if (arbreIci === ent) {                                  // « Quel animal ? » : on entre dans l'examen de l'animal
           if (cibles.length !== 1) return null;
           c = suivante(P, cibles[0]); via = null; continue;
@@ -1133,7 +1189,16 @@
   }
   var CHAMPS = ['numero', 'nom', 'sexe', 'age_j', 'lactation', 'jours_lactation', 'tarie', 'gestante', 'gestation_j', 'inseminee', 'poids_kg',
     'poids_source', 'poids_date', 'au_robot', 'propylene_robot', 'lot', 'cellules', 'quartier_alerte', 'quartiers', 'alertes_robot', 'mesures',
-    'normale', 'source', 'donnees_le', 'mammites_lactation', 'derniere_mammite', 'activite', 'rumination_pct_normale', 'ingestion_pct_normale'];
+    'normale', 'source', 'donnees_le', 'mammites_lactation', 'derniere_mammite', 'activite', 'rumination_pct_normale', 'ingestion_pct_normale',
+    'derniere_traite', 'traite_recente', 'resultat_labo', 'resultat_labo_recu', 'prelevement_le'];
+  /* la dernière traite RÉELLE date de moins de n heures (réglage sante.v6.traite_recente_h) : elle était debout au robot.
+     Jamais « faux » : une traite ancienne ou inconnue ne dit pas qu'elle est couchée ; une heure dans le futur n'est pas crue. */
+  function traiteRecente(derniere, maintenant, heures) {
+    var d = msDe(derniere), t = msDe(maintenant), n = num(heures);
+    if (n === null) n = num((C().REGLAGES || {})['sante.v6.traite_recente_h']);
+    if (d === null || t === null || n === null || d > t) return null;
+    return t - d < n * 3600000 ? true : null;
+  }
   H.animal = function (ligne, extra) {
     var L = ligne || {}, X = extra || {}, v6 = (L.v6 && typeof L.v6 === 'object') ? L.v6 : {};
     var g = function (k) { return v6[k] !== undefined && v6[k] !== null ? v6[k] : (L[k] !== undefined ? L[k] : null); };
@@ -1170,6 +1235,8 @@
       ingestion_baisse_pct: baisse(d24.ingestion, nm && nm.ingestion),
       rumination_pct_normale: pctNormale(d24.rumination, nm && nm.rumination), ingestion_pct_normale: pctNormale(d24.ingestion, nm && nm.ingestion),
       traitement: L.traitement || null, reproduction: L.reproduction || '',
+      derniere_traite: g('derniere_traite'), traite_recente: null, resultat_labo: g('resultat_labo'), resultat_labo_recu: bool(g('resultat_labo_recu')),
+      prelevement_le: g('prelevement_le'),
       source: X.source || L.source || (L.signale || L.motifs ? 'signale' : (L.v6 || L.mesures || L.criteres ? 'horizon' : 'manuel')),
       donnees_le: X.donnees_le || X.genere || L.donnees_le || L.genere || null
     };
@@ -1182,6 +1249,7 @@
     if (X.categorie) a.categorie = categorieDe(X.categorie, a.lactation) || a.categorie;
     if (X.quartier_alerte && a.quartiers_alerte.indexOf(X.quartier_alerte) < 0) a.quartiers_alerte.unshift(X.quartier_alerte);
     if (a.au_robot === null && (a.categorie === 'veau' || a.categorie === 'genisse')) a.au_robot = false;
+    a.traite_recente = a.categorie === 'vache' && a.tarie !== true ? traiteRecente(a.derniere_traite, X.maintenant, X.traite_recente_h) : null;
     return a;
   };
 

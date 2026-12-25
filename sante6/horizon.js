@@ -218,7 +218,9 @@
         c = suivante(P, s.vers);
       } else if (c.t === 'renvoi') {
         var cibles = liste(c.arbres).filter(function (x) { return P.arbres[x]; });
-        if (!via || !cibles.length) return null;
+        /* sans réponse connue on s'arrête, sauf au passage « Quel animal ? » → examen d'entrée dans l'arbre d'entrée
+           (depuis le 25/12, une vache va de « couchée ? » → « Non » au renvoi sans qu'une donnée ait répondu) */
+        if (!cibles.length || (!via && arbreIci !== ent)) return null;
         if (arbreIci === ent) {                                  // « Quel animal ? » : on entre dans l'examen de l'animal
           if (cibles.length !== 1) return null;
           c = suivante(P, cibles[0]); via = null; continue;
@@ -268,7 +270,16 @@
   }
   var CHAMPS = ['numero', 'nom', 'sexe', 'age_j', 'lactation', 'jours_lactation', 'tarie', 'gestante', 'gestation_j', 'inseminee', 'poids_kg',
     'poids_source', 'poids_date', 'au_robot', 'propylene_robot', 'lot', 'cellules', 'quartier_alerte', 'quartiers', 'alertes_robot', 'mesures',
-    'normale', 'source', 'donnees_le', 'mammites_lactation', 'derniere_mammite', 'activite', 'rumination_pct_normale', 'ingestion_pct_normale'];
+    'normale', 'source', 'donnees_le', 'mammites_lactation', 'derniere_mammite', 'activite', 'rumination_pct_normale', 'ingestion_pct_normale',
+    'derniere_traite', 'traite_recente', 'resultat_labo', 'resultat_labo_recu', 'prelevement_le'];
+  /* la dernière traite RÉELLE date de moins de n heures (réglage sante.v6.traite_recente_h) : elle était debout au robot.
+     Jamais « faux » : une traite ancienne ou inconnue ne dit pas qu'elle est couchée ; une heure dans le futur n'est pas crue. */
+  function traiteRecente(derniere, maintenant, heures) {
+    var d = msDe(derniere), t = msDe(maintenant), n = num(heures);
+    if (n === null) n = num((C().REGLAGES || {})['sante.v6.traite_recente_h']);
+    if (d === null || t === null || n === null || d > t) return null;
+    return t - d < n * 3600000 ? true : null;
+  }
   H.animal = function (ligne, extra) {
     var L = ligne || {}, X = extra || {}, v6 = (L.v6 && typeof L.v6 === 'object') ? L.v6 : {};
     var g = function (k) { return v6[k] !== undefined && v6[k] !== null ? v6[k] : (L[k] !== undefined ? L[k] : null); };
@@ -305,6 +316,8 @@
       ingestion_baisse_pct: baisse(d24.ingestion, nm && nm.ingestion),
       rumination_pct_normale: pctNormale(d24.rumination, nm && nm.rumination), ingestion_pct_normale: pctNormale(d24.ingestion, nm && nm.ingestion),
       traitement: L.traitement || null, reproduction: L.reproduction || '',
+      derniere_traite: g('derniere_traite'), traite_recente: null, resultat_labo: g('resultat_labo'), resultat_labo_recu: bool(g('resultat_labo_recu')),
+      prelevement_le: g('prelevement_le'),
       source: X.source || L.source || (L.signale || L.motifs ? 'signale' : (L.v6 || L.mesures || L.criteres ? 'horizon' : 'manuel')),
       donnees_le: X.donnees_le || X.genere || L.donnees_le || L.genere || null
     };
@@ -317,6 +330,7 @@
     if (X.categorie) a.categorie = categorieDe(X.categorie, a.lactation) || a.categorie;
     if (X.quartier_alerte && a.quartiers_alerte.indexOf(X.quartier_alerte) < 0) a.quartiers_alerte.unshift(X.quartier_alerte);
     if (a.au_robot === null && (a.categorie === 'veau' || a.categorie === 'genisse')) a.au_robot = false;
+    a.traite_recente = a.categorie === 'vache' && a.tarie !== true ? traiteRecente(a.derniere_traite, X.maintenant, X.traite_recente_h) : null;
     return a;
   };
 
