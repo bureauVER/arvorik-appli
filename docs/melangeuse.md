@@ -1,8 +1,8 @@
-# Module Mélangeuse (v0.6.5)
+# Module Mélangeuse (v0.6.6)
 
 > **v0.6.4 (25/12/2026, décision de Kevin)** : le plafond après un aliment trop chargé passe de 11 000 à **10 500 kg** (`melangeuse.vl_max_ajuste_kg`, défaut du code et réglage de la base). Les proportions sont gardées, le reste monte ; un écart dans la tolérance (la plus grande de : le % de l'aliment, 10 kg ; ± 5 % pour les additifs) est seulement noté ; les autres aliments ne descendent jamais sous le plan de départ ; si un vrai trop ne tient pas sous 10 500 kg : « Appelle Kevin ». Une pesée se corrige ou s'annule jusqu'à « Terminé » (`melangeuse.corriger`, qui ajoute une ligne). Les mentions « 11 000 » plus bas décrivent l'état d'avant la v0.6.4.
 
-## v0.6.5 – « Ta mélangeuse est prête » et « La semaine »
+## v0.6.6 – « Ta mélangeuse est prête » et « La semaine »
 - `melangeuse.plan` rend aussi `prete` : `{pour, tournee, sure, cause}` ou `null` : la prochaine mélangeuse des vaches laitières pas faite, pour le
   chauffeur du jour. `sure: false` = « provisoire » ; `cause` = `refus` (VL pas notés) ou `validation` (Kevin n'a pas encore validé), `null` sinon ; la carte dit la vraie raison. `null` : rien à charger, chauffeur
   inconnu, ration pas calculée, ou Kevin demande d'attendre.
