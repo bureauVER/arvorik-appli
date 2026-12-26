@@ -2158,7 +2158,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
     jours.push(j);
   }
   var planifier = function () { return mel_planifier_({ t0: nowMin, stock0: stock.kg, C: C, cap: cap, compte: 7, jours: jours, resteMaxH: resteMaxH, marge: marge }); };
-  var K = avecCmd ? cmd_jour_(tz, auj) : null, KS = K ? cmd_poser_(K, jours, planifier, prepa, base, avert) : null;   // v0.6.7 : la commande de Kevin prend sa place dans la semaine
+  var K = avecCmd ? cmd_jour_(tz, auj) : null, KS = K ? cmd_poser_(K, jours, planifier, prepa, base, avert, Math.round(stock.kg / 50) + "/" + Math.round(C)) : null;   // v0.6.7 : la commande de Kevin prend sa place dans la semaine
   var plan = KS && KS.plan || planifier();
   if (nbTj === 1) plan.avert = plan.avert.map(function (a) { return a.replace("Même avec 2 mélangeuses pleines chaque jour", "Avec 1 seule mélangeuse par jour (ton choix)"); });
   plan.avert.forEach(function (a) { avert.push(a); });

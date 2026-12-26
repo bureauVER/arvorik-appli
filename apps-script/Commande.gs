@@ -172,20 +172,30 @@ function cmd_jour_(tz, auj) {
 }
 /* Met les commandes dans les jours du planning (kgFixes) avant de le calculer.
    → {cmd, rang (place parmi les mélangeuses qui restent aujourd'hui), prepa: [kg par place]} */
-function cmd_poser_(K, jours, planifier, prepa, base, avert) {
+/* Les kilos des vaches aujourd'hui SANS la commande. Ce calcul est long : retenu 10 min tant que rien ne bouge (cle : ration à l'auge, appétit) ; inutile pour une mélangeuse pleine. */
+function cmd_besoin_(c, j, planifier, cle) {
+  if (c.total >= CMD_MAX_KG - 10) return 0;
+  var cache = CacheService.getScriptCache(), k = ["cmdb", c.id, c.date, cle, j.deja || 0, j.forceNb || "", j.forceHeure || "", j.soir || "", Math.round(j.ajoutKg || 0), j.prepaKg || 0, (j.kgFixes || []).join("+")].join("|").slice(0, 240), v = null;
+  try { v = cache.get(k); } catch (e) {}
+  if (v !== null && v !== undefined && v !== "") return Number(v) || 0;
+  v = planifier().jours[0].kg; try { cache.put(k, String(v), 600); } catch (e) {}
+  return v;
+}
+function cmd_poser_(K, jours, planifier, prepa, base, avert, cle) {
   var out = { cmd: null, rang: 0, prepa: [], jours: [] }, dites = {};
   jours.forEach(function (j, d) {
     var c = K.parDate[j.date]; if (!c) return;
     var normale = j.prepaKg || 0, sienne = c.prepaKg === null ? Math.min(normale, Math.round(c.total)) : c.prepaKg, deja = j.deja || 0, T = Math.round(c.total);
     if (d > 0) { j.kgFixes = [T]; j.prepaKg = sienne; out.jours.push(j); return; }
-    var p0 = planifier().jours[0]; out.cmd = c; out.besoin = p0.kg;   // les vaches, sans la commande
+    out.cmd = c;
     if (K.enCours) {   // une mélangeuse commencée avant la commande : elle garde ses kilos, la commande vient après
-      var fx = p0.mels.length ? p0.mels.slice() : [0];
-      if (c.prepaKg === null && p0.prepaKg > 0) sienne = 0;
+      var p0 = planifier().jours[0], fx = p0.mels.length ? p0.mels.slice() : [0];
+      out.besoin = p0.kg; if (c.prepaKg === null && p0.prepaKg > 0) sienne = 0;
       fx[1] = T; out.rang = 1; out.prepa = [p0.prepaKg || 0, sienne];
       j.kgFixes = fx; j.forceNb = deja + fx.length; j.prepaKg = (p0.prepaKg || 0) + sienne; out.jours.push(j);
       if (p0.prepaKg > 0 && sienne > 0) dites.deux = true;
     } else {
+      out.besoin = cmd_besoin_(c, j, planifier, cle);
       var av = j.kgFixes, reste = av ? av.reduce(function (a, x) { return a + (Number(x) || 0); }, 0) - T : 0;
       j.kgFixes = [T];
       if (av && av.length > 1 && reste >= 1) j.kgFixes = [T, Math.min(CMD_MAX_KG, Math.round(reste))];   // page « Avant » : le reste des heures demandées
