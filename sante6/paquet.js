@@ -204,18 +204,78 @@
     if (/avis du v[ée]t[ée]rinaire/i.test(String(l.qui_texte || ''))) t = t.replace(/\.$/, ' (sur avis du vétérinaire).');
     return t;
   }
+  /* voies ouvertes au salarié : celles de voies_salarie (sinon toutes), jamais la veine ; null = aucune voie écrite sur la ligne */
+  function estVeine(v) { return /(^|[^a-z0-9])iv([^a-z0-9]|$)|veine/i.test(String(v || '')); }
+  function voiesSalarie(l) {
+    var t = (Array.isArray(l.voies) && l.voies.length ? l.voies : [l.voie]).filter(function (v) { return v && v !== 'autre'; });
+    if (!t.length && estVeine(l.voie_texte)) t = String(l.voie_texte).split(/\s+ou\s+|\s*,\s*/i).map(function (v) { return v.trim(); }).filter(Boolean);
+    if (!t.length) return null;
+    return (Array.isArray(l.voies_salarie) ? l.voies_salarie.filter(function (v) { return t.indexOf(v) >= 0; }) : t).filter(function (v) { return !estVeine(v); });
+  }
+  /* ---------- carte incomplète : ni dose, ni rythme, ni délai ----------
+     Une carte est incomplète si son statut le dit ou si une de ses lignes est « à compléter » (pour un salarié : ou pas vérifiée).
+     P.incomplete(carte, direction) → '' ou la phrase à montrer À LA PLACE du texte brut de la carte (qui mélange toutes les lignes :
+     on ne peut pas en garder une partie). Les lignes complètes de la carte gardent leur dose calculée. */
+  P.FILTRE = 2;   // à augmenter à CHAQUE changement de P.filtrer : il entre dans la version servie, tous les téléphones redemandent le paquet
+  P.incomplete = function (carte, direction) {
+    var ls = (carte && carte.lignes) || [], inc = ls.filter(function (l) { return l && (l.a_completer || (!direction && l.verifie_pdf !== true)); });
+    if (!inc.length && !(carte && carte.statut === 'a_completer')) return '';
+    var noms = [];
+    if (inc.length && inc.length < ls.length) inc.forEach(function (l) { var n = String(l.produit_nom || '').replace(/^\s*\[À COMPLÉTER\]\s*/i, ''); if (n && noms.indexOf(n) < 0 && !P.chiffree(n)) noms.push(n); });
+    return 'Carte incomplète : pas de dose' + (noms.length ? ' pour ' + noms.join(', ') : '') + '. Appelle ' + (direction ? '' : 'Xavier ou ') + 'le vétérinaire.';
+  };
+  /* Une phrase libre d'une carte incomplète peut-elle donner une dose, un rythme ou un délai ? Volontairement large (mieux vaut retirer
+     trop) : tout chiffre, tout nombre en lettres (« un » et « une » compris), toute unité, tout mot de rythme, de durée ou de délai. */
+  var MOTS_CHIFFRES = ('zero|une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente|quarante|cinquante|soixante|' +
+    'septante|huitante|octante|nonante|cents?|milles?|millions?|milliards?|[a-z]*(?:aine|ieme)s?|demie?s?|moities?|tiers|quarts?|doubles?|doubler|triples?|tripler|premiere?s?|seconde?s?|' +
+    'ml|cl|dl|cc|cm3|mg|mcg|kg|ui|litres?|millilitres?|centilitres?|decilitres?|grammes?|milligrammes?|kilos?|kilogrammes?|unites?|seringues?|tubes?|injecteurs?|bolus|flacons?|doses?|doser|dosages?|' +
+    'comprimes?|sachets?|ampoules?|injections?|piqures?|cachets?|pilules?|gouttes?|cuilleres?|cuillerees?|pots?|bouteilles?|poches?|implants?|oblets?|pulverisations?|gelules?|bouffees?|pressions?|volumes?|verres?|' +
+    'fois|quotidien[a-z]*|journalier[a-z]*|hebdomadaire[a-z]*|mensuel[a-z]*|matins?|midis?|soirs?|nuits?|pendant|durant|renouvel[a-z]*|repet[a-z]*|redonner|reinjecter|recommencer|poursuivre|prolonger|chaque|' +
+    'jours?|journees?|semaines?|mois|ans?|annees?|heures?|minutes?|lendemain|demain|surlendemain|traites?|laits?|laitiers?|laitieres?|viandes?|abattoirs?|abattages?|abattre|abattue?s?|delais?|attentes?|attendre|' +
+    /* mots de l'autre filtre (ancienne base, bloc MASQUE de modules/sante.js) : tests/sante1_regle_forte_test.js vérifie que les deux en refusent autant */
+    'quelques|plusieurs|quintuples?|mesures?|posologies?|capsules?|sprays?|microgrammes?|durees?|refaire|tous les|toutes les|inject[a-z]*|perfus[a-z]*|intramusculaires?|sous[- ]cutane[a-z]*|im|sc|i\\.m|s\\.c|i\\.v').split('|');
+  var CHIFFREE = new RegExp('(^|[^a-z])(' + MOTS_CHIFFRES.join('|') + ')(?![a-z])|[0-9%\\u00b5\\u03bc\\u2030\\u00bc-\\u00be\\u00b2\\u00b3]|tou(?:te)?s les ');
+  P.chiffree = function (t) {
+    t = String(t || '').replace(/œ/g, 'oe').toLowerCase();
+    if (/[\u00bc-\u00be\u2150-\u215e\u2160-\u2188\u2460-\u24ff]/.test(t)) return true;                  // ½, ⅓, Ⅳ, ②
+    return CHIFFREE.test(t.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+  };
+  /* consignes, interdits et autres textes libres d'une carte incomplète : sans les phrases chiffrées. D'une phrase d'interdit, le début sans
+     chiffre est gardé (« … interdit chez la vache pleine (…) » → sans la parenthèse) : on ne tait pas un interdit qu'on peut dire. */
+  P.sansChiffres = function (t) {
+    return String(t || '').replace(/;|\n|\.\s/g, '$&\u0001').split('\u0001').map(function (x) {
+      var non = /interdit|jamais|ne (pas|plus) /i;
+      if (!P.chiffree(x) && (!estVeine(x) || non.test(x))) return x;            // « en veine lente » : retirée ; « jamais en veine » : gardée
+      var debut = x.replace(/\s*[:(][\s\S]*$/, '');
+      return debut !== x && non.test(debut) && !P.chiffree(debut) ? debut + ' ; ' : '';
+    }).join('').replace(/[\s;]+$/, '');
+  };
+  /* tous les textes libres d'un objet (détail, citation, ce qui manque…), sauf les champs « garde » */
+  function sansChiffresPartout(o, garde) {
+    Object.keys(o || {}).forEach(function (k) {
+      if (garde[k] || o[k] === null) return;
+      if (typeof o[k] === 'string') o[k] = P.sansChiffres(o[k]); else if (typeof o[k] === 'object') sansChiffresPartout(o[k], k === 'lait' || k === 'viande' || k === 'delai' ? GARDE_DELAI : GARDE_DEDANS);
+    });
+  }
+  function champs(l) { var o = {}; l.split(' ').forEach(function (k) { o[k] = 1; }); return o; }
+  var GARDE_CARTE = champs('code nom appareil statut qui qui_texte qui_pdf ordonnance texte lignes controles photos page_pdf'),
+    GARDE_LIGNE = champs('id produit produit_nom choix groupe condition categorie voie voie_texte voies voies_salarie mode unite qui qui_texte qui_pdf masquee arrondi rythme_texte dose_texte texte_source exemple variantes plan_h'),
+    GARDE_DELAI = champs('texte type depart'), GARDE_DEDANS = champs('date');
   function masquer(l, raison, appel) {
     CHIFFRES_LIGNE.forEach(function (k) { l[k] = null; });
+    if (l.dose_texte) l.dose_texte = '';
     l.variantes = [];
     l.masquee = raison;
     if (raison === 'reserve') {
       l.mode = 'texte';
       l.texte_source = reserveA(l);
     } else {
-      l.a_completer = true; l.mode = 'texte';
+      l.a_completer = true; l.mode = 'texte'; l.rythme_texte = '';
+      ['nb', 'nb_max', 'intervalle_h', 'duree_j', 'duree_j_max', 'debut_h', 'plan_h'].forEach(function (k) { if (l[k] !== undefined) l[k] = null; });
       ['lait', 'viande'].forEach(function (k) {
         if (l.delai && l.delai[k] && l.delai[k].type !== 'sans_objet') l.delai[k] = {h: 0, type: 'a_completer', notice_h: null, minimum_h: null, ordonnance_h: null, texte: '[À COMPLÉTER]', cite: ''};
       });
+      ['lait', 'viande'].forEach(function (k) { var d = l.delai && l.delai[k]; if (d && d.type === 'sans_objet') { d.h = 0; d.notice_h = d.minimum_h = d.ordonnance_h = null; if (P.chiffree(d.texte)) d.texte = ''; } });
       l.texte_source = '[À COMPLÉTER] : ' + (appel || '');
     }
   }
@@ -230,15 +290,30 @@
     Object.keys(p.cartes || {}).forEach(function (code) {
       var c = p.cartes[code], reserveMasquee = false;
       (c.lignes || []).forEach(function (l) {
-        /* voie en veine fermée au salarié (« IV ou IM ou SC » → « IM ou SC ») : décision de Kevin du 20/12, donnée du paquet */
-        if (Array.isArray(l.voies_salarie) && l.voies_salarie.length) {
-          l.voies = l.voies_salarie.slice(); l.voie = l.voies.length === 1 ? l.voies[0] : 'autre';
-          l.voie_texte = l.voies.join(' ou ') + ' (jamais en veine)';
+        /* voie en veine fermée au salarié (« IV ou IM ou SC » → « IM ou SC ») : décision de Kevin du 20/12, même si le paquet
+           oublie voies_salarie ou y laisse la veine ; aucune autre voie → geste réservé */
+        var ouvertes = voiesSalarie(l), fermee = !!ouvertes && !ouvertes.length;
+        if (ouvertes && ouvertes.length && (Array.isArray(l.voies_salarie) || [l.voie, l.voie_texte].concat(l.voies || []).some(estVeine))) {
+          l.voies = ouvertes; l.voies_salarie = ouvertes.slice(); l.voie = ouvertes.length === 1 ? ouvertes[0] : 'autre';
+          l.voie_texte = ouvertes.join(' ou ') + ' (jamais en veine)';
         }
         if (l.a_completer || l.verifie_pdf !== true) { masquer(l, 'non_verifiee', appel); return; }
         var qui = l.qui || [];
-        if (qui.indexOf('salarie_forme') < 0 && !voirReserve) { masquer(l, 'reserve'); reserveMasquee = true; }
+        if ((qui.indexOf('salarie_forme') < 0 || fermee) && !voirReserve) { masquer(l, 'reserve'); reserveMasquee = true; }
       });
+      /* carte incomplète : son texte brut (dose, rythme, délais) n'est pas servi, qu'elle ait ou non un geste réservé */
+      var inc = P.incomplete(c, false);
+      if (inc) {
+        if (c.texte) { ['dose_et_consigne', 'rythme_duree', 'delai_lait', 'delai_viande'].forEach(function (k) { if (c.texte[k]) c.texte[k] = inc; }); }
+        /* phrases libres sans nombre, sans unité, sans rythme ni délai ; « phrases_retirees » : l'écran dit qu'il en manque */
+        var avant = JSON.stringify([c.consignes, (c.texte || {}).interdits]);
+        if (c.texte) c.texte.interdits = P.sansChiffres(c.texte.interdits);
+        c.consignes = (c.consignes || []).map(P.sansChiffres).filter(Boolean);
+        if (JSON.stringify([c.consignes, (c.texte || {}).interdits]) !== avant) c.phrases_retirees = true;
+        sansChiffresPartout(c, GARDE_CARTE);
+        (c.lignes || []).forEach(function (l) { sansChiffresPartout(l, GARDE_LIGNE); });
+        return;
+      }
       /* le texte de la carte cite aussi la dose des gestes réservés : remplacé pour le salarié (choix G3) */
       if (reserveMasquee && c.texte) c.texte.dose_et_consigne = 'Gestes réservés (Kevin ou Xavier, ou le vétérinaire) : la dose n\'est pas affichée ici.';
     });

@@ -77,6 +77,43 @@ A.integres.tableau = {
 const CAT_TXT = c => /veau/i.test(c || '') ? 'veau' : /g[ée]nisse/i.test(c || '') ? 'génisse' : 'vache';
 const jj = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] : String(iso || ''); };
 let BV = null, BVt = 0;
+/* santé 1 (SD-7, SD-9) : de quand date la liste, en jours du calendrier (pas en heures) :
+   {etat: 'jour' | 'vieille' | 'sans_date' | 'absente', texte} ; absente = pas reçue ou illisible : on ne sait rien, jamais « rien à voir » */
+const PAS_RECUE = 'Liste pas reçue. On ne sait pas. Préviens Kevin.';
+function dateListe(S) {
+  if (!S || S.erreur || !Array.isArray(S.vaches)) return {etat: 'absente', texte: PAS_RECUE};
+  const d = S && S.genere ? new Date(String(S.genere).replace(' ', 'T')) : null;
+  if (!d || isNaN(d.getTime())) return {etat: 'sans_date', texte: 'Liste sans date'};
+  const minuit = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), n = Math.round((minuit(new Date()) - minuit(d)) / 864e5);
+  const h = d.getHours() + ' h ' + p2i(d.getMinutes()), le = p2i(d.getDate()) + '/' + p2i(d.getMonth() + 1);
+  if (n === 0) return {etat: 'jour', texte: (d.getHours() < 12 ? 'Liste de ce matin, ' : 'Liste d\'aujourd\'hui, ') + h};
+  if (n === 1) return {etat: 'vieille', texte: 'Liste d\'HIER ' + h};
+  return {etat: 'vieille', texte: 'Liste du ' + le + ', ' + h + (n > 1 ? ' (il y a ' + n + ' jours)' : '')};
+}
+function blocDate(S, esc) {
+  const D = dateListe(S), gros = 'font-size:18px;font-weight:800;';
+  if (D.etat === 'jour') return `<p style="${gros}margin:0 2px 4px">${esc(D.texte)}</p>`;
+  if (D.etat === 'absente') return `<div class="alert w"><div style="${gros}">${esc(D.texte)}</div>${S && S.erreur ? `<small>${esc(S.erreur)}</small>` : ''}</div>`;
+  return `<div class="alert w"><div style="${gros}">${esc(D.texte)}</div>${D.etat === 'vieille' ? 'Ce n\'est pas la liste d\'aujourd\'hui. Les vaches ont pu changer.' : 'On ne sait pas de quand elle est. Préviens Kevin.'}</div>`;
+}
+/* peut-on dire « aucun bovin à consulter » ? seulement si la liste est là, du jour, sans mot du PC, et que tout a chargé */
+const toutVu = B => dateListe(B.S).etat === 'jour' && !B.S.probleme && !B.pasCharges.length;
+function phraseVide(B) {
+  const e = dateListe(B.S).etat;
+  if (toutVu(B)) return '<div class="alert o">Aucun bovin à consulter.</div>';
+  if (e === 'absente') return '';                                          // « Liste pas reçue » est déjà en haut
+  return `<div class="alert w">${e !== 'jour' ? 'Rien dans cette liste, mais elle n\'est pas d\'aujourd\'hui : on ne sait pas.' : B.pasCharges.length ? 'Rien dans ce qui est chargé. Le reste, on ne sait pas.' : 'Rien dans la liste. Lis le mot du PC en haut.'}</div>`;
+}
+/* l'écran resté ouvert passe minuit : la date se corrige toute seule, et la liste se relit si aucune saisie n'est commencée */
+let AFF = null;
+function veillerDate() {
+  if (!AFF || document.hidden || !AFF.el.isConnected || !AFF.el.offsetParent || dateListe(AFF.S).texte === AFF.texte) return;
+  const z = AFF.el.querySelector('#bv-date'), {el, ctx} = AFF; if (!z) return;
+  AFF.texte = dateListe(AFF.S).texte; z.innerHTML = blocDate(AFF.S, ctx.esc);
+  if (!el.querySelector('.bv-sig')) A.integres.vaches_voir.rendre(el, ctx, true);
+}
+document.addEventListener('visibilitychange', veillerDate);
+setInterval(veillerDate, 60000);
 /* v0.6.0 : la santé v6 est-elle ouverte pour cette personne, avec l'encyclopédie reçue ? (sinon : écran v0.5, inchangé) */
 const S6E = () => (A.sante6 && A.sante6.ecran) || null;
 const v6Ouverte = ctx => { try { const e = S6E(); return !!(e && e.ouvert(ctx)); } catch (x) { return false; } };
@@ -84,13 +121,17 @@ async function bovins(ctx, force) {
   const V6 = v6Ouverte(ctx);
   if (!force && BV && Date.now() - BVt < 60000 && !!BV.v6 === V6) return BV;
   const P6 = V6 ? await S6E().paquet(ctx, 1500).catch(() => null) : null;
-  const ARB = A.arbres, j = await jour(ctx, force), S = j.sante || {};
+  /* santé 1 (SD-9) : la liste ne vient pas (réseau, serveur) : l'écran s'ouvre quand même, il le dit, et montre le reste */
+  let perdu = '';
+  const ARB = A.arbres, j = await jour(ctx, force).catch(e => { perdu = String((e && e.message) || e || 'Pas de réponse'); return {}; }), S = perdu ? {erreur: perdu} : j.sante || {};
   const auj = ctx.aujourdhui || new Date().toISOString().slice(0, 10);
-  const sur = p => Promise.resolve().then(p).catch(() => null);
+  /* ce qui ne charge pas (erreur, ou réponse sans sa liste) est nommé à l'écran, au lieu de disparaître */
+  const pasCharges = [];
+  const sur = (nom, cle, p) => Promise.resolve().then(p).then(r => { if (r !== null && !(r && Array.isArray(r[cle]))) pasCharges.push(nom); return r; }).catch(() => { pasCharges.push(nom); return null; });
   const [rev, vx, sig] = await Promise.all([
-    sur(() => ctx.api('sante.a_revoir', {})),
-    sur(() => (!ctx.voit || ctx.voit('veaux')) ? ctx.api('veaux.niches', {}) : null),
-    sur(() => ctx.api('sante.signales', {}))
+    sur('Contrôles', 'dus', () => ctx.api('sante.a_revoir', {})),
+    sur('Veaux', 'veaux', () => (!ctx.voit || ctx.voit('veaux')) ? ctx.api('veaux.niches', {}) : null),
+    sur('Signalés', 'signales', () => ctx.api('sante.signales', {}))
   ]);
   const parNum = {}, consulter = [], retablies = [], enCours = [], vuesAss = [];
   const dansRapport = new Set((S.vaches || []).map(v => String(v.numero)));
@@ -115,7 +156,7 @@ async function bovins(ctx, force) {
         derniere_note: as.note ? {quand: '', quand_txt: as.note.quand || '', prenom: as.note.par || '', texte_propre: as.note.texte || '', statut: as.note.statut} : null});
     }
     ajoute({type: 'horizon', numero: String(v.numero), cat: CAT_TXT(v.categorie), nom: v.nom || '', dim: v.jours, lactation: v.lactation, robot: v.robot,
-      niveau: v.niveau || 0, changement: v.changement || '', pourquoi: v.pourquoi || [], prediag: p, revoir: rv, vueMatin: !!v.vueMatin, att,
+      niveau: v.niveau || 0, changement: v.changement || '', pourquoi: v.pourquoi || [], prediag: p, revoir: rv, vueMatin: !!v.vueMatin, att, traitement: v.traitement || null,
       ...(P6 ? {ligne: v, piste: p6 && p6.piste ? p6.piste : null} : {}),
       tags: rv ? ['examinée ce matin · à revoir (passage de ' + pass + ') : ' + rv0.raisons.join(', ')]
         : rv0 ? ['pas encore examinée · va moins bien (passage de ' + pass + ') : ' + rv0.raisons.join(', ')] : v.vueMatin ? ['examinée ce matin'] : [],
@@ -145,7 +186,7 @@ async function bovins(ctx, force) {
   /* v0.6.1 : notes envoyées depuis ce téléphone que le serveur ne connaît pas encore (file hors réseau, réponse en route) */
   const vuesLoc = appliquerNotesLocales(consulter, S);
   consulter.sort((a, b) => a.rang - b.rang || (b.niveau || 0) - (a.niveau || 0));
-  BV = {consulter, retablies, enCours, S, signalesOk: !!sig, revOk: !!rev, vues: (S.attention_vues || []).concat(vuesAss, vuesLoc.filter(x => !(S.attention_vues || []).some(y => String(y.numero) === x.numero)))}; BVt = Date.now();
+  BV = {consulter, retablies, enCours, S, pasCharges: ['Signalés', 'Contrôles', 'Veaux'].filter(x => pasCharges.includes(x)), vues: (S.attention_vues || []).concat(vuesAss, vuesLoc.filter(x => !(S.attention_vues || []).some(y => String(y.numero) === x.numero)))}; BVt = perdu || pasCharges.length ? 0 : Date.now();   // pas tout reçu : redemandé à la prochaine ouverture
   if (P6) BV.v6 = true;
   return BV;
 }
@@ -164,15 +205,22 @@ A.integres.vaches_voir = {
   titre: 'Bovins à consulter', groupe: 'sante', integre: true, premier: true,
   icone: IC('<path d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z"/><path d="M12 9v6M9 12h6"/>'),
   async tuile(ctx) {
-    let n = 0; try { n = (await bovins(ctx)).consulter.length; } catch (e) { const j = await jour(ctx); n = ((j.sante || {}).vaches || []).length; }
-    return {titre: 'Bovins à consulter', sous: n ? n + ' bovin' + (n > 1 ? 's' : '') + ' à voir' : 'rien à voir', etat: n ? 'alerte' : '', badge: n || ''};
+    const B = await bovins(ctx), n = B.consulter.length, D = dateListe(B.S);
+    /* santé 1 (SD-9) : ce qu'on ne sait pas est écrit sur la tuile ; « rien à voir » seulement si tout a été vu */
+    const doute = D.etat === 'absente' ? (n ? 'liste pas reçue' : D.texte) : D.etat !== 'jour' ? (n ? D.texte : D.texte + ' : on ne sait pas') : B.pasCharges.length ? B.pasCharges.join(', ') + ' : pas chargés' : n || toutVu(B) ? '' : 'lis le mot du PC';
+    return {titre: 'Bovins à consulter', sous: [n ? n + ' bovin' + (n > 1 ? 's' : '') + ' à voir' : '', doute].filter(Boolean).join(' · ') || 'rien à voir', etat: n ? 'alerte' : doute ? 'a_faire' : '', badge: n || (doute ? '?' : '')};
+  },
+  /* « Ma journée » : la même ligne orange que la tuile, aussi quand on ne sait pas (le socle ne reprend seul que les tuiles « alerte ») */
+  async alertes(ctx) {
+    const t = await A.integres.vaches_voir.tuile(ctx);
+    return t.etat ? [{niveau: 'orange', texte: t.titre + ' : ' + t.sous, lien: 'vaches_voir', id: 'tuile_vaches_voir'}] : [];
   },
   async rendre(el, ctx, force) {
     const {esc} = ctx, ARB = A.arbres;
     if (ctx.demo) brancherDemoNote();
     el.innerHTML = '<h2>Bovins à consulter</h2><p class="mut">Chargement…</p>';
     let B; try { B = await bovins(ctx, force); } catch (e) { el.innerHTML = `<h2>Bovins à consulter</h2><div class="alert w">${esc(e.message || e)}</div>`; return; }
-    const S = B.S || {}, g = S.genere ? new Date(S.genere) : null, vieux = g && (Date.now() - g.getTime()) > 30 * 3600e3;
+    const S = B.S || {};
     const carte = (b, i, liste) => {
       const p = b.prediag, info = [b.cat, b.nom, b.lactation ? b.lactation + 'e lactation' : '', b.dim !== undefined && b.dim !== null && b.cat === 'vache' ? 'vêlée il y a ' + b.dim + ' j' : '', b.robot ? 'robot ' + b.robot : ''].filter(Boolean).join(' · ');
       const rp = B.v6 && b.type !== 'veau' && !b.revoir && b.type !== 'controle' && S6E() ? S6E().reprise(ctx, b.numero) : null;
@@ -193,6 +241,7 @@ A.integres.vaches_voir = {
       /* v6 ouverte : la ligne seule (sans badge « attention », sans « premier diagnostic », sans alerte du robot en double) */
       const haut = court ? '' : b.niveau ? `<span class="badge ${b.niveau >= 40 ? 'b' : b.niveau >= 15 ? 'w' : ''}">attention ${esc(b.niveau)}${b.changement ? ' · ' + esc(String(b.changement).toLowerCase()) : ''}</span>` : '';
       return `<div class="vache bv ${urgent ? 'bv-urgent' : ''}${a.gravite === 'grave' ? ' bv-grave' : ''}" data-n="${esc(b.numero)}"><div class="h"><span class="n">${esc(b.numero)}</span>${haut}</div>
+        ${b.signeGrave || signaleGrave(b.signale) ? SIGNE_GRAVE : ''}${dejaTraitee(b.traitement)}
         ${court ? ligneAttention(a, esc) : ''}
         <div class="mut" style="font-size:13px">${esc(info)}</div>
         ${court ? '' : p && p.titre ? `<div class="bv-susp"><b>Premier diagnostic de Claude</b> · ${esc(p.titre)}${p.candidats && p.candidats[0] && p.candidats[0].raisons.length ? ' — ' + esc(p.candidats[0].raisons.join(', ')) : ''}</div>` : ''}${B.v6 && b.type === 'horizon' && !court ? robotPiste(b, esc) : ''}
@@ -205,12 +254,14 @@ A.integres.vaches_voir = {
         ${traceNotes(a.notes, esc)}</div>`;
     };
     el.innerHTML = `<h2>Bovins à consulter</h2>
-      <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir' : 'Rien à voir pour l\'instant'}. Liste Horizon${g ? ' du ' + g.toLocaleDateString('fr-FR') + ' à ' + ctx.heure(g) : ' pas encore reçue'}.</p>
-      ${vieux ? `<div class="alert w">La liste Horizon date du ${esc(g.toLocaleDateString('fr-FR'))} : le passage santé du matin n'a pas tourné depuis. Les soins, veaux et bovins signalés sont à jour.</div>` : ''}
-      ${S.erreur ? `<div class="alert w">${esc(S.erreur)}</div>` : ''}
+      <div id="bv-date">${blocDate(S, esc)}</div>
+      <div id="bv-rep">${blocReponses(esc)}</div>
+      <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir.' : toutVu(B) ? 'Rien à voir pour l\'instant.' : ''}</p>
+      ${B.pasCharges.map(x => `<div class="alert w"><b>${esc(x)} : pas chargés</b></div>`).join('')}
+      ${S.probleme ? `<div class="alert w"><b>Le mot du PC :</b> ${esc(S.probleme)}</div>` : ''}
       ${B.v6 ? '<div id="bv6-haut"></div>\n      ' : ''}<div class="btns"><button type="button" class="btn" data-act="signaler">+ Signaler un bovin</button></div>
       <div id="bv-sig"></div>
-      ${B.consulter.map((b, i) => carte(b, i, 'c')).join('') || '<div class="alert o">Aucun bovin à consulter.</div>'}
+      ${B.consulter.map((b, i) => carte(b, i, 'c')).join('') || phraseVide(B)}
       ${blocVues(B.vues || [], ctx)}
       ${B.retablies.length ? `<details class="card bv-plie"><summary><b>Pas besoin de contrôle : Horizon montre qu'elle va mieux (${B.retablies.length})</b></summary>
         ${B.retablies.map((b, i) => `<div class="bv-l"><span><b>${esc(b.numero)}</b> · ${esc(b.controle.maladie || 'soin du ' + jj(b.controle.date))} · J${esc(b.controle.j)}<small>${esc(b.controle.horizon.pourquoi)}</small></span><button type="button" class="btn petit" data-act="ctl" data-l="r" data-i="${i}">Contrôler quand même</button></div>`).join('')}
@@ -222,6 +273,7 @@ A.integres.vaches_voir = {
       ${B.v6 && B.consulter.some(b => b.type === 'horizon' && b.att && b.att.ligne) ? '<p class="mut">Une ligne par vache : ce que montre Horizon, lu avec les règles de Kevin. Le diagnostic se confirme sur la vache.</p>'
         : B.v6 ? '<p class="mut">Le robot dit : ce que montre Horizon. Piste : l\'arbre de l\'encyclopédie santé à suivre. Le diagnostic se confirme sur la vache.</p>'
         : '<p class="mut">Premier diagnostic : ce que montre Horizon comparé à l\'historique 2023–2026 de la ferme. Ce n\'est pas une ordonnance : le diagnostic se confirme sur la vache.</p>'}`;
+    AFF = {el, ctx, S, texte: dateListe(S).texte};
     if (B.v6) hautV6(el.querySelector('#bv6-haut'), ctx);
     const liste = l => l === 'r' ? B.retablies : l === 'e' ? B.enCours : B.consulter;
     el.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => {
@@ -241,6 +293,12 @@ A.integres.vaches_voir = {
     }));
   }
 };
+/* santé 1 (SD-5) : traitement déjà noté dans Horizon : dit en tête de la carte, pour ne pas traiter deux fois. Ni produit ni dose. */
+function dejaTraitee(t) {
+  if (!t || !(t.debut || t.maladie)) return '';
+  const d = jj(t.debut), m = /^\d{2}\/\d{2}/.exec(d);
+  return `<div class="bv-traitee" style="margin:6px 0 4px;padding:8px 10px;border-radius:10px;background:var(--warnbg);color:var(--warnink);font-size:17px;font-weight:800">Déjà traitée${m ? ' le ' + m[0] : ''} (noté dans Horizon).</div>`;
+}
 /* v0.6.0 : « 🤖 Le robot dit : … » (ce que montre Horizon) et « Piste : … » (l'arbre de l'encyclopédie que les données désignent) */
 function robotPiste(b, esc) {
   const pi = b.piste, dit = pi && (pi.dit || []).length ? pi.dit : (b.pourquoi || []).slice(0, 2);
@@ -324,12 +382,74 @@ function appliquerNotesLocales(consulter, S) {
     if ((x.etat === 'vue' && a.gravite !== 'grave') || x.etat === 'sortie') {
       consulter.splice(i, 1);
       vues.push({numero: it.numero, etat: x.etat, derniere: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', motif: x.motif, texte_propre: x.texte_propre || '', message: x.message || '', date_depart: x.date_depart || ''}, notes: []});
-    } else if (x.etat === 'grave') { it.att = Object.assign({}, a, {etat: 'grave_note', gravite: 'grave', temperatures_obligatoires: true, diagnostic_obligatoire: true, note_possible: false, derniere_note: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', texte_propre: x.texte_propre || '', statut: 'compris'}}); it.rang = 0; }
+    } else if (x.etat === 'grave' || x.grave) { it.signeGrave = !!x.grave; it.att = Object.assign({}, a, {etat: 'grave_note', gravite: 'grave', temperatures_obligatoires: true, diagnostic_obligatoire: true, note_possible: false, derniere_note: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', texte_propre: x.texte_propre || '', statut: 'compris'}}); it.rang = 0; }
     else if (x.etat === 'temperatures') { it.att = Object.assign({}, a, {etat: 'liste', temperatures_obligatoires: false, note_possible: true, diagnostic_obligatoire: a.gravite === 'grave', temperatures: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', texte: x.texte || ''}}); if (it.rang === 0 && !it.revoir) it.rang = 3; }
     else if (x.etat === 'attente' || x.etat === 'file') { const t = x.etat === 'file' ? '📝 Note gardée sur le téléphone : envoyée au retour du réseau, Claude la relira.' : '📝 Note gardée. Claude la relira.'; if (!it.tags.includes(t)) it.tags.push(t); }
   }
   return vues;
 }
+/* =====================================================================
+   santé 1 (SD-10) : signe grave lu DANS LE TÉLÉPHONE, même sans réseau ; réponse du serveur montrée au retour du réseau
+   ===================================================================== */
+/* début de la copie d'apps-script/Assistant.gs (mots graves) : À L'IDENTIQUE, ne pas modifier ici seul ;
+   tests/sante1_liste_mots_graves_test.js casse si les deux diffèrent */
+var ASSISTANT_GRAVE_TOUJOURS_RE = /\b(se leve (plus|pas)|se releve (plus|pas)|ne se (re)?leve|(ne )?mange (plus|pas(?! mal)|rien|presque rien)|plus manger|ne boit (plus|pas)|ne respire|respire (mal|fort))\b/;
+var ASSISTANT_GRAVE_RE = /\b(couchees?|(est|reste|toujours|encore) couche|chaudes?|a chaud|fievre|fievreuse|abattues?|paralys\w*|convuls\w*|saigne\w*|hemorrag\w*|meteoris\w*|etouff\w*|agonis\w*|mourante?)\b/g;
+var ASSISTANT_NEG_AVANT_RE = /(^| )(pas|jamais|aucune?|sans|ni|non|ne? (\S+ ){0,2}plus)( (du tout|de|d|du|des|la|le|les|l|un|une|tres|trop|si|vraiment|encore|eu|ete|vu|signe|signes|trace))*$/;
+var ASSISTANT_NEG_APRES_RE = /^ (pas|plus|jamais|guere|point)\b/;
+function assistantMotsGraves_(texte) {
+  var t = " " + String(texte === null || texte === undefined ? "" : texte).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/[.,;:!?()\n\r]+/g, " | ").replace(/[^a-z0-9|]+/g, " ").replace(/\s+/g, " ").trim() + " ";
+  var m = ASSISTANT_GRAVE_TOUJOURS_RE.exec(t);
+  if (m) return m[0].trim();
+  var re = new RegExp(ASSISTANT_GRAVE_RE.source, "g");
+  while ((m = re.exec(t))) {
+    var avant = t.slice(0, m.index).replace(/\s+$/, ""), apres = t.slice(m.index + m[0].length);
+    if (ASSISTANT_NEG_AVANT_RE.test(avant)) continue;                                   // « pas couchée », « pas de fièvre »
+    if (/(^| )ne?( se| s)?$/.test(avant) && ASSISTANT_NEG_APRES_RE.test(apres)) continue;  // « ne saigne pas »
+    return m[0].trim();
+  }
+  return "";
+}
+/* fin de la copie */
+const SIGNE_GRAVE = '<div class="alert b" style="font-size:18px;font-weight:800">Signe grave. Appelle Xavier ou Kevin maintenant.</div>';
+const estGrave = texte => !!assistantMotsGraves_(texte);
+A.signeGrave = {est: estGrave, html: SIGNE_GRAVE};                           // aussi pour modules/sante.js (remarque d'un contrôle)
+/* bovin signalé : ce que la personne a touché ou écrit (pas « Abattue, fièvre » tout seul : bouton large, le diagnostic trie) */
+const signaleGrave = x => !!x && estGrave([(x.motifs || []).includes('couchee') ? 'couchée' : '', x.remarque || ''].join('. '));
+/* notes parties dans la file : {id, numero, t} ; puis la réponse du serveur, montrée à l'ouverture de l'écran (encore 30 min après avoir été vue).
+   Préfixe arvorik_s6_ : effacé à la déconnexion. */
+const REP = 'arvorik_s6_att_rep';
+function repLire() { try { const l = JSON.parse(localStorage.getItem(REP) || '[]'); return Array.isArray(l) ? l.filter(x => x && x.id) : []; } catch (e) { return []; } }
+function repEcrire(l) { try { localStorage.setItem(REP, JSON.stringify(l.slice(-60))); } catch (e) { /* rien */ } }
+/* ce que la réponse du serveur change pour la vache */
+const estSortie = r => r.categorie === 'reforme_depart' || (Array.isArray(r.actions) && r.actions.includes('couper_alertes'));
+const etatNote = r => r.categorie === 'grave' ? 'grave' : r.statut !== 'compris' ? 'attente' : estSortie(r) ? 'sortie' : 'vue';
+function blocReponses(esc) {
+  const l = repLire().filter(x => !(x.vu && Date.now() - x.vu > 30 * 60000)), la = l.filter(x => x.r);
+  repEcrire(document.hidden ? l : l.map(x => x.r && !x.vu ? Object.assign(x, {vu: Date.now()}) : x));
+  return la.reverse().map(x => { const r = x.r, g = r.categorie === 'grave';
+    return `<div class="card bv-rep"><h3>Réponse à ta note${x.numero ? ' · ' + esc(x.numero) : ''}${x.t ? ' (' + esc(quandTxt(x.t)) + ')' : ''}</h3>
+      <div class="alert ${g ? 'b' : r.statut === 'compris' ? 'o' : 'w'}">${esc(r.message || (r.statut === 'compris' ? 'Note prise.' : 'Note gardée. Claude la relira.'))}</div>
+      ${r.delai_viande && r.delai_viande.bloque_depart ? `<div class="alert b">${esc(texteViande(r.delai_viande.fin, r.date_depart))}</div>` : ''}</div>`; }).join('');
+}
+document.addEventListener('arvorik:envoye', e => {
+  const d = e.detail || {}, r = d.reponse;
+  if (d.action !== 'assistant.note' || !r) return;
+  const l = repLire(); let x = l.find(y => y.id === d._id); if (!x) l.push(x = {id: d._id || 'x' + Date.now()});
+  x.r = {statut: r.statut, categorie: r.categorie || null, message: r.message || '', date_depart: r.date_depart || '', delai_viande: r.delai_viande || null}; delete x.vu;
+  repEcrire(l);
+  /* l'étiquette « gardée sur le téléphone » de la carte laisse la place à la réponse */
+  try { localStorage.setItem(NL, JSON.stringify(notesLoc().map(y => y.id !== d._id ? y : Object.assign(y, {etat: etatNote(r), grave: false, message: r.message || '', texte_propre: r.texte_propre || '', date_depart: r.date_depart || ''})))); } catch (x2) { /* rien */ }
+  BV = null; J = null;
+  montrerReponses();
+});
+/* écran déjà ouvert : la réponse arrive en haut, sans toucher à une saisie commencée */
+function montrerReponses() {
+  if (!AFF || document.hidden || !AFF.el.isConnected || !AFF.el.offsetParent) return;
+  const z = AFF.el.querySelector('#bv-rep'); if (z) z.innerHTML = blocReponses(AFF.ctx.esc);
+}
+document.addEventListener('visibilitychange', montrerReponses);
 /* « Arrêter le diagnostic » demandé par Claude (Autre) : le diagnostic v6 en cours sur ce téléphone pour cet animal est effacé */
 function arreterDiag(ctx, numero) {
   try { const r = S6E() && S6E().reprise(ctx, numero); if (r && r.cle) localStorage.removeItem(r.cle); } catch (e) { /* rien */ }
@@ -357,15 +477,16 @@ function formNote(z, carteEl, b, ctx, motif, B) {
   env.addEventListener('click', async () => {
     const texte = ta.value.trim();
     if (!texte) { msg.innerHTML = `<div class="alert b">${autre ? 'Écris ou dis ce qui se passe.' : 'Écris ou dis ta note.'}</div>`; return; }
-    env.disabled = true; msg.innerHTML = '<p class="mut">Envoi…</p>';
+    const alerteGrave = estGrave(texte) ? SIGNE_GRAVE : '';                  // tout de suite, avant toute réponse du réseau
+    env.disabled = true; msg.innerHTML = alerteGrave + '<p class="mut">Envoi…</p>';
     let r;
     try { r = await ctx.api('assistant.note', {_ecriture: true, animal: b.numero, motif, texte, source: st.vocal ? 'vocal' : 'texte'}); }
     catch (e) {
       env.disabled = false;
-      msg.innerHTML = `<div class="alert w">${esc(/inconnue/i.test(e.message || '') ? 'La base n\'est pas encore à jour pour les notes : ta note n\'est pas partie. Garde-la ou dis-la à Kevin.' : (e.message || e))}</div>`;
+      msg.innerHTML = alerteGrave + `<div class="alert w">${esc(/inconnue/i.test(e.message || '') ? 'La base n\'est pas encore à jour pour les notes : ta note n\'est pas partie. Garde-la ou dis-la à Kevin.' : (e.message || e))}</div>`;
       return;
     }
-    reponseNote(z, carteEl, b, ctx, motif, B, r || {});
+    reponseNote(z, carteEl, b, ctx, motif, B, r || {}, !!alerteGrave);
   });
   ta.focus();
 }
@@ -377,16 +498,17 @@ function texteViande(fin, depart) {
   return 'Délai viande jusqu\'au ' + jourTxt(f) + ' : elle ne peut pas partir avant' + dep + '. Préviens Kevin.';
 }
 /* la réponse de Claude (contrat assistant.note) affichée et appliquée à l'écran */
-function reponseNote(z, carteEl, b, ctx, motif, B, r) {
-  const {esc} = ctx, g = (B.S && B.S.genere) || '', moi = (ctx.utilisateur && ctx.utilisateur.prenom) || '', h = [];
+function reponseNote(z, carteEl, b, ctx, motif, B, r, signeGrave) {
+  const {esc} = ctx, g = (B.S && B.S.genere) || '', moi = (ctx.utilisateur && ctx.utilisateur.prenom) || '', h = signeGrave ? [SIGNE_GRAVE] : [];
   BV = null; J = null;                                                    // la liste se relit au prochain affichage
   if (r.doublon) {
     h.push('<div class="alert i">Cette note est déjà partie.</div>');
   } else if (r.enAttente) {
-    noterLoc({numero: b.numero, genere: g, etat: 'file', motif, prenom: moi});
+    noterLoc({numero: b.numero, genere: g, etat: 'file', motif, prenom: moi, id: r._id || '', grave: !!signeGrave});
+    if (r._id) repEcrire(repLire().concat({id: r._id, numero: b.numero, t: Date.now()}));
     h.push('<div class="alert w">Pas de réseau : note gardée sur le téléphone, envoyée au retour du réseau. Claude la relira.</div>');
   } else if (r.statut !== 'compris' && r.categorie !== 'grave') {
-    noterLoc({numero: b.numero, genere: g, etat: 'attente', motif, prenom: moi});
+    noterLoc({numero: b.numero, genere: g, etat: 'attente', motif, prenom: moi, grave: !!signeGrave});
     h.push('<div class="alert w">Note gardée. Claude la relira.</div>');
   } else {
     const act = Array.isArray(r.actions) ? r.actions : [], grave = r.categorie === 'grave', sortie = r.categorie === 'reforme_depart' || act.includes('couper_alertes');
@@ -544,12 +666,13 @@ function formSignaler(z, ctx, apres) {
       const cand = ARB ? ARB.candidatsDe(st.motifs, st.cat, null) : [];
       return ctx.aller('sante', {diag: {numero: n, cat: st.cat, dim: null, source: 'signale', candidats: cand, titre: cand.length ? 'À vérifier : ' + cand.map(c => c.nom).join(', ') : '', stat: '', raisons: [], pourquoi: [motifsTxt, rq].filter(Boolean), signes: {}}});
     }
-    b.disabled = true;
+    const alerteGrave = signaleGrave({motifs: st.motifs, remarque: rq}) ? SIGNE_GRAVE : '';   // santé 1 (SD-10) : même règle que pour une note
+    b.disabled = true; msg.innerHTML = alerteGrave;
     try {
       const r = await ctx.api('sante.signaler', {_ecriture: true, animal: n, categorie: st.cat, motifs: st.motifs, motifs_txt: motifsTxt, remarque: rq, heure: ctx.heure()});
-      msg.innerHTML = `<div class="alert o">${r && r.enAttente ? 'Pas de réseau : envoyé dès que possible.' : 'Signalé : il apparaît dans la liste pour tout le monde.'}</div>`;
-      BV = null; setTimeout(apres, 700);
-    } catch (e) { b.disabled = false; msg.innerHTML = `<div class="alert w">${esc(/inconnue/i.test(e.message || '') ? 'La base n\'est pas encore à jour pour garder un signalement : fais le diagnostic maintenant.' : (e.message || e))}</div>`; }
+      msg.innerHTML = alerteGrave + `<div class="alert o">${r && r.enAttente ? 'Pas de réseau : envoyé dès que possible.' : 'Signalé : il apparaît dans la liste pour tout le monde.'}</div>`;
+      BV = null; if (!(alerteGrave && r && r.enAttente)) setTimeout(apres, 700);   // sans réseau, la carte ne vient pas : la phrase reste à l'écran
+    } catch (e) { b.disabled = false; msg.innerHTML = alerteGrave + `<div class="alert w">${esc(/inconnue/i.test(e.message || '') ? 'La base n\'est pas encore à jour pour garder un signalement : fais le diagnostic maintenant.' : (e.message || e))}</div>`; }
   }));
 }
 

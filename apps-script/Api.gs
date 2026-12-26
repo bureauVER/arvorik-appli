@@ -29,7 +29,7 @@
    - v0.6.4 : les chiffres du « Tableau » (action jour : reglage, ration, alertes) viennent de la feuille mélangeuse EN SERVICE, plus
      jamais de la vieille copie de la base ; chaque réponse porte versions {api, melangeuse}.
    ===================================================================== */
-var API_VERSION = "0.6.4";
+var API_VERSION = "0.6.5";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";

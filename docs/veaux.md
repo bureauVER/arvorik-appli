@@ -7,6 +7,17 @@ en lecture seule, par l'import Apps Script ; ensuite tout se fait dans l'appli. 
 Fichiers : `modules/veaux.js` (+ `.css`), `apps-script/Veaux.gs`, tests `tests/veaux_niches_test.js`, `tests/veaux_niches_gs_test.js`,
 `tests/veaux_playwright.py`, `tests/veaux_lait_gs_test.js` (v0.4).
 
+## Santé 1 « l'appli ne trompe plus » (25/12/2026)
+- **SD-4** : « Veau malade » → « Fiche suivie » : le nom de la fiche et la consigne « passe par Diagnostic… » ; plus aucun chiffre ni produit
+  de l'ancienne base (interrupteur `MASQUER_ANCIENNES_DOSES`).
+- **SD-11** : bandeau « Veaux pas à jour depuis le JJ/MM » après 3 jours sans fiche modifiée (`majLe`, renvoyé par `veaux.niches`).
+- **SD-12** : « N'ont pas bu ce matin : … » en tête, avec les n° (`buvees[].pasBu`) ; une buvée notée sans réseau garde son jour.
+- **SD-13** : sans réseau, « aujourd'hui » = le jour du téléphone ; une saisie en attente reste à l'écran.
+- **SD-15** : réhydratant daté du jour où on le note, jamais du début du traitement ; même maximum en tout que le bouton « Réhydratant ».
+- **Signe grave** : même phrase et mêmes mots que pour les vaches (`ARVORIK.signeGrave`), dès le signe touché ou écrit, avant la photo et sans réseau ;
+  un signe touché reste en tête de la fiche jusqu'à « mieux » ou la fin.
+- Tests : `tests/sante1_veaux_*`.
+
 ## Écran (groupe Veaux, onglets en haut)
 
 - **Niches** (nouveau, par défaut) :

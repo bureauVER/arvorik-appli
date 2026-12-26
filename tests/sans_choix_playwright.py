@@ -5,7 +5,7 @@
    Vérifie, santé v6 fermée (salarié) puis ouverte (Kevin) :
      1. à l'ouverture : l'ancien choix est effacé du téléphone, les autres lectures apprises restent ;
      2. préchargement, « Signaler », onglets v0.5, « Veau malade », réouverture : aucun appel sante.choix ;
-     3. les fiches s'affichent avec le produit « retenu », la dose de la fiche, sans « Produit VIEUX » ni choix annoncé."""
+     3. (SD-3, SD-4) les fiches s'affichent sans produit, dose, rythme ni délai de l'ancienne base, avec la consigne ; ni « Produit VIEUX » ni choix annoncé."""
 import json, os, pathlib, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_socle import serveur
@@ -14,6 +14,8 @@ from playwright.sync_api import sync_playwright
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 API = 'https://api-test.invalid/exec'
 ok, ko, textes = [], [], {}
+CONSIGNE = 'passe par Diagnostic (cartes validées) ou appelle Xavier'
+ANCIEN = re.compile(r'Produit [A-Z] \(démo\)|Proposition \d|(dose|rythme) de démonstration|\bDose\b|Rythme|Lait à séparer|x jours', re.I)
 
 
 def note(c, m):
@@ -91,7 +93,7 @@ def parcours(nav, base, nom, role, v6):
             if q.locator('.pe-sans [data-r]:visible').count(): q.locator('.pe-sans [data-r]:visible').first.click()
     p.click('[data-act="voir"]'); p.wait_for_selector('.sante-trait', timeout=8000)
     t = p.inner_text('.sante-trait'); textes[qui + ' / Signaler'] = t
-    note('Produit I (démo)' in t and 'dose de démonstration' in t, f'{qui} : « Signaler » montre la fiche TS05, produit retenu et dose')
+    note(CONSIGNE in t and not ANCIEN.search(t), f'{qui} : « Signaler » : la consigne, sans produit ni dose de l\'ancienne base (SD-3)')
     note('VIEUX' not in t and 'Choix validé' not in t and 'Partie Kevin' not in t, f'{qui} : aucun choix annoncé comme validé ou manquant')
 
     # « Veau malade »
@@ -100,7 +102,7 @@ def parcours(nav, base, nom, role, v6):
     p.wait_for_selector('#vxMf option[value="TSV-TEST"]', state='attached')
     p.select_option('#vxMf', 'TSV-TEST'); p.wait_for_selector('.vx-fiche-soin')
     t = p.inner_text('.vx-fiche-soin'); textes[qui + ' / Veau malade'] = t
-    note('Proposition 1 : Produit C (démo)' in t and 'dose de démonstration' in t and 'Étape 3' in t, f'{qui} : « Veau malade » montre la fiche, produit retenu et dose')
+    note('TSV-TEST' in t and CONSIGNE in t and not ANCIEN.search(t), f'{qui} : « Veau malade » : le nom de la fiche et la consigne, sans produit ni dose (SD-4)')
     note('VIEUX' not in t, f'{qui} : « Veau malade » sans ancien choix')
 
     p.goto(base + 'index.html?rouvert=1#accueil'); p.wait_for_selector('#v-accueil:not(.hide)'); p.wait_for_timeout(4500)

@@ -209,6 +209,8 @@ Rappel : les réglages sont envoyés à tous les téléphones ; aucune donnée r
 - Démo : `S6.DEMO_PAQUET` (inventé) ; les actions `v6_*` sont ajoutées à `ARVORIK.modules.sante.demo`.
 
 ## 13. Tests
+- Santé 1 (25/12/2026) : `node tests/sante1_v6_*_test.js`, `node tests/sante1_alertes_troupeau_test.js`, `python3 tests/sante1_v6_playwright.py`,
+  `python3 tests/sante1_bout_en_bout_playwright.py` (salarié : aucun chemin ne montre l'ancienne base).
 - `node tests/sante6_moteur_test.js`, `sante6_doses_test.js`, `sante6_controles_test.js`, `sante6_paquet_test.js`, `sante6_gs_test.js`,
   `sante6_troupeau_gs_test.js`, `sante6_direction_test.js`, `pharmacie6_gs_test.js`, `sante6_noms_test.js`, `sante6_cas_test.js`.
 - `python3 tests/sante6_playwright.py [captures]`, `python3 tests/sante6_troupeau_playwright.py [captures]` (390 × 844, démo).
@@ -395,3 +397,26 @@ baisse encore (`aggrave_lait_baisse_pct` depuis la note) ou si une autre règle 
 `derniere_traite` « AAAA-MM-JJTHH:mm ») ; `quartiers.XX.conductivite_normale` (médiane J-14 à J-7) ; `ingestion_pct_fraiches` (ingestion
 des 24 h en % de la médiane des fraîches saines au même stade). Sans eux : retard lu dans « Pas venue au robot depuis 19 h », quartier le
 plus haut, « règles des fraîches » sans chiffre.
+
+## 17. Santé 1 « l'appli ne trompe plus » (25/12/2026)
+- **SD-1, veine** : jamais proposée à un salarié, quel que soit le paquet : écran, calcul, filtre du paquet, validation et « C'est fait »
+  au serveur. Sans autre voie permise : « En veine : pas par un salarié. » et la consigne d'appel.
+- **SD-2, carte incomplète** : ni dose, ni rythme, ni délai, dans le paquet du salarié comme à l'écran : « Carte incomplète : pas de dose.
+  Appelle… ». Les lignes complètes de la même carte restent. Kevin et Xavier lisent « Appelle le vétérinaire. ».
+  - Règle forte (`P.chiffree`) : toute phrase libre avec un nombre (même en lettres), une unité, un rythme, une durée, un délai ou une piqûre
+    est retirée ; la carte le dit (« Des consignes de cette carte ne sont pas montrées… »). D'un interdit, le début sans chiffre reste.
+    L'ancienne base suit la même règle (bloc `MASQUE`) : `tests/sante1_regle_forte_test.js` joue les mêmes phrases sur les deux filtres.
+  - Jamais « aucun délai » sur une carte incomplète : « Délai : carte incomplète, demande à Xavier. ».
+  - Réponses du serveur à un salarié (« Je valide », refus, « Fait », arrêt, « À continuer aujourd'hui », soins d'un animal) : rien d'une ligne
+    incomplète ou réservée, sauf la DATE de fin du lait et de la viande (il doit savoir quel lait jeter).
+  - `S6.paquet.FILTRE` entre dans la version servie : **à augmenter à chaque changement du filtre**, les téléphones redemandent le paquet.
+- **SD-14, « Fait » touché deux fois** : `S6.doses.tropTot`, même règle au téléphone et au serveur : une prise d'un autre jour, ou un
+  2e toucher moins de 2 minutes après la prise d'avant, n'est pas noté (« Trop tôt : … »). Une prise oubliée se rattrape.
+- **SD-8, alertes de troupeau** (`Sante6Troupeau.gs`) : **on ne répète pas la même alerte sur les mêmes faits ; tout fait nouveau parle, même en
+  pause** (chiffres des robots pas renouvelés). Fait nouveau : un animal de plus ou différent, une fiche de plus, un taux ou un total qui monte.
+  Rouge = ligne et URGENT ; orange = ligne. Une rouge éteinte est oubliée : si elle revient, elle reparle. Rien de nouveau : rappel URGENT au
+  3e jour de données nouvelles ; en pause, une ligne orange par jour pour Kevin, à partir de midi. L'écran dit « mêmes chiffres que le JJ/MM ».
+  Réglages en tête du fichier : `S6T_URGENT_RAPPEL_JOURS`, `S6T_PAUSE_LIGNE_DES`. Mémoire : propriété `S6T_ROUGES`.
+- **Anciens écrans ouverts depuis la v6** (« Contrôles à revoir », « Photos ») : `params.v05` = 1, ou `'serveur'` si la v6 n'est pas encore
+  sur le serveur. Dans le premier cas, « Ouvrir Diagnostic » et « Refaire un passage » mènent au Diagnostic v6.
+- `Sante6.gs` et `Sante6Noyau.gs` se remplacent **ensemble** (le premier appelle `tropTot`, qui est dans le second) : `Sante6Noyau.gs` d'abord.

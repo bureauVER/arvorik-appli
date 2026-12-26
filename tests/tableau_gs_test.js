@@ -126,12 +126,12 @@ if (v) {
   egal(v.appel(K, 'jour').reglage.vaches, '150', 'preuve : l\'ancien serveur montrait la vieille copie');
 }
 /* sans clé : refus, mais les versions se voient (contrôle de la mise en ligne) */
-r = JSON.parse(g.G.doGet({parameter: {action: 'jour'}}).s); egal([r.ok, r.version, r.versions, r.sante === undefined], [false, '0.6.4', {api: '0.6.4', melangeuse: '0.6.4'}, true], 'sans clé : refusé, versions visibles');
+r = JSON.parse(g.G.doGet({parameter: {action: 'jour'}}).s); egal([r.ok, r.version, r.versions, r.sante === undefined], [false, '0.6.5', {api: '0.6.5', melangeuse: '0.6.4'}, true], 'sans clé : refusé, versions visibles');
 
 /* ---------- 4. l'écran « Tableau » ---------- */
 (async () => {
   const ecran = async rep => {
-    const w = {}; vm.runInNewContext(fs.readFileSync(path.join(F.RACINE, 'integres.js'), 'utf8'), {window: w, document: {addEventListener() {}}, console, setTimeout, Date, localStorage: {getItem: () => null}});
+    const w = {}; vm.runInNewContext(fs.readFileSync(path.join(F.RACINE, 'integres.js'), 'utf8'), {window: w, document: {addEventListener() {}}, console, setTimeout, setInterval() { /* horloge de « Bovins à consulter » (SD-7) : pas utile ici */ }, Date, localStorage: {getItem: () => null}});
     if (!rep) rep = w.ARVORIK.demoLegacy.jour({}, {prenom: 'Kevin', role: 'kevin'});
     const el = {innerHTML: ''}, esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"]/g, '');
     await w.ARVORIK.integres.tableau.rendre(el, {esc, api: async () => rep}); return el.innerHTML;

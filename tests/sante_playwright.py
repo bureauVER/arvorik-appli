@@ -2,7 +2,7 @@
    python3 tests/sante_playwright.py [dossier_captures]
    Parcours : mammite (galerie + Mastigram + choix validé véto), fièvre 41,2 °C (lecture du chiffre, urgence rouge,
    message à Kevin, ordre d'appel), bloc photo du module (sans ctx.photoEtape), écran Kevin. Échoue si erreur console."""
-import base64, os, pathlib, sys, tempfile
+import base64, os, pathlib, re, sys, tempfile
 from playwright.sync_api import sync_playwright
 
 ICI = pathlib.Path(__file__).resolve().parent
@@ -77,7 +77,8 @@ with sync_playwright() as pw:
     p.click('[data-act="voir"]'); p.wait_for_selector(".sante-faire")
     t = p.inner_text(".sante")
     p.screenshot(path=str(CAPT / "3_consigne_mammite.png"), full_page=True)
-    assert "Produit C (démo)" in t and "Proposition 1" in t and "dose de démonstration" in t, t[:800]
+    assert "passe par Diagnostic (cartes validées) ou appelle Xavier" in t, t[:800]   # SD-3 : plus rien de l'ancienne base
+    assert not re.search(r"Produit [A-J] \(démo\)|Proposition \d|(dose|rythme) de démonstration|\bDose\b|Rythme|Lait à séparer|x jours", t), t[:800]
     assert "Produit Z" not in t, "produit non validé jamais montré au salarié"
     p.wait_for_timeout(300)
     j = journal(p)

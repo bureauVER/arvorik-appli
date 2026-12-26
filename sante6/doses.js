@@ -284,6 +284,27 @@
     return rel.map(function (o, i) { return {n: i + 1, prevu: d1 && o !== null ? iso(new Date(d1.getTime() + o * H)) : null}; });
   }
 
+  /* ---------- « Fait » touché trop tôt ----------
+     S6.doses.tropTot(ligne, n, faites, quand) → null (on peut noter) | {motif: 'jour'|'double', prevu, texte, encore}
+     Même règle au téléphone et au serveur, tirée du seul plan de la carte (ligne.administrations) :
+       jour  : la prise n est prévue un autre jour, plus tard (jour du calendrier) ;
+       double : la prise d'avant (même ligne) a été notée il y a moins de 2 minutes (DOUBLE_TOUCHER).
+     Une prise en retard ou en avance le jour prévu passe sans question, même si celle d'avant, oubliée, vient d'être rattrapée. */
+  var DOUBLE_TOUCHER = 2 * 60000;   // garde technique contre le doigt, pas un rythme de traitement
+  function tropTot(l, n, faites, quand) {
+    var t = lireDate(quand), plan = liste(l && l.administrations); n = Number(n);
+    if (!t) return null;
+    function prevue(k) { var a = plan.filter(function (x) { return Number(x.n) === k; })[0]; return a ? lireDate(a.prevu) : null; }
+    var pv = prevue(n), jourDe = function (d) { return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate(); };
+    if (pv && jourDe(pv) > jourDe(t)) return {motif: 'jour', prevu: iso(pv), texte: 'Trop tôt : cette prise est prévue ' + dateTexte(pv, t) + '.'};
+    var avant = null;
+    lireAdmins(faites).forEach(function (a) { if (a.ligne === String(l.ligne) && Number(a.n) !== n && a.t <= t && (!avant || a.t > avant)) avant = a.t; });
+    if (!avant) return null;
+    var encore = DOUBLE_TOUCHER - (t.getTime() - avant.getTime());   // ms avant de pouvoir noter
+    if (encore <= 0) return null;
+    return {motif: 'double', prevu: iso(pv), encore: encore, texte: 'Trop tôt : la prise d\'avant vient d\'être notée' + (pv && pv > t ? ', celle-ci est prévue ' + dateTexte(pv, t) : '. Attends 2 minutes pour noter celle-ci') + '.'};
+  }
+
   /* ---------- fins de délai (prescription ou administrations notées) ---------- */
   function retenue(lp) { return !!lp && !!ETATS_DONNES[lp.etat]; }
   /* dernière administration d'une ligne : notée, ou prévue sur le plan (pas encore notée → au plus tôt maintenant)
@@ -475,20 +496,24 @@
     var g = vs.map(function (v) { return Object.prototype.hasOwnProperty.call(V, v) ? V[v] : null; });
     return g.every(function (x) { return x && x === g[0]; }) ? g[0] : null;
   }
+  /* « IV », « IV lente », « intraveineuse », « en veine » */
+  function estVeine(v) { return /(^|[^a-z0-9])iv([^a-z0-9]|$)|veine/i.test(String(v || '')); }
   /* voies de la ligne (« IV ou IM ou SC » → voies: [..]) et voies permises à cette personne : la direction toutes ;
-     un salarié celles de voies_salarie (donnée du paquet, décision de Kevin) ; sans voies_salarie, toutes sauf la veine
-     (« aucune injection en veine par un salarié », Kevin, 20/12) */
+     un salarié celles de voies_salarie (donnée du paquet), sinon toutes, et JAMAIS la veine, quel que soit le paquet
+     (« aucune injection en veine par un salarié », Kevin, 20/12). Rien d'autre que la veine → interdite : la ligne est réservée. */
   function voiesDe(l, direction) {
     var toutes = (Array.isArray(l.voies) && l.voies.length ? l.voies : [l.voie]).filter(function (v) { return typeof v === 'string' && v && v !== 'autre'; });
+    /* voies écrites seulement en texte (« IV ou IM ») */
+    if (!direction && !toutes.length && estVeine(l.voie_texte)) toutes = String(l.voie_texte).split(/\s+ou\s+|\s*,\s*/i).map(chaine).filter(Boolean);
     if (!toutes.length && typeof l.voie === 'string' && l.voie) toutes = [l.voie];
-    var permises = toutes;
-    if (!direction) permises = Array.isArray(l.voies_salarie)
-      ? l.voies_salarie.filter(function (v) { return toutes.indexOf(v) >= 0; })
-      : toutes.filter(function (v) { return v !== 'IV'; });
-    return {toutes: toutes, permises: permises, interdite: toutes.length > 0 && permises.length === 0};
+    if (direction) return {toutes: toutes, permises: toutes, interdite: false};
+    var ecrites = Array.isArray(l.voies_salarie) ? l.voies_salarie.filter(function (v) { return toutes.indexOf(v) >= 0; }) : null;
+    var ouvertes = (ecrites || toutes).filter(function (v) { return !estVeine(v); });
+    /* voies_salarie ne contient que la veine : la donnée reste lisible (voies_permises), mais la ligne est réservée */
+    return {toutes: toutes, permises: ouvertes.length || !ecrites ? ouvertes : ecrites, interdite: toutes.length > 0 && !ouvertes.length};
   }
   function texteReserve(qui, kevinSeul, nonForme, voies) {
-    if (voies && voies.interdite) return voies.toutes.indexOf('IV') >= 0 ? 'En veine : pas par un salarié' : 'Voie réservée à Kevin ou Xavier';
+    if (voies && voies.interdite) return voies.toutes.some(estVeine) ? 'En veine : pas par un salarié' : 'Voie réservée à Kevin ou Xavier';
     if (kevinSeul) return 'Réservé à Kevin';
     if (nonForme) return 'Geste réservé : salarié formé, Kevin ou Xavier';
     if (qui.indexOf('direction') >= 0 || !qui.length) return 'Réservé à Kevin ou Xavier';
@@ -612,6 +637,7 @@
       var vx = voiesDe(l, direction);
       lp.voies = vx.toutes.slice(); lp.voies_permises = vx.permises.slice();
       if (vx.permises.length === 1) lp.voie = vx.permises[0];
+      else if (!direction && vx.permises.length && estVeine(lp.voie)) lp.voie = 'autre';   // plusieurs voies permises : jamais la veine d'office
       if (!direction && vx.permises.length && vx.permises.length < vx.toutes.length) lp.voie_texte = vx.permises.join(' ou ');
       else if (!lp.voie_texte && vx.toutes.length > 1) lp.voie_texte = vx.toutes.join(' ou ');
       var geste = gesteDe(vx.permises.length ? vx.permises : vx.toutes), nonForme = !direction && qui.indexOf('salarie_forme') >= 0 && !!geste && forme[geste] === false;
@@ -622,7 +648,8 @@
       var txtReserve = texteReserve(qui, l.kevin_seul === true, nonForme, !direction && qui.indexOf('salarie_forme') >= 0 ? vx : null);
 
       // la dose
-      if (l.a_completer) { lp.etat = 'a_completer'; lp.raison = 'à compléter'; lp.dose_texte = '[À COMPLÉTER]'; }
+      /* salarié : une ligne pas vérifiée vaut « à compléter » (comme dans le filtre du paquet), jamais son texte brut */
+      if (l.a_completer || (!direction && l.verifie_pdf !== true)) { lp.etat = 'a_completer'; lp.raison = 'à compléter'; lp.dose_texte = '[À COMPLÉTER]'; }
       else if (l.verifie_pdf !== true) { lp.etat = 'texte'; lp.raison = 'ligne non vérifiée sur le PDF'; lp.dose_texte = lp.texte_source; }
       else {
         var r = calculerDose(l, poids, pas, opts);
@@ -718,10 +745,10 @@
   }
 
   S6.doses = {
-    prescrire: prescrire, delais: delais, planifier: planifier, quantiteStock: quantiteStock,
+    prescrire: prescrire, delais: delais, planifier: planifier, tropTot: tropTot, quantiteStock: quantiteStock,
     /* outils exposés pour les écrans et les tests */
     arrondir: arrondir, points: points, delaiRetenu: delaiRetenu, dateTexte: dateTexte, iso: iso, lireDate: lireDate,
-    ajouterDelai: ajouterDelai, finInstant: finInstant, heurePleine: heurePleine, duree: duree, fr: fr,
+    estVeine: estVeine, ajouterDelai: ajouterDelai, finInstant: finInstant, heurePleine: heurePleine, duree: duree, fr: fr,
     PAS: {bas: PAS_BAS, seuil: SEUIL_PAS, defaut: PAS_DEFAUT, point: PAS_POINT}
   };
 
