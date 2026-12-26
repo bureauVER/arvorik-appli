@@ -421,7 +421,7 @@ function stocksCalculer_(B, R, auj) {
         var instant = stocksInstant_(dernier), fiche = function (x, etat) { return {cle: x.cles[0], date: x.date, kg: Number(x.kg) || 0, bon: x.bon || '', source: x.source === 'bon' ? 'bon' : x.cles.length > 1 ? 'bon et fichier' : 'fichier', dates: x.dates || '', comptage: instant, etat: etat}; };
         o.camions = douteux.map(function (x) { return fiche(x, 'doute'); }).concat(liv.filter(function (x) { return codes.indexOf(x.code) >= 0 && x.date <= auj && x.reponses && x.reponses.some(function (y) { return y.comptage === instant; }); })
           .map(function (x) { return fiche(x, stocksCamionDit_(x, dernier) === 'avant' ? 'oui' : 'non'); }));
-        douteux.forEach(function (x) { alertes.push({id: 'camion-' + s.id + '-' + x.cles[x.cles.length - 1] + '-' + dernier.date, niveau: 'attention', type: 'camion', objet: s.id,
+        douteux.forEach(function (x) { alertes.push({id: 'camion-' + s.id + '-' + x.cles[x.cles.length - 1] + '-' + dernier.date, niveau: 'info', type: 'camion', objet: s.id,
           texte: s.nom + ' : le camion de ' + (Number(x.kg) || 0) + ' kg (' + (x.source === 'bon' ? 'bon' : 'livraison') + ' du ' + stocksJJ_(x.date) + ') était-il déjà dans le silo au comptage du ' + stocksJJ_(dernier.date) + ' ? Réponds dans Stocks. En attendant, les commandes se calculent sans lui.'}); });
         if (la.attente || so.attente) o.attenteJour = {livre: Math.round(la.attente), sorti: Math.round(so.attente)};
         o.livreParBon = dejaVide ? 0 : Math.round(la.kg && stocksApres_(liv.filter(function (l) { return l.source === 'bon'; }), codes, dernier, auj, (dernier.jour || {}).camion, (dernier.jour || {}).livre).kg) || 0;

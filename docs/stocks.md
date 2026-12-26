@@ -1,5 +1,13 @@
 # Module Stocks (v0.5)
 
+## Camion déjà compté ou pas ? (26/12/2026, N1, N2, E3)
+- L'appli ne devine pas. Camion noté après le dernier comptage (bon photographié après, date du bon laissée à aujourd'hui, ou fichier du soir daté après) : elle demande « Ce camion était-il déjà dans le silo quand tu as compté ? », sur le bon ou sur la carte du silo.
+  Sans réponse : la carte montre les deux stocks ; jours restants et alerte « commander » se calculent sur le plus bas (`stockBas`). Pas de question si la personne a changé elle-même la date du bon, ou si le stock sans ce camion serait impossible.
+- Un camion présent sur un bon ET dans le fichier n'entre qu'une fois, à la date la plus ancienne : même numéro de bon (60 jours), même poids à 3 jours près, ou même poids et fichier daté jusqu'à 31 jours après (facture).
+- Réponses : onglet `Stocks_camions` (nouveau, on ajoute, la dernière compte), action `stocks.camion {id, cle, reponse: oui | non, comptage}` ; ou `dejaCompte {reponse, comptage}` dans `stocks.bon`.
+- Réglage « Date écrite dans le fichier des livraisons » (`fichier_date`) : `inconnue` (défaut : on demande) ou `camion` (Kevin a vérifié : un camion daté un autre jour que le comptage n'est plus demandé).
+- Tests : `inv3_camions_gs_test.js`, `inv3_camions_playwright.py`.
+
 ## Inventaire à la main (V1 « Rien de faux », 25/12/2026)
 - L'onglet **« Inventaire »** remplace « Relevé du mercredi » (les anciens liens `releve` y mènent). Tous les aliments en une liste ; une ligne cochée part tout de suite par la
   file du téléphone (« En attente », « Parti », « À corriger ») ; « J'ai fini » clôt (une ligne au journal). Photo facultative, envoyée à part par `photos.enregistrer`.
