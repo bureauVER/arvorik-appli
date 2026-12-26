@@ -22,7 +22,7 @@ const PERMIS = {
     'setValue(voit === true ? "oui"', 'setValue("Visible dès")', 'ligne.push(visibleDes); ongletMessagesApi_().appendRow(ligne)', 'MESSAGES_ENTETES).appendRow(ligne)', 'setValues([JOURNAL_ENTETES])',
     'appendRow([mois, f.getId(), lignes.length, new Date()])'],
   'Assistant.gs': ['setValue("annulée")', 'setValues([ent])'], 'Commande.gs': ['setValues([manque])'], 'Gnr.gs': ['setValues(l)', 'setValue(k)'], 'Images.gs': ['setValue(h)'], 'Melangeuse.gs': ['setValues([manque])'],
-  'Pharmacie.gs': ['setValues([entetes.slice(n)])', 'setValues([["reçue", "\'" + c.commandee, "\'" + pharmaAujourdhui_()]])'], 'Refus.gs': ['setValue("\'" + Utilities.formatDate', 'setValue(e)'],
+  'Pharmacie.gs': ['setValues([entetes.slice(n)])', 'setValues([["reçue", "\'" + c.commandee, "\'" + pharmaAujourdhui_()]])'], 'Refus.gs': ['setValue("\'" + Utilities.formatDate', 'setValues([manque])'],
   'Sante.gs': ['setValues([entetes.slice(n)])'], 'SanteAttention.gs': ['appendRow(ATTENTION_ENTETES)'], 'Stocks.gs': ['setValues([entetes])'], 'Veaux.gs': ['setValues([manque])']
 };
 let vues = 0; const nues = [];
@@ -129,6 +129,8 @@ const NORMALES = [
   [K, 'gnr.reprise', {source: 'carnet', pleins: [{id: 'r1', date: J(-9), chauffeur: 'KE', machine: '6R1', heures: 1700, litres_gnr: 90, index_cuve_apres: 5010, travail_avant: 'MEL', remarque: 'papier', statut: 'à vérifier'}]}],
   [K, 'kpi.regler', {salaries: ['ms_vache'], seuils: {mammites_pct: {orange: 3, rouge: 5}}, profils: {vaches: ['ms_vache']}, personnes: {'Léa': ['vaches']}}],
   [L, 'refus.enregistrer', {id: 'R1', lot: 'VL_BREHAND', nomLot: 'Vaches laitières', heure: '08:00', kgRestant: 125, consoKgH: 250, resteMin: 30, fin: '10:30', chauffe: 'non', paille: 'oui', gratte: 'oui', cas: 1, consigne: 'Nettoie toute l\'auge', impose: true, message: 'Il reste de la ration.', pasAvant: '10:00', typeChauffeur: 'maintenant', photos: {entree: PHOTO, fond: null}, raisons: {entree: '', fond: 'trop sombre'}, exemples: {entree: 'plein', fond: 'vide'}}],
+  [L, 'refus.auge6h', {id: 'Auge0001', heure: '06:05', reste: 'peu', chauffe: 'oui', consigne: 'Jette tout + lame orange (ça chauffe)'}],
+  [L, 'refus.auge_photo', {id: 'Auge0001', cote: '1', repere: 'Couloir sud, entrée (est)', prise_a: J(0) + ' 05:58', galerie: true, photo: PHOTO}], [K, 'refus.auge_vue', {id: 'Auge0001'}],
   [L, 'refus.fait', {id: 'R1', lot: 'VL_BREHAND', grattage: true}], [L, 'refus.grattage', {lot: 'VL_BREHAND', source: 'chauffeur', remarque: 'bien'}],
   [K, 'melangeuse.valider', {decision: 'Validée', commentaire: 'bon', proposition: 'pareil'}], [K, 'melangeuse.chauffeur', {prenom: 'Léa'}], [K, 'melangeuse.bouses', {niveau: 'normales'}], [K, 'melangeuse.vljour', {nb: 2}], [K, 'melangeuse.ordre', {ordre: ['Paille', 'Foin']}],
   [K, 'melangeuse.pesee', {id: 'CH1', tournee: 'VL', ordre: 1, code: 'A902', aliment: 'Ensilage de maïs', lot: '', cible: 3000, lu: 3010, saisi: '3010', net: 3010, ecart: -0.3, horsTolerance: false, tolerance: 2, lecture: 'net', corrige: false, heure: '07:15', photo: PHOTO, raison: 'sombre', exemple: 'poids lu', ration: 'auto', marque: 'tapé'}],

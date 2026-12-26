@@ -9,11 +9,12 @@ Aucun prix, aucune donnée de la ferme dans le code. Aucune photo n'est lue par 
 - « Envoyer » : la réponse part tout de suite, puis les photos une par une. On peut envoyer sans les 4 photos et les ajouter ensuite.
 - La consigne s'affiche après « Envoyer ». Elle vient de `deciderLot` (`modules/refus.js`), seule source de la règle, avec le lot des vaches
   laitières. « Ça chauffe » : tout jeter, puis lame orange. « Tu peux repousser » : seulement si la règle laisse les refus à l'auge.
+- « Je me suis trompé : refaire » demande « Oui / Non » avant d'effacer l'écran.
 - Photos réduites à 1 200 px au plus. 7 touchers, sans ceux de l'appareil photo.
 
 ## L'écran de Kevin
 « Ce matin » : qui, quand, ce qu'il reste (« estimé »), ça chauffe, la consigne donnée, les 4 photos, bouton « Vu ». Le salarié voit
-« Vu par Kevin à … ». « Je fais l'auge » : l'écran du salarié.
+« Vu par Kevin à … ». La dernière auge est celle de l'heure la plus tardive, même si une plus ancienne arrive après. « Je fais l'auge » : l'écran du salarié.
 
 ## Rien ne se perd
 - Réponses dans `localStorage`, photos dans le coffre du socle, dès la prise. Les brouillons sont par personne et par jour. Un brouillon
@@ -24,7 +25,7 @@ Aucun prix, aucune donnée de la ferme dans le code. Aucune photo n'est lue par 
 ## Réglages
 | Clé | Défaut |
 |---|---|
-| `refus.auge_reperes` | Côté robots, fond ; Côté robots, entrée ; Côté fosse, fond ; Côté fosse, entrée (noms séparés par « ; », pas encore validés par Kevin) |
+| `refus.auge_reperes` | Couloir sud, entrée (est) ; Couloir sud, fond (ouest) ; Couloir nord, entrée (est) ; Couloir nord, fond (ouest) (noms séparés par « ; » ; dictés par Kevin le 26/12/2026, à relire par Kevin) |
 | `refus.auge6h` | oui (« non » ferme l'écran) |
 
 ## Serveur (`apps-script/Refus.gs`)
