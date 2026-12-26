@@ -434,7 +434,7 @@ function santeAttentionPour_(L, u) {
   if (!L || L.erreur || Object.prototype.toString.call(L.vaches) !== "[object Array]") return L;
   var out = JSON.parse(JSON.stringify(L)), R = santeAttentionReglages_(), dir = santeAttentionDirection_(u);
   var ev = {}; try { ev = santeAttentionEvenements_(); } catch (e) { ev = {}; }
-  var sig = santeAttentionSignales_(), garde = [], vues = [], dans = {};
+  var sig = santeAttentionSignales_(), garde = [], vues = [], dans = Object.create(null);
   out.vaches.forEach(function (v) {
     var k = santeAttentionCle_(v.numero), a = v.attention || santeAttentionCalcul_(v, null, R, out.genere);
     dans[k] = true;
