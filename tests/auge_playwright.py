@@ -116,13 +116,13 @@ def main():
 
             # 2. à l'écran : toutes les combinaisons ; « repousser » jamais quand ça chauffe
             mauvais, vus = [], 0
-            for reste in ('vide', 'peu', 'beaucoup'):
+            for reste in ('vide', 'peu', 'beaucoup', 'plus'):
                 for ch in ('oui', 'non'):
                     p.click('[data-a=refaire]'); p.click('[data-a=refaire-oui]'); t.dire(reste, ch); p.click('[data-a=envoyer]'); p.wait_for_selector('.ag-consigne'); x = lisse(p.inner_text('.ag-consigne')); vus += 1
                     if ch == 'oui' and (re.search('repouss', x, re.I) or not re.search('Jette tout.*lame orange', x, re.I)): mauvais.append((reste, ch, x))
-                    if ch == 'non' and ('Tu peux repousser' in x) != (reste == 'beaucoup'): mauvais.append((reste, ch, x))
+                    if ch == 'non' and ('Tu peux repousser' in x) != (reste in ('beaucoup', 'plus')): mauvais.append((reste, ch, x))
                     if (reste, ch) == ('peu', 'oui'): t.capture('2-ca-chauffe.png')
-            note(vus == 6 and not mauvais, f'à l\'écran, 6 combinaisons : « ça chauffe » = tout jeter + lame orange, jamais « repousser » {mauvais or ""}')
+            note(vus == 8 and not mauvais, f'à l\'écran, 8 combinaisons : « ça chauffe » = tout jeter + lame orange, jamais « repousser » {mauvais or ""}')
             t.c.close()
 
             # 3. réseau coupé après la 2e photo, réponse de la 2e perdue ; page fermée ; rouverte
@@ -212,6 +212,38 @@ def main():
             p.reload(); p.wait_for_selector('.ag-consigne'); p.wait_for_timeout(1500); note(p.evaluate('ARVORIK.socle.enAttente()') == 5, 'rouverte : toujours 5, aucun en double, rien de perdu')
             p.close(); t.api = api; p = t.ouvrir(); t.parti(4); L = lignes()
             note(len(L) == attendu + 1 and L[-1]['chauffe'] == 'oui' and all(L[-1][c] for c in ('photo_fond', 'photo_entree', 'photo_3', 'photo_4')), 'serveur mis à jour : 1 ligne et 4 photos arrivent toutes seules'); t.c.close()
+
+            # 7b. R1, parcours court (réglage) : 4 photos + 1 case = 5 touchers, relecture, envoi seul
+            js(api, 'ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "refus.auge_court", "oui", "", "refus")')
+            def court():
+                t = Tel(LEA); p = t.ouvrir(); p.wait_for_function("ARVORIK.socle.reglage('refus.auge_court', false) === true"); p.close(); return t, t.ouvrir()
+            t, p = court(); p.wait_for_selector('.ag-ligne'); n0 = len(lignes()); boutons(p, 'parcours court')
+            for i in range(1, 5): t.photo(i)
+            t.capture('4-court.png'); note(p.locator('.ag-relire').count() == 0 and p.locator('.ag-opt[aria-pressed=true]').count() == 0, 'court : 4 photos sans réponse, rien ne part, rien n\'est coché')
+            note(p.evaluate("[...document.querySelectorAll('.ag-ligne')].pop().getBoundingClientRect().bottom <= innerHeight - 64"), 'court : les 4 lignes se voient sans faire défiler')
+            t.toucher('[data-r=beaucoup][data-c=non]'); p.wait_for_selector('.ag-relire'); x = t.texte(); boutons(p, 'relecture'); t.capture('5-court-relire.png')
+            note('Beaucoup · ça ne chauffe pas · 4 photos' in x and 'Ça part tout seul' in x and len(lignes()) == n0, 'court : la réponse se relit avant de partir')
+            t.parti(4); L = lignes(); note(t.touchers == 5 and len(L) == n0 + 1 and (L[-1]['reste_auge'], L[-1]['chauffe']) == ('beaucoup', 'non'), f'court : {t.touchers} touchers, parti tout seul, 1 ligne et 4 photos'); t.c.close()
+            # « Corriger » arrête l'envoi, même longtemps après
+            t, p = court()
+            for i in range(1, 5): t.photo(i)
+            p.click('[data-r=beaucoup][data-c=non]'); p.click('[data-a=corriger]'); n0 = len(lignes()); p.wait_for_timeout(9500)
+            note(len(lignes()) == n0 and p.locator('.ag-relire').count() == 0, 'court, « Corriger » : plus rien ne part tout seul')
+            p.click('[data-r=peu][data-c=oui]'); p.wait_for_timeout(500); note(len(lignes()) == n0, 'court, après « Corriger » : la nouvelle réponse attend « Envoyer »')
+            p.click('[data-a=envoyer]'); t.parti(4); L = lignes(); note(len(L) == n0 + 1 and (L[-1]['reste_auge'], L[-1]['chauffe']) == ('peu', 'oui') and 'Jette tout' in t.texte(), 'court, corrigé puis envoyé : « ça chauffe » noté, 1 ligne'); t.c.close()
+            # photo refaite pendant la relecture : l'envoi s'arrête aussi ; page fermée pendant la relecture : ça part
+            t, p = court()
+            for i in range(1, 5): t.photo(i)
+            p.click('[data-r=vide][data-c=non]'); p.wait_for_selector('.ag-relire'); t.photo(2); p.wait_for_timeout(300); note(p.locator('.ag-relire').count() == 0 and p.locator('.ag-envoyer').is_enabled(), 'court, photo refaite pendant la relecture : il faut toucher « Envoyer »')
+            p.click('[data-a=envoyer]'); t.parti(4); p.click('[data-a=refaire]'); p.click('[data-a=refaire-oui]'); n0 = len(lignes())
+            for i in range(1, 5): t.photo(i)
+            p.click('[data-r=plus][data-c=oui]'); p.wait_for_selector('.ag-relire'); p.goto('about:blank'); p.close(); p = t.ouvrir(); t.parti(4); L = lignes()
+            note(len(L) == n0 + 1 and (L[-1]['reste_auge'], L[-1]['chauffe']) == ('plus', 'oui'), 'court, appli quittée pendant la relecture : rien de perdu, 1 ligne'); t.c.close()
+            # moins de 4 photos : jamais d'envoi tout seul
+            t, p = court(); t.photo(1); p.click('[data-r=vide][data-c=non]'); n0 = len(lignes()); p.wait_for_timeout(9500); note(len(lignes()) == n0 and '(1 photo sur 4)' in t.texte(), 'court, 1 photo sur 4 : rien ne part sans « Envoyer »'); t.c.close()
+            js(api, 'ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "refus.auge_court", "non", "", "refus")')
+            js(api, 'ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "refus.auge_plus", "non", "", "refus")')
+            t = Tel(LEA); p = t.ouvrir(); p.wait_for_function("ARVORIK.socle.reglage('refus.auge_plus', true) === false"); p.close(); p = t.ouvrir(); p.wait_for_function("document.querySelectorAll('[data-q=reste]').length === 3"); note(True, 'réglage refus.auge_plus = non : 3 réponses, sans « Plus »'); t.c.close()
 
             # 8. démo, et écran fermé par le réglage
             c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block'); c.route('https://**', lambda r: r.abort()); p = c.new_page()

@@ -59,6 +59,10 @@ r = g.appel(T, 'refus.auge6h', {...saisie, id: 'Asix00001', heure: '06:05', rest
 o = JSON.parse(g.executer('JSON.stringify(refus_augeObservation_("Europe/Paris"))'));
 ok(g.feuilles.Refus.d[2][col(g.feuilles.Refus, 'id')] === 'Asix00001' && r.auges.map(a => a.heure).join() === '06:05,07:00' && o[0].heure === '07:00' && o[0].jetes === true, 'auge de 6 h 05 arrivée après celle de 7 h : celle de 7 h reste la dernière, pour Kevin et pour le planning');
 
+/* v0.6.7+ : 4e réponse « plus » = 5 h, estimée ; ça chauffe : 0 à l'auge */
+g = base(); r = g.appel(T, 'refus.auge6h', {...saisie, id: 'Aplus0001', reste: 'plus', chauffe: 'non', _id: 'q1'}); o = JSON.parse(g.executer('JSON.stringify(refus_augeObservation_("Europe/Paris"))'));
+ok(r.ok && r.auges[0].resteMin === 300 && r.auges[0].estime === true && o[0].resteMin === 300 && o[0].jetes === false && o[0].estime === true && g.executer('mel_vlObservations_("Europe/Paris", 6).length') === 0, '« plus » : 5 h pour le planning, marqué « estimé », jamais pour mesurer l\'appétit');
+
 /* la photo arrive avant la saisie */
 g = base(); g.appel(T, 'refus.auge_photo', {id: 'Aavant001', cote: '3', photo, _ecriture: true, _id: 'x1'});
 const inc = g.appel(K, 'refus.jour').auges[0];

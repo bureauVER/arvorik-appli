@@ -15,9 +15,9 @@ R.LOTS.forEach(L => Object.keys(M.RESTES).forEach(reste => ['oui', 'non'].forEac
   if (chauffe === 'oui') {
     ok(!k.repousser && /^Jette tout/.test(k.titre) && !/repouss/i.test(k.titre + k.detail), nom + ' : tout jeter, jamais « repousser »');
     ok(!['VL_BREHAND', 'PREPA'].includes(L.code) || /lame orange/.test(k.titre + k.detail), nom + ' : lame orange (VL et prépa)');
-  } else ok(k.repousser === (reste === 'beaucoup'), nom + ' : « Tu peux repousser » seulement s\'il en reste beaucoup');
+  } else ok(k.repousser === ['beaucoup', 'plus'].includes(reste), nom + ' : « Tu peux repousser » seulement s\'il en reste beaucoup ou plus');
 }))));
-ok(combinaisons === 60 && ko === 0, `${combinaisons} combinaisons reste × chauffe × lot × grattage`);
+ok(combinaisons === 80 && ko === 0, `${combinaisons} combinaisons reste × chauffe × lot × grattage`);
 ok(M.consigneAuge('peu', '') === null && M.consigneAuge('', 'non') === null, 'pas de consigne sans les deux réponses');
 const seul = charger(['auge.js']).modules.auge.consigneAuge('beaucoup', 'oui');
 ok(!seul.repousser && /ne repousse rien/.test(seul.detail), 'règle des refus absente : « Demande à Kevin », ne repousse rien');
