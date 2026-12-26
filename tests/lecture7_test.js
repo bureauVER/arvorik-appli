@@ -64,6 +64,10 @@ function scene(valeur, o) {
       if (sgm === 'c') seg(x0 + lc - ep, m + g, x0 + lc, base - g);
     }
   });
+  // v0.6.6 : signe moins à gauche du nombre, point avant le dernier chiffre
+  const bloc = (xa, ya, xb, yb) => poly([[xa, ya], [xb, ya], [xb, yb], [xa, yb]].map(([x, y]) => [X(x + pente * (base - y)), Y(y)]), encre);
+  if (o.moins) { const x0 = droite - lc - txt.length * pasC; bloc(x0 + 10, base - hc / 2 - 7, x0 + lc - 10, base - hc / 2 + 7); }
+  if (o.point) bloc(droite - pasC - 1, base - 14, droite - pasC + 15, base);
   // bruit de capteur
   for (let i = 0; i < W * H * 4; i += 4) { const n = (alea() - 0.5) * o.bruit; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
   return { width: W, height: H, data: d };
@@ -92,6 +96,16 @@ console.log(`pas de 5 kg : « 3337 » ${r5.nombre === 3337 ? 'RENDU (erreur)' : 
 
 console.log(`lecture7 : ${justes}/${total} justes, ${faux} fausse(s) « sûre(s) », photo sans écran ${okVide ? 'rien de sûr' : 'LU ' + rv.nombre}`);
 ech.forEach(e => console.log('  écart : ' + e));
-const ok = justes >= Math.ceil(0.9 * total) && faux === 0 && okVide && okPas;
+/* v0.6.6 : signe moins, point : « pas lu ». Mêmes images sans le signe : lues. Le poids prévu, donné par erreur, ne change rien. */
+let signes = 0, sans = 0;
+const cas = [[910, 2, true], [2385, 0, false], [675, -3, false], [445, 5, true]];
+cas.forEach(([v, angle, nuit]) => {
+  const lire = (o, plus) => { graine = 777; const fine = scene(v, Object.assign({ angle, echelle: 1, nuit, gris: false, bruit: 15 }, o)); return lireAfficheur(reduire(fine, 210000), Object.assign({ pas: 5, fine }, plus)); };
+  const a = lire({}), b = lire({}, { attendu: v * 2 }), m = lire({ moins: true }), p = lire({ point: true });
+  if (a.nombre === v && b.nombre === v && a.confiance === b.confiance) sans++;
+  if (m.nombre === null && m.negatif) signes++; if (p.nombre === null && p.virgule) signes++;
+});
+console.log(`signe moins et point : ${signes}/${2 * cas.length} « pas lu » ; sans signe : ${sans}/${cas.length} lus, pareil avec un poids prévu`);
+const ok = signes === 2 * cas.length && sans === cas.length && justes >= Math.ceil(0.9 * total) && faux === 0 && okVide && okPas;
 console.log(ok ? 'OK' : 'ECHEC');
 process.exit(ok ? 0 : 1);

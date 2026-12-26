@@ -904,12 +904,12 @@ async function lire7(src, o) {
   const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
   const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(img, 0, 0, c.width, c.height);
   await new Promise(r => setTimeout(r, 20));   // laisse s'afficher « Lecture du chiffre… »
-  const L = window.lireAfficheur7;
-  return L(L.reduire(g.getImageData(0, 0, c.width, c.height), 210000), {pas: o.pas, attendu: o.attendu});
+  const L = window.lireAfficheur7, fine = g.getImageData(0, 0, c.width, c.height);
+  return L(L.reduire(fine, 210000), {pas: o.pas, fine});   // v0.6.6 : fine = la photo entière, pour relire l'écran de près
 }
 /* ctx.lireChiffre(photo, opts) → {texte, nombre, confiance, methode} ; nombre = null si rien de lu (le salarié tape le chiffre).
    opts.afficheur = '7seg' : écran LCD à 7 segments (lecture7.js) ; opts.pas : pas de la balance (5 → unités 0 ou 5) ;
-   opts.attendu : chiffre attendu ; opts.secours : si l'écran 7 segments n'est pas lu, essayer quand même Tesseract
+   v0.6.6 : le lecteur ne connaît pas le poids attendu (celui qui appelle compare après) ; signe moins, point ou virgule vus = pas lu ; opts.secours : si l'écran 7 segments n'est pas lu, essayer quand même Tesseract
    (non pour la pesée de la mélangeuse : Tesseract y lisait presque toujours faux, mieux vaut taper le chiffre). */
 async function lireChiffre(ph, opts) {
   const o = opts || {};
@@ -918,9 +918,9 @@ async function lireChiffre(ph, opts) {
     if (!src) return {texte: '', nombre: null, confiance: 0, erreur: 'Pas de photo.'};
     if (o.afficheur === '7seg' && typeof window.lireAfficheur7 === 'function') {
       let r = null;
-      try { r = await lire7(src, {pas: Number(o.pas) > 0 ? Number(o.pas) : 1, attendu: Number(o.attendu) || 0}); } catch (e) { console.warn(e); }
+      try { r = await lire7(src, {pas: Number(o.pas) > 0 ? Number(o.pas) : 1}); } catch (e) { console.warn(e); }
       if (r && r.nombre !== null && r.confiance >= 20) return {texte: r.texte, nombre: r.nombre, confiance: r.confiance, methode: '7seg'};
-      if (!o.secours) return {texte: '', nombre: null, confiance: 0, methode: '7seg', erreur: 'Chiffre pas lu sur l\'écran : tape-le (et reprends la photo bien en face si tu veux).'};
+      if (!o.secours) return {texte: '', nombre: null, confiance: 0, methode: '7seg', negatif: !!(r && r.negatif), virgule: !!(r && r.virgule), erreur: 'Chiffre pas lu sur l\'écran : tape-le (et reprends la photo bien en face si tu veux).'};
     }
     const T = await chargerTesseract();
     if (!workerP) workerP = T.createWorker('eng', 1).then(async w => { await w.setParameters({tessedit_char_whitelist: '0123456789.,-'}); return w; }).catch(e => { workerP = null; throw e; });
@@ -1089,7 +1089,7 @@ function photoEtape(el, o, nomModule) {
       if (lireAuto) q('.pe-lu').textContent = 'Lecture du chiffre…';
       change();
       if (!lireAuto) return;
-      const r = await lireChiffre(p, {afficheur: o.afficheur, pas: o.pas, attendu: o.attendu, secours: o.secours});
+      const r = await lireChiffre(p, {afficheur: o.afficheur, pas: o.pas, secours: o.secours});
       if (n !== nLecture) return;
       if (r.nombre !== null && typeof o.attendu === 'number' && o.attendu > 0 && (r.nombre > o.attendu * 10 || r.nombre < o.attendu / 10)) { r.ecarte = r.nombre; r.nombre = null; }
       etat.lu = r; etat.lecture = r.nombre !== null ? 'lu' : 'pas_lu';
