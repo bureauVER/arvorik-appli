@@ -18,7 +18,7 @@ def pret(M):
 def retour(l, i, n, quoi):
     """de retour sur l'écran : le chiffre est montré en grand, et gardé à ce moment-là"""
     l.p.evaluate("location.hash = 'm/melangeuse'"); note(l.pesees(i + 1), f'{quoi} : au retour, gardé'); l.p.wait_for_selector('#mg-garde')
-    note(l.p.locator('#mg-garde').is_visible() and L.mille(n) in l.txt('#mg-garde') and 'Corriger' in l.txt('#mg-garde') and l.attendre(lambda: len(l.de('pesee')) == i + 1), f"{quoi} : montré en grand, avec « Corriger » ({l.txt('#mg-garde')!r})")
+    note(l.p.locator('#mg-garde').is_visible() and L.mille(n) in l.txt('#mg-garde') and 'Corriger' in l.txt('#mg-garde') and l.attendre(lambda: len({x['_id'] for x in l.de('pesee')}) == i + 1), f"{quoi} : montré en grand, avec « Corriger », envoyé une fois ({l.txt('#mg-garde')!r}, {[x['_id'][-4:] for x in l.de('pesee')]})")
 
 
 def cache(M):
