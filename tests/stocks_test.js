@@ -179,6 +179,7 @@ const ctxGs = vm.createContext({
   PropertiesService: {getScriptProperties: () => ({getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = v; }})},
   LockService: {getScriptLock: () => ({tryLock: () => true, releaseLock() {}})}
 });
+vm.runInContext(require('./cases_api'), ctxGs);
 vm.runInContext(gs, ctxGs, {filename: 'Stocks.gs'});
 const G = f => vm.runInContext(f, ctxGs);
 const u = {prenom: 'Matteo', role: 'salarie'}, kev = {prenom: 'Kevin', role: 'kevin'};

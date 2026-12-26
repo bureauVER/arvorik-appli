@@ -43,7 +43,7 @@ function mod_assistant_noter_(u, p) {
   var phrase = assistantTexte_(p && p.phrase, 300);
   if (!phrase) return { note: false };
   ongletApi_(ASSISTANT_ONGLET, ASSISTANT_ENTETES)
-    .appendRow([new Date(), u.prenom, u.role, assistantCellule_(phrase), assistantCellule_(assistantTexte_(p.intention, 40))]);
+    .appendRow([new Date(), u.prenom, u.role, assistantCellule_(phrase), assistantCellule_(assistantTexte_(p.intention, 40))].map(caseApi_));
   return { note: true };
 }
 
@@ -341,7 +341,7 @@ function mod_assistant_decider_(u, p) {
   var n = assistantNoteTrouver_(String(p.note_id || ""));
   if (!n) throw new Error("Note introuvable.");
   var r = { texte_propre: p.texte_propre ? assistantTexte_(p.texte_propre, 400) : n.texte, categorie: String(p.categorie || ""),
-    date_depart: p.date_depart || null, actions: Array.isArray(p.actions) ? p.actions : (ASSISTANT_FORCEES[p.categorie] || ASSISTANT_PERMISES[p.categorie] || []) };
+    date_depart: p.date_depart || null, actions: Array.isArray(p.actions) ? p.actions : (propreApi_(ASSISTANT_FORCEES, p.categorie) || propreApi_(ASSISTANT_PERMISES, p.categorie) || []) };
   var v = assistantValider_(r, n, { humain: true });
   if (!v.ok) throw new Error("Décision pas valable : " + v.raison);
   var auteur = { prenom: n.prenom || "?", role: "salarie" };
@@ -583,7 +583,7 @@ function assistantTraiter_(u, note, appel, rel) {
     res.delai_viande = assistantDelaiViande_(note.animal, res.date_depart);
     var aVerifier = assistantTraitementsAVerifier_(note.animal);
     assistantOnglet_(ASSISTANT_REFORMES, ASSISTANT_REFORMES_ENT).appendRow(["'" + note.animal, res.date_depart ? "'" + res.date_depart : "", new Date(), u.prenom, note.id,
-      assistantCellule_(texteMsg), res.delai_viande ? "'" + res.delai_viande.fin : "", res.delai_viande ? "oui" : "non", "réformée"]);
+      assistantCellule_(texteMsg), res.delai_viande ? "'" + res.delai_viande.fin : "", res.delai_viande ? "oui" : "non", "réformée"].map(caseApi_));
     var txtR = note.animal + " réformée" + (res.date_depart ? ", départ " + assistantJourTexte_(res.date_depart) : " (jour du départ pas dit)") + ". Alertes coupées.";
     var viande = res.delai_viande ? " Délai viande jusqu'au " + assistantFinTexte_(res.delai_viande.fin) + " : le départ est bloqué." : "";
     var verif = aVerifier.length ? " Traitement" + (aVerifier.length > 1 ? "s" : "") + " du " + aVerifier.map(function (x) { return x.jour; }).join(", ") + " : délai viande à vérifier avant le départ." : "";
@@ -640,7 +640,7 @@ function assistantArreterDiagnostic_(animal, u, noteId) {
     if (!s) return false;
     var J = function (o) { return typeof sante6JsonCellule_ === "function" ? sante6JsonCellule_(o) : JSON.stringify(o); };
     assistantOnglet_(SANTE6_ONGLETS.TRACES, SANTE6_ENT_TRACES).appendRow([new Date(), s.id, u.prenom, "'" + s.animal.numero, s.animal.categorie || "", s.mode || "A",
-      "abandonne", (s.pile || []).join(" › "), s.case || "", "note " + noteId, (s.cartes || []).join(" ; "), (s.etapes || []).length, s.paquet || "", J(s.etapes || []), J(s.mesures || {})]);
+      "abandonne", (s.pile || []).join(" › "), s.case || "", "note " + noteId, (s.cartes || []).join(" ; "), (s.etapes || []).length, s.paquet || "", J(s.etapes || []), J(s.mesures || {})].map(caseApi_));
     return true;
   } catch (e) { assistantJournal_(u, "diagnostic de " + animal + " pas arrêté : " + String((e && e.message) || e).slice(0, 120)); return false; }
 }
@@ -677,7 +677,7 @@ function assistantDelaiViande_(animal, depart) {
 }
 /* traitements des 60 derniers jours (réglage assistant.traitements_jours) sans délai viande calculé par l'appli (soins v0.5 hors v6, export Horizon) → [{jour: "JJ/MM", produit}] */
 function assistantTraitementsAVerifier_(animal) {
-  var tz = assistantTz_(), lim = Utilities.formatDate(new Date(Date.now() - assistantTraitementsJours_() * 864e5), tz, "yyyy-MM-dd"), out = [], ids6 = {};
+  var tz = assistantTz_(), lim = Utilities.formatDate(new Date(Date.now() - assistantTraitementsJours_() * 864e5), tz, "yyyy-MM-dd"), out = [], ids6 = Object.create(null);
   var jourDe = function (v) { return typeof santeJour_ === "function" ? santeJour_(v, tz) : (v instanceof Date ? Utilities.formatDate(v, tz, "yyyy-MM-dd") : String(v || "").replace(/^'/, "").slice(0, 10)); };
   var ajouter = function (j, prod) { if (j && j >= lim && !out.some(function (x) { return x.iso === j && x.produit === prod; })) out.push({ iso: j, jour: j.slice(8, 10) + "/" + j.slice(5, 7), produit: assistantTexte_(prod, 40) }); };
   try { if (typeof sante6SoinsLire_ === "function") sante6SoinsLire_(1500).forEach(function (s) { ids6[s.id] = 1; }); } catch (e) { /* rien */ }
@@ -808,8 +808,8 @@ function assistantNoteEcrire_(note, o) {
     assistantCellule_(assistantTexte_(o.raison, 300)), (note.jetons_entree || 0) + (us.entree || 0), (note.jetons_sortie || 0) + (us.sortie || 0),
     o.relue_par || note.relue_par || "", o.relue_par ? new Date() : (note.relue_le || ""), o.reponse ? JSON.stringify(o.reponse) : ""];
   var lig = note._ligne || assistantNoteLigne_(note.id);
-  if (lig) sh.getRange(lig, 1, 1, ligne.length).setValues([ligne]);
-  else { sh.appendRow(ligne); note._ligne = sh.getLastRow(); }
+  if (lig) sh.getRange(lig, 1, 1, ligne.length).setValues(casesApi_([ligne]));
+  else { sh.appendRow(ligne.map(caseApi_)); note._ligne = sh.getLastRow(); }
   note.jetons_entree = ligne[14]; note.jetons_sortie = ligne[15];
 }
 function assistantNotesLignes_(max) {

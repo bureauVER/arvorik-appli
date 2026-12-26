@@ -357,7 +357,7 @@ function mod_stocks_releve_(u, p) {
   stocksAvecVerrou_(function () {
     stocksOnglet_(STOCKS_ONGLET_RELEVES, ["Horodatage", "Date", "Prénom", "id_stock", "code_ferme", "valeur", "unite", "kg", "photo_id", "raison_sans_photo", "choix_exemple", "chiffre_lu"])
       .appendRow([new Date(), stocksAuj_(tz), u.prenom, s.id, (s.codes || [])[0] || "", stocksTexte_(p.valeur, 20), stocksTexte_(p.unite, 10), kg, photoId,
-                  stocksTexte_(p.raison, 200), stocksTexte_(stocksExemple_(p.choixExemple), 100), p.chiffreLu === null || p.chiffreLu === undefined ? "" : stocksTexte_(p.chiffreLu, 20)]);
+                  stocksTexte_(p.raison, 200), stocksTexte_(stocksExemple_(p.choixExemple), 100), p.chiffreLu === null || p.chiffreLu === undefined ? "" : stocksTexte_(p.chiffreLu, 20)].map(caseApi_));
   });
   stocksJournal_(u, "stocks : relevé", s.nom + " : " + kg + " kg" + (photoId ? "" : " (sans photo : " + p.raison + ")"));
   return stocksEtat_(u, {ecrireIds: [s.id]});
@@ -374,7 +374,7 @@ function mod_stocks_couloir_(u, p) {
   if (!photoId && !p.raison) throw new Error("Prends la photo, ou choisis pourquoi tu n'en prends pas.");
   stocksAvecVerrou_(function () {
     stocksOnglet_(STOCKS_ONGLET_COULOIRS, ["Horodatage", "Date", "Prénom", "id_silo", "code_ferme", "longueur_restante_m", "hauteur_front_m", "photo_id", "raison_sans_photo", "choix_exemple"])
-      .appendRow([new Date(), stocksAuj_(tz), u.prenom, c.id, (c.codes || [])[0] || "", l, h, photoId, stocksTexte_(p.raison, 200), stocksTexte_(stocksExemple_(p.choixExemple), 100)]);
+      .appendRow([new Date(), stocksAuj_(tz), u.prenom, c.id, (c.codes || [])[0] || "", l, h, photoId, stocksTexte_(p.raison, 200), stocksTexte_(stocksExemple_(p.choixExemple), 100)].map(caseApi_));
   });
   stocksJournal_(u, "stocks : front de silo", c.nom + " : " + l + " m restants" + (h !== "" ? ", front " + h + " m" : ""));
   return stocksEtat_(u, {ecrireIds: [c.id]});
@@ -396,7 +396,7 @@ function mod_stocks_bon_(u, p) {
     stocksOnglet_(STOCKS_ONGLET_BONS, ["Horodatage", "date_bon", "Prénom", "id_stock", "code_ferme", "aliment_autre", "quantite_lue", "unite", "kg", "n_bon", "chiffre_lu", "photo_id", "raison_sans_photo", "statut_a_l_envoi", "livraison_connue_kg", "ecart_pct"])
       .appendRow([new Date(), date, u.prenom, s.id, bon.code, s.id === "autre" ? s.nom : "", stocksTexte_(p.valeur, 20), stocksTexte_(p.unite, 10), kg, bon.nBon,
                   p.chiffreLu === null || p.chiffreLu === undefined ? "" : stocksTexte_(p.chiffreLu, 20), photoId, stocksTexte_(p.raison, 200), cp.statut,
-                  cp.livraison ? cp.livraison.kg : "", cp.ecartPct === null || cp.ecartPct === undefined ? "" : cp.ecartPct]);
+                  cp.livraison ? cp.livraison.kg : "", cp.ecartPct === null || cp.ecartPct === undefined ? "" : cp.ecartPct].map(caseApi_));
   });
   stocksJournal_(u, "stocks : bon de livraison", s.nom + " : " + kg + " kg (" + cp.statut + ")");
   var E = stocksEtat_(u, {livraisons: L});
@@ -690,7 +690,7 @@ function stocksEcrireCalcules_(E, auj, ids, releves, relevesCouloirs, R) {
   if (!lignes.length) return;
   stocksAvecVerrou_(function () {
     var sh = stocksOnglet_(STOCKS_ONGLET_CALC, STOCKS_ENTETES_CALC);
-    sh.getRange(sh.getLastRow() + 1, 1, lignes.length, STOCKS_ENTETES_CALC.length).setValues(lignes);
+    sh.getRange(sh.getLastRow() + 1, 1, lignes.length, STOCKS_ENTETES_CALC.length).setValues(casesApi_(lignes));
   });
 }
 /* Marque « nouvelle » la première fois qu'une alerte apparaît (toutes les personnes, tous les téléphones) : le message à Kevin part une seule fois. */
@@ -702,7 +702,7 @@ function stocksMarquerAlertes_(alertes) {
     if (n > 0) sh.getRange(sh.getLastRow() - n + 1, 2, n, 1).getValues().forEach(function (r) { vus[r[0]] = true; });
     var neuves = [];
     alertes.forEach(function (a) { a.nouvelle = !vus[a.id]; if (a.nouvelle) { vus[a.id] = true; neuves.push([new Date(), a.id, a.niveau, a.type, a.texte]); } });
-    if (neuves.length) sh.getRange(sh.getLastRow() + 1, 1, neuves.length, 5).setValues(neuves);
+    if (neuves.length) sh.getRange(sh.getLastRow() + 1, 1, neuves.length, 5).setValues(casesApi_(neuves));
   });
 }
 

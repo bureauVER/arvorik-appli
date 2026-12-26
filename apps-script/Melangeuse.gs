@@ -15,7 +15,7 @@
    v0.6.4 : une pesée se corrige ou s'annule (action corriger) : une ligne EN PLUS (type « correction » / « annulation »), la pesée
    d'origine reste telle quelle ; à la lecture, la plus grande version de chaque aliment compte seule (mel_vlFaitsJour_).
    ===================================================================== */
-var MEL_VERSION = "0.6.5";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
+var MEL_VERSION = "0.6.6";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
 /* Identifiant du Sheet en service (lecture seule) : propriété de script MEL_SHEET_ID (jamais dans le code : dépôt public). */
 var MEL_CHARG = "Chargements";
 var MEL_CONSO = "Consommations_jour";
@@ -322,7 +322,7 @@ function mod_melangeuse_fin_(u, p) {
   if (rows.length) {
     var ent = sh.getRange(1, 1, 1, MEL_ENT_CONSO.length).getValues()[0];
     if (ent.join("|") !== MEL_ENT_CONSO.join("|")) throw new Error("Onglet Consommations_jour : en-têtes inattendus, rien n'est écrit.");
-    sh.getRange(sh.getLastRow() + 1, 1, rows.length, MEL_ENT_CONSO.length).setValues(rows);
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, MEL_ENT_CONSO.length).setValues(casesApi_(rows));
   }
   mel_journal_(u, "chargement", String(p.tournee) + " fini, " + rows.length + " ligne(s) de consommation");
   return mod_melangeuse_plan_(u, {});
@@ -1062,7 +1062,7 @@ function mod_ration_decider_(u, p) {
   for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(p.id)) ligne = i + 2;
   if (ligne < 0) throw new Error("Proposition introuvable.");
   var tz = mel_tz_(), m = new Date(), auteur = String(sh.getRange(ligne, ent.indexOf("prenom") + 1).getValue());
-  var mettre = function (col, v) { var c = ent.indexOf(col); if (c >= 0) sh.getRange(ligne, c + 1).setValue(v); };
+  var mettre = function (col, v) { var c = ent.indexOf(col); if (c >= 0) sh.getRange(ligne, c + 1).setValue(caseApi_(v)); };
   mettre("statut", d); mettre("decide_par", u.prenom); mettre("decide_le", "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd")); mettre("decision_commentaire", String(p.commentaire || "").slice(0, 500));
   mel_journal_(u, "décision proposition", p.id + " : " + d);
   if (auteur && mel_norm_(auteur) !== mel_norm_(u.prenom) && typeof messageApi_ === "function") { try { messageApi_(u.prenom, auteur, "Ta proposition " + p.id + " : " + d + " par Kevin." + (p.commentaire ? " « " + String(p.commentaire).slice(0, 200) + " »" : ""), "ration?onglet=propositions", "ration"); } catch (e) {} }
@@ -1131,7 +1131,7 @@ function mel_ajouter_(nom, entetes, o) {
       mel_journal_({ prenom: "serveur", role: "" }, "colonnes manquantes", nom + " : " + manque.join(", ") + " pas ajoutées (" + String(e.message || e).slice(0, 120) + ")");
     }
   }
-  sh.appendRow(ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }));
+  sh.appendRow(ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }).map(caseApi_));
 }
 function mel_agrandir_(sh, colonnes) {
   if (typeof sh.getMaxColumns !== "function") return;

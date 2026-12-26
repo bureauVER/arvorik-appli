@@ -170,7 +170,7 @@ function mod_sante_direction_ordonnance_(u, p) {
   } else {
     fichier = photoApi_(u, p.photo, "ordonnances", carte || question);
   }
-  sh.appendRow([id, new Date(), u.prenom, carte, question, fichier, s6d_texte_(p.remarque, 300), "à vérifier"]);
+  sh.appendRow([id, new Date(), u.prenom, carte, question, fichier, s6d_texte_(p.remarque, 300), "à vérifier"].map(caseApi_));
   journalApi_(u, "ordonnance", "photo pour " + (carte || question));
   return { enregistre: true, fichier: fichier };
 }
@@ -182,7 +182,7 @@ function mod_sante_direction_corrige_(u, p) {
   if (!ligne || ligne.indexOf("relu:") === 0) throw new Error("Ligne inconnue.");
   var ids = (s6d_paquet_().direction || {}).annexe_e || [];
   if (!ids.some(function (x) { return String(x.id) === ligne; })) throw new Error("Cette saisie n'est pas dans la liste à corriger.");
-  ongletApi_(S6D_ONG_COR, S6D_ENT_COR).appendRow([ligne, p.corrige === false || p.corrige === "non" ? "non" : "oui", u.prenom, new Date(), s6d_texte_(p.remarque, 300)]);
+  ongletApi_(S6D_ONG_COR, S6D_ENT_COR).appendRow([ligne, p.corrige === false || p.corrige === "non" ? "non" : "oui", u.prenom, new Date(), s6d_texte_(p.remarque, 300)].map(caseApi_));
   journalApi_(u, "annexe_e", ligne + (p.corrige === false ? " : décochée" : " : corrigée dans Horizon"));
   return { enregistre: true };
 }
@@ -193,7 +193,7 @@ function mod_sante_direction_relu_(u, p) {
   var carte = s6d_id_(p.carte);
   var liste = (s6d_paquet_().direction || {}).relecture || [];
   if (!carte || !liste.some(function (x) { return String(x.carte) === carte; })) throw new Error("Cette carte n'est pas dans la table à relire.");
-  ongletApi_(S6D_ONG_COR, S6D_ENT_COR).appendRow(["relu:" + carte, p.relu === false || p.relu === "non" ? "non" : "oui", u.prenom, new Date(), ""]);
+  ongletApi_(S6D_ONG_COR, S6D_ENT_COR).appendRow(["relu:" + carte, p.relu === false || p.relu === "non" ? "non" : "oui", u.prenom, new Date(), ""].map(caseApi_));
   journalApi_(u, "relecture", carte + (p.relu === false ? " : décochée" : " : relue"));
   return { enregistre: true };
 }

@@ -72,7 +72,7 @@ function mod_consignes_creer_(u, p) {
   var id = "c" + Utilities.getUuid().replace(/-/g, "").slice(0, 12);
   var photo = p.photo && p.photo.base64 ? photoApi_(u, p.photo, "consignes", "consigne_" + pour) : "";
   var rem = [p.source ? "par " + texteCourtApi_(String(p.source).replace(/[^\wÀ-ÿ -]/g, ""), 30) : "", p.dicte ? "dictée" : ""].filter(String).join(", ");
-  ongletApi_(CS_ONGLET, CS_ENTETES).appendRow([id, new Date(), u.prenom, pour, jour, texte, photo, p.urgent ? "oui" : "", "à faire", "", "", rem]);
+  ongletApi_(CS_ONGLET, CS_ENTETES).appendRow([id, new Date(), u.prenom, pour, jour, texte, photo, p.urgent ? "oui" : "", "à faire", "", "", rem].map(caseApi_));
   if (p.urgent) alerteApi_({ niveau: "rouge", pour: pour, texte: "Consigne urgente de " + u.prenom + " : " + texteCourtApi_(texte, 300), lien: "accueil", module: "consignes", id: "consigne_" + id });
   journalApi_(u, "consigne", "pour " + pour + " le " + jour + (photo ? ", avec photo" : "") + (p.urgent ? ", urgente" : ""));
   return { consigne: { id: id, de: u.prenom, pour: pour, jour: jour, texte: texte, photo: !!photo, urgent: !!p.urgent, statut: "à faire" } };
@@ -93,7 +93,7 @@ function cs_marquerFait_(u, id, fait) {
   if (!cs_peutVoir_(x, u)) throw new Error("Cette consigne n'est pas pour toi.");
   if (x.statut === "annulée") throw new Error("Consigne annulée par " + (x.faitPar || "son auteur") + ".");
   var sh = SpreadsheetApp.getActive().getSheetByName(CS_ONGLET);
-  sh.getRange(x.ligne, 9, 1, 3).setValues([fait === false ? ["à faire", "", ""] : ["fait", u.prenom, new Date()]]);
+  sh.getRange(x.ligne, 9, 1, 3).setValues(casesApi_([fait === false ? ["à faire", "", ""] : ["fait", u.prenom, new Date()]]));
   if (fait !== false && x.urgent) { try { alerteFermerApi_(null, "consigne_" + x.id); } catch (e) {} }
   journalApi_(u, fait === false ? "consigne pas faite" : "consigne faite", "de " + x.de + " : " + texteCourtApi_(x.texte, 80));
   return { id: x.id, statut: fait === false ? "à faire" : "fait" };
@@ -104,7 +104,7 @@ function mod_consignes_annuler_(u, p) {
   var x = cs_lignes_().filter(function (l) { return l.id === String(p.id || ""); })[0];
   if (!x) throw new Error("Consigne introuvable.");
   if (!(estResponsableApi_(u) || clePersApi_(x.de) === clePersApi_(u.prenom))) throw new Error("Seul l'auteur (ou Xavier, Kevin) peut l'annuler.");
-  SpreadsheetApp.getActive().getSheetByName(CS_ONGLET).getRange(x.ligne, 9, 1, 3).setValues([["annulée", u.prenom, new Date()]]);
+  SpreadsheetApp.getActive().getSheetByName(CS_ONGLET).getRange(x.ligne, 9, 1, 3).setValues(casesApi_([["annulée", u.prenom, new Date()]]));
   if (x.urgent) { try { alerteFermerApi_(null, "consigne_" + x.id); } catch (e) {} }
   journalApi_(u, "consigne annulée", texteCourtApi_(x.texte, 80));
   return { id: x.id, statut: "annulée" };

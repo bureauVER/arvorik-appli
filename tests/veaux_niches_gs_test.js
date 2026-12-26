@@ -98,6 +98,7 @@ const ctx = {
   reproAttendus_: () => []
 };
 vm.createContext(ctx);
+vm.runInContext(require('./cases_api'), ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Veaux.gs'), 'utf8'), ctx);
 const G = (f, ...a) => JSON.parse(JSON.stringify(ctx[f](...a)));
 

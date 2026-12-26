@@ -88,7 +88,7 @@ function mod_gnr_plein_(u, p) {
       confirme: gnrTexte_([].concat(p.confirme || []).join(" / "), 500), alertes: a.alertes.join(" / "), statut: a.alertes.length ? "alerte" : "ok",
       source: "appli", modifie: "", chiffres_corriges: gnrTexte_([].concat(p.chiffres_corriges || []).join(" / "), 200)
     };
-    sh.appendRow(GNR_COL_PLEINS.map(function (k) { return ligne[k] === undefined ? "" : ligne[k]; }));
+    sh.appendRow(GNR_COL_PLEINS.map(function (k) { return ligne[k] === undefined ? "" : ligne[k]; }).map(caseApi_));
     gnrJournal_(u, "gnr.plein", pl.machine + " " + pl.litres_gnr + " L index " + pl.index_cuve_apres + (a.alertes.length ? " ALERTE" : ""));
     var prevenu = false;
     if (a.alertes.length && typeof messageApi_ === "function") {   // G6 : message à Kevin, une fois, au moment où le plein arrive
@@ -122,10 +122,10 @@ function mod_gnr_plein_modifier_(u, p) {
         var val = nouv[k];
         if (k === "plein_complet") val = val ? "oui" : "non";
         if (k === "adblue_plein") val = val ? "oui" : "";
-        sh.getRange(r + 1, col[k] + 1).setValue(val == null ? "" : val);
+        sh.getRange(r + 1, col[k] + 1).setValue(caseApi_(val == null ? "" : val));
       });
       var trace = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "dd/MM/yyyy HH:mm") + " " + u.prenom;
-      sh.getRange(r + 1, col.modifie + 1).setValue(String(avant.modifie || "") + (avant.modifie ? " | " : "") + trace);
+      sh.getRange(r + 1, col.modifie + 1).setValue(caseApi_(String(avant.modifie || "") + (avant.modifie ? " | " : "") + trace));
       gnrJournal_(u, "gnr.plein_modifier", p.id + (p.statut ? " statut " + p.statut : ""));
       return { plein: gnrPleinSortie_(Object.assign(avant, nouv)) };
     }
@@ -186,7 +186,7 @@ function mod_gnr_listes_(u, p) {
     if (!lignes.some(function (l) { return l[0] === "machine"; })) throw new Error("Il faut au moins une machine.");
     var sh = gnrOnglet_(GNR_MACHINES, GNR_COL_LISTES);
     if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, GNR_COL_LISTES.length).clearContent();
-    sh.getRange(2, 1, lignes.length, GNR_COL_LISTES.length).setValues(lignes);
+    sh.getRange(2, 1, lignes.length, GNR_COL_LISTES.length).setValues(casesApi_(lignes));
     gnrJournal_(u, "gnr.listes", lignes.length + " lignes");
     return { n: lignes.length };
   });
@@ -216,7 +216,7 @@ function mod_gnr_reprise_(u, p) {
   gnrKevin_(u);
   return gnrVerrou_(function () {
     var sh = gnrOnglet_(GNR_PLEINS, GNR_COL_PLEINS);
-    var ids = {};
+    var ids = Object.create(null);
     gnrLire_(GNR_PLEINS, GNR_COL_PLEINS).forEach(function (x) { ids[String(x.id)] = true; });
     var lignes = [];
     (p.pleins || []).slice(0, 500).forEach(function (x) {
@@ -233,7 +233,7 @@ function mod_gnr_reprise_(u, p) {
       };
       lignes.push(GNR_COL_PLEINS.map(function (k) { return l[k] === undefined ? "" : l[k]; }));
     });
-    if (lignes.length) sh.getRange(sh.getLastRow() + 1, 1, lignes.length, GNR_COL_PLEINS.length).setValues(lignes);
+    if (lignes.length) sh.getRange(sh.getLastRow() + 1, 1, lignes.length, GNR_COL_PLEINS.length).setValues(casesApi_(lignes));
     gnrJournal_(u, "gnr.reprise", lignes.length + " pleins");
     return { ajoutes: lignes.length };
   });

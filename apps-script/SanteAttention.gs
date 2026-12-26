@@ -276,7 +276,7 @@ function santeAttentionNote_(u, p, rep) {
   var animal = String(p.animal || rep.animal || "").replace(/^'/, "").trim().slice(0, 20);
   if (!animal) return { enregistre: false };
   var motif = p.motif === "autre" ? "autre" : "note", id = String(rep.note_id || "").slice(0, 80);
-  var deja = id && (santeAttentionEvenements_(true)[santeAttentionCle_(animal)] || []).some(function (e) { return e.note_id === id; });
+  var deja = id && (propreApi_(santeAttentionEvenements_(true), santeAttentionCle_(animal)) || []).some(function (e) { return e.note_id === id; });
   var L = deja ? null : santeAttentionListe_(), v = L ? santeAttentionTrouverVache_(L, animal) : null;
   var snap = deja ? "" : JSON.stringify(v ? santeAttentionInstantane_(v, L.genere) : { genere: String((L && L.genere) || "") });
   var cree = santeAttentionNb_(p._cree), fait = cree && Math.abs(cree - Date.now()) < 8 * 86400000 ? new Date(cree) : "";
@@ -291,7 +291,7 @@ function santeAttentionNote_(u, p, rep) {
 function santeAttentionEcrire_(ligne) {
   var sh = typeof ongletApi_ === "function" ? ongletApi_(ATTENTION_ONGLET, ATTENTION_ENTETES) : null;
   if (!sh) { var ss = SpreadsheetApp.getActive(); sh = ss.getSheetByName(ATTENTION_ONGLET) || ss.insertSheet(ATTENTION_ONGLET); if (sh.getLastRow() < 1) sh.appendRow(ATTENTION_ENTETES); }
-  sh.appendRow(ligne);
+  sh.appendRow(ligne.map(caseApi_));
   try { CacheService.getScriptCache().remove(ATTENTION_CACHE); } catch (e) { /* rien */ }
 }
 /* T° rectale ET vaginale d'une vache qui s'aggrave (ou d'une note « grave »), avant le diagnostic complet.
@@ -318,10 +318,10 @@ function mod_vaches_voir_temperatures_(u, p) {
 function santeAttentionEvenements_(frais) {
   var c = CacheService.getScriptCache();
   if (!frais) { var s = c.get(ATTENTION_CACHE); if (s) { try { return JSON.parse(s); } catch (e) { /* relu */ } } }
-  var sh = SpreadsheetApp.getActive().getSheetByName(ATTENTION_ONGLET), out = {};
+  var sh = SpreadsheetApp.getActive().getSheetByName(ATTENTION_ONGLET), out = Object.create(null);
   if (!sh || sh.getLastRow() < 2) return out;
   var n = Math.min(sh.getLastRow() - 1, 600), v = sh.getRange(sh.getLastRow() - n + 1, 1, n, ATTENTION_ENTETES.length).getValues();
-  var lim = Date.now() - ATTENTION_JOURS_LUS * 86400000, parId = {};
+  var lim = Date.now() - ATTENTION_JOURS_LUS * 86400000, parId = Object.create(null);
   var iso = function (x) { var d = santeAttentionDate_(x); return d ? d.toISOString() : ""; }, s = function (x) { return String(x === null || x === undefined ? "" : x).replace(/^'/, ""); };
   v.forEach(function (r) {
     var h = santeAttentionDate_(r[0]); if (!h || h.getTime() < lim) return;
