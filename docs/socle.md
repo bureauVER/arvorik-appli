@@ -104,14 +104,14 @@ photos et images santé jamais sur GitHub (servies par l'API, Drive).
 
 ## 0 bis. v0.4 (décisions de Kevin du 06/12, 14 h)
 
-### Connexion par un code donné par Kevin (v0.6.5)
+### Connexion par un code donné par Kevin (v0.6.6)
 - Administration › Personnes › « Faire entrer <prénom> » → `socle.code_entree {prenom}` (Kevin seul) → un code à 6 chiffres, montré à Kevin
   seulement (jamais en file, jamais gardé sur son téléphone). La personne le tape sur l'écran « Connexion » → `auth.code {code, appareil}` →
   le même jeton d'appareil qu'avec le mail. Le mail et l'ancien lien restent, en secours, dessous.
 - 15 minutes, une seule fois, un seul code en cours (un nouveau remplace l'ancien), 5 faux au total puis annulé. Gardé haché avec un sel dans
   `AUTH_CODES` ; jamais au journal. Jamais pour le compte de Kevin. Le refus est le même dans tous les cas et ne donne aucun prénom.
 - iPhone : l'écran dit « 1. Ajoute l'icône. 2. Ouvre-la. 3. Tape le code. » (la mémoire de Safari n'est sans doute pas celle de l'icône).
-- Serveur d'avant la 0.6.5 : « Le serveur n'est pas encore à jour, préviens Kevin » ; le mail marche.
+- Serveur d'avant la 0.6.6 : « Le serveur n'est pas encore à jour, préviens Kevin » ; le mail marche.
 - « Retirer » un téléphone efface aussi les chiffres gardés par les modules ; les saisies en attente restent.
 - Carte « Ta mélangeuse est prête » : à l'ouverture, au retour au premier plan (si elle a été écartée : après 10 min d'absence) et après les refus des vaches laitières, le socle appelle `await pret(ctx)` du module mélangeuse
   et n'affiche la carte que si `pour` est la personne connectée (voir `docs/melangeuse.md`).
@@ -213,7 +213,7 @@ Un module peut se fermer pour une personne, **Kevin compris**. Deux endroits, m�
 | `ctx.version` | version de l'appli |
 | `ctx.utilisateur` | `{prenom, role, droits}` ; `droits` = noms des modules visibles |
 | `ctx.params` | paramètres passés par `ctx.aller(nom, params)` ou un lien de message (`gnr?onglet=plein`) |
-| `ctx.redessin` | v0.6.5 : vrai quand l'écran déjà ouvert est redessiné avec des chiffres neufs (« Actualiser ») : garder ce que la personne regardait |
+| `ctx.redessin` | v0.6.6 : vrai quand l'écran déjà ouvert est redessiné avec des chiffres neufs (« Actualiser ») : garder ce que la personne regardait |
 | `ctx.api(action, donnees)` | Promise. `action` sans point → préfixée par le module (`'plein'` → `'gnr.plein'`). Les actions v0.2 (`jour`, `pesee`, `temps`, `question6h`, `validation`, `refus`, `tache`) passent telles quelles. |
 | écriture | `donnees._ecriture = true` : envoyée tout de suite ; sans réseau (ou si d'autres saisies attendent), gardée dans IndexedDB et renvoyée au retour du réseau. Réponse alors : `{ok:true, enAttente:true, _id}`. Chaque écriture porte un `_id` unique : l'API ne la refait pas si elle arrive deux fois. `_file: true` = toujours passer par la file (photos). |
 | `ctx.esc(s)`, `ctx.fr(n, d)`, `ctx.num(s)` | échapper le HTML ; nombre à la française ; lire « 12,5 » → 12.5 (null sinon) |
@@ -302,9 +302,10 @@ Une image rangée directement sous le nom demandé est toujours prise aussi. Cat
 - `action = "<module>.<action>"` → `mod_<module>_<action>_(u, p)`. `u = {prenom, role, droits}` ; `p` = données (sans la clé).
   Retourner un objet (un tableau est rangé dans `donnees`). Lever une `Error("phrase courte")` pour refuser : le salarié la lit.
 - Écritures (`p._ecriture`) : verrou de script (15 s) ; `p._id` déjà reçu dans les 6 h → `{ok:true, doublon:true}` sans rien refaire.
-- v0.6.5 : `p._qui` = prénom de l'auteur, mis par le socle du téléphone. Différent de la personne connectée : refusé, rien n'est écrit. Absent (téléphone d'avant la 0.6.5) : accepté comme avant.
-- v0.6.5 : un texte reçu reste un texte dans la feuille : protégé à l'entrée (`textesRecusApi_`), rendu tel quel à la sortie (`textesRendusApi_`) ; nombres signés, signes seuls (« ++ ») et photos pas touchés. Un déclencheur qui écrit un texte libre venu d'ailleurs passe par `celluleApi_`.
-- v0.6.5 : `API_APPAREILS` écrit seulement par `ecrireAppareilsApi_`, sous verrou ; Kevin prévenu à 70 % de la taille permise.
+- v0.6.6 : `p._qui` = prénom de l'auteur, mis par le socle du téléphone. Différent de la personne connectée : refusé, rien n'est écrit. Absent (téléphone d'avant la 0.6.6) : accepté comme avant.
+- v0.6.6 : un texte reçu reste un texte dans la feuille : protégé à l'entrée (`textesRecusApi_`), rendu tel quel à la sortie (`textesRendusApi_`) ; nombres signés, signes seuls (« ++ ») et photos pas touchés. Toute écriture d'un texte dans une feuille, dans tous les `.gs`, passe aussi par `.map(caseApi_)` (une ligne), `casesApi_(lignes)` (plusieurs) ou `caseApi_(v)` (une case) : nombres et dates pas touchés. Contrôlé par `tests/formule_gs_test.js` : une écriture nouvelle sans cela le met au rouge.
+- v0.6.6 : au journal, une action mal écrite est notée « action illisible », et un code d'entrée n'y est jamais.
+- v0.6.6 : `API_APPAREILS` écrit seulement par `ecrireAppareilsApi_`, sous verrou ; Kevin prévenu à 70 % de la taille permise.
 - Si le verrou est pris : « Une opération est en cours, réessaie dans un instant. » → l'appli garde la saisie et réessaie.
 - Outils pour les fichiers des modules :
   - `ongletApi_(nom, entetes)` : crée l'onglet s'il manque ;
@@ -331,9 +332,9 @@ Une image rangée directement sous le nom demandé est toujours prise aussi. Cat
 | `socle.droits`, `socle.droit_ecrire` | Kevin | onglet Droits |
 | `socle.reglages`, `socle.reglage_ecrire` | Kevin | onglet Reglages (refuse une valeur qui ressemble à un prix) |
 | `auth.demander`, `auth.confirmer` | sans clé | v0.4 : code par mail, puis jeton d'appareil |
-| `auth.code` | sans clé | v0.6.5 : code donné par Kevin, puis jeton d'appareil |
-| `socle.code_entree` | Kevin | v0.6.5 : fait un code pour une personne `{code, prenom, minutes}` |
-| `socle.urgents` | Kevin, responsables | v0.6.5 : messages urgents de 14 jours, dans `donnees` : `[{id, quand, texte, a, luPar, pasLu, sansAppli}]` |
+| `auth.code` | sans clé | v0.6.6 : code donné par Kevin, puis jeton d'appareil |
+| `socle.code_entree` | Kevin | v0.6.6 : fait un code pour une personne `{code, prenom, minutes}` |
+| `socle.urgents` | Kevin, responsables | v0.6.6 : messages urgents de 14 jours, dans `donnees` : `[{id, quand, texte, a, luPar, pasLu, sansAppli}]` |
 | `socle.appareils`, `socle.appareil_retirer` | Kevin | v0.4 : téléphones connectés, retrait |
 | `socle.historique` | Kevin | v0.4 : historique filtré (personne, module, dates, type, rôle) |
 | `socle.vu` | tous | v0.4 : écran ouvert (une ligne d'historique) |
