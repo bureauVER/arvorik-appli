@@ -64,3 +64,7 @@
 .stocks .stk-gros-choix .btn{min-height:68px;font-size:19px}
 .stocks .stk-question{border:2px solid var(--info,#1D4E89)}
 .stocks .stk-appel .stk-question{border:4px solid var(--warn,#B45309)}
+/* camion peut-être déjà compté : deux gros boutons sur la carte du silo */
+.stocks .stk-camion .stk-gros-choix{margin:8px 0}.stocks .stk-camion .btn{min-height:56px}
+.stocks .stk-camion-dit{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}.stocks .stk-camion-dit .btn{flex:none}
+.stocks .stk-gros.stk-deux{font-size:19px;white-space:normal;text-align:right;max-width:150px}

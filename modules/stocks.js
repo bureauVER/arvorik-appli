@@ -16,6 +16,8 @@ var STOCKS_DEFAUTS = {
   /* v0.5 : consommation prévue = ration validée × effectif Horizon. 'ration' : on prend la prévision quand elle existe,
      sinon la moyenne réelle ; 'reel' : toujours la moyenne réelle des pesées. */
   conso_source: 'ration',
+  /* date écrite dans le fichier du soir : 'inconnue' (camion, bon ou facture : on ne sait pas, donc on demande) ou 'camion' (Kevin a vérifié : c'est le jour du camion) */
+  fichier_date: 'inconnue',
   /* v0.5 : lots de la ration → colonnes de l'export Horizon « Effectifs par catégorie et troupeau, jour par jour ».
      Des lots qui ont les mêmes colonnes se partagent l'effectif Horizon au prorata de leurs animaux dans la ration.
      Proposé, À CONFIRMER PAR KEVIN (Réglages). Un lot absent = effectif de la ration (feuille mélangeuse). */
@@ -176,26 +178,54 @@ function stocksCasPossibles_(attendu, doutes) {
   return doutes.reduce(function (l, d) { return d ? l.concat(l.map(function (a) { return a + d; })) : l; }, [attendu]).map(function (a) { return Math.max(0, a); });
 }
 /* ---------- un comptage vaut pour l'INSTANT où il est fait ----------
-   Entrées (livraisons du fichier + bons pas encore dans le fichier), avec leur heure quand un bon photographié la donne. */
+   Entrées (livraisons du fichier + bons pas encore dans le fichier), avec leur heure quand un bon photographié la donne.
+   Un camion peut être dans le fichier ET sur un bon photographié, avec deux dates différentes (camion, bon, facture) : on le reconnaît, il n'entre qu'une fois,
+   à la date la plus ancienne. dateSure : la personne a choisi elle-même la date du bon (la date proposée, aujourd'hui, a pu rester par erreur). */
+function stocksNumBon_(n) { return String(n || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^0+/, ''); }
+function stocksCleCamion_(type, x) { return type + ':' + x.date + '|' + String(x.code || '').toUpperCase() + '|' + (Number(x.kg) || 0) + '|' + stocksNumBon_(type === 'b' ? x.nBon : x.bon).slice(0, 30); }
 function stocksEntrees_(B, R, auj) {
-  var liv = [], bons = B.bons || [], parCode = {};
+  var liv = [], bons = B.bons || [], parCode = {}, reps = B.camions || bons.reponses || [], tol = stocksR_(R, 'ecart_bon_pct'), vues = {}, paires = [], prisB = {}, prisL = {};
   R.silos.forEach(function (s) { (s.codes || []).forEach(function (c) { parCode[c] = s.codes; }); });
-  var pris = [];
-  (B.livraisons || []).forEach(function (l) {
-    var o = {}, j; for (j in l) o[j] = l[j];
-    if (!o.heure) bons.some(function (b, i) {   // le bon du même camion donne l'heure
-      if (pris.indexOf(i) >= 0 || !b.heure || b.date !== l.date || (parCode[b.code] || [b.code]).indexOf(l.code) < 0 || !(Math.abs(b.kg - l.kg) <= l.kg * stocksR_(R, 'ecart_bon_pct') / 100)) return false;
-      o.heure = b.heure; pris.push(i); return true;
-    });
-    liv.push(o);
+  var cle = function (t, x) { var k = stocksCleCamion_(t, x), n = vues[k] = (vues[k] || 0) + 1; return n > 1 ? k + '#' + n : k; };
+  var L = (B.livraisons || []).map(function (l) { var o = {}, j; for (j in l) o[j] = l[j]; o.cles = [cle('f', l)]; o.dateSure = R.fichier_date === 'camion'; return o; });
+  var P = bons.map(function (b) { var jour = b.photoJour || (b.heure ? b.date : ''); return {b: b, date: jour && b.date > jour ? jour : b.date, sure: !!jour && b.date < jour, codes: parCode[b.code] || (b.code ? [b.code] : []), cle: cle('b', b)}; });
+  /* même camion : même numéro de bon ; sinon même poids à 3 jours près ; sinon même poids, et le fichier est daté jusqu'à un mois APRÈS le bon (facture) */
+  P.forEach(function (p, i) { L.forEach(function (l, k) {
+    if (!p.date || !l.date || p.codes.indexOf(l.code) < 0) return;
+    var n1 = stocksNumBon_(p.b.nBon), n2 = stocksNumBon_(l.bon), e = stocksNbJours_(p.date, l.date), ec = Math.abs(e), poids = Math.abs(p.b.kg - l.kg) <= l.kg * tol / 100;
+    if (n1.length >= 4 && n1 === n2 && ec <= 60) paires.push([ec / 100, i, k]);
+    else if (poids && ec <= 3) paires.push([1 + ec, i, k]);
+    else if (poids && e > 0 && e <= 31 && !(n1.length >= 4 && n2.length >= 4)) paires.push([10 + ec, i, k]);
+  }); });
+  paires.sort(function (x, y) { return x[0] - y[0]; }).forEach(function (q) {
+    if (prisB[q[1]] || prisL[q[2]]) return;
+    var p = P[q[1]], o = L[q[2]]; prisB[q[1]] = prisL[q[2]] = true; o.cles.push(p.cle);
+    if (p.date !== o.date) o.dates = 'fichier du ' + stocksJJ_(o.date) + ', bon du ' + stocksJJ_(p.date);
+    if (R.fichier_date === 'camion') { if (p.date === o.date) o.heure = o.heure || p.b.heure || ''; }
+    else if (p.date <= o.date) { o.date = p.date; o.heure = o.heure || p.b.heure || ''; o.dateSure = p.sure; }
   });
+  L.forEach(function (o) { liv.push(o); });
   /* bon photographié dont la livraison n'est pas encore dans le fichier du soir : compté en attendant (source « bon ») */
-  bons.forEach(function (b) {
-    var codes = parCode[b.code] || (b.code ? [b.code] : []);
-    if (!codes.length || !(Number(b.kg) > 0) || !b.date || b.date > auj) return;
-    if (stocksComparerBon_(b, B.livraisons || [], codes, R).statut === 'inconnue') liv.push({date: b.date, code: b.code, kg: Number(b.kg), heure: b.heure || '', source: 'bon', bon: b.nBon || ''});
+  P.forEach(function (p, i) {
+    var b = p.b;
+    if (prisB[i] || !p.codes.length || !(Number(b.kg) > 0) || !p.date || p.date > auj) return;
+    if (stocksComparerBon_(b, B.livraisons || [], p.codes, R).statut === 'inconnue') liv.push({date: p.date, code: b.code, kg: Number(b.kg), heure: b.heure || '', source: 'bon', bon: b.nBon || '', cles: [p.cle], dateSure: p.sure});
   });
+  /* réponses à « Ce camion était-il déjà dans le silo quand tu as compté ? », la plus récente d'abord */
+  if (reps.length) liv.forEach(function (o) { o.reponses = reps.filter(function (x) { return o.cles.indexOf(x.cle) >= 0; }).sort(function (x, y) { return x.quand < y.quand ? 1 : x.quand > y.quand ? -1 : 0; }); });
   return liv;
+}
+function stocksJJ_(d) { return d.slice(8, 10) + '/' + d.slice(5, 7); }
+function stocksInstant_(r) { return r.date + ' ' + (r.heure || ''); }
+/* ce que les réponses disent d'un camion pour CE comptage : 'avant' (déjà compté), 'apres' (à ajouter) ou '' (on ne sait pas) */
+function stocksCamionDit_(x, r) {
+  var c = stocksInstant_(r), l = x.reponses || [];
+  for (var i = 0; i < l.length; i++) {
+    if (l[i].reponse === 'oui' && l[i].comptage <= c) return 'avant';
+    if (l[i].reponse === 'non' && c <= l[i].comptage) return 'apres';
+    if (l[i].quand <= c) return 'avant';   // réponse donnée avant ce comptage : le camion était arrivé
+  }
+  return '';
 }
 /* Ce qui est entré ou sorti APRÈS le comptage r = {date, heure 'HH:mm[:ss]'}, jusqu'au soir de « auj ».
    Même jour : heure connue des deux côtés → on compare. Heure inconnue → ce qui était déjà noté au moment du comptage (deja, en kg), avec la réponse de la personne :
@@ -203,23 +233,28 @@ function stocksEntrees_(B, R, auj) {
      'non' (pas fait) → après ; compté le lendemain seulement (pas encore fait) ;
      noté plus tard, sans heure → après (comme avant), mais pas sûr.
    → {kg, attente : noté mais pas encore fait, jour : tout ce qui suit le comptage ce jour-là,
-      sansHeure : part de « jour » pas sûre, doute : part prise comme déjà comptée, pas sûre non plus} */
+      sansHeure : part de « jour » pas sûre, doute : part prise comme déjà comptée, pas sûre non plus,
+      pasSurs : camions ajoutés dont on ne sait pas s'ils étaient déjà dans le nombre compté [{x, flou}], photoApres : kilos des bons du jour photographiés après} */
 function stocksApres_(liste, codes, r, auj, reponse, deja) {
-  var plusTard = 0, sur = 0, flou = 0, h = String(r.heure || '').slice(0, 5), kg, apresFlou, dejaNote;
+  var plusTard = 0, sur = 0, flou = 0, photoApres = 0, pasSurs = [], flous = [], dit, h = String(r.heure || '').slice(0, 5), kg, apresFlou, dejaNote;
   (liste || []).forEach(function (x) {
-    if (codes.indexOf(x.code) < 0 || x.date < r.date || x.date > auj) return;
-    kg = Number(x.kg) || 0;
-    if (x.date > r.date) plusTard += kg;
-    else if (h && x.heure) { if (String(x.heure).slice(0, 5) > h) sur += kg; }
-    else flou += kg;
+    if (codes.indexOf(x.code) < 0 || x.date > auj) return;
+    kg = Number(x.kg) || 0; dit = x.cles ? stocksCamionDit_(x, r) : '';
+    if (dit === 'avant') return;
+    if (dit === 'apres') { if (x.date > r.date) plusTard += kg; else sur += kg; return; }
+    if (x.date < r.date) return;
+    if (x.date > r.date) { plusTard += kg; if (x.cles && !x.dateSure) pasSurs.push({x: x}); }
+    else if (h && x.heure) { if (String(x.heure).slice(0, 5) > h) { sur += kg; if (x.cles) { photoApres += kg; pasSurs.push({x: x}); } } }
+    else { flou += kg; if (x.cles) flous.push(x); }
   });
   dejaNote = Math.min(flou, Math.max(0, Number(deja) || 0));
   apresFlou = reponse === 'non' ? flou : reponse === 'oui' && !dejaNote ? 0 : flou - dejaNote;
+  if (reponse !== 'non' && apresFlou > 0) { var reste = dejaNote; flous.forEach(function (x) { if (reste >= Number(x.kg)) reste -= Number(x.kg); else pasSurs.push({x: x, flou: true}); }); }
   var attente = reponse === 'non' && auj === r.date ? dejaNote : 0;
-  return {kg: plusTard + sur + apresFlou - attente, attente: attente, jour: sur + apresFlou, sansHeure: reponse === 'non' ? 0 : apresFlou, doute: reponse ? 0 : dejaNote};
+  return {kg: plusTard + sur + apresFlou - attente, attente: attente, jour: sur + apresFlou, sansHeure: reponse === 'non' ? 0 : apresFlou, doute: reponse ? 0 : dejaNote, pasSurs: pasSurs, photoApres: photoApres};
 }
 /* ce que les heures pas sûres peuvent changer au stock attendu APRÈS le comptage (à l'envers, x -1, pour le stock attendu AU comptage) */
-function stocksDoutes_(livre, sorti, sens) { return [sorti.sansHeure, -sorti.doute, -livre.sansHeure, livre.doute].map(function (x) { return x * sens || 0; }); }
+function stocksDoutes_(livre, sorti, sens) { return [sorti.sansHeure, -sorti.doute, -livre.sansHeure, livre.doute, -livre.photoApres].map(function (x) { return x * sens || 0; }); }
 /* kilos du jour « auj » dont l'heure n'est pas connue (l'écran pose la question) */
 function stocksSansHeure_(liste, codes, auj) {
   return (liste || []).reduce(function (s, x) { return codes.indexOf(x.code) >= 0 && x.date === auj && !x.heure ? s + (Number(x.kg) || 0) : s; }, 0);
@@ -277,6 +312,7 @@ function stocksComparerBon_(bon, livraisons, codes, R) {
 /* B : {livraisons:[{date,code,kg,bon,fournisseur}], consommations:[{date,code,kg}], releves:[{id,date,heure,kg,par,photo,raison}],
         relevesCouloirs:[{id,date,heure,longueurRestante,hauteurFront,par,photo,raison}],
         bons:[{date,id,code,kg,heure}] (v0.5 : bons photographiés), prevision: résultat de stocksPrevoir_ (v0.5),
+        camions:[{cle,reponse:'oui'|'non',comptage,quand}] (réponses « ce camion était-il déjà dans le silo ? » ; à défaut bons.reponses),
         enCours:[{date,code,kg}] (pesées d'une mélangeuse d'aujourd'hui pas finie : sorties du silo, pas encore dans consommations ; sert seulement à ne pas crier au gros écart)}
    R : réglages (STOCKS_DEFAUTS si vide). auj : 'AAAA-MM-JJ'.
    v0.5 : stock = dernier relevé (photo de la jauge) + livraisons (fichier de Claude Arvorik ; à défaut le bon photographié)
@@ -373,9 +409,20 @@ function stocksCalculer_(B, R, auj) {
         else if (dejaVide) o.aRecompter = 'le camion du jour du comptage n\'est pas ajouté (il ne rentrerait pas dans le silo)';
         else if (la.sansHeure > 0) o.aRecompter = 'le camion du jour du comptage est ajouté. S\'il était déjà vidé quand tu as compté, le stock est trop haut';
         /* l'heure d'un bon est celle de sa PHOTO : photographié après le comptage, le camion était peut-être déjà vidé */
-        else if (liv.some(function (l) { return codes.indexOf(l.code) >= 0 && l.date === dernier.date && Number(l.kg) > 0 && l.heure && dernier.heure && String(l.heure).slice(0, 5) > String(dernier.heure).slice(0, 5); }))
+        else if (la.photoApres > 0)
           o.aRecompter = 'le bon du camion a été photographié après ce comptage. Si le camion était déjà vidé quand tu as compté, le stock est trop haut';
         o.stockCalcule = Math.max(0, stock); o.stockBrut = stock;
+        /* camions dont on ne sait pas s'ils étaient déjà comptés : le stock le plus BAS sert aux jours restants et aux commandes, et la question est posée.
+           Un cas où il serait sorti bien plus que ce qu'il y avait est impossible : il est écarté tout seul. */
+        var douteux = la.pasSurs.filter(function (d) { return !(d.flou && dejaVide); }).map(function (d) { return d.x; });
+        var bas = douteux.reduce(function (l, x) { return l.concat(l.map(function (a) { return a - (Number(x.kg) || 0); })); }, [stock]).filter(function (a) { return a >= -Math.max(100, so.kg * 0.05); });
+        bas = bas.length ? Math.max(0, Math.min.apply(null, bas)) : o.stockCalcule;
+        if (bas < o.stockCalcule) o.stockBas = bas; else douteux = [];
+        var instant = stocksInstant_(dernier), fiche = function (x, etat) { return {cle: x.cles[0], date: x.date, kg: Number(x.kg) || 0, bon: x.bon || '', source: x.source === 'bon' ? 'bon' : x.cles.length > 1 ? 'bon et fichier' : 'fichier', dates: x.dates || '', comptage: instant, etat: etat}; };
+        o.camions = douteux.map(function (x) { return fiche(x, 'doute'); }).concat(liv.filter(function (x) { return codes.indexOf(x.code) >= 0 && x.date <= auj && x.reponses && x.reponses.some(function (y) { return y.comptage === instant; }); })
+          .map(function (x) { return fiche(x, stocksCamionDit_(x, dernier) === 'avant' ? 'oui' : 'non'); }));
+        douteux.forEach(function (x) { alertes.push({id: 'camion-' + s.id + '-' + x.cles[x.cles.length - 1] + '-' + dernier.date, niveau: 'attention', type: 'camion', objet: s.id,
+          texte: s.nom + ' : le camion de ' + (Number(x.kg) || 0) + ' kg (' + (x.source === 'bon' ? 'bon' : 'livraison') + ' du ' + stocksJJ_(x.date) + ') était-il déjà dans le silo au comptage du ' + stocksJJ_(dernier.date) + ' ? Réponds dans Stocks. En attendant, les commandes se calculent sans lui.'}); });
         if (la.attente || so.attente) o.attenteJour = {livre: Math.round(la.attente), sorti: Math.round(so.attente)};
         o.livreParBon = dejaVide ? 0 : Math.round(la.kg && stocksApres_(liv.filter(function (l) { return l.source === 'bon'; }), codes, dernier, auj, (dernier.jour || {}).camion, (dernier.jour || {}).livre).kg) || 0;
       }
@@ -384,7 +431,8 @@ function stocksCalculer_(B, R, auj) {
       if (o.consoJour > 0) {
         /* v0.5 (Kevin) : orange quand il reste « délai + 3 jours » de stock, rouge quand il reste « le délai ».
            dateLimite = rupture − délai (après : la livraison arrive trop tard) ; alerteDes = dateLimite − marge. */
-        o.joursRestants = stocksArr_(Math.max(0, o.stockCalcule) / o.consoJour);
+        var utile = o.stockBas !== undefined ? o.stockBas : Math.max(0, o.stockCalcule);
+        o.joursRestants = stocksArr_(utile / o.consoJour);
         o.rupture = stocksJour_(auj, Math.floor(o.joursRestants));
         o.delaiInconnu = o.delai_livraison_j === null;
         o.dateLimite = stocksJour_(o.rupture, -(o.delaiInconnu ? 0 : o.delai_livraison_j));
@@ -393,7 +441,7 @@ function stocksCalculer_(B, R, auj) {
         o.niveau = o.dateLimite <= auj ? 'urgent' : o.alerteDes <= auj ? 'a_commander' : 'ok';
       } else o.niveau = 'ok';
       var jj = function (d) { return d.slice(8, 10) + '/' + d.slice(5, 7); }, nj0 = Math.floor(o.joursRestants || 0);
-      var base0 = s.nom + ' : environ ' + nj0 + ' j de stock (' + Math.max(0, o.stockCalcule) + ' kg, ' + Math.round(o.consoJour || 0) + ' kg/j)';
+      var base0 = s.nom + ' : environ ' + nj0 + ' j de stock (' + (o.stockBas !== undefined ? o.stockBas : Math.max(0, o.stockCalcule)) + ' kg' + (o.stockBas !== undefined ? ' sans un camion pas confirmé' : '') + ', ' + Math.round(o.consoJour || 0) + ' kg/j)';
       if ((o.niveau === 'urgent' || o.niveau === 'a_commander') && o.delaiInconnu)
         alertes.push({id: 'cmd-' + s.id + '-' + o.rupture + '-' + o.niveau, niveau: o.niveau === 'urgent' ? 'urgent' : 'attention', type: 'commande', objet: s.id,
           texte: base0 + ', vide vers le ' + jj(o.rupture) + '. Délai de livraison inconnu : à saisir dans Réglages.'});
@@ -583,6 +631,7 @@ function repartirANeuf(cle) {
 /* vide | a_cocher | ancien (coché un autre jour) | modifie (corrigé après envoi) | envoi | garde | parti | refuse */
 const etatLigne = l => !l ? 'vide' : l.env && l.env.sig === sigInv(l) ? (l.env.etat !== 'refuse' && l.env.jour !== isoLocal() ? 'ancien' : l.env.etat) : String(l.v ?? '').trim() === '' ? 'vide' : l.env ? 'modifie' : 'a_cocher';
 const OUVERTS = new Set();   // envois faits depuis l'ouverture de la page (pas encore rangés dans la file)
+const REPONSES_CAMION = {};     // réponses « camion » gardées dans la file, pas encore parties
 let VUE = null;                // écran Stocks ouvert : {maj(), recu(E)}
 /* le serveur a trouvé un gros écart : qui est prévenu */
 function noterEcart(env, id, r) { if (r && (r.ecarts || []).some(e => e.id === id)) { env.gros = true; env.prevenus = (r.prevenus || []).join(', '); } }
@@ -602,6 +651,7 @@ function suiviFile(type, d) {
     suivre(b, 'fini');
     if (touche) brouillon.garder(cle);
   });
+  if (d.action === 'stocks.camion' || d.action === 'stocks.bon') Object.keys(REPONSES_CAMION).forEach(k => delete REPONSES_CAMION[k]);
   const r = d.reponse;
   if (type === 'arvorik:envoye' && r && r.silos) {
     let c = null; try { c = ARVORIK.socle && ARVORIK.socle.ctx ? ARVORIK.socle.ctx('stocks') : null; } catch (e) {}
@@ -718,6 +768,7 @@ function rendre(el, ctx) {
       + `<div class="card"><h3>Livraisons connues (7 derniers jours)</h3>${(E.livraisonsRecentes || []).map(l => `<div class="stk-ligne"><span>${esc(dateFr(l.date))} · ${esc(l.nom || l.code)}</span><b>${kg(l.kg)}</b></div>`).join('') || '<p class="mut">Aucune livraison connue.</p>'}</div>`
       + blocPrevision(E)
       + `<p class="mut stk-source">${esc(source(E))}</p>`;
+    c.querySelectorAll('[data-camion]').forEach(x => x.addEventListener('click', () => repondreCamion(x)));
     const b = c.querySelector('.stk-aller-inv'); if (b) b.addEventListener('click', () => { etat.onglet = 'inventaire'; etat.choisi = true; msg(); dessiner(); });
   }
   /* v0.5 : d'où vient la consommation prévue (ration validée × effectif Horizon), lot par lot */
@@ -740,6 +791,25 @@ function rendre(el, ctx) {
     const a = s.attenteJour; if (!a) return '';
     return `<div class="mut stk-petit">${[a.sorti ? kg(a.sorti) + ' de la mélangeuse du jour, pas encore retirés' : '', a.livre ? kg(a.livre) + ' du camion du jour, pas encore ajoutés' : ''].filter(Boolean).join(' ; ')} : pas faits au moment du comptage. Compté demain.</div>`;
   }
+  /* camion peut-être déjà dans le nombre compté : l'appli ne devine pas, elle demande */
+  const phraseCamion = dc => 'Ce camion était-il déjà dans le silo quand ' + (dc && dc.par && dc.par !== (ctx.utilisateur || {}).prenom ? dc.par + ' a' : 'tu as') + ' compté ?';
+  const quandCompte = dc => dc ? 'Compté ' + dateFr(dc.date) + (dc.heure ? ' à ' + String(dc.heure).slice(0, 5) : '') : '';
+  function questionCamion(s, k) {
+    const quoi = `${kg(k.kg)}, ${k.source === 'bon' ? 'bon' : 'livraison'} du ${dateFr(k.date)}${k.dates ? ' (' + k.dates + ')' : ''}`, garde = REPONSES_CAMION[s.id + k.cle + k.comptage];
+    if (garde) return `<div class="alert i stk-petit">Camion de ${esc(quoi)} : réponse « ${garde} » gardée sur le téléphone. Elle part dès que le réseau revient.</div>`;
+    if (k.etat !== 'doute') return `<div class="stk-camion-dit stk-petit"><span class="mut">Camion de ${esc(quoi)} : ${k.etat === 'oui' ? 'déjà dans le nombre compté' : 'arrivé après, ajouté'}.</span><button type="button" class="btn petit" data-camion="${esc(k.cle)}" data-r="${k.etat === 'oui' ? 'non' : 'oui'}">C'est l'inverse</button></div>`;
+    return `<div class="alert w stk-camion"><b>${esc(phraseCamion(s.dernierCompte))}</b><br>${esc(quoi)}. ${esc(quandCompte(s.dernierCompte))}.
+      <div class="stk-gros-choix"><button type="button" class="btn" data-camion="${esc(k.cle)}" data-r="oui">Oui</button><button type="button" class="btn" data-camion="${esc(k.cle)}" data-r="non">Non</button></div><span class="stk-petit">Sans réponse, les commandes se calculent sans ce camion.</span></div>`;
+  }
+  async function repondreCamion(b) {
+    const s = etat.E.silos.find(x => x.id === b.closest('[data-id]').dataset.id), k = s.camions.find(x => x.cle === b.dataset.camion), cle = s.id + k.cle + k.comptage;
+    b.closest('.stk-silo').querySelectorAll('[data-camion]').forEach(x => { x.disabled = true; });
+    try {
+      const r = await ecrire(ctx, 'camion', {id: s.id, cle: k.cle, reponse: b.dataset.r, comptage: k.comptage});
+      if (enAttente(r)) REPONSES_CAMION[cle] = b.dataset.r; else { delete REPONSES_CAMION[cle]; etat.E = r; msg('o', 'Réponse enregistrée. Le stock est recalculé.'); }
+    } catch (e) { msg('b', 'Pas enregistré : ' + e.message); }
+    dessiner();
+  }
   function carteSilo(s, kev) {
     const cls = s.niveau === 'urgent' ? 'alerte' : s.niveau === 'a_commander' ? 'a_faire' : '';
     const r = s.dernierReleve, dc = s.dernierCompte, sansKg = !!dc && dc.kg === null;
@@ -757,8 +827,10 @@ function rendre(el, ctx) {
     const delai = kev && s.delai_livraison_j !== null && s.delai_livraison_j !== undefined ? `<div class="mut stk-petit">Délai de livraison : ${fr(s.delai_livraison_j)} j${s.delaiSource === 'fournisseur' ? ' (' + esc(s.fournisseur) + ')' : ''}</div>` : '';
     const jauge = s.capacite_kg && s.pctPlein !== undefined ? `<div class="stk-jauge" role="img" aria-label="Plein à ${s.pctPlein} %"><i style="width:${Math.min(100, s.pctPlein)}%" class="${s.niveau === 'urgent' ? 'b' : s.niveau === 'a_commander' ? 'w' : ''}"></i></div><div class="mut stk-petit">${s.pctPlein} % de ${fr(s.capacite_kg)} kg${s.capacite_a_confirmer ? ' (capacité à confirmer)' : ''}</div>` : '';
     const rel = r ? `<div class="mut stk-petit">Relevé ${esc(dateFr(r.date))} : ${kg(r.kg)}${r.par ? ' par ' + esc(r.par) : ''}${r.ecartPct !== undefined && r.ecartPct !== null ? ` · écart ${pct(r.ecartPct)} avec le calcul` : ''}${!r.photo ? ' · sans photo' + (r.raison ? ' (' + esc(r.raison) + ')' : '') : ''}</div>` : '';
-    return `<div class="card stk-silo ${cls}"><div class="stk-tete"><div><b>${esc(s.nom)}</b><div class="mut stk-petit">${esc([s.lieu, s.codes.join(', ')].filter(Boolean).join(' · '))}</div></div>
-      <div class="stk-gros">${s.stockCalcule !== null ? kg(Math.max(0, s.stockCalcule)) : dc && (sansKg || s.conso === 'robot') ? esc(sansKg ? stocksTexteCompte_(dc.valeur, dc.unite, 0) : kg(dc.kg)) : '—'}</div></div>${sansKg && dc.entame ? `<div>${esc(stocksTexteCompte_(dc.valeur, dc.unite, dc.entame))}</div>` : ''}${jauge}${s.aRecompter ? `<div class="alert w stk-petit"><b>À recompter</b> : ${esc(s.aRecompter)}.</div>` : ''}<div>${ligne2}</div>${attente(s)}${cmd}${delai}${rel}</div>`;
+    const bas = s.stockBas !== undefined && s.stockBas !== null, grosKg = bas ? fr(Math.round(s.stockBas)) + ' ou ' + kg(Math.max(0, s.stockCalcule)) : s.stockCalcule !== null ? kg(Math.max(0, s.stockCalcule)) : '';
+    if (bas && s.joursRestants !== null) ligne2 = ligne2.replace('Environ <b>', 'Au moins <b>');
+    return `<div class="card stk-silo ${cls}" data-id="${esc(s.id)}"><div class="stk-tete"><div><b>${esc(s.nom)}</b><div class="mut stk-petit">${esc([s.lieu, s.codes.join(', ')].filter(Boolean).join(' · '))}</div></div>
+      <div class="stk-gros${bas ? ' stk-deux' : ''}">${s.stockCalcule !== null ? grosKg : dc && (sansKg || s.conso === 'robot') ? esc(sansKg ? stocksTexteCompte_(dc.valeur, dc.unite, 0) : kg(dc.kg)) : '—'}</div></div>${sansKg && dc.entame ? `<div>${esc(stocksTexteCompte_(dc.valeur, dc.unite, dc.entame))}</div>` : ''}${jauge}${s.aRecompter ? `<div class="alert w stk-petit"><b>À recompter</b> : ${esc(s.aRecompter)}.</div>` : ''}<div>${ligne2}</div>${(s.camions || []).map(k => questionCamion(s, k)).join('')}${attente(s)}${cmd}${delai}${rel}</div>`;
   }
 
   /* --- 2. Inventaire : tous les aliments en une liste, à la main ---
@@ -1049,12 +1121,24 @@ function rendre(el, ctx) {
     sa.innerHTML = `<label>Aliment livré</label><select class="champ stk-prod"><option value="">Choisis…</option>${choix.map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('')}</select>
       <input class="champ stk-autre hide" placeholder="Nom de l'aliment sur le bon" autocomplete="off">
       <label>Date du bon</label><input class="champ stk-date" type="date" value="${esc(E.aujourdhui || isoLocal())}">
+      <div class="stk-bon-camion"></div>
       <label>Quantité livrée</label><input class="champ stk-q" inputmode="decimal" autocomplete="off" value="${ch.nombre !== null ? esc(String(ch.nombre).replace('.', ',')) : ''}" placeholder="0">
       ${lu ? '<div class="mut stk-petit">Chiffre lu sur la photo : vérifie-le.</div>' : ''}
       <div class="chips stk-unites"><button type="button" class="chip" data-u="kg" aria-pressed="true">kg</button><button type="button" class="chip" data-u="t" aria-pressed="false">tonnes</button></div>
       <label>N° du bon (si tu le vois)</label><input class="champ stk-n" autocomplete="off">
       <div class="btns"><button type="button" class="btn ok stk-ok">Enregistrer et comparer</button></div><div class="stk-res"></div>`;
-    const sel = sa.querySelector('.stk-prod');
+    const sel = sa.querySelector('.stk-prod'), zc = sa.querySelector('.stk-bon-camion'), dt = sa.querySelector('.stk-date');
+    /* seulement si l'aliment a été compté et que l'appli ne peut pas savoir : bon du jour du comptage, ou date laissée à aujourd'hui */
+    let camion = null;
+    const demander = () => {
+      const s = E.silos.find(x => x.id === sel.value), dc = s && s.dernierCompte, d = dt.value, utile = dc && s.conso !== 'robot' && d >= dc.date && (d === dc.date || d === (E.aujourdhui || isoLocal())), com = utile ? dc.date + ' ' + (dc.heure || '') : '';
+      if (!utile) { camion = null; zc.innerHTML = ''; return; }
+      if (camion && camion.comptage === com && camion.id === s.id) return;
+      camion = {id: s.id, comptage: com, reponse: ''};
+      zc.innerHTML = `<label>${esc(phraseCamion(dc))}</label><div class="mut stk-petit">${esc(quandCompte(dc))}.</div><div class="chips"><button type="button" class="chip" data-rc="oui" aria-pressed="false">Oui</button><button type="button" class="chip" data-rc="non" aria-pressed="false">Non</button></div>`;
+    };
+    sel.addEventListener('change', demander); dt.addEventListener('input', demander);
+    zc.addEventListener('click', e => { const b = e.target.closest('[data-rc]'); if (!b) return; camion.reponse = b.dataset.rc; zc.querySelectorAll('[data-rc]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
     sel.addEventListener('change', () => sa.querySelector('.stk-autre').classList.toggle('hide', sel.value !== 'autre'));
     const u = sa.querySelector('.stk-unites');
     u.addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (!b) return; unite = b.dataset.u; u.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === b)); });
@@ -1067,7 +1151,7 @@ function rendre(el, ctx) {
       if (kgv > 40000) { res.innerHTML = '<div class="alert b">Plus de 40 t : vérifie l\'unité (kg ou tonnes).</div>'; return; }
       sa.querySelector('.stk-ok').disabled = true;
       try {
-        const r = await ecrire(ctx, 'bon', {id: sel.value, autre: sa.querySelector('.stk-autre').value.trim().slice(0, 80), date, valeur: q, unite, kg: Math.round(kgv),
+        const r = await ecrire(ctx, 'bon', {dejaCompte: camion && camion.reponse ? {reponse: camion.reponse, comptage: camion.comptage} : null, id: sel.value, autre: sa.querySelector('.stk-autre').value.trim().slice(0, 80), date, valeur: q, unite, kg: Math.round(kgv),
           nBon: sa.querySelector('.stk-n').value.trim().slice(0, 40), photo: photoAEnvoyer(p.photo), raison: p.raison || '', choixExemple: p.choixExemple || null, chiffreLu: ch.lu});
         if (enAttente(r)) { res.innerHTML = '<div class="alert w">Gardé sur le téléphone. Envoi et comparaison dès que le réseau revient.</div>'; return; }
         etat.E = r;
@@ -1102,6 +1186,7 @@ function rendre(el, ctx) {
         ${fournisseurs.map(f => `<label class="stk-reg"><span>${esc(f)}</span><input class="champ" inputmode="numeric" data-delai="${esc(f)}" value="${esc(String(R.delais_fournisseurs[f]))}"><small>jours</small></label>`).join('')}</div>
       <div class="card"><h3>Alertes</h3><p class="mut stk-petit">Rouge quand il reste le délai de livraison ; orange quand il reste le délai + la marge.</p>${champ('marge_jours', 'Marge (orange avant le rouge)', 'jours')}${champ('conso_jours', 'Moyenne réelle sur', 'jours')}
         <label class="stk-reg"><span>Jours restants calculés avec</span><select class="champ" data-source><option value="ration"${R.conso_source !== 'reel' ? ' selected' : ''}>la ration validée × effectif Horizon</option><option value="reel"${R.conso_source === 'reel' ? ' selected' : ''}>la moyenne des pesées</option></select><small></small></label>
+        <label class="stk-reg"><span>Date écrite dans le fichier des livraisons</span><select class="champ" data-fichier><option value="inconnue"${R.fichier_date !== 'camion' ? ' selected' : ''}>pas sûre : demander pour chaque camion</option><option value="camion"${R.fichier_date === 'camion' ? ' selected' : ''}>c'est le jour du camion (vérifié)</option></select><small></small></label>
         ${champ('ecart_releve_pct', 'Relevé : écart à vérifier', '%')}${champ('ecart_bon_pct', 'Bon : écart toléré', '%')}${champ('ecart_couloir_pct', 'Silos couloirs : écart d\'alerte', '%')}${champ('analyse_t_ms', 'Analyse de fourrage toutes les', 't MS')}</div>
       <div class="card"><h3>Lots et effectifs Horizon</h3><p class="mut stk-petit">Colonnes de l'export « Effectifs par catégorie et troupeau » pour chaque lot (séparées par « ; »). À confirmer : des lots qui ont les mêmes colonnes se partagent l'effectif au prorata de la ration.</p>
         ${Object.keys(R.effectifs_lots || {}).map(l => `<label class="stk-reg"><span>${esc(l)}</span><input class="champ" data-effl="${esc(l)}" value="${esc((R.effectifs_lots[l] || []).join(' ; '))}" placeholder="effectif de la ration"><small></small></label>`).join('')}</div>
@@ -1122,6 +1207,7 @@ function rendre(el, ctx) {
       c.querySelectorAll('[data-k]').forEach(i => { const v = ctx.num(i.value); if (v === null || (v < 0 && i.dataset.k !== 'report_min_t_ms')) err.push(i.closest('label').querySelector('span').textContent); else N[i.dataset.k] = v; });
       c.querySelectorAll('[data-delai]').forEach(i => { const v = ctx.num(i.value); if (v === null || v < 0 || v > 60) err.push('délai ' + i.dataset.delai); else N.delais_fournisseurs[i.dataset.delai] = v; });
       const so = c.querySelector('[data-source]'); if (so) N.conso_source = so.value;
+      const fd = c.querySelector('[data-fichier]'); if (fd) N.fichier_date = fd.value;
       N.effectifs_lots = N.effectifs_lots || {};
       c.querySelectorAll('[data-effl]').forEach(i => { N.effectifs_lots[i.dataset.effl] = i.value.split(/\s*;\s*/).map(x => x.trim()).filter(Boolean); });
       c.querySelectorAll('[data-recolte]').forEach(i => { const v = i.value.trim(); if (/^\d{4}-\d{2}-\d{2}$/.test(v)) N.recoltes[i.dataset.recolte] = v.slice(5); else err.push('récolte ' + i.dataset.recolte); });
@@ -1191,7 +1277,7 @@ async function alertes(ctx) {
   if (!E || (!E.demo && E.aujourdhui !== isoLocal())) { try { const r = await charger(ctx); if (r && r.silos) E = r; } catch (e) { /* hors réseau : dernier état gardé */ } }
   if (!E || !E.silos) return [];
   const kev = estKevin(ctx), out = [], merc = estMercredi(E);
-  const NIV = {urgent: 'rouge', attention: 'orange', info: 'jaune'}, TITRE = {commande: 'Commande d\'aliment', releve: 'Stock à vérifier', couloir: 'Silo couloir', report: 'Stock de fourrage', analyse: 'Analyse de fourrage', livraison: 'Livraisons', prevision: 'Prévision des stocks'};
+  const NIV = {urgent: 'rouge', attention: 'orange', info: 'jaune'}, TITRE = {commande: 'Commande d\'aliment', camion: 'Camion à confirmer', releve: 'Stock à vérifier', couloir: 'Silo couloir', report: 'Stock de fourrage', analyse: 'Analyse de fourrage', livraison: 'Livraisons', prevision: 'Prévision des stocks'};
   if (kev) (E.alertes || []).forEach(a => out.push({id: 'stocks-' + a.id, module: 'stocks', niveau: NIV[a.niveau] || 'jaune', titre: TITRE[a.type] || 'Stocks', texte: a.texte, lien: 'stocks'}));
   if (E.releveAFaire) {
     if (merc) out.push({id: 'stocks-releve-' + E.mercredi, module: 'stocks', niveau: 'jaune', titre: 'Relevé des stocks', texte: E.releveAFaire + ' aliment(s) à compter.', lien: 'stocks?onglet=inventaire'});
@@ -1241,14 +1327,14 @@ const DEMO = (() => {
     const eff = {date: '2026-12-08', source: 'Horizon, effectifs du 08/12 (démo)', valeurs: {'Bréhand – Vache en lait': 212, 'Bréhand – Tarie': 40, 'Bréhand – Génisse': 175, 'Plémy – Génisse': 0, 'Plessala – Vache en lait': 25}};
     S = {auj, liv, cons, rel: releves, rc, ration, eff, bons: [{date: '2026-12-07', id: 'silo8', code: 'A027', kg: 8000, nBon: '46310455', par: 'Matteo', heure: '14:05'}],
          R: (() => { const R = JSON.parse(JSON.stringify(STOCKS_DEFAUTS));   // démo seulement : réglages supposés saisis par Kevin
-           R.couloirs.find(c => c.id === 'silo4').ouverture = '2026-10-26'; return R; })(),
-         envoyees: {}};
+           R.couloirs.find(c => c.id === 'silo4').ouverture = '2026-10-26'; R.fichier_date = 'camion'; return R; })(),
+         camions: [], envoyees: {}};
   }
   const st = () => { if (!S) init(); return S; };
   const heure = () => new Date().toTimeString().slice(0, 5);
   function codesDe(id) { const s = st().R.silos.find(x => x.id === id); return s ? s.codes : []; }
   function etat() {
-    const s = st(), E = stocksCalculer_({livraisons: s.liv, consommations: s.cons, releves: s.rel, relevesCouloirs: s.rc, bons: s.bons, prevision: stocksPrevoir_(s.ration, s.eff, s.R)}, s.R, s.auj);
+    const s = st(), E = stocksCalculer_({livraisons: s.liv, consommations: s.cons, releves: s.rel, relevesCouloirs: s.rc, bons: s.bons, camions: s.camions, prevision: stocksPrevoir_(s.ration, s.eff, s.R)}, s.R, s.auj);
     E.maj = dateFr(s.auj) + ' 07:30 (démo)';
     E.livraisonsFichier = {nom: stocksJour_(s.auj, -1) + " – Livraisons d'aliments (quantités) – v1", maj: 'déposé le 08/12 à 21 h (démo ; ouverture du silo 4 supposée saisie)'};
     E.livraisonsRecentes = s.liv.filter(l => l.date >= stocksJour_(s.auj, -7)).sort((a, b) => a.date < b.date ? 1 : -1).map(l => Object.assign({nom: NOMS[l.code] || l.code}, l));
@@ -1274,11 +1360,12 @@ const DEMO = (() => {
     },
     bon: d => {
       const s = st(), codes = codesDe(d.id), b = {date: d.date, id: d.id, code: codes[0] || '', autre: d.autre || '', kg: Number(d.kg), nBon: d.nBon || '', par: 'démo', heure: heure(), photo: !!d.photo};
-      s.bons.push(b);
+      s.bons.push(b); if (d.dejaCompte && d.dejaCompte.reponse) s.camions.push({cle: stocksCleCamion_('b', b), reponse: d.dejaCompte.reponse, comptage: d.dejaCompte.comptage, quand: '9'});
       const E = etat();
       E.bon = Object.assign({nom: b.autre || (s.R.silos.find(x => x.id === b.id) || {}).nom || 'Autre aliment'}, b, {comparaison: d.id === 'autre' ? {statut: 'inconnue', texte: 'Aliment hors liste : Kevin regardera.'} : stocksComparerBon_(b, s.liv, codes, s.R)});
       return E;
     },
+    camion: d => { st().camions.unshift({cle: d.cle, reponse: d.reponse, comptage: d.comptage, quand: '9'}); return etat(); },
     reglages: d => { const s = st(); if (d && d.reglages) s.R = d.reglages; return etat(); },
     _reinitialiser: () => { S = null; }
   };
@@ -1292,6 +1379,7 @@ ARVORIK.modules.stocks = {
   tuile, rendre, demo, alertes,
   /* « À corriger » (écran Cette appli) : ce que dit la saisie gardée */
   decrireSaisie(action, d) {
+    if (action === 'stocks.camion') return 'Camion ' + (d.reponse === 'oui' ? 'déjà compté' : 'pas encore compté') + ' : ' + String(d.cle || '').split('|')[2] + ' kg';
     if (action !== 'stocks.inventaire') return '';
     if (d.fini) return 'Fin de l\'inventaire des aliments';
     const E = cache.lire(null) || {}, noms = {}; STOCKS_DEFAUTS.silos.concat(STOCKS_DEFAUTS.couloirs, E.silos || [], E.couloirs || []).forEach(x => { noms[x.id] = x.nom; });
