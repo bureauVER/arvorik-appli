@@ -254,8 +254,9 @@ function prevuAffiche(t, ch, s) {
 function trancher(ch) {
   const S = ch.sais, t = ch.t || (E.vue && E.vue.t), s = reglages(CTX);
   if (!S || !S.ph || !S.brut || !t || !t.lignes[S.i]) return;
-  const c = choisirLecture(S.brut, prevuAffiche(t, ch, s), s.lecteur2 ? S.l2 : 'absent', S.prec);
-  S.cas = c.cas; S.auto = c.garde && s.gardeAuto; S.lu = null;
+  const prevu = prevuAffiche(t, ch, s), c = choisirLecture(S.brut, prevu, s.lecteur2 ? S.l2 : 'absent', S.prec), cible = compenser(t, ch, ciblesBase(t, ch), s).cibles[ch.i];
+  /* v0.6.7 (décision du 26/12) : gardé tout seul seulement dans la tolérance ; trop haut : « C'est bon » ou « Corriger » avant tout recalcul ; trop bas : « Il manque… » le demande */
+  S.cas = c.cas; S.auto = c.garde && s.gardeAuto && !(S.brut.nombre - prevu > toleranceKg(t, t.lignes[ch.i], cible, s)); S.lu = null;
   if (c.verif) { S.etat = 'verif'; verifier(ch); return; }
   if (c.montre) { S.etat = 'lu'; S.lu = {nombre: S.brut.nombre, confiance: S.brut.confiance}; S.essais = 0; S.rate = false; if (!S.val) S.tape = false; return; }
   S.etat = 'pas_lu';
@@ -1692,7 +1693,7 @@ function dessinerPesee(zone, t, ch, cibles, s) {
       /* v0.5.9 (Kevin, 10/12) : « J'ai lu 2 915 kg » → C'est bon / Je tape le poids ; v0.6.4 : le nom de l'aliment à côté du chiffre */
       /* v0.6.7 (Kevin, 26/12) : un poids sûr se garde tout seul ; « C'est bon » reste pour le cas D, ou si la garde a échoué */
       lu.innerHTML = `<div class="mg-jailu">J'ai lu <b>${kg(S.lu.nombre)} kg</b> · ${esc0(l.aliment)}${S.cas === 'D' ? '<div class="mg-regarde">Regarde bien la balance.</div>' : ''}</div>
-        ${S.manque || auto ? '' : '<button class="mg-blanc mg-bon" id="mg-bon" type="button">C\'est bon</button><button class="mg-btn mg-haut" id="mg-tape" type="button">Je tape le poids</button>'}`;
+        ${S.manque || auto ? '' : '<button class="mg-blanc mg-bon" id="mg-bon" type="button">C\'est bon</button><button class="mg-btn mg-haut" id="mg-tape" type="button">' + (S.cas === 'D' ? 'Je tape le poids' : 'Corriger') + '</button>'}`;
       lu.querySelector('#mg-bon')?.addEventListener('click', () => valider());
       lu.querySelector('#mg-tape')?.addEventListener('click', () => taper(''));
     } else if (S.etat === 'pas_lu') lu.innerHTML = S.tape ? 'Je n\'arrive pas à lire. <b>Tape le poids affiché sur la balance.</b> La photo est gardée.' : '<b>Je n\'arrive pas à lire. Reprends la photo.</b>';
@@ -1705,7 +1706,8 @@ function dessinerPesee(zone, t, ch, cibles, s) {
       : !RAISONS_OUVERT ? '<button class="mg-lien" type="button" data-panne="ouvrir">L\'appareil photo ne marche pas</button>'
         : `<div class="mg-q2">Pourquoi pas de photo ?</div><div class="mg-raisons">${RAISONS_PESEE.map(x => `<button class="mg-btn" type="button" data-raison="${esc0(x)}">${esc0(x)}</button>`).join('')}</div>`;
     const x = calc();
-    manque.innerHTML = S.manque && x ? `<div class="mg-q2">Il manque ${kg(cible - x.net)} kg</div><button class="mg-blanc" type="button" data-manque="complete">Je complète</button><button class="mg-btn mg-haut" type="button" data-manque="continue">Je continue</button>` : '';
+    manque.innerHTML = S.manque && x ? `<div class="mg-q2">Il manque ${kg(cible - x.net)} kg</div><button class="mg-blanc" type="button" data-manque="complete">Je complète</button><button class="mg-btn mg-haut" type="button" data-manque="continue">Je continue</button>${S.etat === 'lu' && !S.tape ? '<button class="mg-btn mg-haut" id="mg-tape" type="button">Corriger</button>' : ''}` : '';
+    manque.querySelector('#mg-tape')?.addEventListener('click', () => taper(''));
     if (auto) garderSeul(S.ph);
   };
   /* le chiffre est d'abord PEINT à l'écran (2 images), puis gardé. Écran éteint ou appli cachée : ça attend que le chauffeur le voie. */
