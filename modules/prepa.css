@@ -14,6 +14,7 @@
 .ppb-nb{font-size:26px}
 .ppb-l{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .ppb-l small{display:block;color:var(--mut);font-size:15px;font-weight:400}.ppb-v{text-align:right;flex:none;max-width:50%}.ppb-v b{font-size:22px;white-space:nowrap}
+.ppb .ppb-t{margin:14px 0 0;font-weight:800;font-size:18px}
 .ppb-ar{color:var(--warnink)}.ppb .ppb-j{text-align:right}
 .ppb-n{border-radius:12px;padding:10px 12px;font-size:16px}
 .ppb-n.gris{background:var(--soft);color:var(--ink)}.ppb-n.orange{background:var(--warnbg);color:var(--warnink)}
