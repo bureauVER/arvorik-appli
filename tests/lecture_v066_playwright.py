@@ -131,7 +131,7 @@ def declarer(T):
     note(t.cur() == MIN and '✔ 358' in t.pese(FOIN) and 'déclaré' in t.pese(FOIN) and t.cibles()[MIN:] == [k for _, k in NOMS][MIN:], '6. aliment suivant prêt ; les autres kilos ne bougent pas')
     m = t.de('messages.envoyer'); note(len(m) == 1 and 'kilos prévus : Foin broyé 358 kg, Orge-farine 164 kg' in m[0]['texte'], '6. Kevin a un message, un seul, avec les kilos')
     t.corriger(FOIN, 350); note(t.pese(FOIN).startswith('✔ 350') and 'tapé' in t.pese(FOIN), '6. « Corriger » marche dessus'); t.annuler(ORGE); note(t.de('melangeuse.corriger')[-1]['annule'] is True and t.cur() == ORGE, '6. « Annuler » aussi')
-    t.peser(235, ORGE); p.wait_for_selector('#mg-compris'); note('10 500' in t.texte('#mg-action'), '6. un trop ensuite : la règle des 10 500 kg compte les kilos déclarés'); note(not t.err, f'6. aucune erreur {t.err[:2]}')
+    t.l2 = 235; t.peser(235, ORGE); p.wait_for_selector('#mg-compris'); note('10 500' in t.texte('#mg-action'), '6. un trop ensuite : la règle des 10 500 kg compte les kilos déclarés'); note(not t.err, f'6. aucune erreur {t.err[:2]}')
     # sans réseau, puis tout déclaré : la mélangeuse n'est jamais dite « pesée »
     t = T(); p = t.p; t.commencer(); p.wait_for_timeout(200); t.ctx.set_offline(True); p.click('#mg-declarer')
     with p.expect_file_chooser() as fc: p.click('#mg-declphoto')
@@ -153,7 +153,8 @@ def reglages_(T):
 
 
 def prises(T):
-    t = T(prenom='Kevin', role='kevin'); p = t.p; note(p.locator('[data-o=commande]').count() == 0, '8. sans A.commande : pas d\'onglet « Mélangeuse »')
+    t = T(prenom='Kevin', role='kevin'); p = t.p; note(p.locator('[data-o=commande]').count() == 1, '8. modules/commande.js est branché : l\'onglet « Mélangeuse » de Kevin est là')
+    p.evaluate("delete ARVORIK.commande; ARVORIK.socle.aller('accueil'); ARVORIK.socle.aller('melangeuse')"); p.wait_for_selector('#mg-go'); note(p.locator('[data-o=commande]').count() == 0, '8. sans A.commande : pas d\'onglet « Mélangeuse »')
     note(p.evaluate("Object.keys(ARVORIK.melPont).sort().join()") == 'avantCalcul,demarrer,poserPlan,prochaineVL,tourneeVL', '8. A.melPont : les 5 noms du contrat')
     p.evaluate("ARVORIK.commande = {rendre: (el, ctx, plan) => { el.innerHTML = '<button id=c1>' + plan.tournees.length + ' ' + ctx.utilisateur.prenom + '</button>'; el.querySelector('button').onclick = () => { window.__d = ARVORIK.melPont.demarrer(ARVORIK.melPont.prochaineVL(plan), 1, 'test'); }; }}; ARVORIK.socle.aller('accueil'); ARVORIK.socle.aller('melangeuse')")
     p.wait_for_selector('#mg-go'); p.click('[data-o=commande]'); note(t.texte('#c1') == '1 Kevin', '8. avec A.commande : onglet, ctx et plan donnés'); p.click('#c1'); p.wait_for_selector('.mg-liste .cur')
