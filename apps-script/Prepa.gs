@@ -6,7 +6,8 @@
    - la paille et le ZeoBooster vont dans la mélangeuse APRÈS la distribution aux vaches (la part de ration y est gardée) ;
    - le BOX 2 n'est pas de la prépa : ration de Maguelo, pas de ZeoBooster.
    Onglet « Prepa_box » : une ligne par changement, jamais modifiée ni effacée. Une case vide = pas changé par cette ligne.
-   Tant qu'aucune ligne ne donne le nombre de vaches du box 3, prepa_pourPlan_ rend null : le plan reste exactement comme avant.
+   Le nombre de vaches du box 3 vient SEULEMENT de cet onglet (Kevin ou le responsable). Pas rempli : le plan ne garde rien, il le dit et
+   Kevin est prévenu ; jamais un nombre pris ailleurs (la feuille compte aussi le box 2). Trop vieux : il compte encore, mais c'est dit.
    ===================================================================== */
 var PREPA_ONGLET = "Prepa_box";
 var PREPA_ENTETES = ["horodatage", "saisi_le", "prenom", "box", "vaches", "zeo_kg_vache", "zeo_depuis", "zeo_revoir"];
@@ -33,7 +34,7 @@ function prepa_etat_() {
   var L = sh.getRange(2, 1, sh.getLastRow() - 1, ent.length).getValues().map(function (r, i) {
     var o = {}; ent.forEach(function (e, j) { o[e] = r[j]; });
     var t = prepa_estDate_(o.saisi_le) ? o.saisi_le : prepa_estDate_(o.horodatage) ? o.horodatage : null;
-    return { o: o, i: i, t: t ? t.getTime() : 0, jour: t ? jourIsoApi_(t) : "" };
+    return { o: o, i: i, t: t ? t.getTime() : 0, jour: t ? Utilities.formatDate(t, tzApi_(), "yyyy-MM-dd") : "" };
   }).sort(function (a, b) { return a.t - b.t || a.i - b.i; });
   L.forEach(function (x) {
     var e = propreApi_(E, String(x.o.box).trim()); if (!e) return;
@@ -47,13 +48,56 @@ function prepa_etat_() {
 /* ---------- pour la mélangeuse (Melangeuse.gs, mel_vlPrepa_) ---------- */
 function prepa_kg_(x) { return Math.round(x * 10) / 10; }
 function prepa_txt_(x) { return String(prepa_kg_(x)).replace(".", ","); }
-/* null = rien de saisi pour le box 3 : le plan garde ses anciennes sources. Sinon le box 3 passe avant tout, même à 0 vache. */
-function prepa_pourPlan_() {
-  var e = prepa_etat_()["3"], R = PREPA_REGLES; if (e.vaches === null) return null;
-  var z = e.zeo === null ? R.zeo : e.zeo, paille = prepa_kg_(e.vaches * R.paille * R.jours), zeo = prepa_kg_(e.vaches * z * R.jours);
-  return { vaches: e.vaches, kgMs: R.kgMs, jours: R.jours, paille: paille, zeo: zeo,
-    source: "box 3, compté le " + e.vuLe.slice(8, 10) + "/" + e.vuLe.slice(5, 7) + (e.vuPar ? " par " + e.vuPar : ""),
+function prepa_jours_(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }   // de a à b, dates AAAA-MM-JJ
+function prepa_jj_(iso) { return iso.slice(8, 10) + "/" + iso.slice(5, 7); }
+function prepa_vaches_(n) { return n + " vache" + (n > 1 ? "s" : ""); }
+/* Le box 3 passe avant tout, même à 0 vache. manque = nombre pas rempli : 0 kg, rien de deviné.
+   vieux = compté il y a « jours » jours ou plus (une prépa entière) : à recompter avant la prochaine. */
+function prepa_pourPlan_(auj) {
+  auj = auj || jourIsoApi_(new Date());
+  var e = prepa_etat_()["3"], R = PREPA_REGLES;
+  if (e.vaches === null) return { box: 3, manque: true, vaches: 0, kgMs: R.kgMs, jours: R.jours, paille: 0, zeo: 0, age: null, vieux: false, source: "box 3 : nombre de vaches à remplir", etapes: [] };
+  var z = e.zeo === null ? R.zeo : e.zeo, paille = prepa_kg_(e.vaches * R.paille * R.jours), zeo = prepa_kg_(e.vaches * z * R.jours), age = e.vuLe ? Math.max(0, prepa_jours_(e.vuLe, auj)) : null;
+  return { box: 3, manque: false, vaches: e.vaches, kgMs: R.kgMs, jours: R.jours, paille: paille, zeo: zeo, age: age, vieux: age !== null && age >= R.jours,
+    source: "box 3, compté le " + prepa_jj_(e.vuLe) + (e.vuPar ? " par " + e.vuPar : ""),
     etapes: ["Ajouter " + prepa_txt_(paille) + " kg de paille" + (zeo > 0 ? " et " + prepa_txt_(zeo) + " kg de ZeoBooster" : " (pas de ZeoBooster)"), "Mélanger, puis distribuer au box 3"] };
+}
+/* aliments de la ration sans matière sèche : les 10 kg de MS ne peuvent pas être calculés (jamais une valeur par défaut) */
+function prepa_sansMs_(base) {
+  var L = (base || []).filter(function (a) { return Number(a.kgBrut) > 0; });
+  return L.length ? L.filter(function (a) { return !(Number(a.ms) > 0); }).map(function (a) { return String(a.aliment || a.code || "?"); }) : ["toute la ration"];
+}
+/* Complète la prépa du plan (mel_vlPrepa_) avec ce que le chauffeur lit ce jour-là :
+   note = l'étape à la place de « Garder … » quand il n'y a rien à garder (jour 2, déjà faite, nombre pas rempli) ; alerte = à dire avant de charger. */
+function prepa_completer_(r, x, auj, der, derJ, base) {
+  var sansMs = x.vaches > 0 ? prepa_sansMs_(base) : [];
+  if (sansMs.length) { r.kg = 0; r.kgBrutVache = 0; r.kgBrutVacheExact = 0; }
+  r.sansMs = sansMs.length > 0;
+  r.box = 3; r.manque = x.manque; r.paille = x.paille; r.zeo = x.zeo; r.etapes = x.etapes; r.age = x.age; r.vieux = x.vieux; r.note = ""; r.alerte = "";
+  var k = der ? prepa_jours_(der, auj) + 1 : 0, tient = k >= 1 && k <= derJ;
+  r.jour = tient ? k : 0; r.jourSur = tient ? derJ : 0; r.aFaire = !tient;   // jour 1 = celui de la prépa ; 0 = une prépa est à faire
+  if (tient) r.note = "Box 3 : rien à garder, " + (k === 1 ? "la prépa d'aujourd'hui est faite" : "jour " + k + " sur " + derJ + " de la prépa du " + prepa_jj_(der)) + ". Prochaine le " + prepa_jj_(r.prochaine) + ".";
+  if (x.manque) {
+    r.alerte = "Box 3 : nombre de vaches pas rempli. L'appli ne garde rien pour le box 3. Avant de charger, Kevin ou Xavier le tape sur la carte « Box 3 » (0 si le box est vide).";
+    if (!tient) r.note = "Box 3 : nombre de vaches pas rempli. Appelle Kevin.";
+  } else if (sansMs.length) {
+    r.alerte = "Box 3 : matière sèche pas connue (" + sansMs.slice(0, 3).join(", ") + "). Les kilos de ration à garder ne sont pas calculés. Préviens Kevin avant de charger.";
+    if (!tient) r.note = "Box 3 : ration à garder pas calculée. Appelle Kevin.";
+  } else if (x.vieux && !tient) r.alerte = "Box 3 : " + prepa_vaches_(x.vaches) + ", compté il y a " + x.age + " jours. Recompte avant de charger.";
+  return r;
+}
+/* Kevin est prévenu une fois par jour, au premier plan lu : nombre pas rempli, matière sèche inconnue, ou nombre trop vieux le jour d'une prépa. Ne bloque jamais le plan. */
+function prepa_prevenir_(r, auj) {
+  try {
+    if (!r || !r.alerte || (!r.manque && !(r.vaches > 0))) return false;
+    var id = "prepa_box3_" + (r.manque ? "vide_" : r.sansMs ? "ms_" : "vieux_") + auj, cache = CacheService.getScriptCache();
+    if (cache.get(id)) return false;
+    cache.put(id, "1", 21600);
+    if (alertesLignesApi_().some(function (a) { return a.id === id; })) return false;   // déjà dit aujourd'hui, même si c'est lu
+    alerteApi_({ niveau: "orange", pour: "kevin", texte: r.alerte, lien: "melangeuse", module: "melangeuse", id: id });
+    messageApi_("Appli", "kevin", "URGENT : " + r.alerte, "melangeuse", "melangeuse", { heures: true });
+    return true;
+  } catch (e) { return false; }
 }
 
 /* ---------- ce que la carte montre en plus ---------- */

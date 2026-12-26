@@ -28,9 +28,10 @@ const estKevin = () => util().role === 'kevin';
 const peutVaches = () => estKevin() || !!util().responsable;
 
 /* ---------- le calcul (le même que mel_vlPrepa_ et prepa_pourPlan_ sur le serveur) ---------- */
-/* matière sèche de la ration du jour, en part (0,4 = 40 %) ; null si la ration ou ses matières sèches manquent */
+/* matière sèche de la ration du jour, en part (0,4 = 40 %) ; null si la ration ou UNE matière sèche manque */
 function msRation(base) {
-  let b = 0, m = 0; (base || []).forEach(a => { const k = Number(a.kgBrut) || 0; b += k; m += k * (Number(a.ms) || 0) / 100; });
+  let b = 0, m = 0; if ((base || []).some(a => Number(a.kgBrut) > 0 && !(Number(a.ms) > 0))) return null;
+  (base || []).forEach(a => { const k = Number(a.kgBrut) || 0; b += k; m += k * (Number(a.ms) || 0) / 100; });
   return b > 0 && m > 0 ? m / b : null;
 }
 /* n vaches → kilos pour toute la prépa ; vl = null si la matière sèche manque */
@@ -52,6 +53,12 @@ const nEcran = b => b in S.n ? entier(S.n[b]) : (carte(b) || {}).vaches ?? null;
 const change = b => b in S.n && entier(S.n[b]) !== ((carte(b) || {}).vaches ?? null);
 
 /* ---------- les cartes ---------- */
+/* où en est la prépa : jour = 1 le jour où elle est faite, 2 le lendemain… ; 0 = une prépa est à faire */
+const ecart = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+const auJour = () => CTX.aujourdhui || S.R.date;
+function jourPrepa(d, auj) { const k = d ? ecart(d.date, auj) + 1 : 0; return k >= 1 && k <= d.jours ? k : 0; }
+/* compté il y a une prépa entière (2 jours) ou plus : à recompter */
+const vieux = (c, auj, R) => c.vaches !== null && !!c.vuLe && ecart(c.vuLe, auj) >= R.jours;
 const note = (n, t) => `<p class="ppb-n ${n}">${t}</p>`;
 const ligne = (a, sous, b) => `<div class="ppb-l"><span>${a}${sous ? `<small>${sous}</small>` : ''}</span><span class="ppb-v">${b}</span></div>`;
 const vuTxt = c => c.vaches === null || c.vaches === undefined ? '' : `vu le ${jj(c.vuLe)}${c.vuPar ? ' · ' + esc(c.vuPar) : ''}`;
@@ -74,30 +81,31 @@ function bouton(c) {
 const sacsTxt = kg => { const p = Number((S.R || {}).sacZeoKg) || 0; return p > 0 ? `${n1(kg / p)} sac${kg / p >= 2 ? 's' : ''} de ${n1(p)} kg` : 'poids d\'un sac : à remplir dans les stocks'; };
 function lignesHtml() {
   const c = carte('3'), R = S.R.regles || REGLES, z = c.zeo.kg, n = nEcran('3');
+  const d = S.R.derniere, titre = `<p class="ppb-t">${jourPrepa(d, auJour()) ? 'Prochaine prépa : ' + jourTxt(d.jusqua) : 'Prépa à faire aujourd\'hui'}</p>`;
   if (n === null) return ['Ration des vaches', 'Paille', 'ZeoBooster'].map(x => ligne(x, '', A_REMPLIR)).join('');
   const k = calculer(n, msRation(((PLAN || {}).vl || {}).base), z, R);
-  return ligne('Ration des vaches à garder', `${n1(R.kgMs)} kg de MS par vache et par jour`, k.vl === null ? A_REMPLIR + '<small>matière sèche pas connue</small>' : `<b data-k="vl">${n1(k.vl)} kg</b>`)
+  if (n === 0) return `<p class="ppb-t">Box vide : pas de prépa.</p>`;
+  return titre + ligne('Ration des vaches à garder', `${n1(R.kgMs)} kg de MS par vache et par jour`, k.vl === null ? A_REMPLIR + '<small>matière sèche pas connue</small>' : `<b data-k="vl">${n1(k.vl)} kg</b>`)
     + ligne('Paille', `${n1(R.paille)} kg par vache et par jour`, `<b data-k="paille">${n1(k.paille)} kg</b>`)
     + ligne('ZeoBooster', z > 0 ? `${n1(z)} kg par vache et par jour` : 'arrêté', z > 0 ? `<b data-k="zeo">${n1(k.zeo)} kg</b><small>${sacsTxt(k.zeo)}</small>` : '<b data-k="zeo">0 kg</b>')
     + `<p class="ppb-j">Pour ${s(R.jours, 'jour')}${change('3') ? ' · <b>pas encore enregistré</b>' : ''}</p>`;
 }
 function derniereHtml(c) {
   const d = S.R.derniere; if (!d) return note('gris', 'Dernière prépa : aucune notée dans l\'appli.');
-  const auj = CTX.aujourdhui || S.R.date, fini = d.jusqua <= auj, plus = d.vaches && c.vaches !== null && c.vaches > d.vaches;
+  const auj = auJour(), fini = d.jusqua <= auj, k = jourPrepa(d, auj), plus = d.vaches && c.vaches !== null && c.vaches > d.vaches;
   return note(fini || plus ? 'orange' : 'gris', `Dernière prépa : ${jourTxt(d.date)}${d.vaches ? ', pour ' + s(d.vaches, 'vache') : ''}, ${s(d.jours, 'jour')}.<br>`
-    + (d.jusqua < auj ? `<b>Finie depuis le ${jourTxt(d.jusqua)}.</b>` : fini ? '<b>Elle finit aujourd\'hui : à refaire.</b>' : `<b>Ça tient jusqu'à ${jourTxt(d.jusqua)}.</b>`)
-    + (fini && c.vuLe && c.vuLe < auj ? ' Recompte les vaches avant de la refaire.' : '')
+    + (d.jusqua < auj ? `<b>Finie depuis le ${jourTxt(d.jusqua)}.</b>` : fini ? '<b>Elle finit aujourd\'hui : à refaire.</b>' : `<b>Jour ${k} sur ${d.jours} : ${k === 1 ? 'la prépa est faite' : 'rien à garder, rien à ajouter aujourd\'hui'}.</b> Ça tient jusqu'à ${jourTxt(d.jusqua)}.`)
     + (plus && !fini ? ` Il y a maintenant ${s(c.vaches, 'vache')} : elle finira plus tôt.` : ''));
 }
 /* le plan du serveur ne suit pas la carte (serveur ou plan pas à jour), ou une autre tournée porte déjà la prépa */
 function alertesPlan(c) {
-  if (!PLAN || c.vaches === null || !((PLAN.vl || {}).prepa)) return '';
+  if (!PLAN || !((PLAN.vl || {}).prepa)) return '';
   const p = PLAN.vl.prepa, autre = (PLAN.tournees || []).find(t => !/^VL/.test(String(t.id)) && ((t.lots || []).includes('PREPA') || (t.lignes || []).some(l => l.lot === 'PREPA')));
-  return (p.box !== 3 || Number(p.vaches) !== c.vaches ? note('orange', `Le plan de la mélangeuse compte ${s(Number(p.vaches) || 0, 'vache')} en prépa, pas ${c.vaches}. Touche « Actualiser » avant de préparer.`) : '')
+  return (p.box !== 3 || Number(p.vaches) !== (c.vaches || 0) ? note('orange', `Le plan de la mélangeuse compte ${s(Number(p.vaches) || 0, 'vache')} en prépa, ${c.vaches === null ? 'mais le box 3 n\'est pas rempli' : 'pas ' + c.vaches}. Touche « Actualiser » avant de préparer.`) : '')
     + (autre ? note('orange', `« ${esc(autre.court || autre.titre || autre.id)} » compte aussi quelque chose pour la prépa. Ne donne pas deux fois : demande à Kevin.`) : '');
 }
 function zeoHtml(c) {
-  const z = c.zeo, auj = CTX.aujourdhui || S.R.date, etat = z.kg > 0 ? '' : note(!z.revoir || z.revoir <= auj ? 'orange' : 'gris', `ZeoBooster arrêté${z.depuis ? ' depuis le ' + jj(z.depuis) : ''} · à revoir le ${z.revoir ? jj(z.revoir) : '?'}`);
+  const z = c.zeo, auj = auJour(), etat = z.kg > 0 ? '' : note(!z.revoir || z.revoir <= auj ? 'orange' : 'gris', `ZeoBooster arrêté${z.depuis ? ' depuis le ' + jj(z.depuis) : ''} · à revoir le ${z.revoir ? jj(z.revoir) : '?'}`);
   if (!estKevin() || c.vaches === null) return etat;
   const f = S.zeo;
   if (!f) return etat + `<div class="ppb-2"><button type="button" data-ppb="zdose">${z.kg > 0 ? 'Changer la dose de ZeoBooster' : 'Reprendre le ZeoBooster'}</button><button type="button" data-ppb="zarret">${z.kg > 0 ? 'Arrêter le ZeoBooster' : 'Changer les dates'}</button></div>`;
@@ -106,13 +114,13 @@ function zeoHtml(c) {
     <div class="ppb-2"><button type="button" data-ppb="znon">Annuler</button><button type="button" class="ppb-ok" data-ppb="zgarder" ${S.occupe ? 'disabled' : ''}>Enregistrer</button></div></div>`;
 }
 function box3Html(c) {
-  return `${S.R.vide ? note('orange', `L'appli compte encore le box 2 dans la prépa : dis combien de vaches il y a au box 3${peutVaches() ? '' : ' (Kevin ou Xavier)'}`) : ''}
-    ${compteur(c)}${horizonTxt(c)}<div data-lignes>${lignesHtml()}</div>
+  return `${S.R.vide ? note('orange', `<b>Nombre de vaches pas rempli : l'appli ne garde rien pour le box 3.</b> ${peutVaches() ? 'Tape-le avant de charger (0 si le box est vide).' : 'Appelle Kevin ou Xavier avant de charger.'}`) : ''}
+    ${vieux(c, auJour(), S.R.regles || REGLES) ? note('orange', `Compté il y a ${ecart(c.vuLe, auJour())} jours. ${peutVaches() ? 'Recompte' : 'Demande à Kevin ou Xavier de recompter'} avant la prochaine prépa.`) : ''}${compteur(c)}${horizonTxt(c)}<div data-lignes>${lignesHtml()}</div>
     ${note('gris', 'Après la distribution aux vaches : ajoute la paille' + (c.zeo.kg > 0 ? ' et le ZeoBooster' : '') + ' dans la mélangeuse, mélange, puis distribue au box 3.')}
     ${derniereHtml(c)}${alertesPlan(c)}<div data-ok>${bouton(c)}</div>${zeoHtml(c)}`;
 }
-const box2Html = c => `${compteur(c)}${horizonTxt(c)}${ligne('Ration de Maguelo', 'pas de ZeoBooster', '')}${S.R.vide ? '' : note('gris', 'Pas compté dans la prépa.')}<div data-ok>${bouton(c)}</div>`;
-const velageHtml = c => `<div class="ppb-nb"><b>${s(Number(c.vaches) || 0, 'vache')}</b></div>${ligne('Ration', '', A_REMPLIR)}${S.R.vide ? '' : note('gris', 'Pas compté dans la prépa.')}`;
+const box2Html = c => `${compteur(c)}${horizonTxt(c)}${ligne('Ration de Maguelo', 'pas de ZeoBooster', '')}${note('gris', 'Pas compté dans la prépa.')}<div data-ok>${bouton(c)}</div>`;
+const velageHtml = c => `<div class="ppb-nb"><b>${s(Number(c.vaches) || 0, 'vache')}</b></div>${ligne('Ration', '', A_REMPLIR)}${note('gris', 'Pas compté dans la prépa.')}`;
 
 function dessiner() {
   if (!EL) return;
@@ -205,5 +213,5 @@ function demo(d) {
   return {date: auj, cartes: [c('2', 'Box 2', 'maguelo'), Object.assign(c('3', 'Box 3', 'vl'), {zeo: Object.assign({}, DM.zeo)})], vide: DM.v[3] === null, regles: REGLES, sacZeoKg: null, derniere: null};
 }
 
-A.prepaBox = {rendre, decrire, _test: {REGLES, msRation, calculer}};
+A.prepaBox = {rendre, decrire, _test: {REGLES, msRation, calculer, jourPrepa}};
 })();
