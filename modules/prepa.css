@@ -1,0 +1,24 @@
+/* Arvorik v0.6.8 – La prépa par box (écran 14), dans la page « Avant la mélangeuse ». */
+.ppb{margin:16px 0;font-size:17px}.ppb h3{margin:0 0 8px;font-size:22px}.ppb p{margin:8px 0}
+.ppb-c{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.ppb-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:10px}
+.ppb-c h4{margin:0;font-size:24px;white-space:nowrap}.ppb-h span{color:var(--mut);font-size:15px;text-align:right}
+.ppb button{min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:17px;font-weight:700;padding:8px 12px;cursor:pointer}
+.ppb-pm{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;gap:10px}
+.ppb-pm button{font-size:28px;padding:0;min-height:60px}
+.ppb-pm label{margin:0;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--line);border-radius:12px;background:var(--soft);font-weight:700}
+.ppb-pm input{width:3.2em;min-height:52px;border:0;background:transparent;color:var(--ink);font-size:28px;font-weight:800;text-align:right;padding:0}
+.ppb-pm input:placeholder-shown{width:5em;font-size:18px;text-align:center}.ppb-pm input:placeholder-shown+span{font-weight:400;font-size:15px}
+.ppb-pm input::placeholder{color:var(--warnink);opacity:1}.ppb-pm input.ko{color:var(--bad);text-decoration:underline wavy}
+.ppb-pm label:focus-within,.ppb button:focus-visible,.ppb-z input:focus-visible{outline:3px solid var(--act);outline-offset:2px}.ppb-pm input:focus{outline:0}
+.ppb-nb{font-size:26px}
+.ppb-l{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ppb-l small{display:block;color:var(--mut);font-size:15px;font-weight:400}.ppb-v{text-align:right;flex:none;max-width:50%}.ppb-v b{font-size:22px;white-space:nowrap}
+.ppb-ar{color:var(--warnink)}.ppb .ppb-j{text-align:right}
+.ppb-n{border-radius:12px;padding:10px 12px;font-size:16px}
+.ppb-n.gris{background:var(--soft);color:var(--ink)}.ppb-n.orange{background:var(--warnbg);color:var(--warnink)}
+.ppb-n.vert{background:var(--okbg);color:var(--ok)}.ppb-n.rouge{background:var(--badbg);color:var(--bad)}
+.ppb button.ppb-re{width:100%;margin-top:4px}.ppb button.ppb-ok{width:100%;margin-top:4px;min-height:56px;background:var(--act);border-color:var(--act);color:#fff}.ppb button:disabled{opacity:.5}
+.ppb-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}.ppb-2 .ppb-ok{margin:0}
+.ppb-z{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}.ppb-z label{display:block;margin-top:10px;font-weight:700}
+.ppb-z input{display:block;width:100%;box-sizing:border-box;min-height:52px;margin-top:6px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-size:20px;padding:8px 12px}
