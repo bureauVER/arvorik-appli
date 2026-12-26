@@ -24,7 +24,7 @@ ok(r.ok && r.auges.length === 1 && r.auges[0].reste === 'peu' && r.auges[0].esti
 ok(val('heure') === '06:05' && val('reste_min') === '60' && val('chauffe') === 'oui' && val('source') === 'auge6h' && val('prenom') === 'Tom' && val('consigne') === saisie.consigne, 'la ligne : heure du téléphone, 60 min, chauffe, source, prénom, consigne');
 r = g.appel(T, 'refus.auge6h', {...saisie, reste: 'vide', _id: 'a2'});
 ok(r.ok && sh.d.length === 2 && val('reste_auge') === 'peu', 'même id une 2e fois : 1 seule ligne, rien de changé');
-r = g.appel(T, 'refus.auge_photo', {id: saisie.id, cote: '1', repere: 'Côté robots, fond', prise_a: '2026-12-26 05:58', photo, _ecriture: true, _id: 'p1'});
+r = g.appel(T, 'refus.auge_photo', {id: saisie.id, cote: '1', repere: 'Couloir sud, entrée (est)', prise_a: '2026-12-26 05:58', photo, _ecriture: true, _id: 'p1'});
 const nb = () => Object.keys(g.drive.fichiers).length;
 ok(r.ok && r.recu === true && nb() === 1 && Object.values(g.drive.fichiers)[0].dossier === 'Arvorik – photos appli/Refus' && g.props.REFUS_DOSSIER, 'une photo : 1 fichier Drive, dans le dossier des refus');
 r = g.appel(T, 'refus.auge_photo', {id: saisie.id, cote: '1', photo, _ecriture: true, _id: 'p1bis'});
@@ -41,7 +41,7 @@ r = g.appel(K, 'refus.auge_vue', {id: saisie.id, _ecriture: true, _id: 'v1'});
 ok(r.ok && /^\d{2}:\d{2}$/.test(r.vu_a) && val('vu_par_kevin') === r.vu_a, 'Kevin marque « vu » : l\'heure revient');
 ok(!g.appel(K, 'refus.auge_vue', {id: 'Apersonne', _ecriture: true}).ok && sh.d.length === 2, '« vu » sur un numéro inconnu : refusé, aucune ligne créée');
 const aT = g.appel(T, 'refus.jour').auges[0], aK = g.appel(K, 'refus.jour').auges[0];
-ok(aT.vu_a && aT.photos.length === 4 && aT.photos.every(p => !p.id) && aK.photos.every(p => p.id) && aK.photos[0].repere === 'Côté robots, fond', 'le salarié voit « vu », pas les photos ; Kevin a les 4 photos et leur repère');
+ok(aT.vu_a && aT.photos.length === 4 && aT.photos.every(p => !p.id) && aK.photos.every(p => p.id) && aK.photos[0].repere === 'Couloir sud, entrée (est)', 'le salarié voit « vu », pas les photos ; Kevin a les 4 photos et leur repère');
 ok(g.appel(K, 'refus.photo', {id: aK.photos[0].id}).base64 === photo.base64 && !g.appel(T, 'refus.photo', {id: aK.photos[0].id}).ok, 'photo lue par Kevin, refusée au salarié');
 
 /* une estimation n'est pas un refus noté */
@@ -52,6 +52,12 @@ g.appel(T, 'refus.enregistrer', {id: 'Rtest1', lot: 'VL_BREHAND', kgRestant: 500
 ok(g.executer('refus_augeObservation_("Europe/Paris").length') === 0 && g.appel(T, 'refus.jour').lots.VL_BREHAND.dernier.kgRestant === 500, 'un vrai refus noté le matin compte plus : l\'estimation s\'efface');
 r = g.appel(T, 'refus.auge_photo', {id: 'Rtest1', cote: '1', photo, _ecriture: true});
 ok(!g.appel(T, 'refus.auge6h', {...saisie, id: 'Rtest1', _ecriture: true}).ok, 'le numéro d\'un refus normal n\'est jamais réécrit');
+
+/* auge arrivée en retard : celle de 6 h 05, gardée sans réseau, arrive après celle de 7 h */
+g = base(); g.appel(K, 'refus.auge6h', {...saisie, id: 'Asept0001', heure: '07:00', reste: 'vide', chauffe: 'oui', _id: 't1'});
+r = g.appel(T, 'refus.auge6h', {...saisie, id: 'Asix00001', heure: '06:05', reste: 'beaucoup', chauffe: 'non', _id: 't2'});
+o = JSON.parse(g.executer('JSON.stringify(refus_augeObservation_("Europe/Paris"))'));
+ok(g.feuilles.Refus.d[2][col(g.feuilles.Refus, 'id')] === 'Asix00001' && r.auges.map(a => a.heure).join() === '06:05,07:00' && o[0].heure === '07:00' && o[0].jetes === true, 'auge de 6 h 05 arrivée après celle de 7 h : celle de 7 h reste la dernière, pour Kevin et pour le planning');
 
 /* la photo arrive avant la saisie */
 g = base(); g.appel(T, 'refus.auge_photo', {id: 'Aavant001', cote: '3', photo, _ecriture: true, _id: 'x1'});

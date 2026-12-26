@@ -13,7 +13,7 @@
 const A = window.ARVORIK = window.ARVORIK || {};
 A.modules = A.modules || {};
 
-const REPERES = ['Côté robots, fond', 'Côté robots, entrée', 'Côté fosse, fond', 'Côté fosse, entrée'];
+const REPERES = ['Couloir sud, entrée (est)', 'Couloir sud, fond (ouest)', 'Couloir nord, entrée (est)', 'Couloir nord, fond (ouest)'];   // Kevin, 26/12/2026
 const COTES = ['1', '2', '3', '4'];
 /* minutes de ration : estimation à l'œil, les mêmes que AUGE_RESTES dans Refus.gs */
 const RESTES = {vide: {titre: 'Vide', sous: 'plus rien', min: 0}, peu: {titre: 'Un peu', sous: 'environ 1 h', min: 60}, beaucoup: {titre: 'Beaucoup', sous: 'environ 3 h', min: 180}};
@@ -29,7 +29,7 @@ const pluriel = (n, un, des) => n + ' ' + (n > 1 ? des : un);
 const urlDe = p => 'data:' + (p.type || 'image/jpeg') + ';base64,' + p.base64;
 const nomme = s => A.modules.refus && A.modules.refus.normPrenom ? A.modules.refus.normPrenom(s) : String(s || '').toLowerCase();
 
-let CTX = null, EL = null, JOUR = null, ONGLET = null, BR = null, erreurLecture = '';
+let CTX = null, EL = null, JOUR = null, ONGLET = null, BR = null, erreurLecture = '', refaire = false;
 const IMG = {};          // photos en mémoire : {numéro:repère → {base64, type}}
 const VUES = {};         // photos lues dans le Drive (Kevin) : {id Drive → adresse à afficher}
 const contexte = () => CTX || (A.socle && A.socle.ctx && A.socle.ctx('auge'));
@@ -179,7 +179,7 @@ const serveurVieux = () => !!JOUR && !Array.isArray(JOUR.auges);
 
 /* ---------- écran ---------- */
 async function rendre(el, ctx) {
-  CTX = ctx; EL = el; el.classList.add('ag');
+  CTX = ctx; EL = el; el.classList.add('ag'); if (!ctx.redessin) refaire = false;
   if (ctx.voit && !ctx.voit('refus')) { el.innerHTML = '<div class="card"><p>Cet écran va avec les refus. Demande à Kevin de t\'ouvrir les refus.</p></div>'; return; }
   if (!ONGLET || ctx.params.onglet) ONGLET = ctx.params.onglet || (estKevin() ? 'vue' : 'saisie');
   if (!estKevin()) ONGLET = 'saisie';
@@ -204,7 +204,9 @@ function clic(ev) {
   if (x.galerie) return choisir(x.galerie, true);
   if (x.q) { const d = brouillon(); if (d.envoi) return; d[x.q] = x.v; garder(); dessiner(); return; }
   if (x.a === 'envoyer') return envoyer();
-  if (x.a === 'refaire') { nouveau(); dessiner(); scrollTo(0, 0); return; }
+  if (x.a === 'refaire') { refaire = true; dessiner(); return; }
+  if (x.a === 'refaire-non') { refaire = false; dessiner(); return; }
+  if (x.a === 'refaire-oui') { refaire = false; nouveau(); dessiner(); scrollTo(0, 0); return; }
   if (x.a === 'actualiser') { b.disabled = true; charger(CTX, true).then(() => { if (erreurLecture) CTX.bandeau(erreurLecture); dessiner(); }); return; }
   if (x.vu) return noterVu(x.vu, b);
 }
@@ -226,7 +228,8 @@ function htmlSaisie() {
   const tete = `<div class="ag-tete"><h2>Auge 6 h</h2><p class="mut">Vaches laitières</p></div>`;
   const cases = `<div class="ag-cases">${COTES.map((c, i) => caseP(d, c, noms[i])).join('')}</div>`;
   if (d.envoi) return tete + htmlConsigne(d.consigne) + htmlEtat(d, n) + (n < 4 ? `<p class="ag-aide">Il manque ${pluriel(4 - n, 'photo', 'photos')} : tu peux encore ${n === 3 ? 'l\'ajouter' : 'les ajouter'}.</p>` : '') + cases
-    + '<button type="button" class="ag-lien" data-a="refaire">Je me suis trompé : refaire</button>';
+    + (refaire ? '<div class="ag-carte" role="alertdialog" aria-label="Refaire l\'auge de ce matin ?"><h3>Refaire l\'auge de ce matin ?</h3><div class="ag-2"><button type="button" class="ag-opt" data-a="refaire-oui"><b>Oui</b></button><button type="button" class="ag-opt" data-a="refaire-non"><b>Non</b></button></div></div>'
+      : '<button type="button" class="ag-lien" data-a="refaire">Je me suis trompé : refaire</button>');
   const opt = (q, v, t, s) => `<button type="button" class="ag-opt" data-q="${q}" data-v="${v}" aria-pressed="${d[q] === v}"><b>${t}</b>${s ? `<small>${s}</small>` : ''}</button>`;
   const pret = d.reste && d.chauffe;
   return tete + (autre ? `<div class="ag-note bleu">Déjà fait ce matin par ${esc(autre.prenom)} à ${hFr(autre.heure)}. Tu peux le refaire si ça a changé.</div>` : '') + cases
@@ -298,7 +301,7 @@ async function tuile(ctx) {
   await charger(ctx);
   expedier();                       // une saisie coupée par la fermeture de l'appli repart d'ici aussi
   const titre = 'Auge 6 h', l = augesDuJour().filter(a => a.reste), a = l[l.length - 1], d = courant();
-  if (estKevin() && a) return {titre, sous: `${a.prenom} à ${hFr(a.heure)} : ${resume(a)}`, etat: a.vu_a ? 'ok' : a.chauffe === 'oui' ? 'alerte' : 'a_faire', badge: a.vu_a ? 'Vu' : 'À voir'};
+  if (estKevin() && a && nomme(a.prenom) !== nomme(moi())) return   /* sa propre auge : faite dès l'envoi */ {titre, sous: `${a.prenom} à ${hFr(a.heure)} : ${resume(a)}`, etat: a.vu_a ? 'ok' : a.chauffe === 'oui' ? 'alerte' : 'a_faire', badge: a.vu_a ? 'Vu' : 'À voir'};
   if (d && d.envoi && d.envoi !== 'parti') return {titre, sous: d.envoi === 'refuse' ? 'à corriger' : 'gardé sur le téléphone, pas encore parti', etat: d.envoi === 'refuse' ? 'alerte' : 'a_faire'};
   if (a) { const n = Math.max(a.photos.length, d && d.id === a.id ? COTES.filter(c => d.photos[c]).length : 0); return {titre, sous: `fait par ${a.prenom} à ${hFr(a.heure)}` + (n < 4 ? ` · ${pluriel(n, 'photo', 'photos')} sur 4` : ''), etat: 'ok'}; }
   const r = ctx.rolesDuJour && ctx.rolesDuJour(), refus = [].concat((r && r.roles && r.roles.refus) || []).map(nomme);
