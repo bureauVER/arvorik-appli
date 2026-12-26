@@ -5,11 +5,14 @@ Aucun prix, aucune donnée de la ferme dans le code. Aucune photo n'est lue par 
 
 ## L'écran du salarié
 - 4 cases photo. « Galerie » : photo déjà prise, ajoutée après coup (l'écran prévient si elle n'est pas du jour).
-- « Il en reste ? » : Vide / Un peu (environ 1 h) / Beaucoup (environ 3 h). « Ça chauffe ? » : Non / Ça chauffe.
+- « Il en reste ? » : Vide / Un peu (environ 1 h) / Beaucoup (environ 3 h) / Plus (environ 5 h). « Ça chauffe ? » : Non / Ça chauffe.
 - « Envoyer » : la réponse part tout de suite, puis les photos une par une. On peut envoyer sans les 4 photos et les ajouter ensuite.
 - La consigne s'affiche après « Envoyer ». Elle vient de `deciderLot` (`modules/refus.js`), seule source de la règle, avec le lot des vaches
   laitières. « Ça chauffe » : tout jeter, puis lame orange. « Tu peux repousser » : seulement si la règle laisse les refus à l'auge.
 - « Je me suis trompé : refaire » demande « Oui / Non » avant d'effacer l'écran.
+- **Parcours court** (réglage `refus.auge_court`, fermé au départ) : une case dit à la fois ce qu'il reste et si ça chauffe. Quand les 4 photos
+  et la case sont là, l'écran montre ce qui va partir, et ça part seul après 8 s. « Corriger » ou une photo refaite arrête l'envoi : il faut
+  alors toucher « Envoyer ». Appli quittée pendant ces 8 s : ça part. Moins de 4 photos : jamais d'envoi tout seul. 5 touchers.
 - Photos réduites à 1 200 px au plus. 7 touchers, sans ceux de l'appareil photo.
 
 ## L'écran de Kevin
@@ -18,7 +21,8 @@ Aucun prix, aucune donnée de la ferme dans le code. Aucune photo n'est lue par 
 
 ## Rien ne se perd
 - Réponses dans `localStorage`, photos dans le coffre du socle, dès la prise. Les brouillons sont par personne et par jour. Un brouillon
-  jamais envoyé n'est plus proposé le lendemain (comme l'écran Refus) ; une saisie envoyée part toujours, même un autre jour.
+  jamais envoyé n'est plus proposé le lendemain (comme l'écran Refus) ; une saisie envoyée part toujours, même un autre jour,
+  et reste rangée au jour et à l'heure du geste.
 - Tout passe par la file du socle. Ce qui n'est ni dans la base ni dans la file y est remis à l'ouverture de l'écran ou de l'accueil.
 - Serveur pas à jour : la saisie attend sur le téléphone, et l'écran le dit.
 
@@ -26,12 +30,14 @@ Aucun prix, aucune donnée de la ferme dans le code. Aucune photo n'est lue par 
 | Clé | Défaut |
 |---|---|
 | `refus.auge_reperes` | Couloir sud, entrée (est) ; Couloir sud, fond (ouest) ; Couloir nord, entrée (est) ; Couloir nord, fond (ouest) (noms séparés par « ; » ; dictés par Kevin le 26/12/2026, à relire par Kevin) |
+| `refus.auge_plus` | oui (« non » : 3 réponses, sans « Plus ») |
+| `refus.auge_court` | non (« oui » : parcours court, 5 touchers) |
 | `refus.auge6h` | oui (« non » ferme l'écran) |
 
 ## Serveur (`apps-script/Refus.gs`)
 | Action | On envoie | Revient |
 |---|---|---|
-| `refus.auge6h` | `id, heure, reste (vide/peu/beaucoup), chauffe (oui/non), consigne` | l'état du jour (`refus.jour`) |
+| `refus.auge6h` | `id, heure, reste (vide/peu/beaucoup/plus), chauffe (oui/non), consigne` | l'état du jour (`refus.jour`) |
 | `refus.auge_photo` | `id, cote (1 à 4), repere, prise_a, galerie, photo` | `{recu}` |
 | `refus.auge_vue` (Kevin) | `id` | `{vu_a}` |
 
@@ -42,7 +48,7 @@ et n'entre pas dans les chiffres de Kevin. `photo_fond`, `photo_entree`, `photo_
 fin : `photo_3`, `photo_4`, `source`, `vu_par_kevin`, `reste_auge`, `photos_notes`. Seules des cases vides sont remplies après coup.
 La feuille est agrandie avant d'écrire un en-tête.
 
-Pour le planning des mélangeuses : `refus_augeObservation_(tz)` (0, 1 ou 3 h, `estime: true` ; vide si un vrai refus VL est noté aujourd'hui).
+Pour le planning des mélangeuses : `refus_augeObservation_(tz)` (0, 1, 3 ou 5 h, `estime: true` ; vide si un vrai refus VL est noté aujourd'hui).
 
 ## Tests
 `node tests/auge_test.js` · `node tests/auge_gs_test.js` · `python3 tests/auge_playwright.py <dossier des captures>`
