@@ -7,7 +7,7 @@ Usage :
   python3 tests/banc_photos/banc.py --images /dossier/hors/depot     # vraies photos + leur verite.csv
 Options : --sortie DOSSIER (resultats.csv et resume.md ; défaut : <images>/resultats), --travaux N,
   --max-faux N (code de sortie 1 s'il y a plus de N chiffres faux MONTRÉS sans demander au 2e lecteur (cas A)).
-v0.6.6 : le lecteur ne connaît plus le poids prévu. On compare APRÈS, avec la vraie règle des 4 cas de la mélangeuse (choisirLecture) :
+v0.6.7 : le lecteur ne connaît plus le poids prévu. On compare APRÈS, avec la vraie règle des 4 cas de la mélangeuse (choisirLecture) :
 prévu = vérité à 10 % près, tirée au sort. Le 2e lecteur est SIMULÉ dans les deux sens : toujours d'accord (le pire : il répète la faute du
 téléphone), puis jamais d'accord. FAUX MONTRÉ = un chiffre faux que le chauffeur verrait.
 Classement : JUSTE = le poids exact ; PAS LU = rien proposé ; FAUX = tout autre chiffre, même si l'écran est coupé ou absent."""

@@ -1,5 +1,5 @@
 /* =====================================================================
-   Module Lecteur (v0.6.6) – 2e lecteur de la photo de la balance de la mélangeuse, côté serveur : Claude lit le nombre affiché.
+   Module Lecteur (v0.6.7) – 2e lecteur de la photo de la balance de la mélangeuse, côté serveur : Claude lit le nombre affiché.
    PAS ENCORE ESSAYÉ avec le vrai Claude ni une vraie photo : melangeuse.banc sert à le mesurer après la mise en ligne.
    Actions (contrat complet : docs/lecteur.md) :
      melangeuse.lire       {photo}  → {nombre | null, complet, negatif}   8 secondes au plus, sinon null

@@ -96,7 +96,7 @@ with sync_playwright() as p:
     expect(page.locator(".mg-ph")).not_to_contain_text("À quoi ça ressemble")
     page.screenshot(path=str(SORTIE / "035_mode_chargement.png"))
     page.click("[data-photo] .t-demo-ph")
-    page.click("#mg-garde button")   # v0.6.6 : le poids lu se garde tout seul ; on le corrige (avant : « Non, je tape »)
+    page.click("#mg-garde button")   # v0.6.7 : le poids lu se garde tout seul ; on le corrige (avant : « Non, je tape »)
     page.click("#mg-corpoids")
     page.fill("#mg-cor", str(round(base[0][1] * 1.2)))
     page.click("#mg-corok")
@@ -110,7 +110,7 @@ with sync_playwright() as p:
     charges = [round(base[0][1] * 1.2)]
     for i in range(1, len(base)):
         page.click("[data-photo] .t-demo-ph")
-        expect(page.locator(".mg-grille .mg-marque")).to_have_count(i + 1)   # v0.6.6 : le poids lu se garde tout seul (plus de « C'est bon »)
+        expect(page.locator(".mg-grille .mg-marque")).to_have_count(i + 1)   # v0.6.7 : le poids lu se garde tout seul (plus de « C'est bon »)
         charges.append(nb(page.locator("#mg-garde b").inner_text()))
     expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     page.click("#mg-melok")

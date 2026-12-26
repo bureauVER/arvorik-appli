@@ -89,7 +89,7 @@ function ctx(prm) {
     aller(nom, p) { montrer(nom === 'accueil' ? 'accueil' : nom, p); },
     photo: lireFichier,
     lireChiffre(photo, o) {
-      const att = Number(((document.querySelector('.mg-gros .mg-kg') || {}).textContent || '').replace(/\D/g, '')) || 1000,   /* v0.6.6 : l'appli ne donne plus le poids prévu au lecteur : la démo le lit à l'écran */
+      const att = Number(((document.querySelector('.mg-gros .mg-kg') || {}).textContent || '').replace(/\D/g, '')) || 1000,   /* v0.6.7 : l'appli ne donne plus le poids prévu au lecteur : la démo le lit à l'écran */
         n = Math.round(att * (1 + (Math.random() - 0.5) * 0.02));
       return Promise.resolve({texte: String(n), nombre: n, confiance: 88});
     },

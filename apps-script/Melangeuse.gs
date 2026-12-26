@@ -138,7 +138,7 @@ function mel_prete_(tournees, faits, chauffeur, refus, validation, vl) {
    Même règle que mel_vlFaitsJour_ : pas finie, dernière pesée de moins de 45 min. Pesées annulées : pas comptées. Le reste de prete ne change pas. */
 function mel_enCours_(prete, tz, auj) {
   if (!prete) return prete;
-  var par = {}, fini = {}, now = mel_min_(Utilities.formatDate(new Date(), tz, "HH:mm")), der = null;
+  var par = Object.create(null), fini = Object.create(null), now = mel_min_(Utilities.formatDate(new Date(), tz, "HH:mm")), der = null;
   mel_dernieresVersions_(mel_lignes_(MEL_CHARG, 300).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && /^VL/.test(String(o.tournee)); })).forEach(function (o) {
     var id = String(o.id_chargement || "").replace(/^'/, "").split("#")[0], h = mel_heureStr_(o.heure, tz);
     if (String(o.type) === "fin") { fini[id] = true; return; }

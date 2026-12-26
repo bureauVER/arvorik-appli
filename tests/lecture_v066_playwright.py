@@ -1,4 +1,4 @@
-"""v0.6.6 – La photo va plus vite et se trompe moins (390 × 844, vrai socle, serveur et lecteur de photo imités, données INVENTÉES).
+"""v0.6.7 – La photo va plus vite et se trompe moins (390 × 844, vrai socle, serveur et lecteur de photo imités, données INVENTÉES).
    CHROME=/opt/pw-browsers/chromium python3 tests/lecture_v066_playwright.py [dossier des captures]
    1. cas A : montré et gardé tout seul, 1 toucher par aliment (la photo) ; puis corrigé ; page rechargée ; appli cachée = pas gardé ;
    2. cas B : « Je vérifie… », le 2e lecteur dit pareil (gardé), autre chose, ou rien (reprendre, puis taper) ; ce qui part au serveur ;
@@ -28,7 +28,7 @@ class T6(T4):
             self.appels.append(d)
             if a == 'melangeuse.lire' and self.l2 == 'muet': self.lentes.append(r); return
             x = {'relues': 1, 'desaccords': self.des} if a == 'melangeuse.controler' else self.l2 if isinstance(self.l2, dict) else {'nombre': self.l2, 'complet': True, 'negatif': False}
-            r.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(dict(x, ok=True, version='0.6.6')))
+            r.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(dict(x, ok=True, version='0.6.7')))
         self.p.route(Q.API + '**', route)
     def lire1(self, n, conf=95): self.p.evaluate("([n, c]) => { const f = () => new Promise(r => setTimeout(() => r({nombre: n, confiance: c, texte: String(n)}), 60)); f.reduire = x => x; window.lireAfficheur7 = f; }", [n, conf])
     def lire(self, n, delai=60): self.dernier = n; self.lire1(n)
@@ -146,7 +146,7 @@ def reglages_(T):
     def r(route):
         x = json.loads(route.request.post_data or '{}')
         if x.get('action') != 'socle.demarrer': return route.fallback()
-        route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps({'ok': True, 'version': '0.6.6', 'utilisateur': {'prenom': 'Matteo', 'role': 'chauffeur'}, 'droits': {}, 'personnes': [], 'reglages': {'acces.semaine_test': 'non', 'melangeuse.garde_auto': 'non', 'melangeuse.lecteur2': 'non'}}))
+        route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps({'ok': True, 'version': '0.6.7', 'utilisateur': {'prenom': 'Matteo', 'role': 'chauffeur'}, 'droits': {}, 'personnes': [], 'reglages': {'acces.semaine_test': 'non', 'melangeuse.garde_auto': 'non', 'melangeuse.lecteur2': 'non'}}))
     p.route(Q.API + '**', r); t.ouvrir(5); p.wait_for_timeout(300); t.ouvrir(6); t.commencer(); t.prendre(360); t.attendre_lu("J'ai lu 360"); p.wait_for_timeout(300)
     note(p.is_visible('#mg-bon') and not t.pesees(), '7. melangeuse.garde_auto = non : « C\'est bon » revient'); p.click('#mg-bon'); t.attendre(lambda: t.pesees())
     t.prendre(235); t.attendre_lu('Reprends la photo'); note(not t.de('melangeuse.lire') and not t.err, f'7. melangeuse.lecteur2 = non : aucun appel {t.err[:2]}')

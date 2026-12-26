@@ -1,4 +1,4 @@
-/* Test du 2e lecteur de photo (v0.6.6) : apps-script/Lecteur.gs avec le VRAI Api.gs, Melangeuse.gs et Assistant.gs, dans les faux services
+/* Test du 2e lecteur de photo (v0.6.7) : apps-script/Lecteur.gs avec le VRAI Api.gs, Melangeuse.gs et Assistant.gs, dans les faux services
    Google (tests/faux_google.js) et un FAUX UrlFetchApp qui joue le rôle de Claude. Aucun appel réseau, aucune photo de la ferme.
    Il prouve que le serveur ne rend jamais un nombre douteux ; il ne dit RIEN de la qualité de lecture du vrai Claude.
    Usage : node tests/lecteur_gs_test.js */

@@ -1,4 +1,4 @@
-/* v0.6.6 – Un chiffre n'est montré que s'il est sûr : la règle des 4 cas. Usage : node tests/lecture_v066_test.js */
+/* v0.6.7 – Un chiffre n'est montré que s'il est sûr : la règle des 4 cas. Usage : node tests/lecture_v066_test.js */
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 const c = {localStorage: {getItem: () => null, setItem() {}, removeItem() {}}, console}; c.window = c; vm.createContext(c);

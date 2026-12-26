@@ -46,7 +46,7 @@ def charger_tout(page):
     n = page.locator(".mg-grille > div").count() // 4 - 1
     for i in range(n):
         page.click("[data-photo] .t-demo-ph")
-        expect(page.locator(".mg-grille .mg-marque")).to_have_count(i + 1)   # v0.6.6 : le poids lu se garde tout seul (plus de « C'est bon »)
+        expect(page.locator(".mg-grille .mg-marque")).to_have_count(i + 1)   # v0.6.7 : le poids lu se garde tout seul (plus de « C'est bon »)
     expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     page.click("#mg-melok")
 

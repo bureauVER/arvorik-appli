@@ -49,8 +49,8 @@ function reglages(ctx) {
     photos: String(r('melangeuse.photos', 'presque')),
     photosPesee: String(r('melangeuse.photos_pesee', 'oui')),  // v0.5.6b : photo de l'écran OBLIGATOIRE avant de taper le chiffre (Kevin, 07/12)
     pasBalance: n('melangeuse.pas_balance_kg', 5),             // v0.5.12 : la balance affiche de 5 en 5 kg (unités 0 ou 5) : aide la lecture de la photo
-    gardeAuto: String(r('melangeuse.garde_auto', 'oui')) !== 'non',   // v0.6.6 (Kevin, 26/12) : un poids bien lu se garde tout seul ; non = « C'est bon »
-    lecteur2: String(r('melangeuse.lecteur2', 'oui')) !== 'non',      // v0.6.6 : 2e lecture par le serveur en cas de doute ; non = coupée
+    gardeAuto: String(r('melangeuse.garde_auto', 'oui')) !== 'non',   // v0.6.7 (Kevin, 26/12) : un poids bien lu se garde tout seul ; non = « C'est bon »
+    lecteur2: String(r('melangeuse.lecteur2', 'oui')) !== 'non',      // v0.6.7 : 2e lecture par le serveur en cas de doute ; non = coupée
     cap: n('melangeuse.vl_max_kg', 10000),                     // v0.6.1 (Kevin, 20/12) : 10 000 kg au plus par mélangeuse dans les calculs (avant 10 500)
     capMax: n('melangeuse.vl_max_ajuste_kg', 10500),           // v0.6.4 (Kevin, 25/12) : jusqu'à 10 500 kg (avant 11 000), seulement après une erreur de chargement (un aliment trop chargé)
     heureMin: String(r('melangeuse.vl_heure_min', '07:30'))    // v0.6.1 : 1re distribution au plus tôt (avertissement sur la page « Avant la mélangeuse »)
@@ -209,7 +209,7 @@ const GARDE_TXT = 'Gardé sur le téléphone : ça partira tout seul au retour d
    Gardée dès la photo prise : l'état dans le chargement (ch.sais, localStorage), la photo dans le coffre du module (IndexedDB).
    ch.sais = {i, ph (n° de photo), etat: '' | 'lecture' | 'lu' | 'pas_lu' | 'non', lu: {nombre, confiance}, tape, val, raison, essais (photos
    illisibles de suite), essaye (appareil photo ouvert), perdue, nonGardee}. Un chiffre lu ne vit qu'avec SA photo.
-   v0.6.6 : etat 'verif' (2e lecteur demandé) ; brut {nombre, confiance} = ce que le téléphone a lu, même pas montré ; l2 = réponse du 2e lecteur
+   v0.6.7 : etat 'verif' (2e lecteur demandé) ; brut {nombre, confiance} = ce que le téléphone a lu, même pas montré ; l2 = réponse du 2e lecteur
    ({nombre} ou 'absent') ; prec = chiffre de la photo d'avant, resté sans 2e lecteur ; cas 'A' à 'D' ; auto = se garde tout seul. */
 const CLE_PHOTO = 'pesee_en_cours', IDS = new WeakMap();   // objet photo → son n°
 const nid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
@@ -231,7 +231,7 @@ function reprendrePhoto() {
   return Promise.race([lecture, new Promise(r => setTimeout(() => { tard = true; r(); }, 2000))]);
 }
 /* tout ce qui vient du bloc photo passe ici, même si l'écran a été refait entre-temps (Stop, Réduire, réponse du serveur) */
-/* ---------- v0.6.6 : un chiffre n'est montré que s'il est sûr (règle des 4 cas) ----------
+/* ---------- v0.6.7 : un chiffre n'est montré que s'il est sûr (règle des 4 cas) ----------
    lu = {nombre, confiance} du téléphone, qui ne connaît pas le poids prévu ; l2 = undefined (pas encore demandé), 'absent' (pas de réseau,
    trop long, serveur pas à jour) ou {nombre} ; prec = chiffre de la photo d'avant, resté sans 2e lecteur.
    A : sûr et proche du prévu. B : les deux lecteurs d'accord. C : pas lu, ou pas d'accord. D : pas de 2e lecteur : il faut 2 photos pareilles.
@@ -431,7 +431,7 @@ function rendre(el, ctx) {
   });
 }
 
-/* ---------- v0.6.6 : prises pour d'autres fichiers (contrat dans docs/melangeuse.md) ; sans eux, rien ne change ---------- */
+/* ---------- v0.6.7 : prises pour d'autres fichiers (contrat dans docs/melangeuse.md) ; sans eux, rien ne change ---------- */
 const commandeVisible = ctx => { const x = A.commande; if (!x || typeof x.rendre !== 'function') return false; try { return typeof x.visible === 'function' ? !!x.visible(ctx) : kevin(ctx); } catch (e) { return false; } };
 function prise(el, nom) {
   const z = document.createElement('div'); el.replaceChildren(z);           // un bloc neuf à chaque dessin : pas d'écouteurs qui s'empilent
@@ -1375,13 +1375,13 @@ function dessinerAction(zone, t, ch, cibles, s) {
   else if (ch.phase === 'distribution') dessinerDistribution(zone, t, ch);
   else if (ch.phase === 'fini') dessinerFini(zone, t, ch);
 }
-/* v0.6.6 : le poids qui vient d'être gardé tout seul, en gros, avec « Corriger » : il reste jusqu'à la photo suivante */
+/* v0.6.7 : le poids qui vient d'être gardé tout seul, en gros, avec « Corriger » : il reste jusqu'à la photo suivante */
 function gardeHtml(t, ch) {
   const i = ch.vu, l = typeof i === 'number' && ch.lignes[i];
   if (!l || ch.fini || ch.cor || ch.pauseDebut || ch.phase === 'distribution') return '';
   return `<div class="mg-garde" id="mg-garde" role="status"><div><span>${esc0(t.lignes[i].aliment)}</span><b>${kg(l.net)} kg</b><small>✔ lu et gardé</small></div><button class="mg-btn" type="button" data-cori="${i}">Corriger</button></div>`;
 }
-/* v0.6.6 : le serveur a relu les photos de ce chargement : là où il n'est pas d'accord, on le dit. Le poids n'est jamais changé tout seul. */
+/* v0.6.7 : le serveur a relu les photos de ce chargement : là où il n'est pas d'accord, on le dit. Le poids n'est jamais changé tout seul. */
 function desaccordsHtml(t, ch) {
   const L = ch.ctrl && ch.ctrl.desaccords || [];
   return L.map(d => {
@@ -1406,7 +1406,7 @@ function controler() {
     e => fin(c => { if (/inconnue/i.test(String(e && e.message))) c.fait = true; }));   // serveur pas à jour : on ne redemande pas
 }
 
-/* ---------- v0.6.6 (Kevin, 25/12) : « J'ai déjà chargé des aliments sans photo » ----------
+/* ---------- v0.6.7 (Kevin, 25/12) : « J'ai déjà chargé des aliments sans photo » ----------
    UNE photo + UN vocal ou un texte, envoyés à Kevin. v0.6.7 (Kevin, 26/12) : on touche les aliments déjà dedans ; l'appli compte les kilos PRÉVUS,
    marqués « déclaré » (ni pesé, ni tapé), une ligne par aliment (melangeuse.pesee). Comme pesés au poids prévu : mêmes règles des 10 000 / 10 500 kg,
    « Corriger » et « Annuler » jusqu'à « Terminé ». Kevin est prévenu une fois.
@@ -1500,7 +1500,7 @@ function toucherLigne(t, ch, i) {
   /* photo déjà prise : elle montre ce qui vient d'être chargé, elle suit l'aliment choisi */
   const S = ch.sais;
   ch.i = i; ch.phase = 'pesee';
-  if (S && S.ph) { S.i = i; S.envoi = null; S.manque = false; if (S.brut && !S.val) { S.tape = false; trancher(ch); } }   // v0.6.6 : même chiffre, comparé au poids prévu du bon aliment
+  if (S && S.ph) { S.i = i; S.envoi = null; S.manque = false; if (S.brut && !S.val) { S.tape = false; trancher(ch); } }   // v0.6.7 : même chiffre, comparé au poids prévu du bon aliment
   store.ecrire(ch); dessiner();
 }
 
@@ -1690,7 +1690,7 @@ function dessinerPesee(zone, t, ch, cibles, s) {
     else if (S.etat === 'verif') { lu.textContent = 'Je vérifie…'; verifier(ch); }
     else if (S.etat === 'lu' && !S.tape) {
       /* v0.5.9 (Kevin, 10/12) : « J'ai lu 2 915 kg » → C'est bon / Je tape le poids ; v0.6.4 : le nom de l'aliment à côté du chiffre */
-      /* v0.6.6 (Kevin, 26/12) : un poids sûr se garde tout seul ; « C'est bon » reste pour le cas D, ou si la garde a échoué */
+      /* v0.6.7 (Kevin, 26/12) : un poids sûr se garde tout seul ; « C'est bon » reste pour le cas D, ou si la garde a échoué */
       lu.innerHTML = `<div class="mg-jailu">J'ai lu <b>${kg(S.lu.nombre)} kg</b> · ${esc0(l.aliment)}${S.cas === 'D' ? '<div class="mg-regarde">Regarde bien la balance.</div>' : ''}</div>
         ${S.manque || auto ? '' : '<button class="mg-blanc mg-bon" id="mg-bon" type="button">C\'est bon</button><button class="mg-btn mg-haut" id="mg-tape" type="button">Je tape le poids</button>'}`;
       lu.querySelector('#mg-bon')?.addEventListener('click', () => valider());
@@ -2319,7 +2319,7 @@ const demo = {
   plan: () => demoPlan(),
   chauffeur: d => { demoPlan(); D.mel.chauffeur = d.prenom; D.mel.chauffeurSource = 'manuel'; if (D.refus) { D.refus.chauffeur = d.prenom; D.refus.chauffeurSource = 'manuel'; } return demoPlan(); },
   pesee: () => ({recu: true}),
-  /* v0.6.6 : 2e lecteur de la démo : il ne lit rien (aucune photo ne part) ; contrôle : aucun désaccord */
+  /* v0.6.7 : 2e lecteur de la démo : il ne lit rien (aucune photo ne part) ; contrôle : aucun désaccord */
   lire: () => ({nombre: null, complet: false, negatif: false}),
   controler: () => ({relues: 0, desaccords: []}),
   corriger: () => ({recu: true}),
@@ -2356,7 +2356,7 @@ A.modules.melangeuse = {
   roles: ['chauffeur', 'salarie', 'kevin'],
   remplace: ['pesee', 'question6h', 'validation'],   // écrans v0.2 (integres.js) que ce module remplace
   tuile, rendre,
-  /* v0.6.6 : A.demoMel = {action: d => réponse} : actions de démo ajoutées par d'autres fichiers (chargés avant ou après) ; elles passent devant */
+  /* v0.6.7 : A.demoMel = {action: d => réponse} : actions de démo ajoutées par d'autres fichiers (chargés avant ou après) ; elles passent devant */
   demo: new Proxy(demo, {get: (o, k) => A.demoMel && typeof A.demoMel[k] === 'function' ? A.demoMel[k] : o[k]}), demoBase: demo,
   pret,   // v0.6.5 : carte « Ta mélangeuse est prête » du socle
   /* v0.6.3 : une ligne lisible dans « Saisies en attente » / « À corriger » */

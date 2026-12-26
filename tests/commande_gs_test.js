@@ -1,7 +1,7 @@
 /* v0.6.7 – commande de Kevin, mélangeuse déclarée, pluie, heures (Api.gs + Refus.gs + Melangeuse.gs + Commande.gs, faux services Google).
    Données INVENTÉES. L'horloge est figée et avance quand le test le dit (à('09:10')). Usage : node tests/commande_gs_test.js
    Autre jour : ARV_HEURE=2026-12-25T08:00:00 (l'heure doit rester entre 07:00 et 09:00). Partie 9 : comparaison avec le serveur
-   d'avant (c700d82 = v0.6.6) sur 100 appels d'un téléphone 0.6.4. */
+   d'avant (8d53f8b = v0.6.6) sur 100 appels d'un téléphone 0.6.4. */
 'use strict';
 process.env.TZ = 'Europe/Paris';
 const vm = require('vm'), cp = require('child_process'), F = require('./faux_google'), fic = require('./alim_feuille_fictive');
@@ -16,7 +16,7 @@ const p2 = n => String(n).padStart(2, '0'), iso = t => { const d = new VD(t); re
 const a = (h, j = 0) => { const d = new VD(DEBUT + j * JOUR), [x, y] = h.split(':'); d.setHours(+x, +y, 0, 0); T0 = d.getTime(); };
 function figer(V) { const D = function (...z) { return z.length ? new V(...z) : new V(T0); }; D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; return D; }
 const K = 'CLEKEVIN000000000001', L = 'CLELEA00000000000001', P = 'CLEPAUL0000000000001', KEV = '{prenom: "Kevin", role: "kevin"}';
-const FICH = ['apps-script/Api.gs', 'apps-script/Refus.gs', 'apps-script/Melangeuse.gs'], AVANT = 'c700d82';
+const FICH = ['apps-script/Api.gs', 'apps-script/Refus.gs', 'apps-script/Melangeuse.gs'], AVANT = '8d53f8b';
 /* o.version : code d'avant ; o.nuit : distribution hier 9 h 30 (5 900 kg) et refus notés hier et ce matin */
 function base(o = {}) {
   T0 = DEBUT; const g = F.creer({colonnes: 26}); g.G.Date = figer(vm.runInContext('Date', g.G));

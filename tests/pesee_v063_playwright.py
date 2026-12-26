@@ -1,6 +1,6 @@
 """v0.6.3 – La pesée ne trompe plus et rien ne se perd (390 × 844, vrai socle HORS démo, API et lecteur de photo imités, données INVENTÉES).
    v0.6.4 : écran « Je charge » en liste (liste toujours ouverte, « Vide » au lieu de « Je commence la distribution », plus de « Garder quand même »).
-   v0.6.6 (décision de Kevin : « il se garde seul, je peux corriger ») : le toucher « C'est bon » disparaît dans le cas normal. Le poids lu est gardé
+   v0.6.7 (décision de Kevin : « il se garde seul, je peux corriger ») : le toucher « C'est bon » disparaît dans le cas normal. Le poids lu est gardé
    tout seul et reste affiché (#mg-garde) ; « C'est bon » ne reste que si la garde a échoué, ou sans 2e lecteur. Les 4 cas : lecture_v066_playwright.py.
    python3 tests/pesee_v063_playwright.py [dossier des captures]        (navigateur : CHROME=… si Chromium n'est pas trouvé)
    1. photo lue 105, reprise illisible : rien à confirmer, case vide ; 2e photo illisible : on tape, marqué « tapé », photo gardée ;
@@ -9,7 +9,7 @@
    4. photo prise, puis page rechargée (pendant et après la lecture) ou « Stop » : la photo et le chiffre sont encore là ;
    5. pesée refusée au retour du réseau, ou refusée en ligne : gardée, « À corriger », « Réessayer », « Je laisse tomber » ;
    6. « Mélangeuse de 10 t » : rien ne part avant le oui ; « Annuler la 10 t » remet les réglages d'avant ;
-   7. cas normal : photo lue du premier coup = 1 toucher par aliment (la photo ; 2 avant la v0.6.6).
+   7. cas normal : photo lue du premier coup = 1 toucher par aliment (la photo ; 2 avant la v0.6.7).
    8. mélangeuse finie : « faite » tout de suite (réponse en route, sans réseau, vieux plan, page rechargée), pas relancée sans confirmation ;
    9. téléphone qui ne peut plus rien garder (plein, ou mémoire muette) : envoi direct avec du réseau ; sans réseau, on dit quoi faire.
    Chaque partie est indépendante : un échec n'arrête pas les autres."""

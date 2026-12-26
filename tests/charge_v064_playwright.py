@@ -1,7 +1,7 @@
 """v0.6.4 – « Je charge » en liste (390 × 844, vrai socle, serveur et lecteur de photo imités ; plan du cahier des charges).
    CHROME=/opt/pw-browsers/chromium python3 tests/charge_v064_playwright.py [dossier des captures]
    1. n'importe quel ordre, sans blocage ; mélange quand tout est fait ; additifs après le mélange ; la photo suit l'aliment choisi ;
-   2. cas normal : 1 toucher par aliment (v0.6.6 : le poids lu se garde tout seul, plus de « C'est bon ») ; petit écart noté, rien ne bouge ; gros manque : « Je complète » / « Je continue » ;
+   2. cas normal : 1 toucher par aliment (v0.6.7 : le poids lu se garde tout seul, plus de « C'est bon ») ; petit écart noté, rien ne bouge ; gros manque : « Je complète » / « Je continue » ;
    3. écran 6 « avant → après », un seul message à Kevin, son état vrai ; « Appelle Kevin » ; aucun message si le chauffeur est Kevin ;
    4. corriger, annuler, repeser : le reste recalculé, action melangeuse.corriger du contrat ; plus possible après « Terminé » ;
    5. fin : l'état de l'auge en un toucher ; 6. chargement de la 0.6.3 repris ; 7. serveur encore en 0.6.1 ;

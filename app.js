@@ -919,11 +919,11 @@ async function lire7(src, o) {
   const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(img, 0, 0, c.width, c.height);
   await new Promise(r => setTimeout(r, 20));   // laisse s'afficher « Lecture du chiffre… »
   const L = window.lireAfficheur7, fine = g.getImageData(0, 0, c.width, c.height);
-  return L(L.reduire(fine, 210000), {pas: o.pas, fine});   // v0.6.6 : fine = la photo entière, pour relire l'écran de près
+  return L(L.reduire(fine, 210000), {pas: o.pas, fine});   // v0.6.7 : fine = la photo entière, pour relire l'écran de près
 }
 /* ctx.lireChiffre(photo, opts) → {texte, nombre, confiance, methode} ; nombre = null si rien de lu (le salarié tape le chiffre).
    opts.afficheur = '7seg' : écran LCD à 7 segments (lecture7.js) ; opts.pas : pas de la balance (5 → unités 0 ou 5) ;
-   v0.6.6 : le lecteur ne connaît pas le poids attendu (celui qui appelle compare après) ; signe moins, point ou virgule vus = pas lu ; opts.secours : si l'écran 7 segments n'est pas lu, essayer quand même Tesseract
+   v0.6.7 : le lecteur ne connaît pas le poids attendu (celui qui appelle compare après) ; signe moins, point ou virgule vus = pas lu ; opts.secours : si l'écran 7 segments n'est pas lu, essayer quand même Tesseract
    (non pour la pesée de la mélangeuse : Tesseract y lisait presque toujours faux, mieux vaut taper le chiffre). */
 async function lireChiffre(ph, opts) {
   const o = opts || {};

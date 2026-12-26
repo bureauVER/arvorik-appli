@@ -81,7 +81,7 @@ with sync_playwright() as p:
         expect(page.locator("#mg-go")).to_have_text("Préparer la mélangeuse")
         page.click("#mg-go")
         page.click("[data-photo] .t-demo-ph")
-        expect(page.locator("#mg-garde")).to_contain_text("lu et gardé")   # v0.6.6 : gardé tout seul, montré en gros, « Corriger » à côté
+        expect(page.locator("#mg-garde")).to_contain_text("lu et gardé")   # v0.6.7 : gardé tout seul, montré en gros, « Corriger » à côté
         page.screenshot(path=str(SORTIE / f"{nom}_03_jai_lu.png"))
         page.click("#mg-stop")
         expect(page.locator(".mg-pause")).to_contain_text("Mélangeuse arrêtée")
@@ -91,7 +91,7 @@ with sync_playwright() as p:
         n = page.locator(".mg-grille > div").count() // 4 - 1
         for i in range(1, n):
             page.click("[data-photo] .t-demo-ph")
-            expect(page.locator(".mg-grille .mg-marque")).to_have_count(i + 1)   # v0.6.6 : le poids lu se garde tout seul (plus de « C'est bon »)
+            expect(page.locator(".mg-grille .mg-marque")).to_have_count(i + 1)   # v0.6.7 : le poids lu se garde tout seul (plus de « C'est bon »)
         expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
         page.click("#mg-melok")
         expect(page.locator("#mg-autre")).to_have_value("400")

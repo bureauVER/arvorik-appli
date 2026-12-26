@@ -6,7 +6,7 @@
    declare   : « J'ai déjà chargé des aliments sans photo » : kilos prévus, « déclaré ».
    carte     : S1 plan redemandé au toucher ; S2 2e mélangeuse ; S3 déjà commencée ailleurs ; D1 code collé.
    reference : les 3 cas de Kevin, de son écran au plan du chauffeur (ARVORIK_RATION_REF = fichier HORS dépôt ; sauté sans lui).
-   versions  : téléphone d'avant (c700d82) + serveur neuf ; téléphone neuf + serveur d'avant."""
+   versions  : téléphone d'avant (8d53f8b) + serveur neuf ; téléphone neuf + serveur d'avant."""
 import base64, http.server, io, json, os, pathlib, re, subprocess, sys, tarfile, tempfile, threading, traceback, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_socle import serveur, Calme
@@ -14,7 +14,7 @@ from playwright.sync_api import sync_playwright, expect
 
 ICI = pathlib.Path(__file__).resolve().parent
 CAPT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/lot2_bout_en_bout'); CAPT.mkdir(parents=True, exist_ok=True)
-AVANT = 'c700d82'
+AVANT = '8d53f8b'
 REF = os.environ.get('ARVORIK_RATION_REF')
 KEVIN, LEA, TOM = 'KEVINTESTANCIENLIEN1', 'LEATESTANCIENLIEN01', 'TOMTESTANCIENLIEN01'
 ok, ko = [], []

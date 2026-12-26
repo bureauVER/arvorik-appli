@@ -5,7 +5,7 @@
      image   : {width, height, data RGBA}, réduite à ≈ 210 000 pixels (voir lireAfficheur7.reduire) ;
      pas     : pas de la balance en kg (5 : le chiffre des unités est 0 ou 5 ; 1 : pas de contrôle) ;
      fine    : la même photo, pas réduite (facultatif) : l'écran trouvé y est relu de près (étape 6).
-   v0.6.6 : le lecteur ne connaît PLUS le poids prévu (il s'en servait pour voter). On compare après, dans la mélangeuse.
+   v0.6.7 : le lecteur ne connaît PLUS le poids prévu (il s'en servait pour voter). On compare après, dans la mélangeuse.
    Étapes :
    1. on cherche l'écran : zone claire et pas jaune, à peu près rectangulaire, avec des « trous » (les chiffres),
       ou bien le grand trou plus sombre d'un boîtier clair (écran gris en plein jour) ; plusieurs seuils sont essayés ;
@@ -15,7 +15,7 @@
       puis on redresse l'italique ;
    4. grille à pas fixe en partant de la droite (les chiffres sont calés à droite), lecture des 7 segments ;
    5. vote entre tous les essais ; une lecture incomplète (« 35 » pour « 395 ») soutient la lecture complète ;
-   6. v0.6.6 : l'écran est relu de près sur la photo entière. Un signe moins, un point ou une virgule : « pas lu » (Kevin : jamais sur
+   6. v0.6.7 : l'écran est relu de près sur la photo entière. Un signe moins, un point ou une virgule : « pas lu » (Kevin : jamais sur
       sa balance). De près, un autre chiffre : confiance basse, un 2e lecteur devra le confirmer. */
 (function (root) {
   'use strict';
@@ -230,7 +230,7 @@
     return Object.assign({ chiffres: res, pente, pencher, HH, place: Math.round((xg - x5) / HH * 100) / 100 }, signes(R2, RW, RH, T, HH, xl, xr, cellules));
   }
 
-  /* v0.6.6 : un trait court à mi-hauteur juste à gauche du nombre (signe moins) ; un petit pâté en bas, entre deux chiffres (point, virgule) */
+  /* v0.6.7 : un trait court à mi-hauteur juste à gauche du nombre (signe moins) ; un petit pâté en bas, entre deux chiffres (point, virgule) */
   function signes(R2, RW, RH, T, HH, xl, xr, cellules) {
     const o = { moins: false, point: false };
     composantes(R2, RW, RH).st.forEach(s => {

@@ -251,7 +251,7 @@ body.mg-plein .mg-onglets{display:none}
 .mg-etiq{font-size:22px;font-weight:800}
 /* v0.6.7 – aliments déclarés */
 .mg .mg-decal{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;margin-top:8px;text-align:left}
-/* v0.6.6 – le poids gardé tout seul (en gros, avec « Corriger »), le désaccord après coup, « déjà chargé sans photo » */
+/* v0.6.7 – le poids gardé tout seul (en gros, avec « Corriger »), le désaccord après coup, « déjà chargé sans photo » */
 .mg-garde{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#E3F1E8;border:2px solid #1E6B45;border-radius:14px;padding:8px 12px;color:#154D32}
 .mg-garde>div{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 .mg-garde span{font-size:17px;font-weight:700}.mg-garde b{font-size:38px;line-height:1.05;font-variant-numeric:tabular-nums}.mg-garde small{font-size:14px}
