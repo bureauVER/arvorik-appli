@@ -9,7 +9,7 @@
    5. alertes(ctx) pour « Ma journée » ; un salarié ne voit pas les onglets du valideur.
    6. Pharmacie : stock (bords colorés), inventaire avec photo de l'armoire, commande préparée, produits, signaler ; coûts pour Kevin seul.
    Échoue s'il y a une erreur dans la console."""
-import os, pathlib, sys, tempfile
+import os, pathlib, re, sys, tempfile
 from playwright.sync_api import sync_playwright
 
 ICI = pathlib.Path(__file__).resolve().parent
@@ -85,9 +85,11 @@ with sync_playwright() as pw:
     assert "Saisis le traitement dans Horizon" in p.inner_text(".sante-tete")
     p.wait_for_timeout(150)
     assert any("écriture sante.soin" in x and '"animal":"3375"' in x for x in journal(p)), "soin enregistré à « C'est fait »"
-    p.click('[data-act="donne"]:has-text("Produit C (démo)")'); p.wait_for_selector(".sante-hz")
+    assert "passe par Diagnostic (cartes validées) ou appelle Xavier" in p.inner_text(".sante") and p.locator('[data-act="donne"]:has-text("(démo)")').count() == 0, "SD-3 : aucun produit proposé, la consigne à la place"
+    p.click('[data-act="donne"][data-i="autre"]'); p.fill("#sante-autre-prod", "Produit C (démo)"); p.press("#sante-autre-prod", "Tab"); p.wait_for_selector(".sante-hz")   # SD-3 : la personne écrit ce qu'elle a donné
     hz = p.inner_text(".sante-hz")
-    assert "3375" in hz and "Produit C (démo)" in hz and "Mammite clinique" in hz and "dose de démonstration" in hz, hz
+    assert "3375" in hz and "Produit C (démo)" in hz and "Mammite clinique" in hz, hz
+    assert not re.search(r"\bDose\b|démonstration|Délai|x jours", hz), hz   # SD-3 : ni dose ni délai de l'ancienne base
     assert "J1" in p.inner_text(".sante"), "contrôles prévus"
     p.check('[data-act="proposer"]')
     p.click('[data-act="saisi"]'); p.wait_for_timeout(200)
