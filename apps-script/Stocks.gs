@@ -395,6 +395,9 @@ function stocksCalculer_(B, R, auj) {
         if (stock < 0) o.aRecompter = 'il est sorti plus que ce qui était compté';
         else if (dejaVide) o.aRecompter = 'le camion du jour du comptage n\'est pas ajouté (il ne rentrerait pas dans le silo)';
         else if (la.sansHeure > 0) o.aRecompter = 'le camion du jour du comptage est ajouté. S\'il était déjà vidé quand tu as compté, le stock est trop haut';
+        /* l'heure d'un bon est celle de sa PHOTO : photographié après le comptage, le camion était peut-être déjà vidé */
+        else if (liv.some(function (l) { return codes.indexOf(l.code) >= 0 && l.date === dernier.date && Number(l.kg) > 0 && l.heure && dernier.heure && String(l.heure).slice(0, 5) > String(dernier.heure).slice(0, 5); }))
+          o.aRecompter = 'le bon du camion a été photographié après ce comptage. Si le camion était déjà vidé quand tu as compté, le stock est trop haut';
         o.stockCalcule = Math.max(0, stock); o.stockBrut = stock;
         if (la.attente || so.attente) o.attenteJour = {livre: Math.round(la.attente), sorti: Math.round(so.attente)};
         o.livreParBon = dejaVide ? 0 : Math.round(la.kg && stocksApres_(liv.filter(function (l) { return l.source === 'bon'; }), codes, dernier, auj, (dernier.jour || {}).camion, (dernier.jour || {}).livre).kg) || 0;
@@ -536,7 +539,7 @@ function mod_stocks_releve_(u, p) {
   if (!stocksDejaRecu_(stocksLireReleves_(tz), s.id, p)) stocksAvecVerrou_(function () {
     stocksAjouter_(STOCKS_ONGLET_RELEVES, STOCKS_ENTETES_RELEVES, [{ Horodatage: g.quand, Date: g.jour, "Prénom": u.prenom, id_stock: s.id, code_ferme: (s.codes || [])[0] || "", valeur: stocksTexte_(p.valeur, 20),
       unite: stocksTexte_(p.unite, 10), kg: kg, photo_id: photoId, raison_sans_photo: stocksTexte_(p.raison, 200), choix_exemple: stocksTexte_(stocksExemple_(p.choixExemple), 100), chiffre_lu: stocksChiffreLu_(p.chiffreLu),
-      mots: stocksMotsJour_(g.remarque, stocksDonnees_(R, tz).B, R, s, g, null, p) }]);
+      mots: stocksMotsJour_(g.remarque, stocksDonnees_(R, tz, null, g.jour).B, R, s, g, null, p) }]);
   });
   stocksJournal_(u, "stocks : relevé", s.nom + " : " + kg + " kg" + (photoId ? "" : " (sans photo : " + p.raison + ")"));
   return stocksEtat_(u, {ecrireIds: [s.id]});
@@ -555,7 +558,7 @@ function mod_stocks_couloir_(u, p) {
   if (!stocksDejaRecu_(stocksLireCouloirs_(tz), c.id, p)) stocksAvecVerrou_(function () {
     stocksAjouter_(STOCKS_ONGLET_COULOIRS, STOCKS_ENTETES_COULOIRS, [{ Horodatage: g.quand, Date: g.jour, "Prénom": u.prenom, id_silo: c.id, code_ferme: (c.codes || [])[0] || "", longueur_restante_m: l,
       hauteur_front_m: h, photo_id: photoId, raison_sans_photo: stocksTexte_(p.raison, 200), choix_exemple: stocksTexte_(stocksExemple_(p.choixExemple), 100),
-      mots: stocksMotsJour_(g.remarque, stocksDonnees_(R, tz).B, R, c, g, null, p) }]);
+      mots: stocksMotsJour_(g.remarque, stocksDonnees_(R, tz, null, g.jour).B, R, c, g, null, p) }]);
   });
   stocksJournal_(u, "stocks : front de silo", c.nom + " : " + l + " m restants" + (h !== "" ? ", front " + h + " m" : ""));
   return stocksEtat_(u, {ecrireIds: [c.id]});
@@ -601,7 +604,7 @@ function mod_stocks_inventaire_(u, p) {
     q.photo = x.photo; q.recompte = x.recompte === true;
     return q;
   });
-  var D = stocksDonnees_(R, tz);
+  var D = stocksDonnees_(R, tz, null, g.jour);
   /* même envoi reçu une 2e fois, après l'oubli du cache de 6 h : rien de plus (ni ligne, ni message, ni photo) */
   Q = Q.filter(function (q) { return !stocksDejaRecu_(q.c ? D.B.relevesCouloirs : D.B.releves, q.id, p); });
   var ids = Q.map(function (q) { return q.id; }), ecarts = [], prevenus = [];
@@ -736,10 +739,11 @@ function stocksQuotidien() {
 }
 
 /* ---------- calcul de l'état ---------- */
-function stocksDonnees_(R, tz, livraisons) {
-  var L = livraisons || stocksLivraisons_(), PV = stocksPrevisionServeur_(R);
-  var C = stocksConsommations_(tz);
-  return {L: L, PV: PV, B: {livraisons: L.lignes, consommations: C, enCours: C.enCours || [], releves: stocksLireReleves_(tz), relevesCouloirs: stocksLireCouloirs_(tz),
+/* jour : jour du comptage qu'on est en train d'enregistrer (il peut arriver un autre jour) */
+function stocksDonnees_(R, tz, livraisons, jour) {
+  var L = livraisons || stocksLivraisons_(), PV = stocksPrevisionServeur_(R), S = stocksLireReleves_(tz), F = stocksLireCouloirs_(tz);
+  var C = stocksConsommations_(tz, stocksJoursComptes_(R, S, F, [stocksAuj_(tz), jour]));
+  return {L: L, PV: PV, B: {livraisons: L.lignes, consommations: C, enCours: C.enCours || [], releves: S, relevesCouloirs: F,
           bons: stocksBonsPourCalcul_(tz), prevision: PV.prevision}};
 }
 function stocksEtat_(u, opt) {
@@ -890,18 +894,34 @@ function stocksTable_(nom) {
   var v = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues();
   return {h: v[0].map(stocksCle_), v: v.slice(1)};
 }
-function stocksConsommations_(tz) {
+/* Jours dont l'heure des pesées sert au calcul : pour chaque aliment, les 2 derniers jours comptés (et les 2 derniers comptés avec des kilos), plus les jours « refs ».
+   → liste de jours. Un comptage vieux de plusieurs mois garde donc toujours l'heure de sa mélangeuse. */
+function stocksJoursComptes_(R, releves, couloirs, refs) {
+  var out = {}, par = {}, S = {};
+  refs = refs.filter(Boolean); refs.forEach(function (d) { out[d] = true; });
+  (R.silos || []).forEach(function (s) { S[s.id] = s; });
+  var noter = function (cle, d) { if ((par[cle] = par[cle] || []).indexOf(d) < 0) par[cle].push(d); };
+  releves.forEach(function (r) {
+    noter("s " + r.id, r.date);
+    if (r.kg !== null || (S[r.id] && stocksKg_(S[r.id], r.valeur, r.unite, r.entame) !== null)) noter("k " + r.id, r.date);
+  });
+  couloirs.forEach(function (r) { noter("c " + r.id, r.date); });
+  Object.keys(par).forEach(function (cle) { refs.forEach(function (ref) { par[cle].filter(function (d) { return d <= ref; }).sort().slice(-2).forEach(function (d) { out[d] = true; }); }); });
+  return Object.keys(out);
+}
+/* jours : ceux de stocksJoursComptes_ ; absent (Kpi.gs) : calculés ici */
+function stocksConsommations_(tz, jours) {
   var T = stocksTable_(STOCKS_ONGLET_CONSO), h = T.h;
   var j = function (n) { for (var i = 0; i < n.length; i++) if (h.indexOf(n[i]) >= 0) return h.indexOf(n[i]); return -1; };
   var cD = j(["date"]), cC = j(["code_ferme", "code"]), cK = j(["kg_brut", "kg_brut_distribue", "kg_distribue", "kg", "quantite_kg", "kg_brut_charge"]);
   if (cD < 0 || cC < 0 || cK < 0) return [];
-  var out = [], ids = {}, cI = j(["id_chargement"]), cM = j(["date_maj"]), HC = cI >= 0 ? stocksHeuresChargements_(tz) : {};
+  var out = [], ids = {}, cI = j(["id_chargement"]), cM = j(["date_maj"]), HC = cI >= 0 ? stocksHeuresChargements_(tz, jours || stocksJoursComptes_(stocksReglages_(), stocksLireReleves_(tz), stocksLireCouloirs_(tz), [stocksAuj_(tz)])) : {};
   T.v.forEach(function (r) {
     var d = stocksIso_(r[cD], tz), k = stocksNum_(r[cK]), c = String(r[cC] || "").trim().toUpperCase();
     if (cI >= 0 && r[cI]) ids[String(r[cI])] = true;
     if (!(d && c && k !== null && k >= 0)) return;
     var ch = cI >= 0 ? HC[String(r[cI])] : null, maj = cM >= 0 ? r[cM] : "";
-    out.push({date: d, code: c, kg: k, heure: ch ? ch.codes[c] || ch.fin || "" : "", maj: maj instanceof Date ? Utilities.formatDate(maj, tz, "yyyy-MM-dd HH:mm:ss") : String(maj || "")});
+    out.push({date: d, code: c, kg: k, heure: ch ? stocksHeureDuJour_(ch.codes[c], d) || ch.fin || "" : "", maj: maj instanceof Date ? Utilities.formatDate(maj, tz, "yyyy-MM-dd HH:mm:ss") : String(maj || "")});
   });
   /* mélangeuse d'aujourd'hui commencée, pas finie : ses pesées sont sorties du silo, pas encore dans Consommations_jour */
   var auj = stocksAuj_(tz); out.enCours = [];
@@ -926,21 +946,46 @@ function stocksConsommations_(tz) {
   return out;
 }
 /* onglet « Chargements » (écrit par la mélangeuse, lu seulement) : quand chaque aliment est sorti. Heure de sa pesée ; sinon fin du chargement.
-   → {id_chargement: {date, codes: {A027: "08:12"}, kg: {A027: 500}, fin: "08:40"}} */
-function stocksHeuresChargements_(tz) {
+   Lu : la colonne des dates, puis seulement les lignes des jours demandés et du lendemain (chargement qui passe minuit), colonnes utiles seulement.
+   → {id_chargement: {date, codes: {A027: "2026-12-26 08:12"}, kg: {A027: 500}, fin: "08:40"}} */
+function stocksHeuresChargements_(tz, jours) {
   var sh = SpreadsheetApp.getActive().getSheetByName("Chargements"), out = {};
   if (!sh || sh.getLastRow() < 2) return out;
-  var n = Math.min(sh.getLastRow() - 1, 1500), nc = sh.getLastColumn(), h = sh.getRange(1, 1, 1, nc).getValues()[0].map(stocksCle_), i = function (x) { return h.indexOf(x); };
-  if (i("id_chargement") < 0 || i("type") < 0) return out;
-  sh.getRange(sh.getLastRow() - n + 1, 1, n, nc).getValues().forEach(function (r) {
-    var id = String(r[i("id_chargement")] || "").split("#")[0], t = String(r[i("type")]), x = id && (out[id] || (out[id] = {date: "", codes: {}, kg: {}, fin: ""}));
-    if (!x) return;
-    if (i("date") >= 0) x.date = stocksIso_(r[i("date")], tz) || x.date;
-    if (t === "fin") x.fin = stocksHeure_(r[i("fin_chargement")], tz) || stocksHeure_(r[i("debut_distribution")], tz) || stocksHeure_(r[i("fin_distribution")], tz);
-    else if (t === "aliment") { var c = String(r[i("code_ferme")] || "").toUpperCase(), q = stocksHeure_(r[i("heure")], tz); if (c && q && q > (x.codes[c] || "")) x.codes[c] = q; if (c && i("pese_net_kg") >= 0) x.kg[c] = (x.kg[c] || 0) + (stocksNum_(r[i("pese_net_kg")]) || 0); }   // une correction porte l'heure de la correction : pas prise
+  var n = sh.getLastRow() - 1, h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(stocksCle_), i = function (x) { return h.indexOf(x) - c0; }, c0 = 0;
+  if (i("id_chargement") < 0 || i("type") < 0 || i("date") < 0) return out;
+  var utiles = ["date", "heure", "type", "id_chargement", "code_ferme", "pese_net_kg", "debut", "fin_chargement", "debut_distribution", "fin_distribution"].map(i).filter(function (x) { return x >= 0; });
+  var cDate = i("date"), nc = Math.max.apply(null, utiles), veut = {}, iso = {}, blocs = [];
+  c0 = Math.min.apply(null, utiles); nc = nc - c0 + 1;
+  jours.forEach(function (d) { veut[d] = true; veut[stocksJour_(d, 1)] = true; });
+  sh.getRange(2, cDate + 1, n, 1).getValues().forEach(function (r, k) {
+    var v = r[0], cle = v instanceof Date ? "d" + v.getTime() : "t" + v, der = blocs[blocs.length - 1];
+    if (iso[cle] === undefined) iso[cle] = stocksIso_(v, tz) || "";
+    if (!veut[iso[cle]]) return;
+    if (der && k - der[1] <= 200) der[1] = k; else blocs.push([k, k]);   // deux jours proches : une seule lecture
   });
+  while (blocs.length > 8) {   // jamais plus de 8 lectures : les deux blocs les plus proches n'en font qu'un
+    var m = 1; for (var b = 2; b < blocs.length; b++) if (blocs[b][0] - blocs[b - 1][1] < blocs[m][0] - blocs[m - 1][1]) m = b;
+    blocs[m - 1][1] = blocs[m][1]; blocs.splice(m, 1);
+  }
+  blocs.forEach(function (l) { sh.getRange(l[0] + 2, c0 + 1, l[1] - l[0] + 1, nc).getValues().forEach(function (r) {
+    var id = String(r[i("id_chargement")] || "").split("#")[0], t = String(r[i("type")]), x = id && (out[id] || (out[id] = {date: "", codes: {}, kg: {}, fin: ""})), jour = stocksIso_(r[i("date")], tz);
+    if (!x) return;
+    x.date = jour || x.date;
+    if (t === "fin") {
+      var deb = stocksHeure_(r[i("debut")], tz);
+      x.fin = stocksHeure_(r[i("fin_chargement")], tz) || stocksHeure_(r[i("debut_distribution")], tz) || stocksHeure_(r[i("fin_distribution")], tz);
+      if (x.fin && deb && x.fin < deb) x.fin = stocksPlus24_(x.fin);
+    } else if (t === "aliment") {   // une correction porte l'heure de la correction : pas prise
+      var c = String(r[i("code_ferme")] || "").toUpperCase(), q = stocksHeure_(r[i("heure")], tz); if (q) q = (jour || "0000-00-00") + " " + q;
+      if (c && q && q > (x.codes[c] || "")) x.codes[c] = q;
+      if (c && i("pese_net_kg") >= 0) x.kg[c] = (x.kg[c] || 0) + (stocksNum_(r[i("pese_net_kg")]) || 0);
+    }
+  }); });
   return out;
 }
+/* une mélangeuse garde la date de son DÉBUT : un aliment pesé après minuit porte « 24:05 », donc après tout comptage de la veille */
+function stocksPlus24_(h) { return (Number(h.slice(0, 2)) + 24) + h.slice(2); }
+function stocksHeureDuJour_(q, d) { return !q ? "" : q.slice(0, 10) > d ? stocksPlus24_(q.slice(11)) : q.slice(11); }
 function stocksHeure_(v, tz) {
   if (v instanceof Date) return Utilities.formatDate(v, tz, "HH:mm");
   var m = /^'?(\d{1,2})[:hH](\d{2})/.exec(String(v || "").trim());

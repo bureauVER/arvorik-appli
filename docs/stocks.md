@@ -15,6 +15,9 @@
   - Mélangeuse ou camion d'aujourd'hui déjà noté SANS heure : l'écran demande « La mélangeuse d'aujourd'hui est déjà partie ? » / « Le camion d'aujourd'hui est déjà vidé ? », Oui ou Non, une fois par jour,
     seulement pour les aliments concernés. Sinon aucune question. « Oui » : déjà dans le nombre compté. « Non » : compté le lendemain. Pas de réponse (ancien téléphone) : ce qui était déjà noté est dans le nombre compté.
   - Noté APRÈS le comptage et sans heure : pris comme arrivé après, et l'écran le dit pour un camion (« À recompter »). Camion qui ne rentrerait pas dans le silo : pris comme déjà vidé.
+  - Bon photographié APRÈS le comptage du même jour : la livraison est ajoutée, et l'écran dit « À recompter » (l'heure est celle de la photo, le camion était peut-être déjà vidé). L'avis s'affiche aussi quand le camion est vraiment venu après.
+  - `Chargements` : la colonne des dates, puis seulement les lignes des derniers jours comptés de chaque aliment et d'aujourd'hui (avec le lendemain), colonnes utiles. Un vieux comptage garde donc l'heure de sa mélangeuse.
+  - Une mélangeuse garde la date de son début : un aliment pesé après minuit compte après tout comptage de la veille.
   - Gros écart seulement si c'est loin dans tous les cas possibles (heures pas sûres, mélangeuse commencée et pas finie).
   - La réponse est gardée au bout de la colonne `mots` : `[jour mélangeuse=oui camion=non sorti=500 livré=5000 envoi=…]`. Aucune colonne de plus. Champ de l'envoi : `lignes[].avant {melangeuse, camion}` (oui / non).
 - **Inventaire oublié** : rien touché depuis plus de 3 jours = on repart à neuf, l'écran dit ce qui était tapé et pas enregistré. Un nombre coché un autre jour se recompte (« Recompté aujourd'hui »).
