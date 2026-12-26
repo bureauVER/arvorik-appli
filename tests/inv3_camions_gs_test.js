@@ -35,6 +35,7 @@ t('N1 : « Oui » = 1 500 kg, « Non » = 5 500 kg et plus d\'alerte ; on peut c
   g.va(J, '15:02'); s = g.repond('non', k); sur(s, 5500, undefined, false, 0); assert.strictEqual(s.joursRestants, 11); assert.strictEqual(s.camions[0].etat, 'non'); assert.strictEqual(g.feuilles.Stocks_camions.d.length, 3, 'deux réponses gardées');
   g.va(J, '22:00'); g.fichier(4000, J); sur(g.s(), 5500, undefined, false, 0, 'la réponse suit le camion quand il arrive dans le fichier');
 });
+t('deux réponses dans la même seconde (« C\'est l\'inverse ») : la dernière compte', () => { const g = monde(); g.va(J, '10:00'); g.compte(1500); g.va(J, '15:00'); g.bon(4000, J); const k = g.s().q[0]; g.repond('non', k); assert.strictEqual(g.repond('oui', k).stockCalcule, 1500); assert.strictEqual(g.repond('non', k).stockCalcule, 5500); });
 t('N2 : bon photographié le lendemain, date laissée à aujourd\'hui : demandé, et l\'alerte ne compte pas le camion deux fois D', () => {
   const g = monde('kaolin', 'A135'); g.va(J, '14:00'); g.compte(7861); g.va(J1, '08:00'); let s = g.bon(3541, J1); sur(s, 11402, 7861, false, 1, 'chiffres du contrôleur');
   g.va(J1, '08:01'); s = g.repond('oui'); sur(s, 7861, undefined, false, 0);

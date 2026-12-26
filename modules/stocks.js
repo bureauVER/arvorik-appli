@@ -212,7 +212,7 @@ function stocksEntrees_(B, R, auj) {
     if (stocksComparerBon_(b, B.livraisons || [], p.codes, R).statut === 'inconnue') liv.push({date: p.date, code: b.code, kg: Number(b.kg), heure: b.heure || '', source: 'bon', bon: b.nBon || '', cles: [p.cle], dateSure: p.sure});
   });
   /* réponses à « Ce camion était-il déjà dans le silo quand tu as compté ? », la plus récente d'abord */
-  if (reps.length) liv.forEach(function (o) { o.reponses = reps.filter(function (x) { return o.cles.indexOf(x.cle) >= 0; }).sort(function (x, y) { return x.quand < y.quand ? 1 : x.quand > y.quand ? -1 : 0; }); });
+  if (reps.length) liv.forEach(function (o) { o.reponses = reps.filter(function (x) { return o.cles.indexOf(x.cle) >= 0; }).reverse().sort(function (x, y) { return x.quand < y.quand ? 1 : x.quand > y.quand ? -1 : 0; }); });   // même seconde : la dernière écrite gagne
   return liv;
 }
 function stocksJJ_(d) { return d.slice(8, 10) + '/' + d.slice(5, 7); }
@@ -1365,7 +1365,7 @@ const DEMO = (() => {
       E.bon = Object.assign({nom: b.autre || (s.R.silos.find(x => x.id === b.id) || {}).nom || 'Autre aliment'}, b, {comparaison: d.id === 'autre' ? {statut: 'inconnue', texte: 'Aliment hors liste : Kevin regardera.'} : stocksComparerBon_(b, s.liv, codes, s.R)});
       return E;
     },
-    camion: d => { st().camions.unshift({cle: d.cle, reponse: d.reponse, comptage: d.comptage, quand: '9'}); return etat(); },
+    camion: d => { st().camions.push({cle: d.cle, reponse: d.reponse, comptage: d.comptage, quand: '9'}); return etat(); },
     reglages: d => { const s = st(); if (d && d.reglages) s.R = d.reglages; return etat(); },
     _reinitialiser: () => { S = null; }
   };
