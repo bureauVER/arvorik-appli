@@ -117,36 +117,40 @@ function mod_melangeuse_commander_(u, p) {
   mel_journal_(u, "mélangeuse préparée", Math.round(total) + " kg" + (date === jourG ? "" : " pour le " + date) + " (" + id + ")");
   return cmd_reponse_(u, p, false);
 }
-/* La mélangeuse qui vient d'être finie (ou déclarée) était cette commande : une ligne « faite » en plus. Jamais bloquant. */
-function cmd_faite_(u, idCmd, idCharg) {
+/* La mélangeuse qui vient d'être finie (ou déclarée) était cette commande : une ligne « faite » en plus. Jamais bloquant.
+   Pas reliée (et noté au journal) : moins de la moitié des kilos de la commande, ou commande d'un autre jour : elle reste à charger. */
+function cmd_assez_(kg, total) { return kg >= 1 && kg * 2 >= (Number(total) || 0); }
+function cmd_faite_(u, idCmd, idCharg, kg, date) {
   try {
-    var id = cmd_id_(idCmd, "Commande"), tz = mel_tz_(), m = new Date();
-    if (mel_lignes_(CMD_ONGLET, 1000).some(function (o) { return String(o.type) === "faite" && String(o.id_chargement) === String(idCharg); })) return;
+    var id = cmd_id_(idCmd, "Commande"), tz = mel_tz_(), m = new Date(), l = mel_lignes_(CMD_ONGLET, 1000), c = l.filter(function (o) { return String(o.type) === "commande" && String(o.id) === id; })[0];
+    if (!cmd_assez_(kg, c && c.total_kg)) throw new Error(id + " : " + Math.round(kg) + " kg chargés" + (c ? " sur " + c.total_kg : "") + ", elle reste à charger");
+    if (c && mel_dateStr_(c.date, tz) !== date) throw new Error(id + " : la commande est pour un autre jour");
+    if (l.some(function (o) { return String(o.type) === "faite" && String(o.id_chargement) === String(idCharg); })) return;
     mel_ajouter_(CMD_ONGLET, CMD_ENT, { horodatage: m, date: "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd"), heure: "'" + Utilities.formatDate(m, tz, "HH:mm"), prenom: u.prenom, id: id, type: "faite", id_chargement: String(idCharg) });
   } catch (e) { mel_journal_(u, "commande pas reliée", String(e.message || e).slice(0, 150)); }
 }
 
-/* Mélangeuses VL commencées aujourd'hui : [{id, debut (min), dernier (min), fini}] */
+/* Mélangeuses VL commencées aujourd'hui : [{id, debut (min), dernier (min), fini, kg}] */
 function cmd_chargements_(tz, auj) {
-  var par = {}, min = function (v) { return mel_min_(mel_heureStr_(v, tz)); };
-  mel_lignes_(MEL_CHARG, 500).forEach(function (o) {
+  var par = Object.create(null), min = function (v) { return mel_min_(mel_heureStr_(v, tz)); };
+  mel_dernieresVersions_(mel_lignes_(MEL_CHARG, 500)).forEach(function (o) {
     if (mel_dateStr_(o.date, tz) !== auj || !/^VL/.test(String(o.tournee))) return;
-    var id = String(o.id_chargement || "").split("#")[0], x = par[id] || (par[id] = { id: id, debut: null, dernier: null, fini: false });
+    var id = String(o.id_chargement || "").split("#")[0], x = par[id] || (par[id] = { id: id, debut: null, dernier: null, fini: false, kg: 0 });
     var fin = String(o.type) === "fin", h = fin ? min(o.debut) : min(o.heure);
-    if (fin) x.fini = true;
+    if (fin) { x.fini = true; x.kgFin = Number(o.pese_net_kg) || 0; } else x.kg += Number(o.pese_net_kg) || 0;
     if (h !== null) { x.debut = x.debut === null ? h : Math.min(x.debut, h); if (!fin) x.dernier = Math.max(x.dernier === null ? 0 : x.dernier, h); }
     if (fin && x.debut === null) x.debut = min(o.debut_distribution);
   });
-  return Object.keys(par).map(function (k) { return par[k]; });
+  return Object.keys(par).map(function (k) { if (par[k].fini) par[k].kg = par[k].kgFin; return par[k]; });
 }
 /* Les commandes à charger, d'aujourd'hui et des jours qui viennent. La dernière de chaque jour gagne ; annulée = plus rien ce jour-là.
-   Faite = une mélangeuse VL finie, commencée APRÈS la commande (ou reliée à elle par son numéro). Une mélangeuse commencée AVANT ne
+   Faite = une mélangeuse VL finie, commencée APRÈS la commande (ou reliée à elle par son numéro), avec au moins la moitié de ses kilos. Une mélangeuse commencée AVANT ne
    la fait pas : la commande vaut alors pour la suivante (enCours).
    → null, ou {parDate: {date: commande}, enCours: bool} */
 function cmd_jour_(tz, auj) {
-  var l = mel_lignes_(CMD_ONGLET, 300); if (!l.length) return null;
-  var annulees = {}, faites = {}, liees = {}, par = {}, n = 0;
-  l.forEach(function (o) { var id = String(o.id), t = String(o.type); if (t === "annulée") annulees[id] = true; if (t === "faite") { faites[id] = true; liees[String(o.id_chargement)] = id; } });
+  var l = mel_lignesDepuis_(CMD_ONGLET, mel_isoPlus_(auj, -7), tz); if (!l.length) return null;   // une commande est posée 7 jours avant au plus
+  var annulees = Object.create(null), faites = Object.create(null), liees = Object.create(null), connues = Object.create(null), par = {}, n = 0;   // lecture stricte : ces numéros viennent des téléphones
+  l.forEach(function (o) { var id = String(o.id), t = String(o.type); if (t === "commande") connues[id] = true; if (t === "annulée") annulees[id] = true; if (t === "faite") { faites[id] = true; liees[String(o.id_chargement)] = id; } });
   l.forEach(function (o) {
     var d = mel_dateStr_(o.date, tz); if (String(o.type) !== "commande" || d < auj) return;
     var lg = cmd_lire_(o.lignes_json, []), h = mel_heureStr_(o.heure, tz);
@@ -159,7 +163,8 @@ function cmd_jour_(tz, auj) {
   var c0 = par[auj], enCours = false, now = mel_min_(Utilities.formatDate(new Date(), tz, "HH:mm"));
   if (c0) cmd_chargements_(tz, auj).forEach(function (x) {
     if (!par[auj] || x.debut === null) return;
-    var finie = x.fini || (x.dernier !== null && now - x.dernier >= CMD_OUBLI_MIN), apres = x.debut >= c0.des && (!liees[x.id] || liees[x.id] === c0.id);
+    var finie = x.fini || (x.dernier !== null && now - x.dernier >= CMD_OUBLI_MIN), apres = x.debut >= c0.des && (!connues[liees[x.id]] || liees[x.id] === c0.id);   // reliée à un numéro qui n'existe pas : comme pas reliée
+    if (finie && apres && !cmd_assez_(x.kg, c0.total)) return;   // fin vide ou presque : la commande reste à charger
     if (finie && apres) { delete par[auj]; n--; } else if (!finie && !apres) enCours = true;
   });
   return n ? { parDate: par, enCours: enCours && !!par[auj] } : null;

@@ -201,6 +201,25 @@ g = base({sansFichier: true}); Q = plan(g); ok(Q.ok && Q.vl.mode === 'semaine' &
 for (let j = 0; j < 7; j++) { T0 = DEBUT + j * JOUR; g = base(); [LG(20, 700, 270, 70, 6), C1, C2, LG(212, 6563.3, 2509.7, 656, 59)].forEach((l, i) => { const x = env(g, K, 'commander', cmd({id: 'j' + i, lignes: l, total: tot(l), prepaKg: i % 2 ? undefined : 0})); if (!x.ok || x.vl.erreur || x.vl.semaine[0].mels[0] !== Math.round(tot(l)) || !vl(x)[0].commande || x.vl.semaine.some(s => s.mels.some(m => m > 10000))) ok(false, 'jour ' + j + ', commande ' + i + ' : ' + JSON.stringify(x.erreur || x.vl.erreur || x.vl.semaine[0].mels)); }); }
 ok(true, '7 jours de la semaine × 4 commandes, de 1 066 à 10 000 kg'); T0 = DEBUT;
 
+/* ---------- 8 bis. saisie trafiquée : une commande chargée ne revient pas, une commande pas chargée ne disparaît pas ---------- */
+{ const etat = P => [P.ok, (P.vl.commandes || []).map(c => c.id), vl(P).map(t => [t.id, !!t.faitAilleurs, !!t.commande]), P.vl.melangeuses.map(x => x.total), vl(P).map(t => t.pct)];
+  const deux = () => { const s = base(); env(s, K, 'commander', cmd({id: 'kj'})); env(s, K, 'commander', cmd({id: 'kd', date: iso(DEBUT + JOUR)})); return s; }, ids = s => (plan(s).vl.commandes || []).map(c => c.id);
+  const essai = (nom, f) => { const s = deux(); f(s, nom); const x = plan(s); return JSON.stringify(etat(x)).split(nom).join('NOM'); };
+  [['chargée après la commande, sans lien', (s, w) => { a('09:20'); finir(s, w, C1, '08:29', '09:15'); }], ['pesées seulement', (s, w) => { a('08:30'); pes(s, w, C1, '08:31'); }], ['liée à une commande qui n\'existe pas', (s, w) => { a('09:20'); finir(s, 'F7', C1, '08:29', '09:15', 'VL', {commande: w}); }]].forEach(([titre, f]) => {
+    const bon = essai('ordinaire', f), faux = ['constructor', '__proto__', 'toString', 'valueOf', 'hasOwnProperty'].filter(w => essai(w, f) !== bon);
+    ok(!faux.length && !/null/.test(bon), `numéro piégé, ${titre} : même plan qu'avec un numéro ordinaire` + (faux.length ? ' ; cassé par ' + faux.join(', ') : '')); });
+  const reste = (titre, f, attendu = ['kj', 'kd']) => { const s = deux(); a('09:20'); const r = f(s); egal([r.ok, ids(s)], [true, attendu], titre); return s; };
+  let s = reste('fin vide reliée à la commande du jour : elle reste à charger', s => finir(s, 'V1', [], '08:29', '09:15', 'VL', {commande: 'kj'}));
+  s.executer('journalTamponViderApi_()'); ok(JSON.stringify(s.journal()).includes('elle reste à charger'), 'et c\'est au journal');
+  reste('fin vide sans numéro : pareil', s => finir(s, 'V1', [], '08:29', '09:15'));
+  reste('fin vide reliée à celle de demain : pareil', s => finir(s, 'V1', [], '08:29', '09:15', 'BOX3', {commande: 'kd'}));
+  reste('pleine, mais reliée à celle de demain : c\'est celle d\'aujourd\'hui qui est faite, demain reste', s => finir(s, 'V1', C1, '08:29', '09:15', 'VL', {commande: 'kd'}), ['kd']);
+  reste('« déclarée » 1 kg avec le numéro de la commande : elle reste', s => env(s, L, 'declarer', {id: 'D1', heure: '09:00', lignes: LG(1), commande: 'kj'}));
+  reste('chargée à moitié au moins : faite', s => finir(s, 'V1', C1.map(x => ({...x, kg: x.kg * 0.6})), '08:29', '09:15', 'VL', {commande: 'kj'}), ['kd']);
+  reste('numéro de commande inventé : la commande chargée est faite quand même', s => finir(s, 'V1', C1, '08:29', '09:15', 'VL', {commande: 'zzz'}), ['kd']);
+  s = deux(); a('09:20'); s.executer(`(function () { for (var i = 0; i < 450; i++) mel_ajouter_(CMD_ONGLET, CMD_ENT, {horodatage: new Date(), date: "'${iso(DEBUT)}", heure: "'09:20", prenom: "Paul", id: "zzz", type: "faite", id_chargement: "Z" + i}); })()`);
+  egal(ids(s), ['kj', 'kd'], '450 fausses lignes « faite » : les commandes ne sortent pas de la lecture'); }
+
 /* ---------- 9. téléphone 0.6.4 : 100 appels normaux, mêmes réponses qu'avant (sauf vl.reperes, nouveau) ---------- */
 let v = null; try { v = base({version: AVANT}); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec ' + AVANT + ' : ' + String(e.message).split('\n')[0]); }
 if (v) {

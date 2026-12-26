@@ -347,7 +347,7 @@ function mod_melangeuse_fin_(u, p) {
     if (ent.join("|") !== MEL_ENT_CONSO.join("|")) throw new Error("Onglet Consommations_jour : en-têtes inattendus, rien n'est écrit.");
     sh.getRange(sh.getLastRow() + 1, 1, rows.length, MEL_ENT_CONSO.length).setValues(casesApi_(rows));
   }
-  if (p.commande && typeof cmd_faite_ === "function") cmd_faite_(u, p.commande, id);   // v0.6.7 : la commande de Kevin qui vient d'être chargée
+  if (p.commande && typeof cmd_faite_ === "function") cmd_faite_(u, p.commande, id, totNet, date);   // v0.6.7 : la commande de Kevin qui vient d'être chargée
   mel_journal_(u, "chargement", String(p.tournee) + " fini, " + rows.length + " ligne(s) de consommation");
   return mod_melangeuse_plan_(u, {});
 }
