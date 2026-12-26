@@ -29,8 +29,8 @@ var PHARMA_COMPTES = ["flacon", "tube", "injecteur", "seringue", "bolus", "dose"
   "seau", "fut", "poche", "aerosol", "dispositif", "bouteille", "kit", "ui"];   // v0.6.0 : seau, fût, poche, aérosol, dispositif, bouteille, kit, UI
 /* « seringue », « tube », « injecteur », « injection » : le même objet pour un intramammaire (« 2 tubes » d'une boîte de 20 seringues) */
 var PHARMA_PIECES = ["seringue", "tube", "injecteur", "injection", "applicateur"];
-var PHARMA_VOLUME = { ml: 1, cc: 1, millilitre: 1, cl: 10, l: 1000, litre: 1000 };   // Horizon écrit « cc »
-var PHARMA_MASSE = { mg: 0.001, g: 1, gr: 1, gramme: 1, kg: 1000 };
+var PHARMA_VOLUME = Object.assign(Object.create(null), { ml: 1, cc: 1, millilitre: 1, cl: 10, l: 1000, litre: 1000 });   // Horizon écrit « cc »
+var PHARMA_MASSE = Object.assign(Object.create(null), { mg: 0.001, g: 1, gr: 1, gramme: 1, kg: 1000 });
 
 /* ---------- outils purs (testés dans node : tests/sante_gs_test.js) ---------- */
 function pharmaNorm_(x) { return String(x === null || x === undefined ? "" : x).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim(); }
@@ -326,7 +326,7 @@ function pharmacieDecompter_() {
   }));
   if (lignes.length) {
     var sh = pharmaOnglet_(PHARMA_ONGLET_MOUV, PHARMA_ENTETES_MOUV);
-    sh.getRange(sh.getLastRow() + 1, 1, lignes.length, PHARMA_ENTETES_MOUV.length).setValues(lignes);
+    sh.getRange(sh.getLastRow() + 1, 1, lignes.length, PHARMA_ENTETES_MOUV.length).setValues(casesApi_(lignes));
   }
   return { sorties: d.sorties.length, inconnus: d.inconnus.length, retires: d.retires.length, deja_comptes_appli: d.lies.length, depuis: depuis };
 }
@@ -402,7 +402,7 @@ function pharmaSortieSoin_(u, o) {
   var animal = String(o.animal || "").slice(0, 40), nom = String((pr && pr.nom) || o.produit_nom || o.produit_id || "").slice(0, 80);
   var source = "soin v6" + (animal ? " · " + animal : "") + (o.soin ? " · " + String(o.soin).slice(0, 40) : "");
   var sh = pharmaOnglet_(PHARMA_ONGLET_MOUV, PHARMA_ENTETES_MOUV), qte = Number(String(o.quantite === undefined || o.quantite === null ? "" : o.quantite).replace(",", ".")), unite = String(o.unite || "").trim();
-  var ecrire = function (type, q, uniteStock, remarque, lie) { sh.appendRow([quand, "'" + jour, pr ? pr.id : String(o.produit_id || ""), nom, type, q, uniteStock, ref, source, (u && u.prenom) || "", remarque || "", animal, lie || "", String(o.soin || "").slice(0, 40)]); };
+  var ecrire = function (type, q, uniteStock, remarque, lie) { sh.appendRow([quand, "'" + jour, pr ? pr.id : String(o.produit_id || ""), nom, type, q, uniteStock, ref, source, (u && u.prenom) || "", remarque || "", animal, lie || "", String(o.soin || "").slice(0, 40)].map(caseApi_)); };
   var verifier = function (raison) {
     ecrire("à vérifier", qte > 0 ? qte : 0, unite, raison);
     return { ok: true, decompte: false, a_verifier: true, raison: raison, stock: null, sous_seuil: false };
@@ -549,8 +549,8 @@ function pharmaV6Synchroniser_(produits, opts) {
     rez.modifies++;
     misesAJour.push({ ligne: ex._ligne, valeurs: l });
   });
-  misesAJour.forEach(function (m) { sh.getRange(m.ligne, 1, 1, m.valeurs.length).setValues([m.valeurs]); });
-  if (nouvelles.length) sh.getRange(sh.getLastRow() + 1, 1, nouvelles.length, PHARMA_ENTETES_PRODUITS.length).setValues(nouvelles);
+  misesAJour.forEach(function (m) { sh.getRange(m.ligne, 1, 1, m.valeurs.length).setValues(casesApi_([m.valeurs])); });
+  if (nouvelles.length) sh.getRange(sh.getLastRow() + 1, 1, nouvelles.length, PHARMA_ENTETES_PRODUITS.length).setValues(casesApi_(nouvelles));
   return rez;
 }
 function mod_pharmacie_v6_synchroniser_(u, p) {
@@ -604,8 +604,8 @@ function mod_pharmacie_produit_(u, p) {
     String(p.alias || "").slice(0, 300), p.actif === false ? "non" : "oui", String(p.remarque || "").slice(0, 300), u.prenom, new Date()];
   /* v0.6.0 : « Au besoin » (pas de stock permanent) se règle à la main aussi ; les colonnes v6 ne sont pas touchées par ailleurs */
   var besoin = p.au_besoin === undefined ? (ex ? ex.au_besoin : false) : (p.au_besoin === true || /^(oui|vrai|true|1|on|x)$/i.test(String(p.au_besoin)));
-  if (ex) { sh.getRange(ex._ligne, 1, 1, ligne.length).setValues([ligne]); sh.getRange(ex._ligne, 15, 1, 1).setValues([[besoin ? "oui" : ""]]); }
-  else { sh.appendRow(ligne.concat(["", "", besoin ? "oui" : ""])); }
+  if (ex) { sh.getRange(ex._ligne, 1, 1, ligne.length).setValues(casesApi_([ligne])); sh.getRange(ex._ligne, 15, 1, 1).setValues(casesApi_([[besoin ? "oui" : ""]])); }
+  else { sh.appendRow(ligne.concat(["", "", besoin ? "oui" : ""]).map(caseApi_)); }
   return { enregistre: true, id: id };
 }
 function mod_pharmacie_inventaire_(u, p) {
@@ -621,9 +621,9 @@ function mod_pharmacie_inventaire_(u, p) {
     var pr = produits.filter(function (x) { return x.id === String(c.id); })[0]; if (!pr) return;
     var e = etat.filter(function (x) { return x.id === pr.id; })[0], q = Math.round(Number(c.quantite) * 1000) / 1000;
     if (e && e.stock !== null && Math.abs(e.stock - q) > 0.001) ecarts.push(pr.nom + " : compté " + q + ", calculé " + e.stock);
-    sh.appendRow([now, "'" + auj, pr.id, pr.nom, "inventaire", q, pr.unite, "", "inventaire " + auj + (idPhoto ? " (photo)" : ""), u.prenom, String(c.remarque || "").slice(0, 200)]);
+    sh.appendRow([now, "'" + auj, pr.id, pr.nom, "inventaire", q, pr.unite, "", "inventaire " + auj + (idPhoto ? " (photo)" : ""), u.prenom, String(c.remarque || "").slice(0, 200)].map(caseApi_));
   });
-  ongletApi_(PHARMA_ONGLET_INV, PHARMA_ENTETES_INV).appendRow([now, "'" + auj.slice(0, 7), u.prenom, idPhoto, String(p.raison || "").slice(0, 120), comptes.length, ecarts.join(" ; ").slice(0, 3000), String(p.remarque || "").slice(0, 300)]);
+  ongletApi_(PHARMA_ONGLET_INV, PHARMA_ENTETES_INV).appendRow([now, "'" + auj.slice(0, 7), u.prenom, idPhoto, String(p.raison || "").slice(0, 120), comptes.length, ecarts.join(" ; ").slice(0, 3000), String(p.remarque || "").slice(0, 300)].map(caseApi_));
   pharmaFermerAlertesStock_(u);
   return { enregistre: true, ecarts: ecarts, photo: !!idPhoto, crees: crees };
 }
@@ -650,7 +650,7 @@ function pharmaInventaireProduits_(u, comptes) {
     c.id = pr.id;
     if (cont && !num(pr.contenance) && /^(flacon|ml)$/.test(pharmaSingulier_(pr.unite))) {
       sh = sh || SpreadsheetApp.getActive().getSheetByName(PHARMA_ONGLET_PRODUITS);
-      sh.getRange(pr._ligne, 4, 1, 2).setValues([[cont, uc]]); pr.contenance = cont; pr.unite_contenance = uc;
+      sh.getRange(pr._ligne, 4, 1, 2).setValues(casesApi_([[cont, uc]])); pr.contenance = cont; pr.unite_contenance = uc;
     }
   });
   return crees;
@@ -673,7 +673,7 @@ function mod_pharmacie_entree_(u, p) {
   var pr = pharmaProduits_().filter(function (x) { return x.id === String(p.id); })[0], q = Number(String(p.quantite || "").replace(",", "."));
   if (!pr) throw new Error("Produit inconnu.");
   if (!(q > 0) || q > 10000) throw new Error("Quantité reçue ?");
-  pharmaOnglet_(PHARMA_ONGLET_MOUV, PHARMA_ENTETES_MOUV).appendRow([new Date(), "'" + pharmaAujourdhui_(), pr.id, pr.nom, p.type === "correction" ? "correction" : "entrée", p.type === "correction" ? Number(p.quantite) : q, pr.unite, "", String(p.source || "réception").slice(0, 120), u.prenom, String(p.remarque || "").slice(0, 200)]);
+  pharmaOnglet_(PHARMA_ONGLET_MOUV, PHARMA_ENTETES_MOUV).appendRow([new Date(), "'" + pharmaAujourdhui_(), pr.id, pr.nom, p.type === "correction" ? "correction" : "entrée", p.type === "correction" ? Number(p.quantite) : q, pr.unite, "", String(p.source || "réception").slice(0, 120), u.prenom, String(p.remarque || "").slice(0, 200)].map(caseApi_));
   pharmaFermerAlertesStock_(u);
   return { enregistre: true };
 }
@@ -684,7 +684,7 @@ function mod_pharmacie_commander_(u, p) {
     var pr = produits.filter(function (x) { return x.id === String(l.id); })[0], q = Number(String(l.quantite || "").replace(",", "."));
     if (!pr || !(q > 0)) return;
     var id = "C" + Utilities.getUuid().slice(0, 8).toUpperCase();
-    sh.appendRow([id, new Date(), u.prenom, pr.id, pr.nom, q, pr.unite, "commandée", "'" + auj, "", String(p.remarque || "").slice(0, 200)]);
+    sh.appendRow([id, new Date(), u.prenom, pr.id, pr.nom, q, pr.unite, "commandée", "'" + auj, "", String(p.remarque || "").slice(0, 200)].map(caseApi_));
     lignes.push(pr.nom + " : " + q + " " + pr.unite);
   });
   if (!lignes.length) throw new Error("Rien à commander.");

@@ -28,10 +28,11 @@
      la liste par santeAttentionPour_(liste, u) (vaches vues avec une note, qui s'aggravent, trace des notes pour la direction).
    - v0.6.4 : les chiffres du « Tableau » (action jour : reglage, ration, alertes) viennent de la feuille mélangeuse EN SERVICE, plus
      jamais de la vieille copie de la base ; chaque réponse porte versions {api, melangeuse}.
-   - v0.6.5 : ENTRÉE PAR UN CODE DONNÉ PAR KEVIN (socle.code_entree → auth.code, voir « IDENTIFICATION ») : les salariés n'ont plus
+   - v0.6.6 : ENTRÉE PAR UN CODE DONNÉ PAR KEVIN (socle.code_entree → auth.code, voir « IDENTIFICATION ») : les salariés n'ont plus
      besoin d'adresse mail. socle.urgents : qui a lu les messages urgents, qui n'a pas l'appli (Kevin et responsables).
+   - v0.6.6 : toute écriture d'un texte reçu dans une feuille passe par caseApi_ / casesApi_ (tous les fichiers .gs) : un texte reste un texte.
    ===================================================================== */
-var API_VERSION = "0.6.4";
+var API_VERSION = "0.6.6";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";
@@ -150,7 +151,7 @@ function api_(e, body) {
     if (err && err.semaineTest) out.semaineTest = true;
     /* v0.6.0 : un refus peut porter des détails pour l'écran (ex. santé v6 : blocages et écarts trouvés par le serveur) */
     if (err && err.donnees && typeof err.donnees === "object") out.donnees = err.donnees;
-    if (!propreApi_(AUTH_ACTIONS, a)) { try { journalAppelApi_(u || { prenom: "?", role: "", appareil: cleU ? "clé refusée" : "sans clé" }, a, p, "REFUSÉ : " + out.erreur); } catch (x) {} }
+    if (!propreApi_(AUTH_ACTIONS, a)) { try { journalAppelApi_(u || { prenom: "?", role: "", appareil: cleU ? "clé refusée" : "sans clé" }, a, p, "REFUSÉ : " + (actionJournalApi_(a) === a ? out.erreur : out.erreur.replace(a, ""))); } catch (x) {} }
     else if (REQ_API && !REQ_API.authNote) { try { var pa = personneParMailApi_(p.mail); journalAuthApi_(pa ? pa.prenom : "?", p.appareil, "refusé : " + out.erreur); } catch (x) {} }
   }
   REQ_API = null;
@@ -238,7 +239,7 @@ function apiCreerLiens() {
   sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 4).clearContent();
   var lignes = [];
   for (var cle2 in m) lignes.push([m[cle2].prenom, m[cle2].role, URL_APPLI + "?cle=" + cle2, m[cle2].actif !== false]);
-  if (lignes.length) sh.getRange(2, 1, lignes.length, 4).setValues(lignes);
+  if (lignes.length) sh.getRange(2, 1, lignes.length, 4).setValues(casesApi_(lignes));
 }
 
 /* ---------- lecture de la journée ---------- */
@@ -350,7 +351,7 @@ function question6hApi_(u, p) {
   var bouses = String(p.bouses || "");
   if (["liquides", "normales", "dures"].indexOf(bouses) < 0) throw new Error("Choisis l'état des bouses.");
   var sh = ongletApi_(API_OBS, ["Horodatage", "Prénom", "Bouses", "Auge vide depuis", "Restes", "Refus", "Remarque"]);
-  sh.appendRow([new Date(), u.prenom, bouses, String(p.auge || ""), String(p.restes || ""), String(p.refus || ""), String(p.remarque || "")]);
+  sh.appendRow([new Date(), u.prenom, bouses, String(p.auge || ""), String(p.restes || ""), String(p.refus || ""), String(p.remarque || "")].map(caseApi_));
   var rv = SpreadsheetApp.getActive().getSheetByName("Réglage vache");
   if (rv) {
     var col = rv.getRange(1, 1, 40, 1).getValues();
@@ -365,7 +366,7 @@ function validationApi_(u, p) {
   var d = String(p.decision || "");
   if (["Validée", "À modifier", "Refusée"].indexOf(d) < 0) throw new Error("Décision inconnue.");
   var sh = ongletApi_(API_VALID, ["Horodatage", "Prénom", "Décision", "Proposition", "Commentaire"]);
-  sh.appendRow([new Date(), u.prenom, d, String(p.proposition || ""), String(p.commentaire || "")]);
+  sh.appendRow([new Date(), u.prenom, d, String(p.proposition || ""), String(p.commentaire || "")].map(caseApi_));
   journalApi_(u, "validation", d);
   return jourApi_(u);
 }
@@ -415,7 +416,7 @@ function tacheApi_(u, p) {
   if (!t) throw new Error("Tâche inconnue.");
   var tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
   ongletApi_(API_TACHES, ["Horodatage", "Date", "Prénom", "Tâche", "Libellé", "Remarque"])
-    .appendRow([new Date(), aujourdhuiApi_(tz), u.prenom, t.id, t.libelle, String(p.remarque || "").slice(0, 300)]);
+    .appendRow([new Date(), aujourdhuiApi_(tz), u.prenom, t.id, t.libelle, String(p.remarque || "").slice(0, 300)].map(caseApi_));
   journalApi_(u, "tâche", t.libelle + (p.remarque ? " : " + p.remarque : ""));
   return jourApi_(u);
 }
@@ -553,7 +554,11 @@ var TEXTE_MARQUE_API = "\u2060";
 var TEXTE_BLANCS_API = "\\s\\u00ad\\u200b-\\u200f\\u2060-\\u2064\\ufeff'", TEXTE_SIGNES_API = "=+\\-@\\uff1d\\uff0b\\uff0d\\uff20";
 var TEXTE_SIGNE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + "]*[" + TEXTE_SIGNES_API + "]"), TEXTE_VIDE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + TEXTE_SIGNES_API + "]*$");
 var TEXTE_NOMBRE_RE_API = /^\s*[+-]\s*(\d[\d\s]*([.,]\d*)?|[.,]\d+)\s*$/;
-function celluleApi_(v) { return typeof v === "string" && TEXTE_SIGNE_RE_API.test(v) ? "'" + v : v; }
+function celluleApi_(v) { return typeof v === "string" && v.charAt(0) !== "'" && TEXTE_SIGNE_RE_API.test(v) ? "'" + v : v; }
+/* v0.6.6 : TOUTE écriture d'un texte reçu, dans tous les fichiers .gs, passe par caseApi_ (une ligne : .map(caseApi_)) ou casesApi_ (plusieurs
+   lignes) = celluleApi_, sauf un nombre signé écrit en texte (« -5 »), qui reste un nombre dans la feuille. Nombres et dates : jamais touchés. */
+function caseApi_(v) { return typeof v === "string" && v.length < 40 && TEXTE_NOMBRE_RE_API.test(v) ? v : celluleApi_(v); }
+function casesApi_(lignes) { return lignes.map(function (r) { return r.map(caseApi_); }); }
 function texteRecuApi_(s) { return !TEXTE_SIGNE_RE_API.test(s) || (s.length < 40 && TEXTE_NOMBRE_RE_API.test(s)) || TEXTE_VIDE_RE_API.test(s) ? s : "'" + TEXTE_MARQUE_API + s; }
 function textesRecusApi_(o) {
   Object.keys(o).forEach(function (k) {
@@ -621,7 +626,7 @@ function personnesInstallerApi_() {
   var deja = {}; personnesFeuilleApi_().forEach(function (f) { deja[clePersApi_(f.prenom)] = 1; });
   var t = personnesTableApi_(), lignes = [];
   for (var k in t) if (!deja[k]) lignes.push([t[k].prenom, t[k].role, "", t[k].actif ? "oui" : "non", "repris des liens personnels"]);
-  if (lignes.length) sh.getRange(sh.getLastRow() + 1, 1, lignes.length, PERSONNES_ENTETES.length).setValues(lignes);
+  if (lignes.length) sh.getRange(sh.getLastRow() + 1, 1, lignes.length, PERSONNES_ENTETES.length).setValues(casesApi_(lignes));
   CacheService.getScriptCache().remove("personnes_v04");
   return sh;
 }
@@ -634,9 +639,9 @@ function ecrirePersonneFeuilleApi_(prenom, champs) {
   var tete = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 4)).getDisplayValues()[0];
   var idx = {}; tete.forEach(function (h, i) { idx[String(h).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")] = i + 1; });
   var lig = f ? f.ligne : sh.getLastRow() + 1;
-  if (!f) sh.getRange(lig, 1, 1, 4).setValues([[prenom, champs.role || "salarie", "", "oui"]]);
-  if (champs.role !== undefined && idx.role) sh.getRange(lig, idx.role).setValue(champs.role);
-  if (champs.mail !== undefined && idx.adresse_mail) sh.getRange(lig, idx.adresse_mail).setValue(champs.mail);
+  if (!f) sh.getRange(lig, 1, 1, 4).setValues(casesApi_([[prenom, champs.role || "salarie", "", "oui"]]));
+  if (champs.role !== undefined && idx.role) sh.getRange(lig, idx.role).setValue(caseApi_(champs.role));
+  if (champs.mail !== undefined && idx.adresse_mail) sh.getRange(lig, idx.adresse_mail).setValue(caseApi_(champs.mail));
   if (champs.actif !== undefined && idx.actif) sh.getRange(lig, idx.actif).setValue(champs.actif ? "oui" : "non");
   SpreadsheetApp.flush();   // v0.6.5 : vraiment écrit avant de rendre le verrou et de vider le cache
   CacheService.getScriptCache().remove("personnes_v04");
@@ -682,10 +687,10 @@ function ecrireDroitApi_(prenom, mod, voit) {
   var sh = ongletApi_(API_DROITS, ["Module"]);
   var n = Math.max(sh.getLastRow(), 1), l = Math.max(sh.getLastColumn(), 1);
   var tete = sh.getRange(1, 1, 1, l).getDisplayValues()[0], col = tete.indexOf(prenom) + 1;
-  if (!col) { col = l + 1; sh.getRange(1, col).setValue(prenom).setFontWeight("bold"); }
+  if (!col) { col = l + 1; sh.getRange(1, col).setValue(caseApi_(prenom)).setFontWeight("bold"); }
   var mods = n > 1 ? sh.getRange(2, 1, n - 1, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
   var lig = mods.indexOf(mod) + 2;
-  if (lig < 2) { lig = n + 1; sh.getRange(lig, 1).setValue(mod); }
+  if (lig < 2) { lig = n + 1; sh.getRange(lig, 1).setValue(caseApi_(mod)); }
   sh.getRange(lig, col).setValue(voit === true ? "oui" : voit === false ? "non" : "");
   CacheService.getScriptCache().remove("droits_v03");
 }
@@ -718,7 +723,7 @@ function ecrireReglageApi_(u, cle, valeur, description, module, maxLong) {
   var cles = n > 1 ? sh.getRange(2, 1, n - 1, 1).getDisplayValues().map(function (r) { return r[0]; }) : [];
   var lig = cles.indexOf(cle) + 2;
   var ligne = [cle, texteCourtApi_(valeur, maxLong || 1000), texteCourtApi_(description, 300), texteCourtApi_(module || cle.split(".")[0], 40), u.prenom, new Date()];
-  if (lig < 2) sh.appendRow(ligne); else sh.getRange(lig, 1, 1, 6).setValues([ligne]);
+  if (lig < 2) sh.appendRow(ligne.map(caseApi_)); else sh.getRange(lig, 1, 1, 6).setValues(casesApi_([ligne]));
   CacheService.getScriptCache().remove("reglages_v03");
 }
 /* Pour les fichiers des modules (ex. Stocks.gs) : écrire un réglage depuis le serveur. Objet → JSON (jusqu'à 45 000 caractères).
@@ -839,7 +844,7 @@ function marquerLuApi_(u, p) {
   var n = Math.min(sh.getLastRow() - 1, 500), d0 = sh.getLastRow() - n + 1, ids = sh.getRange(d0, 1, n, 1).getDisplayValues();
   for (var i = ids.length - 1; i >= 0; i--) if (ids[i][0] === String(p.id)) {
     var c = sh.getRange(d0 + i, 7), lus = String(c.getValue() || "").split(",").map(function (x) { return x.trim(); }).filter(String);
-    if (lus.indexOf(u.prenom) < 0) { lus.push(u.prenom); c.setValue(lus.join(", ")); messagesCacheEffacerApi_(); }
+    if (lus.indexOf(u.prenom) < 0) { lus.push(u.prenom); c.setValue(caseApi_(lus.join(", "))); messagesCacheEffacerApi_(); }
     break;
   }
   return {};
@@ -871,7 +876,7 @@ function photosEnregistrerApi_(u, p) {
   var id = String(p._id || Utilities.getUuid()).slice(0, 40);
   var fichier = p.photo ? photoApi_(u, p.photo, mod, p.cle) : (p.photoModule ? "(photo gardée par le module)" : "");
   ongletApi_(API_PHOTOS, PHOTOS_ENTETES).appendRow([id, new Date(), u.prenom, mod, texteCourtApi_(p.cle, 60), texteCourtApi_(p.ref, 60), fichier,
-    texteCourtApi_(p.raison, 200), texteCourtApi_(p.exemple, 120), p.chiffreLu === null || p.chiffreLu === undefined ? "" : p.chiffreLu, p.chiffreRetenu === null || p.chiffreRetenu === undefined ? "" : p.chiffreRetenu]);
+    texteCourtApi_(p.raison, 200), texteCourtApi_(p.exemple, 120), p.chiffreLu === null || p.chiffreLu === undefined ? "" : p.chiffreLu, p.chiffreRetenu === null || p.chiffreRetenu === undefined ? "" : p.chiffreRetenu].map(caseApi_));
   return { id: id, fichier: fichier };
 }
 function photosListeApi_(u, p) {
@@ -1158,10 +1163,13 @@ function ongletJournalApi_() {
 }
 var OBJET_CHAMPS_API = ["numero", "animal", "vache", "veau", "mere", "ref", "machine", "lot", "code_lot", "tournee", "silo", "code", "fourrage", "signe",
   "carte", "fiche", "soin", "alerte", "categorie", "onglet", "ecran", "prenom", "id"];   // v0.6.0 : carte, fiche (T), soin, alerte (santé v6)
+/* v0.6.6 : au journal, seulement une action bien écrite (et sans 6 chiffres qui se suivent : un code d'entrée) */
+function actionJournalApi_(a) { a = String(a); return /^[a-z0-9_.]{1,60}$/.test(a) && !/\d{6}/.test(a) ? a : "action illisible"; }
 function objetApi_(a, p) {
-  if (/^auth/i.test(a)) return "";   // v0.6.5 : jamais un code de connexion dans le journal, même avec une action mal écrite
+  if (/auth/i.test(a) || actionJournalApi_(a) !== a) return "";   // v0.6.5 : jamais un code de connexion dans le journal, même avec une action mal écrite
   for (var i = 0; i < OBJET_CHAMPS_API.length; i++) {
     var k = OBJET_CHAMPS_API[i], v = p[k];
+    if (k === "code" && /^\D*(\d\D*){6}$/.test(texteCourtApi_(v, 60)) && !/[a-z]/i.test(texteCourtApi_(v, 60))) continue;   // v0.6.6 : un code d'entrée n'est jamais noté
     if (v !== undefined && v !== null && v !== "" && typeof v !== "object") return k + " " + texteCourtApi_(v, 60);
   }
   if (typeof p.cle === "string" && p.cle && /^(photos|socle)\./.test(a)) return "étape " + texteCourtApi_(p.cle, 60);
@@ -1182,7 +1190,7 @@ function photoInfoApi_(p) {
 function moduleDeApi_(a) { if (propreApi_(LEGACY_API, a)) return "v0.2"; var m = /^([a-z0-9_]+)\./.exec(a); return m ? m[1] : ""; }
 /* une ligne par appel (sauf relève automatique des messages) */
 function journalAppelApi_(u, a, p, detailFin, type) {
-  p = p || {};
+  p = p || {}; a = actionJournalApi_(a);
   var lignes = journalVusLignesApi_(u);
   if (!(p._auto && a === "socle.messages")) {
     var det = (REQ_API && REQ_API.details.length ? REQ_API.details.join(" | ") : "");
@@ -1468,7 +1476,7 @@ function alerteFermerApi_(u, id) {
   var a = alertesLignesApi_().filter(function (x) { return x.id === String(id) && x.statut === "ouverte"; })[0];
   if (!a) return false;
   if (u && u.role !== "kevin" && !estResponsableApi_(u) && !destinatairesApi_(a.pour).some(function (q) { return clePersApi_(q) === clePersApi_(u.prenom); })) throw new Error("Cette alerte n'est pas pour toi.");
-  sh.getRange(a.ligne, 8, 1, 3).setValues([["vue", (u && u.prenom) || "Appli", new Date()]]);
+  sh.getRange(a.ligne, 8, 1, 3).setValues(casesApi_([["vue", (u && u.prenom) || "Appli", new Date()]]));
   return true;
 }
 
@@ -1506,7 +1514,7 @@ function aValiderDeciderApi_(u, id, decision, remarque) {
   if (!x) throw new Error("Saisie introuvable.");
   if (x.statut !== "à valider") throw new Error("Déjà décidé par " + (x.decidePar || "quelqu'un") + ".");
   if (decision === "refuse" && !String(remarque || "").trim()) throw new Error("Dis pourquoi (quelques mots) : la personne le lira.");
-  SpreadsheetApp.getActive().getSheetByName(API_A_VALIDER).getRange(x.ligne, 9, 1, 4).setValues([[decision === "valide" ? "validé" : "refusé", u.prenom, new Date(), texteCourtApi_(remarque, 300)]]);
+  SpreadsheetApp.getActive().getSheetByName(API_A_VALIDER).getRange(x.ligne, 9, 1, 4).setValues(casesApi_([[decision === "valide" ? "validé" : "refusé", u.prenom, new Date(), texteCourtApi_(remarque, 300)]]));
   var f = GLOBAL_API["mod_" + x.module + "_valide_"];
   if (typeof f === "function") { try { f(u, { id: x.id, ref: x.ref, module: x.module, action: x.action, resume: x.resume, prenom: x.prenom }, decision, String(remarque || "")); } catch (e) { journalApi_(u, "validation", x.module + " : " + e.message); } }
   if (decision === "refuse") messageApi_(u.prenom, x.prenom, "Ta saisie « " + texteCourtApi_(x.resume, 120) + " » n'est pas validée : " + texteCourtApi_(remarque, 300), x.lien, "equipe", { heures: true });

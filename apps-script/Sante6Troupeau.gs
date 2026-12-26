@@ -754,8 +754,8 @@ function s6tEnregistrer_(etat) {
   etat.alertes.forEach(function (a) {
     var det = String(a.detail || "") + (a.seuil ? " · " + a.seuil : "");
     var l = parId[a.id], ligne = [new Date(), "'" + etat.jour, "'" + etat.passage, a.id, a.declencheur, a.fiche, a.niveau, a.valeur === null || a.valeur === undefined ? "" : a.valeur, det.slice(0, 500)];
-    if (!l) sh.appendRow(ligne.concat(["", "", ""]));
-    else if (l.niveau !== a.niveau || String(l.valeur) !== String(a.valeur) || l.detail !== det.slice(0, 500)) sh.getRange(l.ligne, 3, 1, 7).setValues([ligne.slice(2)]);
+    if (!l) sh.appendRow(ligne.concat(["", "", ""]).map(caseApi_));
+    else if (l.niveau !== a.niveau || String(l.valeur) !== String(a.valeur) || l.detail !== det.slice(0, 500)) sh.getRange(l.ligne, 3, 1, 7).setValues(casesApi_([ligne.slice(2)]));
     /* depuis : premier jour d'une suite de jours avec ce déclencheur (aujourd'hui compris) */
     var jours = {}; L.forEach(function (x) { if (x.decl === a.declencheur && x.jour) jours[x.jour] = x.horodatage; });
     var j = etat.jour, premier = l ? l.horodatage : null;
@@ -863,8 +863,8 @@ function mod_troupeau_suivi_(u, p) {
   var finBrute = p.fin && typeof p.fin === "object" ? (p.fin.type || "fini") : (p.fin || "fini");
   var sh = s6tOnglet_(), maintenant = new Date(), fin = String(finBrute).replace(/[^\wÀ-ÿ' -]/g, "").slice(0, 20) || "fini";
   if (/^(carte|fin|renvoi_t)$/i.test(fin)) fin = "fini";
-  if (l) sh.getRange(l.ligne, 10, 1, 3).setValues([[u.prenom + (fin && fin !== "fini" ? " (" + fin + ")" : ""), maintenant, diag]]);
-  else sh.appendRow([maintenant, "'" + jour, "'" + s6tPassage_(maintenant), id || fiche + "|" + jour + "|main", id ? id.split("|")[0] : "", fiche, "", "", "fiche ouverte à la main", u.prenom + (fin && fin !== "fini" ? " (" + fin + ")" : ""), maintenant, diag]);
+  if (l) sh.getRange(l.ligne, 10, 1, 3).setValues(casesApi_([[u.prenom + (fin && fin !== "fini" ? " (" + fin + ")" : ""), maintenant, diag]]));
+  else sh.appendRow([maintenant, "'" + jour, "'" + s6tPassage_(maintenant), id || fiche + "|" + jour + "|main", id ? id.split("|")[0] : "", fiche, "", "", "fiche ouverte à la main", u.prenom + (fin && fin !== "fini" ? " (" + fin + ")" : ""), maintenant, diag].map(caseApi_));
   if (typeof journalApi_ === "function") journalApi_(u, "troupeau", "fiche " + (fiche || id.split("|")[0]) + " suivie" + (fin && fin !== "fini" ? " (" + fin + ")" : ""));
   return { enregistre: true };
 }

@@ -131,6 +131,6 @@ function imagesEcrire_(trouvees) {
     var id = String(r[c["Id"]] || ""), f = String(r[c["Fichier Drive"]] || "");
     if (id && !vus[id] && idDriveApi_(f)) { r[c["Actif"]] = "non (fichier absent)"; bilan.absentes++; }
   });
-  if (lignes.length) sh.getRange(2, 1, lignes.length, tete.length).setValues(lignes);
+  if (lignes.length) sh.getRange(2, 1, lignes.length, tete.length).setValues(casesApi_(lignes));
   return bilan;
 }

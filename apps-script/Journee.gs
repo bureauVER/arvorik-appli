@@ -252,7 +252,7 @@ function mod_journee_fait_(u, p) {
   if (!t) throw new Error("Cette tâche n'est pas (ou plus) dans ta journée.");
   if (fait && t.fait && !p.auto) return mod_journee_jour_(u, {});
   if (p.auto && (t.fait || !fait)) return mod_journee_jour_(u, {});
-  jr_onglet_().appendRow([new Date(), iso, t.owner, t.id, t.titre, fait ? "fait" : "annule", u.prenom, p.auto ? "auto : " + texteCourtApi_(p.auto, 100) : texteCourtApi_(p.remarque, 300)]);
+  jr_onglet_().appendRow([new Date(), iso, t.owner, t.id, t.titre, fait ? "fait" : "annule", u.prenom, p.auto ? "auto : " + texteCourtApi_(p.auto, 100) : texteCourtApi_(p.remarque, 300)].map(caseApi_));
   journalApi_(u, fait ? "tâche faite" : "tâche pas faite", t.titre + (p.auto ? " (" + texteCourtApi_(p.auto, 60) + ")" : ""));
   return mod_journee_jour_(u, {});
 }
@@ -314,7 +314,7 @@ function journeeSoir(e) {
         noter(t.owner === "tous" ? "Tout le monde" : t.owner === "salarie" ? "Les salariés" : p.prenom, "consigne : " + texteCourtApi_(t.titre, 80));
       });
     });
-    if (lignes.length) { var sh = jr_onglet_(); sh.getRange(sh.getLastRow() + 1, 1, lignes.length, JR_ENTETES.length).setValues(lignes); }
+    if (lignes.length) { var sh = jr_onglet_(); sh.getRange(sh.getLastRow() + 1, 1, lignes.length, JR_ENTETES.length).setValues(casesApi_(lignes)); }
     var texte = "";
     if (nb) {
       texte = "Pas fait le " + jr_frCourt_(iso) + " (reporté à demain, en orange) : " + Object.keys(parQui).map(function (q) { return q + " : " + parQui[q].join(" ; "); }).join(" | ");

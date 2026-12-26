@@ -18,7 +18,7 @@ function creer(o = {}) {
     const sh = {
       nom, d, getName: () => nom,
       getLastRow: () => d.length, getLastColumn: () => d.reduce((m, r) => Math.max(m, r.length), 0),
-      getMaxColumns: () => largeur, largeur: n => { largeur = n; return sh; },
+      getMaxColumns: () => largeur, getMaxRows: () => Math.max(d.length, 1000), largeur: n => { largeur = n; return sh; },
       insertColumnsAfter: (apres, n) => { if (apres < 1 || apres > largeur) throw new Error('colonne hors de la feuille ' + nom); d.forEach(l => { if (l.length > apres) l.splice(apres, 0, ...Array(n).fill('')); }); largeur += n; return sh; },
       appendRow: r => { largeur = Math.max(largeur, r.length); d.push(r.slice()); return sh; }, setFrozenRows: () => sh,
       deleteRows: (debut, n) => { d.splice(debut - 1, n); return sh; },
@@ -47,7 +47,7 @@ function creer(o = {}) {
     return {nom: n, getId: () => 'D_' + n,
       getFoldersByName: s => { const l = sous[s] ? [sous[s]] : []; return {hasNext: () => l.length > 0, next: () => l.shift()}; },
       createFolder: s => (sous[s] = dossier(n + '/' + s)),
-      createFile: b => { const id = 'F' + Object.keys(drive.fichiers).length + 'abcdefghijklmnopqrstuv'; drive.fichiers[id] = b; b.dossier = n; return {getId: () => id}; }};
+      createFile: b => { const id = 'F' + Object.keys(drive.fichiers).length + 'abcdefghijklmnopqrstuv'; drive.fichiers[id] = b; b.dossier = n; return {getId: () => id, getUrl: () => 'https://drive.exemple/' + id}; }};
   };
   const G = {
     SpreadsheetApp: {getActive: () => ss, flush: () => {},
@@ -71,6 +71,7 @@ function creer(o = {}) {
       computeDigest: (alg, txt) => Array.from(crypto.createHash('sha256').update(String(txt), 'utf8').digest()).map(b => b > 127 ? b - 256 : b)
     },
     DriveApp: {
+      getRootFolder: () => (drive.dossiers['(racine)'] = drive.dossiers['(racine)'] || dossier('racine')),
       getFoldersByName: n => { const l = drive.dossiers[n] ? [drive.dossiers[n]] : []; return {hasNext: () => l.length > 0, next: () => l.shift()}; },
       createFolder: n => (drive.dossiers[n] = dossier(n)),
       getFileById: id => {
