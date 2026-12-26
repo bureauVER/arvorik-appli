@@ -2088,7 +2088,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
 
   /* ce qui reste à l'auge maintenant ; ce qui est déjà chargé aujourd'hui */
   var stock = mel_vlStockMaintenant_(obs, distribs, C0, nowMs);
-  var faits = mel_vlFaitsJour_(f, tz, auj, base); mel_vlPasFinies_(faits, avert);
+  var faits = mel_vlFaitsJour_(f, tz, auj, base);
   faits.forEach(function (x) { if (x.pasFini && x.source === "appli") stock.kg += x.total; });   // chargement sans « fini » : compté à l'auge
   var prepa = mel_vlPrepa_(f, tz, auj, base);
   var pvMain = P.prepa_vaches === undefined || P.prepa_vaches === "" ? null : mel_num_(P.prepa_vaches);   // v0.6.1 : vaches en prépa données à la main
@@ -2249,7 +2249,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   };
   if (avecCmd) cmd_rendre_(res.vl, { K: K, KS: KS, pluie: PL.liste, P: P, distribs: distribs, auj: auj, semaine: semaine });   // v0.6.7 : vl.reperes, et (s'il y en a) vl.commande, vl.pluie
   faits.forEach(function (x, i) { if (x.fini && x.declares) res.vl.melangeuses[i].declares = x.declares; });   // v0.6.7 : Kevin les voit et les corrige dans « La semaine »
-  if (faits.pasFinies.length) res.vl.pasFinies = faits.pasFinies;
+  mel_vlPasFinies_(faits, avert); if (faits.pasFinies.length) res.vl.pasFinies = faits.pasFinies;   // avert = vl.avertissements
   try { res.vl.tableau = mel_vlTableau_(f, tz, base, v, dejaTotal + resteVL, C, rv); } catch (e) { res.vl.tableau = { erreur: String(e.message || e).slice(0, 200) }; }
   return res;
 }
