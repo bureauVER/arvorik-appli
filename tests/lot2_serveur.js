@@ -2,12 +2,13 @@
    et une horloge décalée. Personnes et ration INVENTÉES. Pas un test à lancer seul.
    Usage : node tests/lot2_serveur.js [commit]   commit : le serveur de cette version-là (lu dans git), sans les fichiers qu'elle n'avait pas.
    LOT2_DEBUT=2026-12-22T08:10:00 : l'heure du serveur au démarrage. LOT2_RATION=<JSON, chemin hors dépôt> : autre ration [[code, nom, MS %, kg MS]].
+   LOT2_JOURNEE=1 : avec Journee.gs (« Ma journée »).
    POST /exec : l'API ; /avance?min=N : l'horloge avance ; /claude?lus=[…] : ce que le faux Claude lira, dans l'ordre ; /feuille?nom=X : une feuille ;
    /etat : photos et consignes reçues par le faux Claude ; /ration?ms={"A606": 33} : autres matières sèches. */
 'use strict';
 process.env.TZ = 'Europe/Paris';
 const http = require('http'), fs = require('fs'), vm = require('vm'), cp = require('child_process'), F = require('./faux_google');
-const COMMIT = process.argv[2] || '', FICH = ['Api.gs', 'Assistant.gs', 'Refus.gs', 'Melangeuse.gs', 'Commande.gs', 'Lecteur.gs', 'Prepa.gs'];
+const COMMIT = process.argv[2] || '', FICH = ['Api.gs', 'Assistant.gs', 'Refus.gs', 'Melangeuse.gs', 'Commande.gs', 'Lecteur.gs', 'Prepa.gs', ...(process.env.LOT2_JOURNEE ? ['Journee.gs'] : [])];
 const g = F.creer({colonnes: 26}), G = g.G; let decalage = new Date(process.env.LOT2_DEBUT || '2026-12-22T08:10:00').getTime() - Date.now();
 const V = vm.runInContext('Date', G), D = function (...a) { return a.length ? new V(...a) : new V(Date.now() + decalage); };
 D.prototype = V.prototype; D.now = () => Date.now() + decalage; D.parse = V.parse; D.UTC = V.UTC; G.Date = D;
