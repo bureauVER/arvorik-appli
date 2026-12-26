@@ -556,7 +556,8 @@ function chiffrePhoto(c) {
 }
 
 /* ---------- brouillon de l'inventaire : sur le téléphone, par personne ; survit à la fermeture de la page ----------
-   {id, debut, lignes: {idAliment: {v, u, e, h, photo, nPhotos, recompte, env: {_id, sig, etat, msg}}}, fini: {_id, etat, quand}}
+   {id, debut, lignes: {idAliment: {v, u, e, h, photo, nPhotos, recompte, dit: {sig, mots, source}, env: {_id, sig, etat, msg}}}, fini: {_id, etat, quand},
+    dit: « Dis ou écris » : {texte, jour, n, msg: [niveau, texte], reste, lignes: null | [{k, mots, id, v, u, e, h, v0, etat, code, raison, choix, coche, vu, msg}]}}
    etat : 'envoi' (en train d'être gardé), 'garde' (dans la file du téléphone), 'parti' (reçu par le serveur), 'refuse' (« À corriger »). */
 const PREFIXE_INV = 'arvorik_stocks_inv_';
 const MEM_INV = {};            // secours si le téléphone ne peut plus écrire
@@ -566,7 +567,7 @@ const cleInv = ctx => PREFIXE_INV + (ctx.demo ? 'demo_' : '') + String((ctx.util
 const brouillon = {
   lire(cle) { if (MEM_INV[cle]) return MEM_INV[cle]; let b = null; try { b = JSON.parse(localStorage.getItem(cle) || 'null'); } catch (e) {} return (MEM_INV[cle] = b && b.id && b.lignes ? b : neufInv()); },
   garder(cle, touche) { if (touche) MEM_INV[cle].quand = Date.now(); try { localStorage.setItem(cle, JSON.stringify(MEM_INV[cle])); return true; } catch (e) { return false; } },
-  neuf(cle) { MEM_INV[cle] = neufInv(); this.garder(cle); return MEM_INV[cle]; },
+  neuf(cle, avecDit) { const d = avecDit && (MEM_INV[cle] || {}).dit; MEM_INV[cle] = neufInv(); if (d && texteDit(d)) MEM_INV[cle].dit = d; this.garder(cle); return MEM_INV[cle]; },
   cles() { const l = new Set(Object.keys(MEM_INV)); try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PREFIXE_INV)) l.add(k); } } catch (e) {} return [...l]; }
 };
 const sigInv = l => JSON.stringify([String(l.v ?? '').trim(), l.u || '', Number(l.e) || 0, String(l.h ?? '').trim()]);
@@ -577,7 +578,67 @@ function repartirANeuf(cle) {
   const b = brouillon.lire(cle), quand = b.quand || (b.fini && b.fini.quand) || b.debut;
   if (!Object.keys(b.lignes).length || Date.now() - quand <= 3 * 864e5) return null;
   const tapes = Object.keys(b.lignes).filter(k => ['a_cocher', 'modifie', 'refuse'].includes(etatLigne(b.lignes[k]))), r = b.fini && !tapes.length ? null : {jour: isoLocal(new Date(quand)), tapes};
-  brouillon.neuf(cle); return r;
+  brouillon.neuf(cle, true); return r;   // ce qui était dicté et pas enregistré reste, en texte
+}
+/* ---------- « Dis ou écris » (V2) : le texte dicté devient une liste à cocher ----------
+   Le serveur (Lecture.gs) propose ; la personne relit ; « Enregistrer » passe par la même ligne et la même file que le comptage à la main. */
+const ATTENTE_DIT_MS = 15000;    // après 15 s sans réponse : la liste à la main ; une réponse en retard est ignorée
+const SECOURS_DIT = 'Coche à la main dans la liste. Ton texte est gardé.';
+const ATTENTES_DIT = {};         // brouillon → numéro de la lecture en cours
+let nLectures = 0;
+const ditNeuf = () => ({texte: '', jour: '', n: 0, msg: null, reste: '', lignes: null});
+/* ce qui n'est pas encore enregistré, en texte */
+const texteDit = d => !d ? '' : d.lignes ? d.lignes.map(p => p.mots).concat(d.reste ? [d.reste] : []).join(', ') : String(d.texte || '').trim();
+/* dicté un autre jour : ces nombres ne sont plus sûrs, on revient au texte et on le dit */
+function vieillirDit(d) {
+  if (!d || !texteDit(d) || !d.jour || d.jour === isoLocal()) return false;
+  d.texte = texteDit(d); d.lignes = null; d.reste = ''; d.msg = ['w', 'Dicté ' + dateFr(d.jour) + ', pas enregistré. Vérifie les nombres avant de continuer.']; d.jour = isoLocal(); d.n++; return true;
+}
+/* réponse du serveur → lignes à relire. Un aliment que ce téléphone ne connaît pas = pas compris, jamais remplacé */
+function lignesDites(r, objets) {
+  const connu = id => objets.some(x => x.id === id), t = v => v === null || v === undefined ? '' : String(v).replace('.', ',');
+  return (Array.isArray(r && r.lignes) ? r.lignes : []).map((y, k) => {
+    const id = y.id && connu(y.id) && y.etat !== 'pas_compris' ? y.id : '', choix = (y.choix || []).filter(connu), perdu = y.etat !== 'pas_compris' && !id && !choix.length;
+    const p = {k, mots: String(y.mots || ''), id: '', v: t(y.nombre), u: y.unite || '', e: Number(y.entame) || 0, h: t(y.hauteur), v0: t(y.nombre), etat: perdu ? 'pas_compris' : y.etat, code: y.code || '', aussi: y.aussi || '',
+      raison: perdu ? 'Pas compris : quel aliment ?' : String(y.raison || ''), choix, coche: false, vu: '', msg: ''};
+    if (id) { poserAliment(p, objets.find(x => x.id === id)); p.coche = y.etat === 'ok' && y.coche === true; }
+    return p;
+  });
+}
+/* l'aliment est connu : une unité qui ne va pas avec lui efface le nombre (« silo 3, douze tonnes » : ce silo se compte en mètres) */
+function poserAliment(p, x) {
+  p.id = x.id; p.sansUnite = !!p.sansUnite || !p.u; p.unitePasBonne = '';
+  if (p.u && !x.unites.includes(p.u)) { p.unitePasBonne = x.unites.length === 1 ? 'Ici on compte en ' + STOCKS_UNITES[x.unites[0]][1] + ' : tape le nombre.' : 'Cet aliment ne se compte pas comme ça : tape le nombre et choisis l\'unité.'; p.v = ''; p.v0 = ''; p.u = ''; }
+  if (!p.u && x.unites.length === 1) p.u = x.unites[0];
+  if (!STOCKS_POIDS[p.u]) p.e = 0;
+  if (!x.m) p.h = '';
+}
+/* une ligne relue par le téléphone → {x, err (ne peut pas partir), alertes (à confirmer d'un toucher), pret} */
+function controlerDit(p, P, objets, B, E, auj, J) {
+  const x = objets.find(y => y.id === p.id), alertes = [];
+  if (!x) return {x: null, err: p.raison || 'Quel aliment ?', alertes, pret: false};
+  const vide = String(p.v).trim() === '', k = !vide && !p.u ? {err: 'En quoi ? Choisis l\'unité.'} : controlerLigne(x, {v: p.v, u: p.u, e: p.e, h: p.h}, E, auj, {melangeuse: J.m, camion: J.c[x.id]});
+  if (k.err) return {x, err: p.unitePasBonne || (vide && p.code !== 'lequel' && p.raison) || k.err, alertes, pret: false};
+  const change = p.v !== p.v0;
+  if (!change && p.sansUnite) alertes.push(x.unites.length === 1 ? 'Tu n\'as pas dit l\'unité. Ici on compte en ' + STOCKS_UNITES[x.unites[0]][1] + ' : vérifie.' : 'Tu n\'as pas dit l\'unité : vérifie.');
+  else if (p.etat === 'a_verifier' && p.code !== 'double' || p.aussi) alertes.push(p.raison.replace(/^Lequel \?[^.]*\.\s*/, ''));
+  if (k.ecart && k.ecart.gros) alertes.push('Loin du dernier inventaire : recompte, et vérifie l\'unité.');
+  if (P.some(y => y !== p && y.id === p.id)) alertes.push('Compté deux fois : garde une seule ligne.');
+  const l = B.lignes[p.id], et = etatLigne(l);
+  if (l && !['vide', 'ancien'].includes(et) && sigInv(l) !== sigInv(p)) alertes.push((['a_cocher', 'modifie', 'refuse'].includes(et) ? 'Déjà tapé' : 'Déjà compté') + ' dans la liste : ' + String(l.v).trim() + ' ' + (STOCKS_UNITES[l.u || x.defaut] || ['', ''])[1] + '. Cette ligne le remplace.');
+  return {x, err: '', alertes, pret: p.coche && (!alertes.length || p.vu === sigInv(p))};
+}
+/* pourquoi il n'y a pas de liste : phrase pour la personne, avec quoi faire */
+function messageDit(r, e) {
+  if (e) {
+    const rep = e.reponse;
+    if (!rep) return ['w', 'Pas de réseau. ' + SECOURS_DIT];
+    return ['w', (rep.actionAbsente ? 'La lecture n\'est pas encore prête.' : String(e.message || '')) + ' ' + SECOURS_DIT];
+  }
+  const c = String((r && r.raison) || '');
+  if (c === 'delai') return ['w', 'Pas de réponse. ' + SECOURS_DIT];
+  if (/^(reseau|claude|pause|cle|credit|reponse)$/.test(c) || !(r && r.message)) return ['w', (c === 'reponse' ? 'Pas compris. Recommence, ou coche' : 'La lecture ne marche pas pour l\'instant. Coche') + ' à la main dans la liste. Ton texte est gardé.'];
+  return [c === 'melangeuse' ? 'b' : 'w', String(r.message)];
 }
 /* un comptage vaut pour son jour : le même nombre un autre jour est un nouveau comptage */
 /* vide | a_cocher | ancien (coché un autre jour) | modifie (corrigé après envoi) | envoi | garde | parti | refuse */
@@ -633,7 +694,7 @@ function controlerLigne(x, l, E, auj, avant) {
   const v = nb(l.v), u = x.unites.includes(l.u) ? l.u : x.defaut, s = x.o;
   if (v === null) return {err: 'Tape un nombre, en chiffres (0 s\'il n\'y a plus rien).'};
   if (!u) return {err: 'Choisis l\'unité.'};
-  const q = {id: x.id, valeur: v, unite: u, hauteur: null, entame: 0, source: 'tapé', mots: '', photo: l.photo || '', recompte: !!l.recompte && l.recompte === sigInv(l)};
+  const q = {id: x.id, valeur: v, unite: u, hauteur: null, entame: 0, source: l.dit && l.dit.sig === sigInv(l) ? l.dit.source : 'tapé', mots: l.dit && l.dit.sig === sigInv(l) ? l.dit.mots : '', photo: l.photo || '', recompte: !!l.recompte && l.recompte === sigInv(l)};
   if (u === 'm') {
     if (v > 200) return {err: 'Plus de 200 mètres : vérifie.'};
     if (String(l.h ?? '').trim() !== '') { q.hauteur = nb(l.h); if (q.hauteur === null || q.hauteur < 0.1 || q.hauteur > 8) return {err: 'Hauteur du front : un nombre de mètres, 8 au plus.'}; }
@@ -668,7 +729,7 @@ function rendre(el, ctx) {
   const E0 = cache.lire(ctx);
   const CLE_INV = cleInv(ctx);
   const demande = ctx.params && ctx.params.onglet ? (ctx.params.onglet === 'releve' ? 'inventaire' : ctx.params.onglet) : '';   // « releve » : anciens liens (Ma journée)
-  const invCommence = () => { const b = brouillon.lire(CLE_INV); return !b.fini && Object.keys(b.lignes).length > 0 && Date.now() - (b.quand || b.debut) < 864e5; };
+  const invCommence = () => { const b = brouillon.lire(CLE_INV); return !b.fini && (Object.keys(b.lignes).length > 0 || !!texteDit(b.dit)) && Date.now() - (b.quand || b.debut) < 864e5; };
   const ongletDe = E => (E && estMercredi(E) && E.releveAFaire) || invCommence() ? 'inventaire' : 'stocks';
   const ferme = repartirANeuf(CLE_INV);
   const etat = {onglet: demande || ongletDe(E0), E: E0, msg: ''};
@@ -765,6 +826,7 @@ function rendre(el, ctx) {
      Chaque ligne cochée part tout de suite par la file du téléphone (rien n'attend le réseau pour être gardé) ; « J'ai fini » clôt.
      La liste n'est JAMAIS redessinée par une réponse du serveur : seuls les états des lignes changent. */
   const BADGE = {envoi: ['w', 'Je garde…'], garde: ['w', 'En attente : gardé sur le téléphone'], parti: ['o', 'Parti'], refuse: ['b', 'À corriger'], modifie: ['w', 'Changé : à cocher']};
+  let majDit = () => {};
   function vueInventaire(c) {
     const E = etat.E, B = brouillon.lire(CLE_INV), objets = objetsInventaire(E), ids = objets.map(x => x.id).join();
     if (B.fini) return vueInvFini(c, B, objets);
@@ -777,6 +839,7 @@ function rendre(el, ctx) {
         ${ferme ? `<div class="alert i">L'inventaire du ${esc(dateFr(ferme.jour))} n'était pas fini. Ce qui était coché est gardé. On repart à neuf.${ferme.tapes.length ? ' Pas enregistré, à recompter : ' + esc(ferme.tapes.map(nomDe).join(', ')) + '.' : ''}</div>` : ''}
         <p class="stk-inv-avance" aria-live="polite"></p>${Object.keys(B.lignes).length ? '<button type="button" class="btn stk-inv-zero">Recommencer à zéro</button>' : ''}</div>
       <div class="stk-inv-jour" aria-live="polite"></div>
+      <div class="stk-dit"></div>
       <div class="stk-inv-liste" data-ids="${esc(ids)}" data-inv="${esc(B.id)}">
         <h3>Fourrages : mètres qui restent</h3>${objets.filter(x => x.m && !x.ferme).map(ligneInv).join('')}
         <h3>Silos, sacs, bottes</h3>${objets.filter(x => !x.m).map(ligneInv).join('')}
@@ -811,8 +874,8 @@ function rendre(el, ctx) {
     });
     const z = c.querySelector('.stk-inv-zero');
     if (z) z.addEventListener('click', () => {
-      const perdus = objets.filter(x => ['a_cocher', 'modifie'].includes(etatLigne(B.lignes[x.id]))).length;
-      if (perdus && !confirm(perdus + ' ligne(s) tapée(s) mais pas cochée(s) seront effacées. Ce qui est coché reste enregistré. Recommencer ?')) return;
+      const perdus = objets.filter(x => ['a_cocher', 'modifie'].includes(etatLigne(B.lignes[x.id]))).length, dicte = texteDit(B.dit);
+      if ((perdus || dicte) && !confirm((perdus ? perdus + ' ligne(s) tapée(s) mais pas cochée(s) seront effacées.' : '') + (dicte ? ' Ce qui est dicté et pas enregistré sera effacé.' : '') + ' Ce qui est coché reste enregistré. Recommencer ?')) return;
       brouillon.neuf(CLE_INV); c.innerHTML = ''; vueInventaire(c);
     });
     c.querySelector('.stk-fini').addEventListener('click', () => finir(false));
@@ -872,10 +935,11 @@ function rendre(el, ctx) {
         fin.innerHTML = `<div class="alert w">À finir avant : ${esc(aRevoir.map(x => x.nom).join(', '))}.</div>`;
         const r = liste.querySelector(`.stk-inv[data-id="${aRevoir[0].id}"]`), d = r.closest('details'); if (d) d.open = true; r.scrollIntoView({block: 'center'}); return;
       }
-      if (!actifs.length) { fin.innerHTML = '<div class="alert w">Rien n\'est compté. Tape au moins un nombre.</div>'; return; }
+      const dicte = texteDit(B.dit);   // dicté, relu ou non, mais pas enregistré : on ne finit pas sans le dire
+      if (!actifs.length) { fin.innerHTML = `<div class="alert w">${dicte ? 'Ce que tu as dicté n\'est pas enregistré. Remonte en haut de la liste.' : 'Rien n\'est compté. Tape au moins un nombre.'}</div>`; return; }
       const manquent = objets.filter(x => !x.ferme && !actifs.includes(x));
-      if (manquent.length && !quandMeme) {
-        fin.innerHTML = `<div class="alert w"><b>Pas compté (${manquent.length}) :</b> ${esc(manquent.map(x => x.nom).join(', '))}. Ils gardent leur ancien chiffre.</div>
+      if ((manquent.length || dicte) && !quandMeme) {
+        fin.innerHTML = `${dicte ? `<div class="alert w stk-fin-dit"><b>Dicté, pas enregistré :</b> « ${esc(dicte.slice(0, 200))} ».</div>` : ''}<div class="alert w"${manquent.length ? '' : ' hidden'}><b>Pas compté (${manquent.length}) :</b> ${esc(manquent.map(x => x.nom).join(', '))}. Ils gardent leur ancien chiffre.</div>
           <div class="btns deux"><button type="button" class="btn ok stk-fini-oui">Finir quand même</button><button type="button" class="btn stk-fini-non">Continuer à compter</button></div>`;
         fin.querySelector('.stk-fini-oui').addEventListener('click', () => finir(true));
         fin.querySelector('.stk-fini-non').addEventListener('click', () => { fin.innerHTML = ''; });
@@ -890,6 +954,132 @@ function rendre(el, ctx) {
       } catch (e) { B.fini = null; garder(); fin.innerHTML = `<div class="alert b">Pas enregistré : ${esc(e.message)}</div>`; return; }
       garder(); msg(); dessiner(); scrollTo(0, 0);
     }
+
+    /* --- « Dis ou écris » --- */
+    const zd = c.querySelector('.stk-dit'), D = () => { const b = brouillon.lire(CLE_INV); return b.dit || (b.dit = ditNeuf()); };
+    const lectureOuverte = () => { try { const v = ctx.reglage ? ctx.reglage('lecture.active', 'oui') : 'oui'; return !/^(non|false|0)$/i.test(String(v).trim()); } catch (e) { return true; } };
+    const enLecture = () => !!ATTENTES_DIT[CLE_INV], verif = p => controlerDit(p, D().lignes, objetsInventaire(etat.E), brouillon.lire(CLE_INV), etat.E, isoLocal(), jourInv());
+    const nomChoix = x => x.nom + (x.o.lieu && !x.nom.includes(x.o.lieu) ? ' · ' + x.o.lieu : '');
+    function ligneDite(p) {
+      const x = parId(p.id), autres = `<select class="champ stk-dl-al" aria-label="Choisir l'aliment"><option value="">${p.choix.length ? 'Un autre…' : 'Quel aliment ?'}</option>${objets.map(y => `<option value="${esc(y.id)}">${esc(nomChoix(y))}</option>`).join('')}</select>`;
+      if (!x) return `<div class="stk-dl" data-k="${p.k}"><p>Entendu : « ${esc(p.mots)} »</p><div class="alert ${p.etat === 'pas_compris' ? 'b' : 'w'}">${p.code === 'lequel' ? '<b>Lequel ?</b> Touche le bon.' : esc(/^Pas compris/.test(p.raison) || p.etat !== 'pas_compris' ? p.raison : 'Pas compris. ' + p.raison) + ' Ou laisse la ligne de côté.'}</div>
+        ${p.choix.length ? `<div class="stk-dl-choix">${p.choix.map(id => `<button type="button" class="btn" data-al="${esc(id)}">${esc(nomChoix(parId(id)))}</button>`).join('')}</div>` : ''}${autres}</div>`;
+      return `<div class="stk-dl" data-k="${p.k}"><p>Entendu : « ${esc(p.mots)} »</p><div class="stk-dl-nom"><b>${esc(nomChoix(x))}</b><button type="button" class="btn petit stk-dl-changer" aria-label="Changer l'aliment : ${esc(x.nom)}">Changer</button></div>
+        <div class="stk-dl-l"><input class="champ" data-d="v" inputmode="decimal" autocomplete="off" aria-label="${esc(x.nom)}, nombre" value="${esc(p.v)}">
+          ${x.unites.length > 1 ? `<select class="champ" data-d="u" aria-label="${esc(x.nom)}, unité">${p.u ? '' : '<option value="">Unité ?</option>'}${x.unites.map(k => `<option value="${k}"${k === p.u ? ' selected' : ''}>${esc(STOCKS_UNITES[k][1])}</option>`).join('')}</select>` : `<span>${esc(STOCKS_UNITES[x.unites[0]][1])}</span>`}
+          <button type="button" class="btn stk-dl-ok"></button></div>
+        ${x.m && (p.h || p.code === 'hauteur') ? `<label>Hauteur du front (m)<input class="champ" data-d="h" inputmode="decimal" autocomplete="off" value="${esc(p.h)}"></label>` : ''}
+        ${p.e || p.code === 'entame' ? `<div class="stk-dl-e"><b class="stk-petit">Un entamé, en plus ?</b><div class="chips">${[[0, 'Non'], [0.25, '1/4'], [0.5, '1/2'], [0.75, '3/4']].map(([v, t]) => `<button type="button" class="chip" data-de="${v}">${t}</button>`).join('')}</div></div>` : ''}
+        <div class="stk-dl-info" aria-live="polite"></div></div>`;
+    }
+    function dessinerDit() {
+      const d = D(), att = enLecture(), ouvert = lectureOuverte() || !!texteDit(d);
+      zd.dataset.n = d.n + (att ? 'a' : '');
+      if (!ouvert) { zd.innerHTML = ''; return; }
+      const m = d.msg ? `<div class="alert ${d.msg[0]} stk-dit-msg">${esc(d.msg[1])}</div>` : '';
+      zd.innerHTML = d.lignes ? `<div class="card"><h3>Voilà ce que j'ai compris</h3>${m}${d.lignes.map(ligneDite).join('')}
+          ${d.reste ? `<div class="alert i">Pas utilisé : « ${esc(d.reste)} ».</div>` : ''}
+          <div class="stk-dit-res" aria-live="polite"></div><button type="button" class="btn p stk-dit-enr"></button><button type="button" class="btn stk-dit-redire">Redire</button></div>`
+        : `<div class="card"><label for="stkDit">Dis ou écris</label><textarea id="stkDit" class="champ" rows="3" autocomplete="off" placeholder="maïs silo 4 douze mètres, soja trois tonnes, ZeoBooster quatre sacs">${esc(d.texte)}</textarea>
+          <p class="mut stk-petit">Pour parler, touche le micro de ton clavier. Mets une virgule entre deux aliments.</p>
+          <div class="stk-dit-res" aria-live="polite">${m}</div><button type="button" class="btn p stk-dit-voir"${att ? ' disabled' : ''}>${att ? 'Je lis… Tu peux compter à la main.' : 'Voir ce que j\'ai compris'}</button></div>`;
+    }
+    /* la carte grandit au-dessus de la liste : si la personne est dans la liste (elle tape, ou la carte n'est plus à l'écran), rien ne bouge sous son doigt */
+    function redessinerDit() {
+      const a = document.activeElement, haut = z => z.getBoundingClientRect().top;
+      const repere = a && liste.contains(a) ? a : zd.getBoundingClientRect().bottom < 0 ? [...liste.querySelectorAll('.stk-inv')].find(z => haut(z) >= 0) : null, y = repere ? haut(repere) : 0;
+      dessinerDit(); etatsDits();
+      if (repere) scrollBy(0, haut(repere) - y); else if (D().lignes) zd.scrollIntoView({block: 'start'});
+    }
+    function etatsDits() {
+      const d = D(); if (!d.lignes) return; let n = 0;
+      zd.querySelectorAll('.stk-dl').forEach(z => {
+        const p = d.lignes.find(y => String(y.k) === z.dataset.k); if (!p) return; const k = verif(p); if (k.pret) n++;
+        z.dataset.etat = k.pret ? 'pret' : !k.x ? (p.etat === 'pas_compris' ? 'rouge' : 'orange') : k.err || k.alertes.length || p.etat !== 'ok' && !p.vu ? 'orange' : 'cote';
+        const b = z.querySelector('.stk-dl-ok'); if (!b) return;
+        b.textContent = k.pret ? '✓ Juste' : 'C\'est juste'; b.setAttribute('aria-pressed', k.pret); b.classList.toggle('ok', k.pret);
+        z.querySelectorAll('[data-de]').forEach(y => y.setAttribute('aria-pressed', Number(y.dataset.de) === p.e));
+        const t = (p.msg ? `<div class="alert b">${esc(p.msg)}</div>` : '') + (k.err ? `<div class="alert w">${esc(k.err)}</div>` : k.alertes.length ? `<div class="${k.pret ? 'mut stk-petit' : 'alert w'}">${k.alertes.map(esc).join('<br>')}</div>` : '');
+        const i = z.querySelector('.stk-dl-info'); if (i.dataset.t !== t) { i.innerHTML = t; i.dataset.t = t; }
+      });
+      const e = zd.querySelector('.stk-dit-enr'); if (!e) return;
+      e.disabled = !n || !!e.dataset.enCours; e.textContent = n ? 'Enregistrer ' + n + ' ligne' + (n > 1 ? 's' : '') : 'Aucune ligne cochée';
+    }
+    majDit = () => { const d = D(); if (!zd.isConnected) return; if (zd.dataset.n !== d.n + (enLecture() ? 'a' : '')) redessinerDit(); else etatsDits(); };
+    zd.addEventListener('input', e => {
+      const d = D();
+      if (e.target.id === 'stkDit') { d.texte = e.target.value; d.jour = isoLocal(); garder(); return; }
+      const z = e.target.closest('.stk-dl'), f = e.target.dataset.d; if (!z || !f) return;
+      const p = d.lignes.find(y => String(y.k) === z.dataset.k); p[f] = e.target.value; p.msg = '';
+      if (f === 'u') { p.sansUnite = false; if (!STOCKS_POIDS[p.u]) p.e = 0; }
+      garder(); etatsDits();
+    });
+    const choisir = (p, id) => {
+      const avant = p.v; poserAliment(p, parId(id)); p.msg = '';
+      /* « lequel ? » : tout le reste était clair, un seul toucher suffit. Sinon la personne coche elle-même. */
+      p.coche = p.code === 'lequel' && !p.aussi && !p.sansUnite && avant !== '' && p.v === avant; D().n++; garder();
+      const y = scrollY; dessinerDit(); etatsDits(); scrollTo(0, y);
+    };
+    zd.addEventListener('change', e => { if (e.target.classList.contains('stk-dl-al') && e.target.value) choisir(D().lignes.find(y => String(y.k) === e.target.closest('.stk-dl').dataset.k), e.target.value); });
+    zd.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return; const d = D();
+      if (b.classList.contains('stk-dit-voir')) return void lireDit();
+      if (b.classList.contains('stk-dit-enr')) return void enregistrerDit(b);
+      if (b.classList.contains('stk-dit-redire')) { d.texte = d.entier || texteDit(d); d.lignes = null; d.reste = ''; d.msg = null; d.n++; garder(); dessinerDit(); const t = zd.querySelector('textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return; }
+      const z = b.closest('.stk-dl'), p = z && d.lignes && d.lignes.find(y => String(y.k) === z.dataset.k); if (!p) return;
+      if (b.dataset.al) return choisir(p, b.dataset.al);
+      if (b.classList.contains('stk-dl-changer')) { p.id = ''; p.coche = false; p.vu = ''; p.code = ''; p.etat = 'a_completer'; p.raison = 'Quel aliment ? Choisis dans la liste.'; d.n++; garder(); const y = scrollY; dessinerDit(); etatsDits(); scrollTo(0, y); return; }
+      if (b.dataset.de !== undefined) { p.e = Number(b.dataset.de); garder(); etatsDits(); return; }
+      if (b.classList.contains('stk-dl-ok')) {
+        const k = verif(p); p.msg = '';
+        if (k.pret) p.coche = false;
+        else if (k.err) { const i = z.querySelector(String(p.v).trim() === '' || p.u ? '[data-d="v"]' : '[data-d="u"]'); if (i) i.focus(); return; }
+        else { p.coche = true; p.vu = sigInv(p); d.lignes.forEach(y => { if (y !== p && y.id === p.id) y.coche = false; }); }
+        garder(); etatsDits();
+      }
+    });
+    /* le texte part au serveur ; pendant ce temps la liste à la main marche ; quoi qu'il arrive, le texte reste */
+    async function lireDit() {
+      const t = zd.querySelector('textarea'); if (!t || enLecture()) return;
+      const jeton = ATTENTES_DIT[CLE_INV] = ++nLectures;
+      const finDe = m => { if (ATTENTES_DIT[CLE_INV] !== jeton) return; delete ATTENTES_DIT[CLE_INV]; const d = D(); d.msg = m; d.n++; brouillon.garder(CLE_INV); if (VUE) VUE.maj(); else majDit(); };
+      t.blur(); await new Promise(r => setTimeout(r, 300));   // la dictée du clavier écrit son dernier mot quand on quitte la case
+      const d = D(); d.texte = t.value; d.jour = isoLocal(); garder();
+      const texte = d.texte.trim();
+      if (!texte) return finDe(['w', 'Dis ou écris d\'abord ce que tu as compté.']);
+      if (texte.length > 1000) return finDe(['w', 'C\'est trop long. Envoie-le en deux fois.']);
+      if (!ctx.demo && navigator.onLine === false) return finDe(messageDit(null, {}));
+      d.msg = null; d.n++; dessinerDit();
+      let r = null, err = null, minuterie;
+      try { r = await Promise.race([ctx.api('lecture.texte', {quoi: 'aliments', texte}), new Promise(f => { minuterie = setTimeout(() => f({lignes: [], raison: 'delai'}), ATTENTE_DIT_MS); })]); }
+      catch (e) { err = e || {}; } finally { clearTimeout(minuterie); }
+      if (ATTENTES_DIT[CLE_INV] !== jeton) return;
+      const d2 = D(); if (d2 !== d) { delete ATTENTES_DIT[CLE_INV]; if (VUE) VUE.maj(); return; }   // inventaire recommencé entre-temps
+      const L = err ? [] : lignesDites(r, objetsInventaire(etat.E));
+      if (!L.length) return finDe(messageDit(r, err));
+      if (d.texte.trim() !== texte) return finDe(['w', 'Tu as changé le texte pendant la lecture. Touche encore « Voir ce que j\'ai compris ».']);
+      d.entier = texte; d.lignes = L; d.reste = String(r.reste || ''); finDe(r.incomplet ? ['w', 'Il manque peut-être une ligne : relis bien.'] : null);
+    }
+    /* les lignes cochées entrent dans la liste à la main, puis partent par le même chemin (cocher), une par une */
+    async function enregistrerDit(b) {
+      const d = D(); if (b.dataset.enCours) return;
+      if (vieillirDit(d)) { garder(); redessinerDit(); return; }
+      const prets = d.lignes.filter(p => verif(p).pret), res = zd.querySelector('.stk-dit-res'), sansReponse = prets.map(p => parId(p.id)).filter(manqueReponse);
+      if (sansReponse.length) { res.innerHTML = '<div class="alert w">Réponds d\'abord à la question du haut.</div>'; const z = c.querySelector('.stk-inv-jour'); z.classList.add('stk-appel'); z.scrollIntoView({block: 'center'}); return; }
+      b.dataset.enCours = '1'; b.disabled = true; let faits = 0;
+      for (const p of prets) {
+        const x = parId(p.id), l = ligneDe(x.id), sig = sigInv(p), r = liste.querySelector(`.stk-inv[data-id="${x.id}"]`);
+        l.v = p.v; l.u = p.u; l.e = p.e; l.h = p.h; l.dit = {sig, mots: p.mots, source: p.v0 !== '' && p.v === p.v0 ? 'dit' : 'tapé'}; if (p.vu === sig) l.recompte = sig;
+        ['v', 'u', 'h'].forEach(f => { const i = r.querySelector(`[data-f="${f}"]`); if (i) i.value = l[f]; });
+        if (await cocher(x)) { faits++; d.lignes = d.lignes.filter(y => y !== p); d.entier = ''; } else p.msg = r.querySelector('.stk-inv-info').textContent.trim() || 'Pas enregistré.';
+      }
+      const ok = faits > 1 ? faits + ' lignes enregistrées, cochées dans la liste.' : faits ? '1 ligne enregistrée, cochée dans la liste.' : '', reste = d.lignes.length;
+      if (!reste) { d.lignes = null; d.texte = d.reste; d.reste = ''; }
+      d.msg = ok ? ['o', ok + (reste ? ' Il en reste ' + reste + ' à regarder.' : '')] : null; d.n++; garder();
+      redessinerDit(); if (faits) zd.scrollIntoView({block: 'start'});
+    }
+    if (vieillirDit(B.dit)) brouillon.garder(CLE_INV);
+    dessinerDit();
     majInventaire();
   }
   /* réponses du jour : redemandées chaque jour, gardées avec le brouillon */
@@ -925,7 +1115,7 @@ function rendre(el, ctx) {
   /* met à jour les états sans toucher aux cases */
   function majInventaire() {
     const liste = el.querySelector('.stk-inv-liste'); if (!liste) return;
-    majJour();
+    majJour(); majDit();
     const B = brouillon.lire(CLE_INV), objets = objetsInventaire(etat.E); let faits = 0, attente = 0;
     liste.querySelectorAll('.stk-inv').forEach(r => {
       const x = objets.find(y => y.id === r.dataset.id), l = B.lignes[r.dataset.id], et = etatLigne(l); if (!x) return;
@@ -954,7 +1144,7 @@ function rendre(el, ctx) {
         <div class="btns"><button type="button" class="btn p stk-voir">Voir les stocks</button><button type="button" class="btn stk-oubli">J'ai oublié quelque chose</button><button type="button" class="btn stk-neuf">Nouvel inventaire</button></div></div>`;
     c.querySelector('.stk-voir').addEventListener('click', () => { etat.onglet = 'stocks'; etat.choisi = true; dessiner(); });
     c.querySelector('.stk-oubli').addEventListener('click', () => { B.fini = null; brouillon.garder(CLE_INV); dessiner(); });
-    c.querySelector('.stk-neuf').addEventListener('click', () => { brouillon.neuf(CLE_INV); dessiner(); });
+    c.querySelector('.stk-neuf').addEventListener('click', () => { brouillon.neuf(CLE_INV, true); dessiner(); });
   }
   async function photo(zone, opts) {
     if (typeof ctx.photoEtape === 'function') {
@@ -1279,12 +1469,27 @@ const DEMO = (() => {
       E.bon = Object.assign({nom: b.autre || (s.R.silos.find(x => x.id === b.id) || {}).nom || 'Autre aliment'}, b, {comparaison: d.id === 'autre' ? {statut: 'inconnue', texte: 'Aliment hors liste : Kevin regardera.'} : stocksComparerBon_(b, s.liv, codes, s.R)});
       return E;
     },
+    /* « Dis ou écris » en démo : seulement les mots de l'exemple, sans Claude */
+    dire: d => {
+      const t = String((d && d.texte) || ''), NB = {un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, douze: 12, quinze: 15, vingt: 20, trente: 30}, U = [[/m[eè]tres?/i, 'm'], [/tonnes?/i, 't'], [/sacs?/i, 'sacs'], [/kilos?|kg/i, 'kg']];
+      if (/m[eé]langeu/i.test(t)) return {lignes: [], reste: t, raison: 'melangeuse', message: 'Un poids de la mélangeuse se prend en photo, pas ici. Enlève cette phrase et recommence.'};
+      return {reste: '', message: '', lignes: t.split(/[,\n]/).map(x => x.trim()).filter(Boolean).map(mots => {
+        const id = /silo (4|quatre)/i.test(mots) ? 'silo4' : /soja|dual/i.test(mots) ? 'silo8' : /z[eé]o/i.test(mots) ? 'silo9v2' : /orge/i.test(mots) ? 'silo_prepa' : '', deux = /silo (3|trois)/i.test(mots);
+        const q = mots.replace(/silo \S+/i, '').split(/\s+/).map(w => /^\d+([.,]\d+)?$/.test(w) ? Number(w.replace(',', '.')) : NB[w.toLowerCase()]).filter(v => v !== undefined), u = (U.find(k => k[0].test(mots)) || [])[1] || '', sur = q.length === 1 && !!u;
+        const o = {mots, id: id || null, nombre: sur && (id || deux) ? q[0] : null, unite: sur && (id || deux) ? u : null, entame: null, hauteur: null, etat: 'ok', coche: false, raison: '', code: ''};
+        if (deux && !id) return Object.assign(o, {etat: 'a_completer', code: 'lequel', raison: 'Lequel ? Choisis dans la liste.', choix: ['plemy3', 'silo3']});
+        if (!id) return Object.assign(o, {etat: 'pas_compris', code: 'aliment', raison: 'Pas compris : quel aliment ?'});
+        return sur ? Object.assign(o, {coche: true}) : Object.assign(o, {etat: 'a_completer', code: 'nombre', raison: 'Combien ? Tape le nombre.'});
+      })};
+    },
     reglages: d => { const s = st(); if (d && d.reglages) s.R = d.reglages; return etat(); },
     _reinitialiser: () => { S = null; }
   };
 })();
 const demo = {};
-Object.keys(DEMO).forEach(k => { demo[k] = DEMO[k]; demo['stocks.' + k] = DEMO[k]; });   // le socle peut appeler « etat » ou « stocks.etat »
+Object.keys(DEMO).forEach(k => { demo[k] = DEMO[k]; demo['stocks.' + k] = DEMO[k]; });
+demo['lecture.texte'] = DEMO.dire;
+demo['lecture.cout'] = () => ({sortes: {aliments: {appels: 2, dollars: 0.0004, texte: 'moins de 0,01 $'}}, dollars: 0.0004, plafond_dollars: 20, plafond: false, active: true, texte: 'Dictées et photos lues ce mois-ci : moins de 0,01 $ (arrêt à 20 $)'});   // le socle peut appeler « etat » ou « stocks.etat »
 
 ARVORIK.modules.stocks = {
   titre: 'Stocks', icone: ICONE, groupe: 'alim',
@@ -1298,6 +1503,6 @@ ARVORIK.modules.stocks = {
     return 'Inventaire : ' + (d.lignes || []).map(q => (noms[q.id] || q.id) + ' · ' + stocksTexteCompte_(q.valeur, q.unite, q.entame)).join(', ');
   },
   moteur: {prevoir: stocksPrevoir_, calculer: stocksCalculer_, comparerBon: stocksComparerBon_, defauts: STOCKS_DEFAUTS, jour: stocksJour_, mercredi: stocksMercredi_, prochaineRecolte: stocksProchaineRecolte_, fusionner: stocksFusionner_,
-    unites: stocksUnites_, kg: stocksKg_, ecartInventaire: stocksEcartInventaire_, texteCompte: stocksTexteCompte_, chiffrePhoto, photoAEnvoyer, controlerLigne, objetsInventaire, questionsJour, etatLigne, apres: stocksApres_}
+    unites: stocksUnites_, kg: stocksKg_, ecartInventaire: stocksEcartInventaire_, texteCompte: stocksTexteCompte_, chiffrePhoto, photoAEnvoyer, controlerLigne, objetsInventaire, questionsJour, etatLigne, lignesDites, controlerDit, messageDit, apres: stocksApres_}
 };
 })();

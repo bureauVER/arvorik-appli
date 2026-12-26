@@ -537,6 +537,8 @@ declarerReglage('messages.chauffeur_du_jour', '', 'Chauffeur du jour (prénom) :
 declarerReglage('acces.ancien_lien', true, 'Anciens liens personnels (?cle=) : « oui » = ils marchent encore (transition), « non » = coupés, connexion par code seulement (Kevin ou mail)', 'acces');
 declarerReglage('acces.semaine_test', ['Kevin', 'Xavier'], 'Semaine de test : prénoms qui peuvent ouvrir l\'appli (séparés par ;). « non » ou « tous » = tout le monde. Kevin passe toujours', 'acces');
 declarerReglage('equipe.responsables', ['Xavier'], 'Responsables (chef d\'équipe) : valident les saisies « à valider », voient l\'écran Équipe, reçoivent les tâches reportées (séparés par ;)', 'equipe');
+declarerReglage('lecture.active', 'oui', 'Inventaire : Claude lit ce qui est dicté (oui / non)', 'stocks');
+declarerReglage('lecture.plafond_dollars', 20, 'Dictées et photos : arrêt à ce nombre de dollars par mois', 'stocks');
 declarerReglage('journal.archive_lignes', 20000, 'Historique : au-delà de ce nombre de lignes, les mois finis sont rangés dans un classeur par mois (rien n\'est effacé)', 'journal');
 
 /* ---------- droits ---------- */
@@ -1478,7 +1480,7 @@ async function rendreAppli() {
   if (DEMO) dp.innerHTML = '<h3>Démo : voir l\'appli comme…</h3><div class="chips">' + DEMO_ETAT.personnes.map(p => `<button type="button" class="chip" data-demo="${esc(p.prenom)}" aria-pressed="${p.prenom === U.prenom}">${esc(p.prenom)} <small>${esc(ROLES[p.role] || p.role)}</small></button>`).join('') + '</div>';
 }
 /* v0.6.1 : « Assistant (Claude) : coût du mois » dans « Cette appli », pour Kevin et la direction (réglage sante.v6.direction,
-   défaut Xavier) seulement. UN appel (assistant.cout), seulement à l'ouverture de cet écran, jamais au démarrage. Le coût est pris
+   défaut Xavier) seulement. DEUX appels (assistant.cout, lecture.cout), seulement à l'ouverture de cet écran, jamais au démarrage. Le coût est pris
    sur le crédit déjà compris dans l'abonnement : l'appli ne propose jamais d'ajouter des fonds. Serveur pas à jour ou refus : rien. */
 const voitCoutAssistant = () => {
   if (!U) return false;
@@ -1492,8 +1494,10 @@ async function rendreCoutAssistant() {
   if (!voitCoutAssistant()) { if (c) c.remove(); return; }
   if (!c) { c = document.createElement('div'); c.className = 'card'; c.id = 'infoCout'; $('#infoConnexion').before(c); }
   if (!c.dataset.ok) c.innerHTML = '<h3>Assistant (Claude)</h3><p class="mut">Coût du mois : lecture…</p>';
-  let r = null;
-  try { r = await transport('assistant.cout', {}); } catch (e) { r = null; }
+  let r = null, lu = null;
+  /* lecture.cout : la part des dictées d'inventaire. Le total du mois (assistant.cout) les contient déjà : on n'additionne pas. */
+  await Promise.all([transport('assistant.cout', {}).then(x => { r = x; }, () => {}), transport('lecture.cout', {}).then(x => { lu = x; }, () => {})]);
+  const nLu = lu ? Object.values(lu.sortes || {}).reduce((s, x) => s + (Number(x.appels) || 0), 0) : 0;
   c = $('#infoCout'); if (!c) return;
   if (!r || r.ok === false) { if (!c.dataset.ok) c.innerHTML = '<h3>Assistant (Claude)</h3><p class="mut">Coût du mois : pas lu pour l\'instant.</p>'; return; }
   const dollars = x => { const v = Number(x) || 0; return (v > 0 && v < 0.01 ? 'moins de 0,01' : fr(v, 2)) + ' $'; };
@@ -1501,11 +1505,13 @@ async function rendreCoutAssistant() {
   const etat = r.api_active === false ? 'coupé (réglage)' : r.cle_presente === false ? 'pas de clé : les notes sont gardées' : r.pause ? 'en pause : ' + r.pause : 'en marche';
   c.dataset.ok = '1';
   c.innerHTML = `<h3>Assistant (Claude)</h3><div class="kv"><span>Coût de ${esc(mois || 'ce mois-ci')}</span><b>${esc(dollars(r.dollars))}</b>`
-    + `<span>Notes lues par Claude</span><b>${esc(String(r.appels || 0))}</b>`
+    + `<span>Notes lues par Claude</span><b>${esc(String(Math.max(0, (r.appels || 0) - nLu)))}</b>`
+    + (lu ? `<span>Dictées d'inventaire lues</span><b>${esc(String(nLu))}</b>` : '')
     + `<span>Notes en attente</span><b>${esc(String(r.notes_en_attente || 0))}</b>`
     + `<span>État</span><b class="cout-etat">${esc(etat)}</b></div>`
+    + (lu && lu.texte ? `<p class="cout-lecture${lu.plafond ? ' alert w' : ''}">${esc(lu.texte)}, compris dans le total.${lu.plafond ? ' Arrêt atteint : on compte dans la liste.' : ''}</p>` : '')
     + `<p class="mut">Pris sur le crédit déjà compris dans l'abonnement. Rien à payer en plus.</p>`
-    + ((r.mois_precedents || []).length ? '<details><summary>Mois d\'avant</summary>' + r.mois_precedents.map(m => `<div class="kv"><span>${esc(String(m.mois || '').replace(/^(\d{4})-(\d{2})$/, '$2/$1'))} · ${esc(String(m.appels || 0))} note(s)</span><b>${esc(dollars(m.dollars))}</b></div>`).join('') + '</details>' : '');
+    + ((r.mois_precedents || []).length ? '<details><summary>Mois d\'avant</summary>' + r.mois_precedents.map(m => `<div class="kv"><span>${esc(String(m.mois || '').replace(/^(\d{4})-(\d{2})$/, '$2/$1'))} · ${esc(String(m.appels || 0))} lecture(s)</span><b>${esc(dollars(m.dollars))}</b></div>`).join('') + '</details>' : '');
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-demo]'); if (b) { const u = new URL(location.href); u.searchParams.set('demo', b.dataset.demo); u.hash = 'accueil'; location.href = u.toString(); } });
 
@@ -1820,7 +1826,7 @@ async function demoRepondre0(action, d) {
     }
   }
   if (LEGACY.includes(action) && A.demoLegacy && typeof A.demoLegacy[action] === 'function') return {ok: true, ...(await A.demoLegacy[action](d, u))};
-  const mod = A.modules[pre] || A.integres[pre];
+  const mod = A.modules[pre === 'lecture' ? 'stocks' : pre] || A.integres[pre];   // « lecture.* » : servi par l'écran des stocks
   const dm = mod && mod.demo;
   let f = null;
   if (typeof dm === 'function') f = x => dm(act, x, u);
