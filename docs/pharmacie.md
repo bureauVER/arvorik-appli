@@ -69,7 +69,8 @@ n'est pas calculé et la ligne le dit). Tant que l'action n'existe pas, l'onglet
 - **Qui compte** : le valideur, Kevin, et le réglage `pharmacie.compteurs` (défaut : Elise ; Kerian). Commande et Produits restent au valideur.
 - **Gros écart** (plus de 20 % et au moins 1 unité entière) : « Recompte. », puis message dans l'appli au valideur, au nom de la personne. Jamais de mail.
 - `pharmacie.inventaire` : `{format: 2, inventaire, fini, raison, comptes: [{id, nom, confirme, quantite, perimes, recompte, remarque, detail}]}` → `{enregistre, ecarts, gros_ecarts, prevenus, a_ranger, crees: [], fini, deja?}`.
-  `quantite` = total sans les périmés. Sans `format` (ancien téléphone) : ce qui vient d'une photo ou n'a pas d'Id va « à vérifier ».
+  `quantite` = total sans les périmés ; le serveur n'additionne rien. Ajout à un comptage (`ajoute`, `compte_envoi`, `compte_le`, ou plusieurs groupes dans `detail` pour un produit déjà compté dans cet inventaire) : le même jour seulement, sinon refusé.
+  Sans `format` (ancien téléphone) : ce qui vient d'une photo ou n'a pas d'Id va « à vérifier ».
 - `Pharmacie_mouvements` : 1 colonne de plus à droite, « Détail du comptage ». Tests : `inv1_pharmacie_*`, `inv1_ensemble_playwright.py`.
 
 ## v0.5.6e – inventaire en photos (demande de Kevin du 07/12)
