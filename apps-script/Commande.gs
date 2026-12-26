@@ -306,7 +306,7 @@ function cmd_rendre_(vl, o) {
     augeVide: { heure: dit(P.auge_vide) ? mel_hhmm_(mel_min_(P.auge_vide)) : vl.stock.jusqua, joursPlus: dit(P.auge_vide) ? 0 : vl.stock.joursPlus, donnee: dit(P.auge_vide) },
     aujourdhui: { heure: vl.heures.mel1, donnee: dit(P.heure_mel1 === undefined ? P.demain_dit_hier : P.heure_mel1) },
     demain: { heure: s1.heure || "", nb: s1.nb || 0, donnee: dit(P.demain) },
-    nb: { valeur: vl.nb, choisi: vl.nbChoisi, portee: vl.nbChoisi ? P.nb_portee || "jour" : "", toujours: Number(P.nb_toujours) || null }
+    nb: { valeur: vl.nb, choisi: vl.nbChoisi, portee: vl.nbChoisi ? P.nb_portee || "jour" : Number(P.nb_toujours) > 0 && P.nb_melangeuses === undefined ? "toujours" : "", toujours: Number(P.nb_toujours) || null }
   };
   if (o.pluie.length) vl.pluie = o.pluie;
   if (!o.K) return;

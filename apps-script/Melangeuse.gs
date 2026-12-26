@@ -1259,6 +1259,7 @@ function mel_vlParamsJour_(tz, auj) {
       var x = r[c] instanceof Date ? Utilities.formatDate(r[c], tz, "HH:mm") : String(r[c] === undefined || r[c] === null ? "" : r[c]).replace(/^'/, "");
       if (x !== "") o[c] = x === "auto" ? "" : x;
     });
+    if (String(r.portee || "") === "toujours") { delete o.nb_melangeuses; delete o.nb_portee; }   // « tous les jours » : même règle aujourd'hui que les autres jours (jour de Plémy : 1)
     o.par = String(r.prenom || "");
   });
   if (demainHier) o.demain_dit_hier = demainHier;
