@@ -155,7 +155,7 @@ function lecteurLire_(img, secondes) {
   var usage = assistantUsage_(json && json.usage);
   if (code < 200 || code >= 300) {
     lecteurCompter_(usage, modele, false);
-    var err = (json && json.error) || {}, type = String(err.type || ""), msg = assistantSansCle_(err.message || "", cle).slice(0, 120);
+    var err = (json && json.error) || {}, type = assistantSansCle_(err.type || "", cle), msg = assistantSansCle_(err.message || "", cle).slice(0, 120);
     if (code === 413 || (code === 400 && /image/i.test(msg))) return { raison: "photo", usage: usage };   // cette photo-là est refusée : pas une panne
     var credit = code !== 429 && /credit|billing|spend/i.test(type + " " + msg), cleRefusee = code === 401 || code === 403;
     /* clé refusée ou crédit épuisé : l'assistant est touché aussi, la pause est commune ; le reste ne regarde que le lecteur */

@@ -169,6 +169,8 @@ ok(g.appel(K, 'melangeuse.banc', {n: 3}).photos === 3 && g.appel(K, 'melangeuse.
 ok(image().startsWith(avant.slice(0, -1)), 'Chargements : les anciennes lignes n\'ont jamais bougé');
 
 /* ---------- 8. la clé nulle part ---------- */
+scenario = () => reponse(500, {error: {type: 'erreur ' + CLE, message: 'panne ' + CLE}}); propre(); r = g.appel(T, 'melangeuse.lire', {photo: photo(40, null)});
+ok(!J(r).includes('sk-ant-') && /erreur 500/.test(J(g.journal())), 'erreur dont le type contient la clé : notée au journal, sans la clé');
 const {ANTHROPIC_API_KEY, ...autres} = g.props;
 ok(!(J(autres) + J(g.cache) + J(Object.values(g.feuilles).map(f => f.d)) + J(g.journal())).includes('sk-ant-'), 'la clé n\'est dans aucun onglet, journal, cache ou autre propriété');
 

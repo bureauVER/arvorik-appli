@@ -48,7 +48,9 @@ const PHOTO = {base64: 'aGVsbG8=', type: 'image/jpeg'}, PHOTO_LUE = {base64: 'Uk
 const ALIMENTS_CMD = [{cle: 'A902', code: 'A902', aliment: 'Ensilage de maïs', kg: 2500, ms: 35}, {cle: 'A901', code: 'A901', aliment: 'Paille', kg: 100, ms: 88}];
 const nombreSigne = v => /^\s*[+-]\s*[\d\s]*[.,]?\d*\s*$/.test(v) && /\d/.test(v);
 /* tout ce qui ne se voit pas : blancs, contrôle (Cc), format (Cf), lettres vides, étiquettes ; liste du test, écrite à part de celle d'Api.gs */
-const INVISIBLES = [[0, 0x20], [0x7f, 0xa0], [0xad, 0xad], [0x61c, 0x61c], [0x115f, 0x1160], [0x180e, 0x180e], [0x200b, 0x200f], [0x2028, 0x202f], [0x2060, 0x206f], [0x3164, 0x3164], [0xfeff, 0xfeff], [0xffa0, 0xffa0], [0xfff9, 0xfffb], [0xe0001, 0xe007f]]
+const INVISIBLES = [[0, 0x20], [0x7f, 0xa0], [0xad, 0xad], [0x61c, 0x61c], [0x115f, 0x1160], [0x180e, 0x180e], [0x200b, 0x200f], [0x2028, 0x202f], [0x2060, 0x206f], [0x3164, 0x3164], [0xfeff, 0xfeff], [0xffa0, 0xffa0], [0xfff9, 0xfffb], [0xe0001, 0xe007f],
+  /* accents seuls, sélecteurs de variante, braille vide, usage privé, demi-caractères isolés, FFFE */
+  [0x300, 0x36f], [0x180b, 0x180d], [0x2800, 0x2800], [0xfe00, 0xfe0f], [0xe000, 0xe003], [0xd800, 0xd803], [0xdffc, 0xdfff], [0xfffe, 0xfffe], [0xe0100, 0xe01ef]]
   .flatMap(([a, b]) => Array.from({length: b - a + 1}, (_, i) => a + i));
 const INV = new Set(INVISIBLES.map(c => String.fromCodePoint(c))), sansBlancs = v => { const l = [...v.slice(0, 40)]; while (l.length && INV.has(l[0])) l.shift(); return l.join(''); };
 const danger = v => /^[=+\-@]/.test(sansBlancs(v)) && !nombreSigne(v);
@@ -195,7 +197,7 @@ const cs = avec.g.executer('[caseApi_(-5), caseApi_("-5"), caseApi_("+2,5"), cas
 ok(texte(cs) === texte([-5, '-5', '+2,5', "'=1", "' \t@a", "'08:00", "'-2+3", '', true, null]), 'caseApi_ : nombres, nombres signés et textes déjà protégés pas touchés ; le reste a son apostrophe');
 
 /* ---------- 3. textes piégés partout ---------- */
-const PIEGES = ['=', '+', '-', '@'].flatMap(s => ['', ' ', '\t', '\r', '\n', '\u00a0', '\u0000', '\u0001 ', '\u001f', '\u007f', '\u0085', '\u061c', '\u180e', '\u202e', '\u2066', '\u115f', '\u3164', '\uffa0', '\ufff9', '\u{e0001}', '\u{e007f}'].map(b => b + s + 'ZZ1'));
+const PIEGES = ['=', '+', '-', '@'].flatMap(s => ['', ' ', '\t', '\r', '\n', '\u00a0', '\u0000', '\u0001 ', '\u001f', '\u007f', '\u0085', '\u061c', '\u180e', '\u202e', '\u2066', '\u115f', '\u3164', '\uffa0', '\ufff9', '\u{e0001}', '\u{e007f}', '\u0301', '\u034f', '\ufe0f', '\u2800', '\u{e0100}', '\ufffe'].map(b => b + s + 'ZZ1'));
 const FORMES = [t => t, t => 'a;' + t, t => 'a,' + t, t => 'a | ' + t, t => 'a\n' + t, t => [t, t], t => ({[t]: t, texte: t, base64: t}), t => [{id: t, nom: t, texte: t}]];
 const feuillesTexte = (o, c = []) => o && typeof o === 'object' ? Object.keys(o).flatMap(k => feuillesTexte(o[k], c.concat(k))) : [c];
 const remplacer = (o, c, v) => { const n = JSON.parse(JSON.stringify(o)); let x = n; c.slice(0, -1).forEach(k => { x = x[k]; }); x[c[c.length - 1]] = v; return n; };

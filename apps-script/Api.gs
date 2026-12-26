@@ -557,7 +557,8 @@ var TEXTE_MARQUE_API = "\u2060";
 /* « blancs » = tout ce qui ne se voit pas devant un signe : espaces, caractères de contrôle (Cc) et de format (Cf : sens d'écriture, largeur nulle…),
    lettres vides du coréen, étiquettes U+E0001 à U+E007F. Le drapeau « u » des expressions en dépend. */
 var TEXTE_BLANCS_API = "\\s\\p{Cc}\\p{Cf}\\u115f\\u1160\\u2060-\\u206f\\u3164\\uffa0\\u{e0000}-\\u{e007f}'", TEXTE_SIGNES_API = "=+\\-@\\uff1d\\uff0b\\uff0d\\uff20";
-var TEXTE_SIGNE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + "]*[" + TEXTE_SIGNES_API + "]", "u"), TEXTE_VIDE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + TEXTE_SIGNES_API + "]*$", "u");
+/* devant un signe, en plus : tout le reste de la famille « C » (demi-caractères isolés, usage privé, FFFE), les accents seuls et sélecteurs de variante (M), le braille vide */
+var TEXTE_SIGNE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + "\\p{C}\\p{M}\\u2800]*[" + TEXTE_SIGNES_API + "]", "u"), TEXTE_VIDE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + TEXTE_SIGNES_API + "]*$", "u");
 var TEXTE_NOMBRE_RE_API = /^\s*[+-]\s*(\d[\d\s]*([.,]\d*)?|[.,]\d+)\s*$/;
 function celluleApi_(v) { return typeof v === "string" && v.charAt(0) !== "'" && TEXTE_SIGNE_RE_API.test(v) ? "'" + v : v; }
 /* v0.6.6 : TOUTE écriture d'un texte reçu, dans tous les fichiers .gs, passe par caseApi_ (une ligne : .map(caseApi_)) ou casesApi_ (plusieurs
