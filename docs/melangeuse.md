@@ -1,4 +1,4 @@
-# Module Mélangeuse (v0.6.7)
+# Module Mélangeuse (v0.6.8)
 
 > **v0.6.4 (25/12/2026, décision de Kevin)** : le plafond après un aliment trop chargé passe de 11 000 à **10 500 kg** (`melangeuse.vl_max_ajuste_kg`, défaut du code et réglage de la base). Les proportions sont gardées, le reste monte ; un écart dans la tolérance (la plus grande de : le % de l'aliment, 10 kg ; ± 5 % pour les additifs) est seulement noté ; les autres aliments ne descendent jamais sous le plan de départ ; si un vrai trop ne tient pas sous 10 500 kg : « Appelle Kevin ». Une pesée se corrige ou s'annule jusqu'à « Terminé » (`melangeuse.corriger`, qui ajoute une ligne). Les mentions « 11 000 » plus bas décrivent l'état d'avant la v0.6.4.
 

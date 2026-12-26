@@ -47,7 +47,7 @@ const faits = g => JSON.parse(JSON.stringify(g.executer(`mel_vlFaitsJour_({histo
 /* ---------- 1. corriger : une ligne de plus, l'origine intacte, une seule fois ---------- */
 let g = base(), r = g.appel(L, 'melangeuse.pesee', pesee());
 ok(r.ok && r.recu === true && !r.deja, 'pesée reçue : ' + JSON.stringify(r));
-egal(r.versions, {api: '0.6.7', melangeuse: '0.6.7'}, 'versions {api, melangeuse}'); ok(r.version === '0.6.7', 'version 0.6.7');
+egal(r.versions, {api: '0.6.8', melangeuse: '0.6.8'}, 'versions {api, melangeuse}'); ok(r.version === '0.6.8', 'version 0.6.8');
 egal(g.executer('MEL_ENT_CHARG.slice(-7).join()'), 'marque,origine,auge_avant,auge_chauffe,confiance,cas,lu_tel_kg', '7 colonnes à la fin');
 egal(g.executer('MEL_ENT_CHARG.slice(0, 39).join().length') > 0 && g.executer('MEL_ENT_CHARG[38]'), 'autre_lot_kg', 'les 39 premières ne bougent pas');
 const origine = JSON.stringify(g.feuilles.Chargements.d[1]);
