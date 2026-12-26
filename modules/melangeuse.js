@@ -413,7 +413,7 @@ function rendre(el, ctx) {
   /* v0.6.5 : ouverte depuis la carte « Ta mélangeuse est prête » : ce chargement (sauf si un autre est en cours) ; direct : il commence tout de suite */
   if (pa.page === 'charger' && pa.t && pa.t !== E.jetonAvant) { E.jetonAvant = pa.t; E.onglet = 'chargement'; if (!E.ch || E.ch.fini) { E.tournee = pa.tournee || null; direct = pa.direct === true ? pa : null; } }
   /* v0.6.7 : l'écran se redessine tout seul pendant la vérification du plan : on attend la même réponse, on ne commence qu'une fois */
-  if (direct) E.depart = {pa: direct, neuf: verifierPlan()}; else if (!ctx.redessin) E.depart = null;
+  if (direct) E.depart = {pa: direct, neuf: verifierPlan()}; else if (!ctx.redessin && !(E.depart && pa.t && E.depart.pa.t === pa.t)) E.depart = null;   // rouvert par l'appli (sa connexion arrive en retard) : « Commencer » n'est pas oublié
   const dep = E.depart;
   el.innerHTML = `<div class="mg-onglets" role="tablist">${commandeVisible(ctx) ? '<button role="tab" data-o="commande">Mélangeuse</button>' : ''}<button role="tab" data-o="avant">Avant la mélangeuse</button><button role="tab" data-o="chargement">Chargement</button><button role="tab" data-o="bouses">Bouses</button><button role="tab" data-o="ms">MS</button>${kevin(ctx) ? '<button role="tab" data-o="valider">Valider</button>' : ''}</div>
     <div class="mg-corps"><p class="mg-mut" role="status">${dep ? 'Je vérifie le plan…' : 'Chargement de la ration…'}</p></div>`;

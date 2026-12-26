@@ -3,7 +3,8 @@
    cache     : photo prise, puis accueil pendant « Je lis… » (cas A) ou « Je vérifie… » (cas B) : rien n'est gardé ni envoyé ; au retour, montré puis gardé.
    tolerance : trop haut : « C'est bon » ou « Corriger » avant tout recalcul et tout message ; trop bas : « Je complète » / « Je continue » / « Corriger » ; juste : aucun toucher.
    arretee   : 1 aliment sur 7 pesé, puis plus rien pendant 50 min : pas « faite » ; la carte de Tom et l'écran de Kevin le disent ; Léa peut finir.
-   corrige   : un aliment « déclaré », après « Terminé » : Kevin le voit sur son écran, le corrige dans « La semaine »."""
+   corrige   : un aliment « déclaré », après « Terminé » : Kevin le voit sur son écran, le corrige dans « La semaine ».
+   depart    : l'appli rouvre l'écran pendant que « Commencer » vérifie le plan : le toucher n'est pas perdu."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lot2_bout_en_bout_playwright as L
@@ -70,4 +71,11 @@ def corrige(M):
     x = M.tel(s, L.LEA); note(s.appel(LEA, 'melangeuse.semaine', False).get('ok') is False, 'un chauffeur n\'a pas cet écran'); e = [y for z in M.ts for y in z.err]; note(not e, f'aucune erreur {e[:2]}')
 
 
-if __name__ == '__main__': L.main((cache, tolerance, arretee, corrige))
+def depart(M):
+    s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x'); l = M.tel(s, LEA); l.carte(); l.p.wait_for_timeout(1500); lent = []
+    l.ctx.route(s.url + '/exec', lambda r: lent.append(r) if '"melangeuse.plan"' in (r.request.post_data or '') else r.continue_()); l.p.click('#preteOuvrir'); l.attendre(lambda: lent); l.p.wait_for_timeout(300)
+    l.p.evaluate("dispatchEvent(new HashChangeEvent('hashchange'))"); l.p.wait_for_timeout(300); [r.continue_() for r in lent]; l.ctx.unroute(s.url + '/exec')   # ce que fait l'appli quand sa connexion répond en retard
+    note(l.attendre(lambda: bool(l.ch())), '« Commencer », puis l\'appli rouvre l\'écran pendant la vérification du plan : le chargement démarre quand même'); note(not l.err, f'aucune erreur {l.err[:2]}')
+
+
+if __name__ == '__main__': L.main((cache, tolerance, arretee, corrige, depart))
