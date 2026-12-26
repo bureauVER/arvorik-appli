@@ -1,4 +1,4 @@
-/* La prépa par box (v0.6.8) : apps-script/Prepa.gs, le calcul de modules/prepa.js le plan de la mélangeuse, jour 1 / jour 2, alertes. Vrais fichiers, faux Google,
+/* La prépa par box (v0.6.8) : apps-script/Prepa.gs, le calcul de modules/prepa.js, le plan de la mélangeuse, jour 1 / jour 2, alertes. Vrais fichiers, faux Google,
    chiffres INVENTÉS. Usage : node tests/prepa_gs_test.js
    1. droits par appel direct ; 2. saisies, dates, ordre des gestes ; 3. 200 tirages comparés à un calcul écrit à part ;
    4. le plan : box 3 seul, avant toute autre source (demande le branchement dans mel_vlPrepa_ ; MELANGEUSE_GS=<fichier> pour l'essayer). */
@@ -129,6 +129,16 @@ else {
   g.dire(K, 'prepa.box', {box: '3', vaches: 14}); x = vl(); ok(x.v.prepa.vaches === 14 && !x.v.prepa.alerte && x.v.prepaJour > 0, 'Kevin remplit : la part revient, l\'alerte part');
   { const b = [{aliment: 'Maïs inventé', kgBrut: 40, ms: 36}, {aliment: 'Foin inventé', kgBrut: 5, ms: ''}], p = g.executer('mel_vlPrepa_')({prepa: {}}, 'Europe/Paris', iso(0), b);
     ok(p.kg === 0 && /matière sèche pas connue \(Foin inventé\)/.test(p.alerte) && p.paille === 56, 'une matière sèche manque : ration à garder pas calculée (pas 40 % par défaut), dit'); }
+
+  /* ---------- 5 bis. la mélangeuse préparée par Kevin (Commande.gs), puis le box 3 recompté ---------- */
+  if (!fs.existsSync(path.join(F.RACINE, 'apps-script/Commande.gs')) || process.env.MELANGEUSE_GS) console.log('PAS FAIT : 5 bis (pas de Commande.gs)');
+  else {
+    g = monde(); g.charger(['apps-script/Commande.gs']); g.dire(X, 'prepa.box', {box: '3', vaches: 6});
+    const p6 = g.appel(K, 'melangeuse.plan', {}), l = p6.tournees.find(y => y.autreLot).lignes.map(y => ({cle: y.cle, code: y.code, aliment: y.aliment, kg: Math.round(y.cible), ms: y.ms})), part = p6.vl.prepaJour;
+    const e = g.dire(K, 'melangeuse.commander', {id: 'CMDPREPA01', date: p6.date, depart: 'plein', lignes: l, total: l.reduce((a, y) => a + y.kg, 0), prepaKg: part}), dit = () => g.appel(K, 'melangeuse.plan', {}).vl.avertissements.filter(t => /Kevin doit la refaire/.test(t));
+    ok(e.ok && dit().length === 0, 'mélangeuse préparée pour 6 vaches : rien à dire' + (e.ok ? '' : ' ' + e.erreur));
+    g.dire(X, 'prepa.box', {box: '3', vaches: 9}); const n = g.appel(K, 'melangeuse.plan', {}).vl.prepa.kg; ok(n > part && dit()[0] === `Prépa vêlage : la mélangeuse préparée par Kevin garde ${part} kg pour le box 3, il en faut maintenant ${n} kg. Kevin doit la refaire.`, 'box 3 recompté à 9 : l\'appli dit de refaire la mélangeuse préparée');
+  }
 
   /* ---------- 6. la vraie ration du 22/12, 14 vaches (fichier HORS dépôt : ARVORIK_RATION_REF ; clé ms_2312 = matières sèches de la mélangeuse du 22/12) ---------- */
   if (!process.env.ARVORIK_RATION_REF) console.log('SAUTÉ : 6. vraie ration (donner ARVORIK_RATION_REF, hors dépôt)');
