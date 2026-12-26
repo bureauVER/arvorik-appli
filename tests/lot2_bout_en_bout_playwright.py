@@ -6,7 +6,8 @@
    declare   : « J'ai déjà chargé des aliments sans photo » : kilos prévus, « déclaré ».
    carte     : S1 plan redemandé au toucher ; S2 2e mélangeuse ; S3 déjà commencée ailleurs ; D1 code collé.
    reference : les 3 cas de Kevin, de son écran au plan du chauffeur (ARVORIK_RATION_REF = fichier HORS dépôt ; sauté sans lui).
-   versions  : téléphone d'avant (8d53f8b) + serveur neuf ; téléphone neuf + serveur d'avant."""
+   versions  : téléphone d'avant (8d53f8b) + serveur neuf ; téléphone neuf + serveur d'avant.
+   touchers  : un chargement normal compté de la carte à « Terminé », téléphone d'avant contre téléphone neuf : jamais plus."""
 import base64, http.server, io, json, os, pathlib, re, subprocess, sys, tarfile, tempfile, threading, traceback, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_socle import serveur, Calme
@@ -214,6 +215,20 @@ def versions(M):
     l.finir(); note(l.attendre(lambda: len(s.feuille('Chargements')) == len(b) + 1) and s.feuille('Chargements')[-1]['pese_net_kg'] == sum(b), 'chargement complet au serveur d\'avant, rien de perdu'); e = [x for t in M.ts for x in t.err]; note(l.p.locator('.mg-des').count() == 0 and not e, f'aucune erreur {e[:2]}')
 
 
+def touchers(M):
+    """un chargement normal, de la carte à « Terminé », même serveur, mêmes kilos : téléphone d'avant contre téléphone neuf"""
+    R = {}
+    for quoi, vieux in (('0.6.6', True), ('0.6.7', False)):
+        s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x')
+        l = M.tel(s, LEA, vieux); l.carte(); l.touchers(); T = lambda: l.p.evaluate('window.__t'); l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste'); d = T(); b = [rond(x['cible']) for x in l.ch()['t']['lignes']]
+        for i, x in enumerate(b):
+            l.photo(x)
+            if vieux: l.p.click('#mg-bon')
+            if not l.pesees(i + 1): note(False, f'{quoi} : photo {i + 1} pas gardée')
+        l.p.wait_for_selector('#mg-melok'); m = T(); l.finir(); f = T(); F = lambda: s.feuille('Chargements'); note(l.attendre(lambda: len(F()) == len(b) + 1) and F()[-1]['pese_net_kg'] == sum(b), f'{quoi} : chargement complet, {sum(b)} kg'); R[quoi] = (d, m - d, f - m, f, len(b))
+    a, n = R['0.6.6'], R['0.6.7']; note(n[3] < a[3] and all(y <= x for x, y in zip(a, n)) and n[1] == n[4], f'touchers (« Commencer », {n[4]} aliments, fin, total) : {a[:4]} en 0.6.6, {n[:4]} en 0.6.7'); e = [x for t in M.ts for x in t.err]; note(not e, f'aucune erreur {e[:2]}')
+
+
 class Monde:
     def __init__(self, nav, neuf, vieux, dossier): self.nav, self.neuf, self.vieux, self.dossier, self.ss, self.ts = nav, neuf, vieux, dossier, [], []
     def serveur(self, *a, **env): self.ss.append(Serveur(*a, **env)); return self.ss[-1]
@@ -229,7 +244,7 @@ def main():
     s2 = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Vieux); threading.Thread(target=s2.serve_forever, daemon=True).start(); choix = [x for x in os.environ.get('SEULEMENT', '').split(',') if x]
     with sync_playwright() as pw:
         nav = pw.chromium.launch(executable_path=os.environ.get('CHROME') or None)
-        for f in (parcours, ecran, declare, carte, reference, versions):
+        for f in (parcours, ecran, declare, carte, reference, versions, touchers):
             if choix and f.__name__ not in choix: continue
             print('---', f.__name__, flush=True); M = Monde(nav, f'http://127.0.0.1:{srv.server_address[1]}/', f'http://127.0.0.1:{s2.server_address[1]}/', d)
             try: f(M)
