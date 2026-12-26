@@ -5,6 +5,19 @@
 > (Kevin ; Xavier d'abord, puis `tous`) ; `non` ramène l'écran décrit ci-dessous, inchangé. Le vétérinaire n'est jamais nommé :
 > « à valider par le vétérinaire », appel « Kevin ou Xavier ; s'ils sont absents, demander conseil au vétérinaire par téléphone ».
 
+## Santé 1 « l'appli ne trompe plus » (25/12/2026)
+- **SD-3, ancienne santé sans dose** : l'ancienne base n'affiche plus ni dose, ni rythme, ni délai, ni produit (consigne, « À saisir dans
+  Horizon », diagnostic guidé, aide des questions, appel). À la place : « Pour le traitement : passe par Diagnostic (cartes validées) ou
+  appelle … ». Signalement, photos et contrôles « mieux, pareil, pire » restent. Interrupteur `MASQUER_ANCIENNES_DOSES`
+  (`modules/sante.js` et `modules/veaux.js`). **Les passages plus bas qui parlent de dose ou de produit affichés décrivent l'interrupteur à `false`.**
+- **SD-5** : « Déjà traitée le JJ/MM (noté dans Horizon) » en tête de la carte d'une vache.
+- **SD-7** : date et heure de la liste en haut ; orange dès qu'elle n'est pas d'aujourd'hui ; « Le mot du PC » affiché.
+- **SD-9** : liste illisible ou absente = « Liste pas reçue. On ne sait pas. » en orange, jamais du vert ; ce qui ne charge pas est nommé.
+- **SD-10** : « Signe grave. Appelle Xavier ou Kevin maintenant. » tout de suite, même sans réseau : note, remarque de « + Signaler un
+  bovin » (et bouton « Couchée »), remarque d'un contrôle. Mots lus dans le téléphone : copie exacte de ceux d'`Assistant.gs`
+  (`ARVORIK.signeGrave`, dans `integres.js`). La réponse du serveur à une note partie plus tard s'affiche à la prochaine ouverture.
+- Tests : `tests/sante1_veaux_sd3_playwright.py`, `tests/sante1_liste_*`, `tests/sante1_bout_en_bout_playwright.py`.
+
 ## Nouveau en v0.6.1 (lot b, décisions de Kevin du 20/12/2026) : cartes d'attention courtes, trois boutons
 - « Bovins à consulter » : une ligne par vache, calculée par le serveur (`SanteAttention.gs`) : « Suspicion mammite · arrière gauche ·
   grave » (v6 ouverte ; l'écran v0.5 garde son contenu). Sur chaque vache : **[Diagnostic] [Note ou vocal] [Autre]** (v6 ouverte ou non).

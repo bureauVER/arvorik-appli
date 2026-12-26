@@ -247,7 +247,7 @@ A.integres.vaches_voir = {
       /* v6 ouverte : la ligne seule (sans badge « attention », sans « premier diagnostic », sans alerte du robot en double) */
       const haut = court ? '' : b.niveau ? `<span class="badge ${b.niveau >= 40 ? 'b' : b.niveau >= 15 ? 'w' : ''}">attention ${esc(b.niveau)}${b.changement ? ' · ' + esc(String(b.changement).toLowerCase()) : ''}</span>` : '';
       return `<div class="vache bv ${urgent ? 'bv-urgent' : ''}${a.gravite === 'grave' ? ' bv-grave' : ''}" data-n="${esc(b.numero)}"><div class="h"><span class="n">${esc(b.numero)}</span>${haut}</div>
-        ${b.signeGrave ? SIGNE_GRAVE : ''}${dejaTraitee(b.traitement)}
+        ${b.signeGrave || signaleGrave(b.signale) ? SIGNE_GRAVE : ''}${dejaTraitee(b.traitement)}
         ${court ? ligneAttention(a, esc) : ''}
         <div class="mut" style="font-size:13px">${esc(info)}</div>
         ${court ? '' : p && p.titre ? `<div class="bv-susp"><b>Premier diagnostic de Claude</b> · ${esc(p.titre)}${p.candidats && p.candidats[0] && p.candidats[0].raisons.length ? ' — ' + esc(p.candidats[0].raisons.join(', ')) : ''}</div>` : ''}${B.v6 && b.type === 'horizon' && !court ? robotPiste(b, esc) : ''}
@@ -436,6 +436,9 @@ function assistantMotsGraves_(texte) {
 /* fin de la copie */
 const SIGNE_GRAVE = '<div class="alert b" style="font-size:18px;font-weight:800">Signe grave. Appelle Xavier ou Kevin maintenant.</div>';
 const estGrave = texte => !!assistantMotsGraves_(texte);
+A.signeGrave = {est: estGrave, html: SIGNE_GRAVE};                           // aussi pour modules/sante.js (remarque d'un contrôle)
+/* bovin signalé : ce que la personne a touché ou écrit (pas « Abattue, fièvre » tout seul : bouton large, le diagnostic trie) */
+const signaleGrave = x => !!x && estGrave([(x.motifs || []).includes('couchee') ? 'couchée' : '', x.remarque || ''].join('. '));
 /* notes parties dans la file : {id, numero, t} ; puis la réponse du serveur, montrée à l'ouverture de l'écran (encore 30 min après avoir été vue).
    Préfixe arvorik_s6_ : effacé à la déconnexion. */
 const REP = 'arvorik_s6_att_rep';
@@ -686,12 +689,13 @@ function formSignaler(z, ctx, apres) {
       const cand = ARB ? ARB.candidatsDe(st.motifs, st.cat, null) : [];
       return ctx.aller('sante', {diag: {numero: n, cat: st.cat, dim: null, source: 'signale', candidats: cand, titre: cand.length ? 'À vérifier : ' + cand.map(c => c.nom).join(', ') : '', stat: '', raisons: [], pourquoi: [motifsTxt, rq].filter(Boolean), signes: {}}});
     }
-    b.disabled = true;
+    const alerteGrave = signaleGrave({motifs: st.motifs, remarque: rq}) ? SIGNE_GRAVE : '';   // santé 1 (SD-10) : même règle que pour une note
+    b.disabled = true; msg.innerHTML = alerteGrave;
     try {
       const r = await ctx.api('sante.signaler', {_ecriture: true, animal: n, categorie: st.cat, motifs: st.motifs, motifs_txt: motifsTxt, remarque: rq, heure: ctx.heure()});
-      msg.innerHTML = `<div class="alert o">${r && r.enAttente ? 'Pas de réseau : envoyé dès que possible.' : 'Signalé : il apparaît dans la liste pour tout le monde.'}</div>`;
-      BV = null; setTimeout(apres, 700);
-    } catch (e) { b.disabled = false; msg.innerHTML = `<div class="alert w">${esc(/inconnue/i.test(e.message || '') ? 'La base n\'est pas encore à jour pour garder un signalement : fais le diagnostic maintenant.' : (e.message || e))}</div>`; }
+      msg.innerHTML = alerteGrave + `<div class="alert o">${r && r.enAttente ? 'Pas de réseau : envoyé dès que possible.' : 'Signalé : il apparaît dans la liste pour tout le monde.'}</div>`;
+      BV = null; if (!(alerteGrave && r && r.enAttente)) setTimeout(apres, 700);   // sans réseau, la carte ne vient pas : la phrase reste à l'écran
+    } catch (e) { b.disabled = false; msg.innerHTML = alerteGrave + `<div class="alert w">${esc(/inconnue/i.test(e.message || '') ? 'La base n\'est pas encore à jour pour garder un signalement : fais le diagnostic maintenant.' : (e.message || e))}</div>`; }
   }));
 }
 

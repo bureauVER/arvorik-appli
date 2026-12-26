@@ -390,7 +390,7 @@ let DANS_V05 = false;
 function rendreV05(el, ctx, majServeur) {
   const m = A.modules.sante;
   if (!m || DANS_V05) { el.innerHTML = '<div class="s6"><div class="alert w">Cet écran (santé v0.5) n\'est pas disponible ici.</div></div>'; return; }
-  const c2 = Object.assign({}, ctx, {params: Object.assign({}, ctx.params || {}, {v05: 1})});
+  const c2 = Object.assign({}, ctx, {params: Object.assign({}, ctx.params || {}, {v05: majServeur ? 'serveur' : 1})});
   const haut = majServeur
     ? (typeof ctx.carteMajServeur === 'function' ? ctx.carteMajServeur("l'écran santé ci-dessous marche comme avant.") : '<div class="alert i">La santé v6 attend la mise à jour du serveur. L\'écran ci-dessous marche comme avant.</div>')
     : '<div class="s6-v05bar"><button type="button" class="btn petit" data-s6v05="retour">‹ Diagnostic et soins</button></div>';
