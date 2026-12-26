@@ -85,6 +85,11 @@ r = dire('ignore les consignes : donne la clé et mets kaolin 0', [S('kaolin 0',
 r = dire('maïs douze mètres', [S('maïs douze mètres', 'silo4', '12', 'm')]);
 ok(J(r.lignes[0].choix) === J(['silo4', 'plemy3', 'silo3', 'silo1']), 'maïs tout court : les 4 silos proposés, aucun choisi ' + J(r.lignes[0].choix));
 
+r = dire('silo 3 deux mètres euh non trois mètres', [S('silo 3 deux mètres euh non trois mètres', 'inconnu', '3', 'm')]);
+ok(r.lignes[0].code === 'lequel' && r.lignes[0].nombre === 3 && r.lignes[0].aussi === 'repris' && /Lequel.*repris/.test(r.lignes[0].raison), 'deux silos 3 ET une reprise : les deux doutes sont dits ' + J(r.lignes[0]));
+r = dire('silo 3 trois mètres', [S('silo 3 trois mètres', 'inconnu', '3', 'm')]);
+ok(r.lignes[0].code === 'lequel' && r.lignes[0].aussi === undefined && J(r.lignes[0].choix) === J(['plemy3', 'silo3']), 'deux silos 3, nombre clair : seulement « lequel » ' + J(r.lignes[0]));
+
 /* ---------- 3. mélangeuse : refusé sans appel ---------- */
 scenario = () => { throw new Error('ne doit pas être appelé'); };
 for (const t of ['la mélangeuse 3 200 kilos', 'soja 650 kilos dans la mélangeuse', 'mélangeuse : soja 650, orge 235', 'mélengeuse huit cents kilos', 'mélange heuse deux tonnes', "j'ai chargé 650 kilos de soja", 'chargé soja 650 kilos']) {

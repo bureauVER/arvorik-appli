@@ -560,13 +560,17 @@ function lectureVerifier_(texte, C, L) {
       x.id = r.a.id; x.nom = r.a.nom;
     } else x.choix = r.al.ids.slice(0, 6);
     if (sur) { x.nombre = o.nombre; x.unite = o.unite; x.entame = o.entame; x.hauteur = o.hauteur; }
-    if (!r.a) return fini("a_completer", "lequel");
+    var al = (r.repris ? ["repris"] : []).concat(r.al.flou ? ["flou"] : [], r.al.colle ? ["colle"] : [], o.alertes, bizarre ? ["bizarre"] : []);
+    if (!r.a) {                                                             // « silo 3 deux mètres euh non trois » : choisir le silo ne suffit pas, le doute reste dit
+      fini("a_completer", "lequel");
+      if (sur && al.length) { x.aussi = al[0]; x.raison += " " + (LECTURE_RAISONS[al[0]] || ""); }
+      return { i: l.i, x: x };
+    }
     if (l.coupe) return fini("a_completer", "coupe");
     if (o.code === "unite" && lectureAccord_(o, c)) x.nombre = o.nombre;
     if (o.code === "trop" || o.code === "absurde") x.unite = o.unite;
     if (o.code) return fini("a_completer", o.code);
     if (!sur) return fini("a_completer", "nombre_pas_sur");
-    var al = (r.repris ? ["repris"] : []).concat(r.al.flou ? ["flou"] : [], r.al.colle ? ["colle"] : [], o.alertes, bizarre ? ["bizarre"] : []);
     return fini(al.length ? "a_verifier" : "ok", al[0] || "");
   });
   /* 4. ce que Claude a laissé : un nombre ou un aliment oublié devient une ligne rouge ; le reste est rendu tel quel */
