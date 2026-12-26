@@ -114,10 +114,11 @@ function zeoHtml(c) {
     <div class="ppb-2"><button type="button" data-ppb="znon">Annuler</button><button type="button" class="ppb-ok" data-ppb="zgarder" ${S.occupe ? 'disabled' : ''}>Enregistrer</button></div></div>`;
 }
 function box3Html(c) {
+  const tient = jourPrepa(S.R.derniere, auJour()) > 0;   // jour 1 faite ou jour 2 : c'est dit en premier, avant les kilos de la prochaine
   return `${S.R.vide ? note('orange', `<b>Nombre de vaches pas rempli : l'appli ne garde rien pour le box 3.</b> ${peutVaches() ? 'Tape-le avant de charger (0 si le box est vide).' : 'Appelle Kevin ou Xavier avant de charger.'}`) : ''}
-    ${vieux(c, auJour(), S.R.regles || REGLES) ? note('orange', `Compté il y a ${ecart(c.vuLe, auJour())} jours. ${peutVaches() ? 'Recompte' : 'Demande à Kevin ou Xavier de recompter'} avant la prochaine prépa.`) : ''}${compteur(c)}${horizonTxt(c)}<div data-lignes>${lignesHtml()}</div>
+    ${vieux(c, auJour(), S.R.regles || REGLES) ? note('orange', `Compté il y a ${ecart(c.vuLe, auJour())} jours. ${peutVaches() ? 'Recompte' : 'Demande à Kevin ou Xavier de recompter'} avant la prochaine prépa.`) : ''}${compteur(c)}${horizonTxt(c)}${tient ? derniereHtml(c) : ''}<div data-lignes>${lignesHtml()}</div>
     ${note('gris', 'Après la distribution aux vaches : ajoute la paille' + (c.zeo.kg > 0 ? ' et le ZeoBooster' : '') + ' dans la mélangeuse, mélange, puis distribue au box 3.')}
-    ${derniereHtml(c)}${alertesPlan(c)}<div data-ok>${bouton(c)}</div>${zeoHtml(c)}`;
+    ${tient ? '' : derniereHtml(c)}${alertesPlan(c)}<div data-ok>${bouton(c)}</div>${zeoHtml(c)}`;
 }
 const box2Html = c => `${compteur(c)}${horizonTxt(c)}${ligne('Ration de Maguelo', 'pas de ZeoBooster', '')}${note('gris', 'Pas compté dans la prépa.')}<div data-ok>${bouton(c)}</div>`;
 const velageHtml = c => `<div class="ppb-nb"><b>${s(Number(c.vaches) || 0, 'vache')}</b></div>${ligne('Ration', '', A_REMPLIR)}${note('gris', 'Pas compté dans la prépa.')}`;
