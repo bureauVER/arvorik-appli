@@ -42,15 +42,11 @@ def nouvelle_page(nav):
     return page
 
 def charger_tout(page):
-    """mode chargement : chaque aliment (photo → « C'est bon »), mélange, distribution (part prépa gardée), fin"""
+    """mode chargement : chaque aliment (la photo suffit), mélange, distribution (part prépa gardée), fin"""
     n = page.locator(".mg-grille > div").count() // 4 - 1
     for i in range(n):
         page.click("[data-photo] .t-demo-ph")
-        expect(page.locator("#mg-bon")).to_be_visible()
-        ecart = page.locator("#mg-ecart").inner_text()
-        page.click("#mg-bon")
-        if "hors tolérance" in ecart:
-            page.click("#mg-ok")
+        expect(page.locator(".mg-grille .mg-marque")).to_have_count(i + 1)   # v0.6.6 : le poids lu se garde tout seul (plus de « C'est bon »)
     expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     page.click("#mg-melok")
 

@@ -1,5 +1,7 @@
 """v0.6.3 – La pesée ne trompe plus et rien ne se perd (390 × 844, vrai socle HORS démo, API et lecteur de photo imités, données INVENTÉES).
    v0.6.4 : écran « Je charge » en liste (liste toujours ouverte, « Vide » au lieu de « Je commence la distribution », plus de « Garder quand même »).
+   v0.6.6 (décision de Kevin : « il se garde seul, je peux corriger ») : le toucher « C'est bon » disparaît dans le cas normal. Le poids lu est gardé
+   tout seul et reste affiché (#mg-garde) ; « C'est bon » ne reste que si la garde a échoué, ou sans 2e lecteur. Les 4 cas : lecture_v066_playwright.py.
    python3 tests/pesee_v063_playwright.py [dossier des captures]        (navigateur : CHROME=… si Chromium n'est pas trouvé)
    1. photo lue 105, reprise illisible : rien à confirmer, case vide ; 2e photo illisible : on tape, marqué « tapé », photo gardée ;
    2. pendant la lecture « Je lis la photo… » et rien d'autre ; « Non, je tape » 510, photo reprise lue 777 : l'appli propose 777 ;
@@ -7,7 +9,7 @@
    4. photo prise, puis page rechargée (pendant et après la lecture) ou « Stop » : la photo et le chiffre sont encore là ;
    5. pesée refusée au retour du réseau, ou refusée en ligne : gardée, « À corriger », « Réessayer », « Je laisse tomber » ;
    6. « Mélangeuse de 10 t » : rien ne part avant le oui ; « Annuler la 10 t » remet les réglages d'avant ;
-   7. cas normal : photo lue du premier coup = 2 touchers par aliment, comme avant.
+   7. cas normal : photo lue du premier coup = 1 toucher par aliment (la photo ; 2 avant la v0.6.6).
    8. mélangeuse finie : « faite » tout de suite (réponse en route, sans réseau, vieux plan, page rechargée), pas relancée sans confirmation ;
    9. téléphone qui ne peut plus rien garder (plein, ou mémoire muette) : envoi direct avec du réseau ; sans réseau, on dit quoi faire.
    Chaque partie est indépendante : un échec n'arrête pas les autres."""
@@ -44,6 +46,7 @@ class Tel:
     def __init__(self, nav, base, plan=None, prenom='Matteo', role='chauffeur', version='0.6.2'):
         self.appels, self.refuse, self.err, self.base = [], {}, [], base
         self.version = version
+        self.dernier = None   # le 2e lecteur imité lit comme le téléphone
         self.plan, self.faits, self.retenir, self.retenus, self.coupe = copy.deepcopy(plan or PLAN), {}, set(), [], False
         profil = {'utilisateur': {'prenom': prenom, 'role': role}, 'droits': {}, 'reglages': {'acces.semaine_test': 'non', 'melangeuse.temps_melange_min': '0'}, 'personnes': []}
 
@@ -54,6 +57,8 @@ class Tel:
             if a in self.refuse: r = {'ok': False, 'erreur': self.refuse[a]}
             elif a == 'socle.demarrer': r = dict(profil, ok=True)
             elif a in ('melangeuse.plan', 'melangeuse.fin'): r = dict(self.plan, ok=True, heure=datetime.datetime.now().strftime('%H:%M'), faits=dict(self.faits))
+            elif a == 'melangeuse.lire': r = {'ok': True, 'nombre': self.dernier, 'complet': True, 'negatif': False}
+            elif a == 'melangeuse.controler': r = {'ok': True, 'relues': 0, 'desaccords': []}
             else: r = {'ok': True, 'recu': True}
             r['version'] = self.version
             rep = lambda: route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(r))
@@ -83,7 +88,16 @@ class Tel:
         self.retenir.clear()
         while self.retenus: self.retenus.pop(0)()
     def charger(self, *kg):
-        for n in kg: self.lire(n); self.photo(); self.attendre_lu("J'ai lu"); self.p.click('#mg-bon'); self.p.wait_for_timeout(150)
+        for n in kg: self.garder(n)
+    def seq(self): return self.p.evaluate("(JSON.parse(localStorage.getItem('arvorik_mel_v03')) || {}).seq || 0")
+    def garder(self, n):
+        """photo d'un poids lu : gardé tout seul (sans 2e lecteur : 2e photo, puis « C'est bon »)"""
+        n0 = self.seq(); fini = lambda: self.seq() > n0 or self.p.locator('#mg-bon').count() or self.p.evaluate("/Reprends/.test((document.querySelector('#mg-lu') || {}).textContent)")
+        self.lire(n); self.photo(); self.attendre(fini)
+        if self.seq() == n0 and not self.p.locator('#mg-bon').count(): self.lire(n); self.photo(); self.p.wait_for_selector('#mg-bon')
+        if self.p.locator('#mg-bon').count(): self.p.click('#mg-bon')
+        assert self.attendre(lambda: self.seq() > n0), f'{n} pas gardé : ' + self.lu()
+        self.p.wait_for_timeout(100)
     def finir(self): self.p.click('#mg-melok'); self.p.click('[data-auge=vide]'); self.p.click('#mg-fin'); self.p.wait_for_selector('#mg-suiv')
     def puces(self): return [lisse(x) for x in self.p.locator('.mg-puce').all_inner_texts()]
 
@@ -93,7 +107,9 @@ class Tel:
 
     def commencer(self): self.p.click('#mg-go'); self.p.wait_for_selector('#mg-val', state='attached')
 
-    def lire(self, *n, delai=60): self.p.evaluate('([n, d]) => { window.__lit = n; window.__delai = d; }', [list(n), delai])
+    def lire(self, *n, delai=60):
+        self.dernier = next((x for x in reversed(n) if x is not None), None)
+        self.p.evaluate('([n, d]) => { window.__lit = n; window.__delai = d; }', [list(n), delai])
 
     def photo(self):
         with self.p.expect_file_chooser() as fc: self.p.click('.pe-prendre')
@@ -114,9 +130,11 @@ class Tel:
 
 def reprise_illisible(T):
     t = T(); p = t.p; t.commencer()
-    t.lire(105, None, None); t.photo(); t.attendre_lu("J'ai lu 105 kg")
-    p.evaluate('window.__delai = 700'); t.photo(); p.wait_for_timeout(350)
-    note('105' not in t.lu() and t.case() == '', f'1. pendant la nouvelle lecture, l\'ancien chiffre a disparu ({t.lu()!r}, case {t.case()!r})')
+    t.ctx.set_offline(True); t.lire(300, None, None); t.photo(); t.attendre_lu('Reprends la photo')      # 300 pour 105, sans 2e lecteur : pas montré
+    note('300' not in t.lu() and t.case() == '' and p.locator('#mg-bon').count() == 0, f'1. chiffre loin du prévu, pas vérifié : pas montré ({t.lu()!r})')
+    p.evaluate("ARVORIK.socle.aller('accueil'); ARVORIK.socle.aller('melangeuse')"); p.wait_for_selector('.pe-prendre'); p.evaluate("() => { const k = 'arvorik_mel_v03', c = JSON.parse(localStorage.getItem(k)); c.sais = null; localStorage.setItem(k, JSON.stringify(c)); }"); t.ctx.set_offline(False); t.ouvrir('b')
+    t.lire(None, None, delai=700); t.photo(); p.wait_for_timeout(350)
+    note('300' not in t.lu() and t.case() == '', f'1. pendant la nouvelle lecture, aucun ancien chiffre ({t.lu()!r}, case {t.case()!r})')
     p.wait_for_timeout(900)
     note(t.lu() == "Je n'arrive pas à lire. Reprends la photo.", f'1. reprise illisible : {t.lu()!r}')
     note(t.case() == '' and p.locator('#mg-bon').count() == 0 and p.is_disabled('#mg-ok'), f'1. case vide, rien à confirmer (case {t.case()!r})')
@@ -132,18 +150,18 @@ def reprise_illisible(T):
 
 def tape_puis_photo(T):
     t = T(); p = t.p; t.commencer()
-    t.lire(105); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); expect(p.locator('.mg-alim')).to_contain_text('Herbe test')
-    t.lire(700, 777, delai=700); t.photo(); p.wait_for_timeout(350)
+    t.garder(105); expect(p.locator('.mg-alim')).to_contain_text('Herbe test')
+    t.lire(500, None, 777, delai=700); t.photo(); p.wait_for_timeout(350)
     note(t.lu() == 'Je lis la photo…' and t.case() == '' and p.is_disabled('#mg-ok') and p.is_disabled('#mg-val'), f'2. pendant la lecture : {t.lu()!r} et rien d\'autre')
-    t.attendre_lu("J'ai lu 700"); p.click('#mg-tape'); p.fill('#mg-val', '510')
-    p.evaluate('window.__delai = 60'); t.photo(); p.wait_for_timeout(600)
-    note("J'ai lu 777 kg" in t.lu() and t.case() == '777' and p.is_visible('#mg-bon'), f'2. photo reprise après « Non, je tape » 510 : l\'appli propose 777 ({t.lu()!r}, case {t.case()!r})')
+    t.attendre_lu("Reprends la photo"); p.evaluate('window.__delai = 60'); t.photo(); t.attendre_lu('Tape le poids'); p.fill('#mg-val', '510')      # 500 lu, 777 par le 2e lecteur : pas d'accord
+    t.photo(); t.attendre(lambda: len(t.pesees()) == 2)
+    note(len(t.pesees()) == 2 and '777 kg' in lisse(p.inner_text('#mg-garde')), '2. 510 en train d\'être tapé, puis photo reprise lue 777 : c\'est 777 qui est gardé et montré')
     t.image('2_photo_reprise.png')
-    p.click('#mg-bon'); expect(p.locator('.mg-alim')).to_contain_text('Orge test'); t.attendre(lambda: len(t.pesees()) == 2); d = t.pesees()[1]
-    note(d['lu'] == 777 and d['saisi'] == 777 and d['corrige'] is False and d.get('exemple') == 'poids lu', '2. enregistré : 777, lu et confirmé')
+    expect(p.locator('.mg-alim')).to_contain_text('Orge test'); t.attendre(lambda: len(t.pesees()) == 2); d = t.pesees()[1]
+    note(d['lu'] == 777 and d['saisi'] == 777 and d['corrige'] is False and d.get('exemple') == 'poids lu', '2. enregistré : 777, marqué « lu »')
     # deux photos coup sur coup : la lecture en retard de la première ne compte pas
-    t.lire(400, 510, delai=900); t.photo(); p.wait_for_timeout(200); p.evaluate('window.__delai = 60'); t.photo(); p.wait_for_timeout(1300)
-    note(t.case() == '510', f'2. lecture en retard d\'une photo remplacée : ignorée (case {t.case()!r})')
+    t.lire(400, 510, delai=900); t.photo(); p.wait_for_timeout(200); p.evaluate('window.__delai = 60'); t.photo(); t.attendre(lambda: len(t.pesees()) == 3); p.wait_for_timeout(1300)
+    note([d['saisi'] for d in t.pesees()] == [105, 777, 510], f"2. lecture en retard d'une photo remplacée : ignorée ({[d['saisi'] for d in t.pesees()]})")
 
 
 def sans_photo(T):
@@ -159,30 +177,30 @@ def sans_photo(T):
 
 def rechargement(T):
     t = T(); p = t.p; t.commencer()
-    t.lire(105); t.photo(); t.attendre_lu("J'ai lu 105"); p.wait_for_timeout(200)
+    t.lire(80); t.photo(); t.attendre_lu("J'ai lu 80"); p.wait_for_timeout(200)      # 80 pour 105 : il en manque, l'appli pose la question
     t.ouvrir(1); p.wait_for_timeout(500)
-    note(p.is_visible('.pe-apercu img') and "J'ai lu 105 kg" in t.lu() and p.is_visible('#mg-bon'), f'4. page rechargée : photo et chiffre à confirmer retrouvés ({t.lu()!r})')
+    note(p.is_visible('.pe-apercu img') and "J'ai lu 80 kg" in t.lu() and p.is_visible('[data-manque=continue]'), f'4. page rechargée : photo et chiffre à confirmer retrouvés ({t.lu()!r})')
     note(p.evaluate('window.__nbLectures') == 0, '4. la photo déjà lue n\'est pas relue')
     t.image('4_recharge.png')
     p.click('#mg-stop'); p.wait_for_selector('#mg-rallume'); p.click('#mg-rallume'); p.wait_for_timeout(300)
-    note(p.is_visible('.pe-apercu img') and "J'ai lu 105 kg" in t.lu(), '4. « Stop » puis « Je rallume » : photo et chiffre encore là')
+    note(p.is_visible('.pe-apercu img') and "J'ai lu 80 kg" in t.lu(), '4. « Stop » puis « Je rallume » : photo et chiffre encore là')
     p.click('#mg-reduire'); p.wait_for_timeout(200)
-    note("J'ai lu 105 kg" in t.lu(), '4. « Réduire » : pareil'); p.click('#mg-agrandir')
-    p.click('#mg-bon'); expect(p.locator('.mg-alim')).to_contain_text('Herbe test'); t.attendre(lambda: t.pesees())
+    note("J'ai lu 80 kg" in t.lu(), '4. « Réduire » : pareil'); p.click('#mg-agrandir')
+    p.click('[data-manque=continue]'); expect(p.locator('.mg-alim')).to_contain_text('Herbe test'); t.attendre(lambda: t.pesees())
     note(len((t.pesees()[0].get('photo') or {}).get('base64', '')) > 100, '4. la photo retrouvée part avec la pesée')
     t.lire(777, delai=60000); t.photo(); t.attendre_lu('Je lis la photo'); p.wait_for_timeout(300); t.ouvrir(2); p.wait_for_timeout(400)
     note(p.is_visible('.pe-apercu img') and p.evaluate('window.__nbLectures') == 1, '4. rechargée PENDANT la lecture : la photo est là et la lecture repart')
-    t.lire(777, delai=800); t.photo(); p.wait_for_timeout(300); p.click('#mg-stop'); p.wait_for_timeout(1000); p.click('#mg-rallume'); p.wait_for_timeout(300)
-    note("J'ai lu 777 kg" in t.lu(), f'4. « Stop » pendant la lecture : le chiffre attend au retour ({t.lu()!r})')
-    p.click('#mg-tape'); p.fill('#mg-val', '770'); t.ouvrir(3); p.wait_for_timeout(400)
-    note(t.case() == '770' and p.is_visible('.pe-apercu img'), '4. chiffre en train d\'être tapé : retrouvé aussi')
+    t.lire(777, delai=800); t.photo(); p.wait_for_timeout(300); p.click('#mg-stop'); p.wait_for_timeout(1000); n = len(t.pesees()); p.click('#mg-rallume'); t.attendre(lambda: len(t.pesees()) == 2)
+    note(n == 1 and len(t.pesees()) == 2 and '777 kg' in lisse(p.inner_text('#mg-garde')), f'4. « Stop » pendant la lecture : gardé seulement au retour, quand le chiffre est montré ({n})')
+    t.lire(None, None); t.photo(); t.attendre_lu('Reprends'); t.photo(); t.attendre_lu('Tape le poids'); p.fill('#mg-val', '505'); t.ouvrir(3); p.wait_for_timeout(400)
+    note(t.case() == '505' and p.is_visible('.pe-apercu img'), '4. chiffre en train d\'être tapé : retrouvé aussi')
     note(not t.err, f'4. aucune erreur de page {t.err[:2]}')
 
 
 def refus_serveur(T):
     t = T(); p = t.p; t.commencer()
     t.ctx.set_offline(True); t.refuse['melangeuse.pesee'] = 'Pesée refusée pour le test.'
-    t.lire(105); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); expect(p.locator('.mg-alim')).to_contain_text('Herbe test'); p.wait_for_timeout(200)
+    t.garder(105); expect(p.locator('.mg-alim')).to_contain_text('Herbe test'); p.wait_for_timeout(200)
     txt = lisse(p.inner_text('.mg-mode'))
     note(len(t.file()) == 1 and 'Gardé sur le téléphone' in txt and 'Parti' not in txt, '5. sans réseau : gardée, et l\'écran le dit')
     t.ctx.set_offline(False); t.attendre(lambda: t.pesees()); p.wait_for_timeout(500)
@@ -191,7 +209,7 @@ def refus_serveur(T):
     note('À corriger' in p.inner_text('.mg-mode') and 'Pesée refusée pour le test.' in p.inner_text('.mg-mode'), '5. « À corriger » dit pendant le chargement, avec le message du serveur')
     t.image('5_a_corriger_chargement.png')
     # les suivantes ne sont pas bloquées
-    t.refuse.clear(); t.lire(777); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); t.attendre(lambda: len(t.pesees()) == 2); p.wait_for_timeout(300)
+    t.refuse.clear(); t.garder(777); t.attendre(lambda: len(t.pesees()) == 2); p.wait_for_timeout(300)
     note(len(t.file()) == 1 and 'Herbe test : 777 kg (lu) · Parti' in lisse(p.inner_text('#mg-etats')), '5. la pesée suivante part quand même : « Parti »')
     t.ouvrir(1); p.click('#mg-etats [data-corriger]'); p.wait_for_selector('#infoFile [data-saisie-refus]')
     c = lisse(p.inner_text('#infoFile')); t.image('5_a_corriger_appli.png')
@@ -208,11 +226,11 @@ def refus_serveur(T):
 def refus_en_ligne(T):
     t = T(); p = t.p; t.commencer()
     t.refuse['melangeuse.pesee'] = 'Poids net impossible.'
-    t.lire(105); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); t.attendre(lambda: t.pesees()); p.wait_for_timeout(400)
+    t.garder(105); t.attendre(lambda: t.pesees()); p.wait_for_timeout(400)
     f = t.file(); note(len(f) == 1 and f[0].get('refus', {}).get('message') == 'Poids net impossible.', f'5. pesée refusée EN LIGNE : gardée aussi ({len(f)})')
     t.refuse.clear(); t.refuse['melangeuse.fin'] = 'Fin refusée pour le test.'
     for n in (777, 510):
-        t.lire(n); t.photo(); t.attendre_lu(f"J'ai lu {n}"); p.click('#mg-bon'); p.wait_for_timeout(200)
+        t.garder(n)
     p.click('#mg-melok'); p.click('[data-auge=vide]'); p.click('#mg-fin'); t.attendre(lambda: any(d.get('action') == 'melangeuse.fin' for d in t.appels)); p.wait_for_timeout(500)
     txt = lisse(p.inner_text('#mg-action'))
     note('Chargement enregistré' not in txt and 'À corriger' in txt and len(t.file()) == 2, f'5. fin de chargement refusée : gardée, pas dite « enregistrée » ({txt[:90]!r})')
@@ -227,8 +245,8 @@ LS_PLEIN = "() => { const o = Storage.prototype.setItem; Storage.prototype.setIt
 
 
 def memoire_pleine(T):
-    t = T(); p = t.p; t.commencer(); t.ctx.set_offline(True); t.lire(105); t.photo(); t.attendre_lu("J'ai lu"); p.evaluate(PLEIN)
-    p.click('#mg-bon'); p.wait_for_timeout(500); txt = lisse(p.inner_text('.mg-mode')); t.image('9_ni_memoire_ni_reseau.png')
+    t = T(); p = t.p; t.commencer(); t.ctx.set_offline(True); p.evaluate(PLEIN); t.lire(105); t.photo()
+    p.wait_for_selector('#mg-bon'); p.wait_for_timeout(500); txt = lisse(p.inner_text('.mg-mode')); t.image('9_ni_memoire_ni_reseau.png')
     note('ni gardé ni envoyé' in txt and 'Note sur un papier : Foin test, 105 kg' in txt and 'Libère de la place' in txt, '9. ni mémoire ni réseau : l\'écran dit quoi faire')
     note("J'ai lu 105 kg" in txt and 'Foin test' in p.inner_text('.mg-alim') and p.is_visible('.pe-apercu img'), '9. rien de l\'écran n\'est perdu (aliment, photo, chiffre)')
     t.ctx.set_offline(False); p.wait_for_timeout(200); p.click('#mg-bon'); t.attendre(lambda: t.pesees()); p.wait_for_timeout(300)
@@ -242,9 +260,9 @@ def memoire_pleine(T):
 
 def memoire_muette(T):
     for nom, js, secours in (('localStorage bon', MUETTE, True), ('localStorage plein', MUETTE, False)):
-        t = T(); p = t.p; t.commencer(); t.lire(105); t.photo(); t.attendre_lu("J'ai lu"); p.evaluate(js)
+        t = T(); p = t.p; t.commencer(); t.lire(105, delai=900); t.photo(); p.wait_for_timeout(500); p.evaluate(js)
         if not secours: p.evaluate(LS_PLEIN)
-        p.click('#mg-bon'); p.wait_for_timeout(1300)
+        t.attendre_lu("J'ai lu"); p.wait_for_timeout(1300)
         note('Un instant' in p.inner_text('#mg-msg'), f'9. mémoire muette ({nom}) : l\'écran dit d\'attendre')
         t.attendre(lambda: t.pesees() and 'Herbe test' in p.inner_text('.mg-alim'), 6000)
         note(len(t.pesees()) == 1 and 'Herbe test' in p.inner_text('.mg-alim'), f'9. mémoire muette ({nom}) : la pesée part et on continue')
@@ -307,9 +325,9 @@ def cas_normal(T):
     p.evaluate("window.__touchers = 0; document.addEventListener('click', e => { if (e.isTrusted) window.__touchers++; }, true)")
     t.lire(105, 777, 510)
     for nom, n in (('Foin test', 105), ('Herbe test', 777), ('Orge test', 510)):
-        expect(p.locator('.mg-alim')).to_contain_text(nom); t.photo(); t.attendre_lu(f"J'ai lu {n}"); p.click('#mg-bon')
+        expect(p.locator('.mg-alim')).to_contain_text(nom); t.photo(); expect(p.locator('#mg-garde')).to_contain_text(str(n))
     p.wait_for_selector('#mg-melok'); t.attendre(lambda: len(t.pesees()) == 3)
-    note(p.evaluate('window.__touchers') == 6 and [d['saisi'] for d in t.pesees()] == [105, 777, 510] and not t.dialogues, f"7. cas normal : {p.evaluate('window.__touchers')} touchers pour 3 aliments (2 par aliment, comme avant)")
+    note(p.evaluate('window.__touchers') == 3 and [d['saisi'] for d in t.pesees()] == [105, 777, 510] and not t.dialogues, f"7. cas normal : {p.evaluate('window.__touchers')} touchers pour 3 aliments (1 par aliment, 2 avant)")
 
 
 def dix_tonnes(nav):
@@ -334,9 +352,7 @@ def dix_tonnes(nav):
     if p.locator('.mg-mode [data-q2=matin]').count(): p.click('.mg-mode [data-q2=matin]'); p.wait_for_timeout(300)
     p.click('#mg-annuler10'); p.wait_for_selector('#mg-10t'); p.wait_for_timeout(300)
     note(plan() == avant, f'6. annulée : 90 vaches et 2e mélangeuse à 15 h reviennent')
-    p.click('#mg-10t'); p.wait_for_selector('.mg-mode'); p.click('[data-photo] .t-demo-ph'); p.wait_for_selector('#mg-bon')
-    note(p.locator('#mg-annuler10').count() == 0, '6. photo prise, pas encore validée : plus de bouton « Annuler la 10 t » (jamais un bouton sans effet)')
-    p.click('#mg-bon'); p.wait_for_timeout(500)
+    p.click('#mg-10t'); p.wait_for_selector('.mg-mode'); p.click('[data-photo] .t-demo-ph'); p.wait_for_selector('#mg-garde'); p.wait_for_timeout(300)
     note(p.locator('#mg-annuler10').count() == 0, '6. après une pesée : plus de « Annuler la 10 t »')
     c.close()
 
