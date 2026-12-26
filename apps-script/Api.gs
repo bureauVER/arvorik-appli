@@ -162,7 +162,8 @@ function api_(e, body) {
 
 /* v0.6.1 : actions à part. droit = l'écran dont il faut le droit (sinon celui du module) ; sansVerrou = le module prend le verrou
    lui-même, seulement pour écrire (assistant.note appelle Claude par l'API : les autres écritures n'attendent pas la réponse). */
-var ACTIONS_PARTICULIERES_API = { "assistant.note": { droit: "sante", sansVerrou: true }, "assistant.relire": { sansVerrou: true } };
+var ACTIONS_PARTICULIERES_API = { "assistant.note": { droit: "sante", sansVerrou: true }, "assistant.relire": { sansVerrou: true },
+  "lecture.texte": { droit: "stocks", sansVerrou: true }, "lecture.cout": { droit: "stocks", sansVerrou: true } };
 /* « module.action » → socle ou mod_<module>_<action>_ ; une action sans point = action v0.2 */
 function routerApi_(u, a, p) {
   if (propreApi_(LEGACY_API, a)) return LEGACY_API[a](u, p);

@@ -68,3 +68,23 @@
 .stocks .stk-camion .stk-gros-choix{margin:8px 0}.stocks .stk-camion .btn{min-height:56px}
 .stocks .stk-camion-dit{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}.stocks .stk-camion-dit .btn{flex:none}
 .stocks .stk-gros.stk-deux{font-size:19px;white-space:normal;text-align:right;max-width:150px}
+/* « Dis ou écris » : une grande case, puis une liste à cocher (vert = part, orange = à regarder, rouge = pas compris) */
+.stocks .stk-dit label[for=stkDit]{font-size:20px;font-weight:800;margin:0 0 6px}
+.stocks .stk-dit textarea{font-size:20px;line-height:1.35;min-height:100px;resize:vertical}
+.stocks .stk-dit p{margin:6px 0}
+.stocks .stk-dit>.card>.btn{width:100%;min-height:60px;margin-top:10px}
+.stocks .stk-dit .btn:disabled{opacity:.75}
+.stocks .stk-dl{border:2px solid var(--line,#D5DBD6);border-radius:12px;padding:10px;margin-top:10px}
+.stocks .stk-dl[data-etat=pret]{border-color:var(--ok,#1E6B45)}
+.stocks .stk-dl[data-etat=orange]{border-color:var(--warn,#B45309)}
+.stocks .stk-dl[data-etat=rouge]{border-color:var(--bad,#B91C1C)}
+.stocks .stk-dl p{margin:0 0 8px;overflow-wrap:anywhere}
+.stocks .stk-dl-nom{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.stocks .stk-dl-nom b{overflow-wrap:anywhere;min-width:0}.stocks .stk-dl-nom .btn{flex:none}
+.stocks .stk-dl-l{display:grid;grid-template-columns:78px minmax(0,1fr) 118px;gap:8px;align-items:center}
+.stocks .stk-dl-l input{min-height:56px;text-align:center;font-size:22px;font-weight:700;padding:4px}
+.stocks .stk-dl-l select{min-height:56px;padding:4px 6px}.stocks .stk-dl-l .btn{min-height:56px;padding:6px}
+.stocks .stk-dl-choix{display:grid;gap:8px;margin:8px 0}.stocks .stk-dl-choix .btn{min-height:60px;text-align:left}
+.stocks .stk-dl-e{margin-top:8px}.stocks .stk-dl-info:not(:empty){margin-top:8px}
+.stocks .stk-inv-liste,.stocks .stk-dit{overflow-anchor:none}
+.stocks .alert[hidden]{display:none}
