@@ -8,7 +8,7 @@
      refus.fait         → « C'est fait » sur la consigne (et grattage si la consigne le demandait)
      refus.grattage     → auge grattée (onglet Grattage)
      refus.photo        → une photo des refus (Kevin seulement)
-     refus.auge6h       → v0.6.8 : l'auge des vaches laitières vers 6 h (vide / un peu / beaucoup, ça chauffe ?), sans les photos
+     refus.auge6h       → v0.6.8 : l'auge des vaches laitières vers 6 h (vide / un peu / beaucoup / plus, ça chauffe ?), sans les photos
      refus.auge_photo   → v0.6.8 : une des 4 photos de l'auge 6 h (une par une, après la saisie)
      refus.auge_vue     → v0.6.8 : Kevin a vu l'auge de ce matin (docs/auge.md)
      refus.ajuster      → v0.5.9 : ± heures sur les mélangeuses VL du jour (tableau de décision)
@@ -131,7 +131,7 @@ function mod_refus_photo_(u, p) {
    ===================================================================== */
 var AUGE_CODE = "AUGE_6H";
 var AUGE_ENTETES = REFUS_ENTETES.concat(["photo_3", "photo_4", "source", "vu_par_kevin", "reste_auge", "photos_notes"]);
-var AUGE_RESTES = { vide: 0, peu: 60, beaucoup: 180 };   // minutes de ration, estimées (« un peu » = 1 h, « beaucoup » = 3 h)
+var AUGE_RESTES = { vide: 0, peu: 60, beaucoup: 180, plus: 300 };   // minutes de ration, estimées (« un peu » = 1 h, « beaucoup » = 3 h, « plus » = 5 h)
 var AUGE_COL_PHOTO = { "1": "photo_fond", "2": "photo_entree", "3": "photo_3", "4": "photo_4" };
 
 function auge_id_(p) {
@@ -158,7 +158,7 @@ function auge_ligne_(u, p, id) {
 
 function mod_refus_auge6h_(u, p) {
   var id = auge_id_(p), reste = String(p.reste || ""), ch = String(p.chauffe || "");
-  if (!Object.prototype.hasOwnProperty.call(AUGE_RESTES, reste)) throw new Error("Dis ce qu'il reste : vide, un peu ou beaucoup.");
+  if (!Object.prototype.hasOwnProperty.call(AUGE_RESTES, reste)) throw new Error("Dis ce qu'il reste : vide, un peu, beaucoup ou plus.");
   if (["oui", "non"].indexOf(ch) < 0) throw new Error("Réponds : ça chauffe ?");
   var l = auge_ligne_(u, p, id);
   if (String(l.lire("reste_auge")) === "") {   // déjà remplie : renvoi de la file, on ne touche à rien
