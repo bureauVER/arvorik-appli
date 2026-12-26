@@ -14,6 +14,8 @@ Fichiers : `modules/veaux.js` (+ `.css`), `apps-script/Veaux.gs`, tests `tests/v
 - **SD-12** : « N'ont pas bu ce matin : … » en tête, avec les n° (`buvees[].pasBu`) ; une buvée notée sans réseau garde son jour.
 - **SD-13** : sans réseau, « aujourd'hui » = le jour du téléphone ; une saisie en attente reste à l'écran.
 - **SD-15** : réhydratant daté du jour où on le note, jamais du début du traitement ; même maximum en tout que le bouton « Réhydratant ».
+- **Signe grave** : même phrase et mêmes mots que pour les vaches (`ARVORIK.signeGrave`), dès le signe touché ou écrit, avant la photo et sans réseau ;
+  un signe touché reste en tête de la fiche jusqu'à « mieux » ou la fin.
 - Tests : `tests/sante1_veaux_*`.
 
 ## Écran (groupe Veaux, onglets en haut)

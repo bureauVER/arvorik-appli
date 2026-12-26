@@ -10,6 +10,10 @@
   Horizon », diagnostic guidé, aide des questions, appel). À la place : « Pour le traitement : passe par Diagnostic (cartes validées) ou
   appelle … ». Signalement, photos et contrôles « mieux, pareil, pire » restent. Interrupteur `MASQUER_ANCIENNES_DOSES`
   (`modules/sante.js` et `modules/veaux.js`). **Les passages plus bas qui parlent de dose ou de produit affichés décrivent l'interrupteur à `false`.**
+- **Base servie vidée** (`sante.base`, `sante.choix`) : le serveur n'envoie plus, à personne, les doses, rythmes, délais, produits et étapes de
+  fiche de l'ancienne base (`SANTE_MASQUER_ANCIENNE`, `masqueBase_`) ; la version servie change (`SANTE_VERSION_MASQUE`) et la copie gardée sur le
+  téléphone est vidée à l'ouverture. Phrases libres : même règle forte que les cartes v6 (`docs/sante_v6.md` § 17). Le bloc `MASQUE` est le même
+  dans `Sante.gs` et `modules/sante.js`. Les jours de contrôle « mieux, pareil, pire » sont gardés. La pharmacie ne propose plus ces noms.
 - **SD-5** : « Déjà traitée le JJ/MM (noté dans Horizon) » en tête de la carte d'une vache.
 - **SD-7** : date et heure de la liste en haut ; orange dès qu'elle n'est pas d'aujourd'hui ; « Le mot du PC » affiché.
 - **SD-9** : liste illisible ou absente = « Liste pas reçue. On ne sait pas. » en orange, jamais du vert ; ce qui ne charge pas est nommé.

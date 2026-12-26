@@ -68,23 +68,23 @@ function jusquAu25() { const g = serveur(); journee(g, 22, arrive(g, 22)); [23, 
     'ligne « en pause » : texte exact, orange, pour Kevin seulement, aucun message');
   ok(pauses(g).length === 3 && pauses(g).every(l => l[1].getHours() >= 12), 'la ligne attend 12 h : pas de fausse alarme à 0 h 10, avant la liste du matin');
   const e = g.appel(K, 'troupeau.etat', {});
-  ok(e.alertes.length === 7 && e.pause && e.pause.depuis === '2026-12-22' && e.alertes.every(a => /chiffres du 22\/12, rien de nouveau depuis/.test(a.detail)),
-    'écran : les 7 alertes restent visibles (pas de faux « Rien à signaler ») et disent « chiffres du 22/12 »');
+  ok(e.alertes.length === 7 && e.pause && e.pause.depuis === '2026-12-22' && e.alertes.every(a => /mêmes chiffres que le 22\/12/.test(a.detail) && !/rien de nouveau/.test(a.detail)),
+    'écran : les 7 alertes restent visibles (pas de faux « Rien à signaler ») et disent « mêmes chiffres que le 22/12 »');
 }
 
 /* ---------- 2. le 26, des données neuves ---------- */
 {
   const g = jusquAu25(), l0 = lignes(g), u0 = urgents(g);
-  journee(g, 26, arrive(g, 26, {cellules: 305}));
+  journee(g, 26, arrive(g, 26, {cellules: 300}));
   ok(lignes(g) - l0 === 7 && l0 === 7 && pauses(g).length === 3, '26/12, données neuves : les alertes reprennent (7 lignes), plus de ligne « en pause »');
-  ok(urgents(g) === u0 && u0 === 2, '26/12, rouge toujours vraie, presque pareille (300 → 305) : pas d\'URGENT en double');
+  ok(urgents(g) === u0 && u0 === 2, '26/12, rouge toujours vraie, même valeur : pas d\'URGENT en double');
   const e = g.appel(K, 'troupeau.etat', {}), r = e.alertes.find(a => a.niveau === 'rouge');
   ok(l0 === 7 && r && /^2026-12-22/.test(r.depuis) && !e.pause, 'écran : « depuis le 22/12 » (les jours en pause ne coupent pas la suite), plus de pause');
-  journee(g, 27, arrive(g, 27, {cellules: 305}));
+  journee(g, 27, arrive(g, 27, {cellules: 300}));
   ok(urgents(g) === 2, '27/12 : 2e jour de données neuves, toujours pas d\'URGENT');
-  journee(g, 28, arrive(g, 28, {cellules: 305}));
+  journee(g, 28, arrive(g, 28, {cellules: 300}));
   ok(urgents(g) === 4, '28/12 : 3e jour de données neuves, rouge toujours vraie : un rappel URGENT');
-  journee(g, 29, arrive(g, 29, {cellules: 305}));
+  journee(g, 29, arrive(g, 29, {cellules: 300}));
   ok(urgents(g) === 4, '29/12 : le compte repart après le rappel');
 }
 {

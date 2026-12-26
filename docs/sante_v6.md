@@ -402,12 +402,21 @@ plus haut, « règles des fraîches » sans chiffre.
 - **SD-1, veine** : jamais proposée à un salarié, quel que soit le paquet : écran, calcul, filtre du paquet, validation et « C'est fait »
   au serveur. Sans autre voie permise : « En veine : pas par un salarié. » et la consigne d'appel.
 - **SD-2, carte incomplète** : ni dose, ni rythme, ni délai, dans le paquet du salarié comme à l'écran : « Carte incomplète : pas de dose.
-  Appelle… ». Les lignes complètes de la même carte restent. Un ancien paquet gardé par le téléphone est masqué par l'écran.
-- **SD-14, « Fait » touché deux fois** : `S6.doses.tropTot`, même règle au téléphone et au serveur : une prise d'un autre jour, ou trop
-  proche de la précédente, n'est pas notée (« Trop tôt : cette prise est prévue … »).
-- **SD-8, alertes de troupeau** (`Sante6Troupeau.gs`) : pas de nouvelle alerte sans nouvelle donnée des robots ; une ligne « en pause » par
-  jour, à partir de midi, pour Kevin ; un seul URGENT par problème, à nouveau s'il s'aggrave ou au 3e jour de données nouvelles.
-  Réglages en tête du fichier : `S6T_URGENT_RAPPEL_JOURS`, `S6T_URGENT_AGGRAVATION_PCT`, `S6T_PAUSE_LIGNE_DES`.
+  Appelle… ». Les lignes complètes de la même carte restent. Kevin et Xavier lisent « Appelle le vétérinaire. ».
+  - Règle forte (`P.chiffree`) : toute phrase libre avec un nombre (même en lettres), une unité, un rythme, une durée, un délai ou une piqûre
+    est retirée ; la carte le dit (« Des consignes de cette carte ne sont pas montrées… »). D'un interdit, le début sans chiffre reste.
+    L'ancienne base suit la même règle (bloc `MASQUE`) : `tests/sante1_regle_forte_test.js` joue les mêmes phrases sur les deux filtres.
+  - Jamais « aucun délai » sur une carte incomplète : « Délai : carte incomplète, demande à Xavier. ».
+  - Réponses du serveur à un salarié (« Je valide », refus, « Fait », arrêt, « À continuer aujourd'hui », soins d'un animal) : rien d'une ligne
+    incomplète ou réservée, sauf la DATE de fin du lait et de la viande (il doit savoir quel lait jeter).
+  - `S6.paquet.FILTRE` entre dans la version servie : **à augmenter à chaque changement du filtre**, les téléphones redemandent le paquet.
+- **SD-14, « Fait » touché deux fois** : `S6.doses.tropTot`, même règle au téléphone et au serveur : une prise d'un autre jour, ou un
+  2e toucher moins de 2 minutes après la prise d'avant, n'est pas noté (« Trop tôt : … »). Une prise oubliée se rattrape.
+- **SD-8, alertes de troupeau** (`Sante6Troupeau.gs`) : **on ne répète pas la même alerte sur les mêmes faits ; tout fait nouveau parle, même en
+  pause** (chiffres des robots pas renouvelés). Fait nouveau : un animal de plus ou différent, une fiche de plus, un taux ou un total qui monte.
+  Rouge = ligne et URGENT ; orange = ligne. Une rouge éteinte est oubliée : si elle revient, elle reparle. Rien de nouveau : rappel URGENT au
+  3e jour de données nouvelles ; en pause, une ligne orange par jour pour Kevin, à partir de midi. L'écran dit « mêmes chiffres que le JJ/MM ».
+  Réglages en tête du fichier : `S6T_URGENT_RAPPEL_JOURS`, `S6T_PAUSE_LIGNE_DES`. Mémoire : propriété `S6T_ROUGES`.
 - **Anciens écrans ouverts depuis la v6** (« Contrôles à revoir », « Photos ») : `params.v05` = 1, ou `'serveur'` si la v6 n'est pas encore
   sur le serveur. Dans le premier cas, « Ouvrir Diagnostic » et « Refaire un passage » mènent au Diagnostic v6.
-- `Sante6.gs` et `Sante6Noyau.gs` se remplacent **ensemble** (le premier appelle `tropTot`, qui est dans le second).
+- `Sante6.gs` et `Sante6Noyau.gs` se remplacent **ensemble** (le premier appelle `tropTot`, qui est dans le second) : `Sante6Noyau.gs` d'abord.
