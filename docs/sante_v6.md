@@ -401,6 +401,9 @@ plus haut, « règles des fraîches » sans chiffre.
 ## 17. Santé 1 « l'appli ne trompe plus » (25/12/2026)
 - **SD-1, veine** : jamais proposée à un salarié, quel que soit le paquet : écran, calcul, filtre du paquet, validation et « C'est fait »
   au serveur. Sans autre voie permise : « En veine : pas par un salarié. » et la consigne d'appel.
+  - 26/12 : une seule règle, `S6.C.estVeine` (« I.V. », « i.v. lente », « IVL », « intra-veineuse », « jugulaire », « perfusion »…). Un salarié n'a que
+    des voies **connues** (`S6.C.codeVoie`) ; voie inconnue, ou texte qui dit la veine alors que le code ne la dit pas : « Voie pas claire sur la
+    carte : appelle Xavier ou Kevin. ». `voie: autre` sans texte = aucune voie écrite : la ligne reste ouverte, sans voie affichée.
 - **SD-2, carte incomplète** : ni dose, ni rythme, ni délai, dans le paquet du salarié comme à l'écran : « Carte incomplète : pas de dose.
   Appelle… ». Les lignes complètes de la même carte restent. Kevin et Xavier lisent « Appelle le vétérinaire. ».
   - Règle forte (`P.chiffree`) : toute phrase libre avec un nombre (même en lettres), une unité, un rythme, une durée, un délai ou une piqûre
@@ -409,6 +412,13 @@ plus haut, « règles des fraîches » sans chiffre.
   - Jamais « aucun délai » sur une carte incomplète : « Délai : carte incomplète, demande à Xavier. ».
   - Réponses du serveur à un salarié (« Je valide », refus, « Fait », arrêt, « À continuer aujourd'hui », soins d'un animal) : rien d'une ligne
     incomplète ou réservée, sauf la DATE de fin du lait et de la viande (il doit savoir quel lait jeter).
+  - **26/12, après le 2e contrôle** (remplace ce qui précède pour un SALARIÉ ; Kevin et Xavier : rien ne change). Test : `tests/sante1_v6_b1b2_test.js`.
+    - Le **statut de la carte** compte autant que les lignes : ni « complet » ni « appel_seul » = toutes ses lignes sont incomplètes
+      (`S6.C.ligneIncomplete`, même règle dans le filtre, le calcul et le serveur). « Sans objet » n'est plus servi non plus (= aucun délai).
+    - Carte incomplète : **aucune phrase libre** (`S6.paquet.phrases`). Exception : s'il reste une ligne complète à faire, ses interdictions
+      (« interdit… », « jamais… », « ne pas… »), coupées à « ( » ou « : ». Ligne incomplète : ni condition écrite (`condition.si` reste), ni voie.
+    - Les effets d'une règle en attente (QK) sur une ligne masquée ou une carte incomplète ne partent plus au téléphone.
+    - Serveur : une ligne incomplète envoyée ouverte par un vieux téléphone est refusée (hors réseau : gardée, avec alerte).
   - `S6.paquet.FILTRE` entre dans la version servie : **à augmenter à chaque changement du filtre**, les téléphones redemandent le paquet.
 - **SD-14, « Fait » touché deux fois** : `S6.doses.tropTot`, même règle au téléphone et au serveur : une prise d'un autre jour, ou un
   2e toucher moins de 2 minutes après la prise d'avant, n'est pas noté (« Trop tôt : … »). Une prise oubliée se rattrape.

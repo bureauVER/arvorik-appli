@@ -196,5 +196,43 @@
     return l.indexOf(O.norm(prenom)) >= 0;
   };
 
+  /* ---------- voies d'injection et cartes incomplètes : UNE règle, lue par le calcul, le filtre du paquet, l'écran et le serveur ----------
+     Décision de Kevin du 20/12 : jamais la veine par un salarié. */
+  /* texte d'une voie, prêt à comparer : sans accents, sans majuscules, sans signes invisibles */
+  function voieNorm(v) { return String(v === null || v === undefined ? '' : v).normalize('NFKD').replace(/[\u0300-\u036f\u00ad\u200b-\u200f\u2060\ufeff]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+  /* la veine, quelle que soit l'écriture : « IV », « I.V. », « i. v. lente », « IVL », « intra-veineuse », « jugulaire », « perfusion »… */
+  C.estVeine = function (v) {
+    return /(^|[^a-z0-9])i[\s.\-_\/]*v([\s.\-_]*(l|d|lente?|directe?|stricte?))?(?![a-z0-9])|vein|jugulaire|(^|[^a-z])perf(?![a-z])|perfus/.test(voieNorm(v));
+  };
+  /* voies connues → leur code (clés de C.VOIES) ; seulement les écritures de l'outil du paquet et les mots de l'écran. Le reste → null */
+  var VOIES_ECRITES = {im: 'IM', 'dans le muscle': 'IM', sc: 'SC', 'sous la peau': 'SC', iv: 'IV', intramammaire: 'intramammaire', orale: 'orale', 'par la bouche': 'orale', bolus: 'bolus',
+    drench: 'drench', locale: 'locale', cutanee: 'locale', 'sur place': 'locale', 'intra uterine': 'intra_uterine', pansement: 'pansement', autre: 'autre'};
+  C.codeVoie = function (v) {
+    if (C.estVeine(v)) return 'IV';
+    var n = voieNorm(v).replace(/\./g, '').replace(/[\-_]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (/^[a-z] [a-z]$/.test(n)) n = n.replace(' ', '');                       // « I. M. »
+    return Object.prototype.hasOwnProperty.call(VOIES_ECRITES, n) ? VOIES_ECRITES[n] : null;
+  };
+  /* voie ouverte à un salarié : connue, et pas la veine */
+  C.voiePermise = function (v) { var c = C.codeVoie(v); return c !== null && c !== 'IV'; };
+  /* voies d'une ligne pour un salarié → {toutes, ouvertes} ; ouvertes vide = aucune voie pour lui : « Appelle Xavier ou Kevin ».
+     null : aucune voie écrite sur la ligne (rien à choisir). Une voie inconnue n'est jamais ouverte. */
+  C.voiesSalarie = function (l) {
+    l = l || {};
+    var texte = String(l.voie_texte === null || l.voie_texte === undefined ? '' : l.voie_texte).replace(/\(?\s*jamais (en veine|dans la veine|en iv|iv)\s*\)?/ig, '').trim();
+    var ecrite = function (v) { return v !== null && v !== undefined && voieNorm(v) !== '' && voieNorm(v) !== 'autre'; };
+    var toutes = (Array.isArray(l.voies) && l.voies.length ? l.voies : [l.voie]).filter(ecrite).map(function (v) { return typeof v === 'string' ? v : '?'; });
+    if (!toutes.length && texte) toutes = texte.split(/\s+ou\s+|\s*,\s*/i).map(function (v) { return v.trim(); }).filter(ecrite);
+    var liste = Array.isArray(l.voies_salarie) ? l.voies_salarie : null;
+    if (!toutes.length) return liste && !liste.length ? {toutes: [], ouvertes: []} : null;
+    /* le texte dit la veine, les voies non : on ne sait pas laquelle est juste */
+    if (texte && C.estVeine(texte) && !toutes.some(C.estVeine)) return {toutes: toutes, ouvertes: []};
+    return {toutes: toutes, ouvertes: (liste ? liste.filter(function (v) { return toutes.indexOf(v) >= 0; }) : toutes).filter(C.voiePermise)};
+  };
+  /* pour un salarié, une carte dont le statut n'est ni « complet » ni « appel_seul » est incomplète EN ENTIER, même si aucune de ses lignes
+     n'est marquée ; une ligne l'est si sa carte l'est, si elle est « à compléter » ou si elle n'est pas vérifiée. */
+  C.carteIncomplete = function (carte) { return !!carte && !!carte.statut && carte.statut !== 'complet' && carte.statut !== 'appel_seul'; };
+  C.ligneIncomplete = function (l, carte) { return !!l && (C.carteIncomplete(carte) || !!l.a_completer || l.verifie_pdf !== true); };
+
   if (typeof module !== 'undefined' && module.exports) module.exports = S6;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

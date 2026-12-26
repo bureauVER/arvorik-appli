@@ -25,7 +25,7 @@ function serveur(p) {
   g.personnes(Object.values(QUI).map(u => ({prenom: u.prenom, role: u.role})));
   reglage('acces.semaine_test', 'non'); reglage('sante.v6.ouvert_pour', 'tous');
   g.props.API_CLES = JSON.stringify(Object.fromEntries(Object.entries(QUI).map(([k, u]) => [k, {prenom: u.prenom, role: u.role}])));
-  const poids = p.cartes['X-01'].lignes.find(l => l.exemple).exemple.poids_kg;
+  const poids = (p.cartes['X-01'].lignes.find(l => l.exemple) || JSON.parse(BRUT).cartes['X-01'].lignes.find(l => l.exemple)).exemple.poids_kg;
   const liste = JSON.stringify({genere_le: new Date().toISOString(), passage: '05:00', vaches: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(i => ({numero: '990' + i, nom: '', lactation: 3, jours_lactation: 40, robot: 'R1', niveau_attention: 2,
     categorie: 'vache', criteres: [], pourquoi: [], v6: {poids_kg: poids, poids_date: jour(new Date()), gestante: false, au_robot: false, tarie: false}}))});
   const lire0 = g.G.DriveApp.getFileById;

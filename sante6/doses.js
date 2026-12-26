@@ -493,27 +493,26 @@
   function gesteDe(vs) {
     var V = (S6.C && S6.C.VOIES) || {};
     if (!vs.length) return null;
-    var g = vs.map(function (v) { return Object.prototype.hasOwnProperty.call(V, v) ? V[v] : null; });
+    var g = vs.map(function (v) { v = S6.C.codeVoie(v); return Object.prototype.hasOwnProperty.call(V, v) ? V[v] : null; });
     return g.every(function (x) { return x && x === g[0]; }) ? g[0] : null;
   }
-  /* « IV », « IV lente », « intraveineuse », « en veine » */
-  function estVeine(v) { return /(^|[^a-z0-9])iv([^a-z0-9]|$)|veine/i.test(String(v || '')); }
+  function estVeine(v) { return S6.C.estVeine(v); }   // toutes les écritures : contrat.js
   /* voies de la ligne (« IV ou IM ou SC » → voies: [..]) et voies permises à cette personne : la direction toutes ;
      un salarié celles de voies_salarie (donnée du paquet), sinon toutes, et JAMAIS la veine, quel que soit le paquet
-     (« aucune injection en veine par un salarié », Kevin, 20/12). Rien d'autre que la veine → interdite : la ligne est réservée. */
+     (« aucune injection en veine par un salarié », Kevin, 20/12), ni une voie inconnue (S6.C.voiesSalarie). Aucune voie ouverte →
+     interdite : la ligne est réservée. */
   function voiesDe(l, direction) {
     var toutes = (Array.isArray(l.voies) && l.voies.length ? l.voies : [l.voie]).filter(function (v) { return typeof v === 'string' && v && v !== 'autre'; });
-    /* voies écrites seulement en texte (« IV ou IM ») */
-    if (!direction && !toutes.length && estVeine(l.voie_texte)) toutes = String(l.voie_texte).split(/\s+ou\s+|\s*,\s*/i).map(chaine).filter(Boolean);
     if (!toutes.length && typeof l.voie === 'string' && l.voie) toutes = [l.voie];
     if (direction) return {toutes: toutes, permises: toutes, interdite: false};
+    var sal = S6.C.voiesSalarie(l), ouvertes = sal ? sal.ouvertes : toutes;
+    if (sal && sal.toutes.length) toutes = sal.toutes;                         // voies écrites seulement en texte (« IV ou IM »)
     var ecrites = Array.isArray(l.voies_salarie) ? l.voies_salarie.filter(function (v) { return toutes.indexOf(v) >= 0; }) : null;
-    var ouvertes = (ecrites || toutes).filter(function (v) { return !estVeine(v); });
     /* voies_salarie ne contient que la veine : la donnée reste lisible (voies_permises), mais la ligne est réservée */
-    return {toutes: toutes, permises: ouvertes.length || !ecrites ? ouvertes : ecrites, interdite: toutes.length > 0 && !ouvertes.length};
+    return {toutes: toutes, permises: ouvertes.length || !ecrites ? ouvertes : ecrites, interdite: !!sal && !ouvertes.length};
   }
   function texteReserve(qui, kevinSeul, nonForme, voies) {
-    if (voies && voies.interdite) return voies.toutes.some(estVeine) ? 'En veine : pas par un salarié' : 'Voie réservée à Kevin ou Xavier';
+    if (voies && voies.interdite) return voies.toutes.some(estVeine) ? 'En veine : pas par un salarié' : voies.toutes.some(function (v) { return !S6.C.voiePermise(v); }) ? 'Voie pas claire sur la carte : appelle Xavier ou Kevin' : 'Voie réservée à Kevin ou Xavier';
     if (kevinSeul) return 'Réservé à Kevin';
     if (nonForme) return 'Geste réservé : salarié formé, Kevin ou Xavier';
     if (qui.indexOf('direction') >= 0 || !qui.length) return 'Réservé à Kevin ou Xavier';
@@ -549,9 +548,23 @@
     return c;
   }
 
+  /* ligne incomplète lue par un salarié : rien de ce qui dit quoi donner, combien, quand, ni les délais (même chose que le filtre du
+     paquet ; ici pour un paquet gardé sans filtre). « condition.si » reste : elle décide si la ligne concerne l'animal. */
+  function sansTraitement(l) {
+    var d = {h: 0, type: 'a_completer', texte: '[À COMPLÉTER]'};
+    return {id: l.id, produit: l.produit, produit_nom: l.produit_nom, choix: l.choix, groupe: l.groupe, categorie: l.categorie, condition: {texte: '', si: (l.condition && l.condition.si) || []},
+      voie: 'autre', mode: 'texte', unite: l.unite, qui: l.qui, qui_texte: l.qui_texte, kevin_seul: l.kevin_seul, masquee: l.masquee, page_pdf: l.page_pdf, verifie_pdf: l.verifie_pdf, a_completer: true,
+      delai: {lait: d, viande: d}};
+  }
+
   /* ---------- S6.doses.prescrire ---------- */
   /* options : {choix: {<produit ou id de ligne du 1er choix impossible, ou groupe>: 2}, lignes: [ids retenus à la main], debut: ISO,
                 quartiers: n | ['AVG', …], onglons: n, velage: ISO (délais comptés depuis le vêlage)} */
+  /* consignes de la carte ; salarié, carte incomplète : pas de phrase libre (S6.paquet.phrases) */
+  function consignesDe(carte, ctx) {
+    var u = ctx.utilisateur || {};
+    return u.direction === true || u.role === 'kevin' || u.role === 'admin' || !(S6.paquet && S6.paquet.phrases) ? carte.consignes : S6.paquet.phrases(carte, false).consignes;
+  }
   function prescrire(paquet, code, contexte, options) {
     var o = O(), ctx = contexte || {}, opts = options && typeof options === 'object' ? options : {};
     var cartes = paquet && paquet.cartes ? paquet.cartes : {}, carte = Object.prototype.hasOwnProperty.call(cartes, code) ? cartes[code] : null;
@@ -559,7 +572,7 @@
     var P = {carte: code, nom: carte ? carte.nom || '' : '', statut_carte: carte ? carte.statut || '' : '', paquet: (paquet && paquet.version) || null,
       animal: o.fait(ctx, 'animal.numero'), categorie: o.fait(ctx, 'animal.categorie'), poids_kg: null, poids_source: null,
       calcule_le: iso(maintenant), debut: iso(debut), velage: iso(lireDate(opts.velage)), complet: false, manque: [], lignes: [],
-      consignes: carte ? liste(carte.consignes).slice() : [], fin: {lait: null, viande: null}, avertissements: [], anomalies: [],
+      consignes: carte ? liste(consignesDe(carte, ctx)).slice() : [], fin: {lait: null, viande: null}, avertissements: [], anomalies: [],
       formule_appel: (paquet && paquet.formule_appel) || '', options: copieOptions(opts)};
     if (!carte) { P.erreur = 'carte inconnue : ' + code; return P; }
     if (!maintenant) P.avertissements.push({type: 'date', texte: 'date du calcul absente : pas de date de fin'});
@@ -595,6 +608,8 @@
 
     liste(carte.lignes).forEach(function (l, i) {
       if (!l || typeof l !== 'object') return;
+      var inc = !direction && S6.C.ligneIncomplete(l, carte);                    // salarié : ligne à compléter, pas vérifiée, ou carte entière à compléter
+      if (inc) l = sansTraitement(l);
       var id = String(l.id || code + '#' + (i + 1)), quiL = liste(l.qui).filter(function (x) { return typeof x === 'string'; });
       var qui = quiL.length ? quiL : liste(carte.qui).filter(function (x) { return typeof x === 'string'; });
       var ch = Number(l.choix) === 2 ? 2 : Number(l.choix) === 1 ? 1 : null;
@@ -637,7 +652,7 @@
       var vx = voiesDe(l, direction);
       lp.voies = vx.toutes.slice(); lp.voies_permises = vx.permises.slice();
       if (vx.permises.length === 1) lp.voie = vx.permises[0];
-      else if (!direction && vx.permises.length && estVeine(lp.voie)) lp.voie = 'autre';   // plusieurs voies permises : jamais la veine d'office
+      else if (!direction && vx.permises.length && lp.voie && !S6.C.voiePermise(lp.voie)) lp.voie = 'autre';   // plusieurs voies permises : jamais la veine d'office
       if (!direction && vx.permises.length && vx.permises.length < vx.toutes.length) lp.voie_texte = vx.permises.join(' ou ');
       else if (!lp.voie_texte && vx.toutes.length > 1) lp.voie_texte = vx.toutes.join(' ou ');
       var geste = gesteDe(vx.permises.length ? vx.permises : vx.toutes), nonForme = !direction && qui.indexOf('salarie_forme') >= 0 && !!geste && forme[geste] === false;
@@ -648,8 +663,8 @@
       var txtReserve = texteReserve(qui, l.kevin_seul === true, nonForme, !direction && qui.indexOf('salarie_forme') >= 0 ? vx : null);
 
       // la dose
-      /* salarié : une ligne pas vérifiée vaut « à compléter » (comme dans le filtre du paquet), jamais son texte brut */
-      if (l.a_completer || (!direction && l.verifie_pdf !== true)) { lp.etat = 'a_completer'; lp.raison = 'à compléter'; lp.dose_texte = '[À COMPLÉTER]'; }
+      /* salarié : une ligne pas vérifiée, ou d'une carte à compléter, vaut « à compléter » (comme dans le filtre du paquet) */
+      if (l.a_completer || inc) { lp.etat = 'a_completer'; lp.raison = 'à compléter'; lp.dose_texte = '[À COMPLÉTER]'; }
       else if (l.verifie_pdf !== true) { lp.etat = 'texte'; lp.raison = 'ligne non vérifiée sur le PDF'; lp.dose_texte = lp.texte_source; }
       else {
         var r = calculerDose(l, poids, pas, opts);

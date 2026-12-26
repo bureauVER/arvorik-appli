@@ -26,7 +26,9 @@ Object.keys(cas).forEach(nom => {
   const p = paquet(cas[nom][1]), code = cas[nom][0], avant = JSON.stringify(p), s = serveur(p), r = s.lire('M', 'sante.v6_paquet'), c = r.paquet.cartes[code];
   ok(!/TEMOIN/.test(JSON.stringify(c)), `${nom} : ni dose, ni rythme, ni délai dans le paquet du salarié`);
   ok(['dose_et_consigne', 'rythme_duree', 'delai_lait', 'delai_viande'].every(k => PHRASE.test(c.texte[k])), `${nom} : la phrase « Carte incomplète » à la place (${c.texte.dose_et_consigne})`);
-  ok(c.consignes.join() === 'GARDE' && /^GARDE : jamais/.test(c.texte.interdits), `${nom} : consignes et interdits sans chiffre gardés`);
+  /* 26/12 (B3 du 2e contrôle) : plus aucune consigne libre ; l'interdiction reste seulement s'il y a encore une ligne complète à faire */
+  const reste = p.cartes[code].lignes.some(l => !l.a_completer && l.verifie_pdf === true);
+  ok(!c.consignes.length && (reste ? c.texte.interdits === 'GARDE : jamais' : c.texte.interdits === '') && c.phrases_retirees === true, `${nom} : aucune consigne libre, ${reste ? 'l\'interdiction reste' : 'aucun interdit'} (${c.texte.interdits})`);
   const complets = p.cartes[code].lignes.filter(l => !l.a_completer && l.verifie_pdf === true && (l.qui || []).includes('salarie_forme'));
   ok(complets.every(l => { const x = c.lignes.find(y => y.id === l.id); return (x.dose_fixe || 0) === (l.dose_fixe || 0) && (x.ml_par_kg || 0) === (l.ml_par_kg || 0); }), `${nom} : les ${complets.length} ligne(s) complète(s) du salarié gardent leur dose`);
   ok(JSON.stringify(p) === avant && /TEMOIN/.test(JSON.stringify(s.lire('K', 'sante.v6_paquet').paquet.cartes[code].texte)), `${nom} : rien n'est supprimé dans le paquet ; Kevin le reçoit entier`);

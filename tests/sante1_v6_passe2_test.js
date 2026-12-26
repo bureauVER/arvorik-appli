@@ -13,9 +13,13 @@ const BONNES = ['Isoler la bête', 'Appeler Kevin ou Xavier', 'Vérifier la liti
 const servies = ph => { const p = paquet(x => { const c = x.cartes['X-03']; c.consignes = [ph + '.']; c.texte.interdits = 'GARDE ; ' + ph; }), c = S6.paquet.filtrer(p, 'salarie', {}).cartes['X-03']; return (c.consignes || []).concat((c.texte || {}).interdits).filter(x => x.includes(ph)).length; };
 const passent = MAUVAISES.filter(servies);
 ok(!passent.length, `F1 : ${MAUVAISES.length} phrases avec un nombre, une unité, un rythme ou un délai, ${passent.length} servies${passent.length ? ' : ' + passent.join(' | ') : ''}`);
-ok(BONNES.every(x => servies(x) === 2), 'F1 : les phrases sans rien de cela restent');
+/* 26/12 (B3 du 2e contrôle) : carte entièrement incomplète, aucune phrase libre au salarié, même sans chiffre ; la règle de tri vaut encore pour Kevin et Xavier */
+ok(BONNES.every(x => servies(x) === 0), 'F1 : carte entièrement incomplète : aucune phrase libre servie au salarié');
+ok(BONNES.every(x => S6.paquet.sansChiffres(x) === x), 'F1 : le tri garde les phrases sans rien de cela (écran de Kevin et Xavier)');
 const pi = paquet(x => { x.cartes['X-03'].texte.interdits = 'Interdit chez la bête pleine (TEMOIN après 7777 jours) ; TEMOIN deux'; x.cartes['X-03'].consignes = ['Isoler', 'TEMOIN deux']; }), ci = S6.paquet.filtrer(pi, 'salarie', {}).cartes['X-03'];
-ok(ci.texte.interdits === 'Interdit chez la bête pleine' && ci.phrases_retirees === true, 'F1 : l\'interdit reste sans sa partie chiffrée, et la carte dit que des phrases sont retirées');
+ok(ci.texte.interdits === '' && !ci.consignes.length && ci.phrases_retirees === true, 'F1 : carte entièrement incomplète : ni interdit ni consigne, et la carte dit que des phrases sont retirées');
+const pi2 = paquet(x => { ligne(x, 'X-01#1').a_completer = true; x.cartes['X-01'].texte.interdits = 'Interdit chez la bête pleine (TEMOIN après 7777 jours) ; TEMOIN deux'; });
+ok(S6.paquet.filtrer(pi2, 'salarie', {}).cartes['X-01'].texte.interdits === 'Interdit chez la bête pleine', 'F1 : avec une ligne complète à faire, l\'interdit reste sans sa partie chiffrée');
 ok(/TEMOIN/.test(S6.paquet.filtrer(pi, 'direction', {}).cartes['X-03'].texte.interdits), 'F1 : le paquet de Kevin et Xavier reste entier');
 
 /* ---------- F7 : citation et détail d'une ligne ; nom, condition, « qui », ordonnance gardés ---------- */
@@ -23,7 +27,7 @@ const pc = paquet(x => { const c = x.cartes['X-05'], l = ligne(x, 'X-05#4'); l.a
   c.lignes.forEach(y => { y.detail = 'TEMOIN deux'; y.delai.lait.cite = y.delai.viande.cite = 'TEMOIN 7777 jours'; }); l.delai.viande.type = 'sans_objet'; l.delai.viande.texte = 'TEMOIN dix'; });
 const cc = S6.paquet.filtrer(pc, 'salarie', {}).cartes['X-05'], lc = cc.lignes.find(l => l.id === 'X-05#4');
 ok(!SECRET.test(JSON.stringify(cc)), 'F7 : ni citation, ni détail, ni « ce qui manque » chiffrés dans le paquet du salarié');
-ok(cc.nom === 'Nom 2' && cc.ordonnance.texte === 'Ordonnance 2' && lc.condition.texte === 'grade 2' && lc.qui_texte === 'Kevin 2', 'F7 : nom, ordonnance, condition et « qui » restent');
+ok(cc.nom === 'Nom 2' && cc.ordonnance.texte === 'Ordonnance 2' && lc.condition.texte === '' && Array.isArray(lc.condition.si) && lc.qui_texte === 'Kevin 2', 'F7 : nom, ordonnance et « qui » restent ; la condition écrite n\'est plus servie (A1 du 2e contrôle)');
 
 /* ---------- « Appelle Xavier » pas montré à Xavier ---------- */
 const c3 = paquet().cartes['X-03'];

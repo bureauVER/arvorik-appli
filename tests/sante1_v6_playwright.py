@@ -1,5 +1,5 @@
 """Santé 1 – « l'appli ne trompe plus » : ce que voit la personne, appli entière en démo, téléphone 390 × 844.
-   python3 tests/sante1_v6_playwright.py [veine|incomplete|trop_tot|passe2] [dossier_captures]
+   python3 tests/sante1_v6_playwright.py [veine|incomplete|trop_tot|passe2|b1b2] [dossier_captures]
    Paquet de DÉMONSTRATION (sante6/demo.js) modifié en mémoire : aucune dose, aucun produit, aucun délai écrit ici.
    « sans filtre » : le filtre du serveur est neutralisé (vieux paquet gardé dans le téléphone) ; l'écran doit tenir seul. """
 import os, pathlib, sys, tempfile
@@ -8,7 +8,7 @@ RAC = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAC / 'tests'))
 from test_socle import serveur
 
-PARTIES = [a for a in sys.argv[1:] if a in ('veine', 'incomplete', 'trop_tot', 'passe2')] or ['veine', 'incomplete', 'trop_tot', 'passe2']
+PARTIES = [a for a in sys.argv[1:] if a in ('veine', 'incomplete', 'trop_tot', 'passe2', 'b1b2')] or ['veine', 'incomplete', 'trop_tot', 'passe2', 'b1b2']
 CAPT = pathlib.Path(next((a for a in sys.argv[1:] if a not in PARTIES), pathlib.Path(tempfile.gettempdir()) / 'sante1_v6_captures'))
 CAPT.mkdir(parents=True, exist_ok=True)
 ok, ko = [], []
@@ -116,7 +116,8 @@ def main():
                             capture(pg, f"incomplete_{qui}_{code}{'_sans_filtre' if filtre else ''}")
                             ctx.close()
                             continue
-                        note('GARDE : isoler' in t and 'GARDE : jamais' in t, f'{n} : les consignes et interdits sans chiffre restent')
+                        # 26/12 (B3 du 2e contrôle) : le salarié ne lit plus aucune consigne libre d'une carte incomplète ; l'interdiction reste
+                        note(('GARDE : isoler' in t) == (qui == 'Kevin') and 'GARDE : jamais' in t, f"{n} : {'consigne et interdit sans chiffre restent' if qui == 'Kevin' else 'pas de consigne libre, l interdiction reste'}")
                         s = pg.inner_text('.s6-source', timeout=3000)
                         note('Carte incomplète : pas de dose' in s and ('Appelle Xavier ou le vétérinaire.' if qui == 'Elise' else '. Appelle le vétérinaire.') in s, f'{n} : « Voir le texte de la carte » dit « Carte incomplète… » ({s[-90:]!r})')
                         if code == 'X-05':
@@ -177,7 +178,7 @@ def main():
                     jusqua_la_carte(pg)
                     pg.evaluate("document.querySelectorAll('.s6 details').forEach(d => { d.open = true; })")
                     t = pg.inner_text('.s6')
-                    note('TEMOIN' not in t and 'GARDE : isoler' in t and 'Produit D interdit chez la bête pleine' in t, f'{n} : phrases à nombre en lettres, rythme ou abattoir retirées ; l\'interdit sans chiffre reste')
+                    note('TEMOIN' not in t and ('GARDE : isoler' in t) == (qui == 'Xavier') and 'Produit D interdit chez la bête pleine' in t, f'{n} : phrases à nombre en lettres, rythme ou abattoir retirées ; l\'interdit sans chiffre reste')
                     note('ne sont pas montrées' in t, f'{n} : l\'écran dit que des consignes manquent')
                     d = pg.inner_text('.s6-delais')
                     a_qui = 'à Xavier' if qui == 'Elise' else 'au vétérinaire'
@@ -200,6 +201,38 @@ def main():
             jusqua_la_carte(pg)
             note('aucun délai' in pg.inner_text('.s6-delais'), 'carte complète : « aucun délai » reste, comme avant')
             ctx.close()
+
+        # ---------------- 3e passe : statut seul (B1), voies (B2), condition (A1) ----------------
+        if 'b1b2' in PARTIES:
+            seul = "var c = P.cartes['X-01']; c.statut = 'a_completer'; c.consignes = ['TEMOIN au lever']; c.lignes.forEach(function (l) { l.mode = 'fixe'; l.dose_fixe = 7777; l.ml_par_kg = null; l.exemple = null; l.condition = {texte: 'TEMOIN', si: []}; l.voie = 'IM'; ['texte_source', 'dose_texte', 'rythme_texte'].forEach(function (k) { l[k] = 'TEMOIN'; }); });"
+            for nom, js in (('statut seul', seul), ('sans aucune ligne', "var c = P.cartes['X-01']; c.statut = 'a_completer'; c.lignes = []; c.consignes = ['TEMOIN'];")):
+                for filtre in ('', SANS_FILTRE):
+                    n = f"Elise, {nom}{' (sans filtre)' if filtre else ''}"
+                    ctx, pg = ouvrir('Elise', js + filtre, {'carte': 'X-01', 'numero': '3987'}, CARTE)
+                    jusqua_la_carte(pg)
+                    pg.evaluate("document.querySelectorAll('.s6 details').forEach(d => { d.open = true; })")
+                    t = pg.inner_text('.s6')
+                    note('TEMOIN' not in t and '7777' not in t.replace(' ', '').replace('\u202f', '') and 'aucun délai' not in t and 'pas de lait jeté' not in t, f'{n} : ni dose, ni condition, ni « aucun délai »')
+                    note(APPEL.lower() in t.lower() or 'Appelle Xavier' in t, f'{n} : qui appeler est écrit')
+                    note(pg.locator('[data-a=valider], .s6 [data-a=voie]').count() == 0 and 'Aucun médicament' not in t, f'{n} : rien à valider, pas de voie')
+                    capture(pg, f"b1_{nom.replace(' ', '_')}{'_sans_filtre' if filtre else ''}")
+                    ctx.close()
+            # carte mixte : la ligne incomplète ne dit ni sa condition ni sa voie, la phrase « Carte incomplète » est lisible sans déplier
+            ctx, pg = ouvrir('Elise', "var i = L('X-05#4'); i.a_completer = true; i.condition = {texte: 'TEMOIN', si: []};", {'carte': 'X-05', 'numero': '3987'}, CARTE)
+            jusqua_la_carte(pg)
+            z = pg.locator('.s6-l[data-ligne="X-05#4"]')
+            note('TEMOIN' not in pg.inner_text('.s6') and z.locator('.s6-cond, [data-a=voie]').count() == 0 and z.locator('.s6-voie').inner_text() == '', 'carte mixte : ni condition, ni voie sur la ligne incomplète')
+            note('Carte incomplète : pas de dose' in pg.locator('.s6-l').first.inner_text(), 'carte mixte : « Carte incomplète » en haut')
+            capture(pg, 'b1_mixte')
+            ctx.close()
+            for v, mot in (('I.V.', 'En veine : pas par un salarié'), ('IVL', 'En veine : pas par un salarié'), ('à la jugulaire', 'En veine : pas par un salarié'), ('zzz', 'appelle Xavier ou Kevin')):
+                for filtre in ('', SANS_FILTRE):
+                    n = f"voie « {v} »{' (sans filtre)' if filtre else ''}"
+                    ctx, pg = ouvrir('Elise', f"var l = L('X-05#4'); ['voies', 'voies_salarie', 'voie_texte'].forEach(function (k) {{ delete l[k]; }}); l.voie = '{v}';" + filtre, {'carte': 'X-05', 'numero': '3987'}, CARTE)
+                    jusqua_la_carte(pg)
+                    z = pg.locator('.s6-l[data-ligne="X-05#4"]'); t = z.inner_text()
+                    note(mot in t and v not in t.replace(mot, '') and z.locator('[data-a=voie]').count() == 0 and APPEL in t, f'{n} : fermée ({t[:120]!r})')
+                    ctx.close()
 
         nav.close()
     srv.shutdown()

@@ -222,21 +222,33 @@ function sante6Formule_() { return SANTE6_MEMO.formule || SANTE6_FORMULE; }
 /* destinataires « direction » pour une alerte : Kevin + le réglage sante.v6.direction */
 function sante6PourDirection_() { return ["kevin"].concat(sante6Liste_(sante6Reglage_("sante.v6.direction"))).join(" ; "); }
 
-/* ---------- voies (décision de Kevin du 20/12 : jamais d'injection en veine par un salarié) ---------- */
-function sante6EstIV_(v) { return /(^|[^a-z0-9])iv([^a-z0-9]|$)|veine/.test(sante6Norm_(v)); }
+/* ---------- voies (décision de Kevin du 20/12 : jamais d'injection en veine par un salarié) ----------
+   La règle est celle du noyau (S6.C, sante6/contrat.js) : toutes les écritures de la veine ; pour un salarié, seulement des voies connues.
+   Noyau pas à jour : plus rien n'est reconnu comme permis (prudence). */
+function sante6VoiesNoyau_() { var s = sante6S6_(); return s && typeof s.C.voiesSalarie === "function" ? s.C : null; }
+function sante6EstIV_(v) { var C = sante6VoiesNoyau_(); return C ? C.estVeine(v) : /(^|[^a-z0-9])i\W*v|vein|jugulaire|perf/.test(sante6Norm_(v)); }
+/* voie écrite qu'un salarié ne peut pas faire : la veine, ou une voie inconnue ; rien d'écrit : pas concerné */
+function sante6VoieFermee_(v) { var C = sante6VoiesNoyau_(); return !!sante6Norm_(v) && !(C && C.voiePermise(v)); }
 /* voies d'une ligne du paquet (ou d'une ligne prescrite) → {voies, salarie, iv_seule} ; « IV ou IM ou SC » : voies du paquet
-   (voies, voies_salarie écrits par l'outil du paquet), sinon le texte de la voie. salarie : jamais la veine, quel que soit le paquet */
+   (voies, voies_salarie écrits par l'outil du paquet), sinon le texte de la voie. salarie : jamais la veine ni une voie inconnue, quel que
+   soit le paquet ; « fermee » : aucune voie pour un salarié */
 function sante6VoieInfo_(l) {
   l = l || {};
   var voies = Array.isArray(l.voies) && l.voies.length ? l.voies.slice()
     : (l.voie_texte && /\sou\s/i.test(String(l.voie_texte)) ? String(l.voie_texte).split(/\s+ou\s+/i) : [l.voie || ""]);
   voies = voies.map(function (v) { return String(v || "").trim(); }).filter(String);
   if (voies.length === 1 && voies[0] === "autre" && sante6EstIV_(l.voie_texte) && !/jamais en veine/i.test(l.voie_texte)) voies = [String(l.voie_texte).trim()];
-  var sal = (Array.isArray(l.voies_salarie) ? l.voies_salarie.filter(function (v) { return voies.indexOf(v) >= 0; }) : voies).filter(function (v) { return !sante6EstIV_(v); });
-  return { voies: voies, salarie: sal, iv_seule: voies.length > 0 && voies.every(sante6EstIV_) };
+  var C = sante6VoiesNoyau_(), vs = C ? C.voiesSalarie(l) : { ouvertes: [] };
+  var r = { voies: voies, salarie: vs ? vs.ouvertes : voies, iv_seule: voies.length > 0 && voies.every(sante6EstIV_) };
+  if (vs && !vs.ouvertes.length) r.fermee = true;
+  return r;
 }
-/* aucune voie permise à un salarié (veine seule, ou « voies du salarié » vide) */
-function sante6SansVoieSalarie_(vi) { return vi.iv_seule || (vi.voies.length > 0 && !(vi.salarie || []).length); }
+/* aucune voie permise à un salarié (veine seule, voie inconnue, ou « voies du salarié » vide) */
+function sante6SansVoieSalarie_(vi) { return vi.iv_seule || vi.fermee === true || (vi.voies.length > 0 && !(vi.salarie || []).length); }
+function sante6RefusVoie_(vi, voie, nom) {
+  return sante6EstIV_(voie) || (vi.voies || []).some(sante6EstIV_) ? "Pas d'injection en veine par un salarié (" + nom + ") : Kevin ou Xavier, ou le vétérinaire."
+    : "Voie pas claire ou pas permise à un salarié (" + nom + ") : appelle Xavier ou Kevin.";
+}
 
 /* =====================================================================
    PAQUET : un fichier JSON dans Drive (propriété SANTE6_PAQUET_FICHIER), gardé dans CacheService en morceaux.
@@ -869,7 +881,12 @@ function sante6Restantes_(s) {
   out.sort(function (a, b) { return String(a.prevu).localeCompare(String(b.prevu)); });
   return out;
 }
-function sante6VoieDe_(s, l) { return ((s && s.P && s.P.voies) || {})[l.ligne] || sante6VoieInfo_(l); }
+function sante6VoieDe_(s, l) {
+  var vi = ((s && s.P && s.P.voies) || {})[l.ligne];
+  if (!vi) return sante6VoieInfo_(l);
+  /* gardé avec le soin, peut-être par une ancienne version : les voies du salarié sont revues */
+  return { voies: vi.voies || [], salarie: (vi.salarie || []).filter(function (v) { return !sante6VoieFermee_(v); }), iv_seule: vi.iv_seule, fermee: vi.fermee === true };
+}
 /* geste réservé (pas pour un salarié) : ligne « reserve », « qui » sans salarié formé, ou injection en veine seulement */
 function sante6Reserve_(l, s) {
   return l.etat === "reserve" || (Array.isArray(l.qui) && l.qui.length && l.qui.indexOf("salarie_forme") < 0) || sante6SansVoieSalarie_(sante6VoieDe_(s, l));
@@ -949,10 +966,17 @@ function mod_sante_v6_valider_(u, p) {
   /* décision de Kevin du 20/12 : jamais la veine pour un salarié (filet du serveur, quel que soit le paquet) : ligne sans autre voie
      permise, ou voie en veine choisie (ou mise d'office) par le téléphone */
   if (!ctx.utilisateur.direction) (tel.lignes || []).forEach(function (l) {
-    if (SANTE6_ACTIFS[l.etat] && (sante6SansVoieSalarie_((voies || {})[l.ligne] || sante6VoieInfo_(l)) || sante6EstIV_(l.voie_choisie || l.voie)) && !bloq.some(function (b) { return b.ligne === l.ligne && b.regle === "IV"; }))
-      bloq.push({ regle: "IV", ligne: l.ligne, produit: l.produit || "", message: "Pas d'injection en veine par un salarié (" + (l.produit_nom || l.produit) + ") : Kevin ou Xavier, ou le vétérinaire.", texte_regle: "", appel: "formule", levee: "direction" });
+    var vi = (voies || {})[l.ligne] || sante6VoieInfo_(l), voieTel = l.voie_choisie || l.voie;
+    if (SANTE6_ACTIFS[l.etat] && (sante6SansVoieSalarie_(vi) || sante6VoieFermee_(voieTel)) && !bloq.some(function (b) { return b.ligne === l.ligne && b.regle === "IV"; }))
+      bloq.push({ regle: "IV", ligne: l.ligne, produit: l.produit || "", message: sante6RefusVoie_(vi, voieTel, l.produit_nom || l.produit), texte_regle: "", appel: "formule", levee: "direction" });
   });
-  var incompletes = ((carte && carte.lignes) || []).filter(function (l) { return l.a_completer || l.verifie_pdf !== true; }).map(function (l) { return l.id; });
+  /* lignes incomplètes pour un salarié : marquées, pas vérifiées, ou TOUTES si la carte elle-même est à compléter (S6.C.ligneIncomplete) */
+  var incompletes = ((carte && carte.lignes) || []).filter(function (l) { return S.C.ligneIncomplete(l, carte); }).map(function (l) { return l.id; });
+  /* un salarié ne donne pas une ligne incomplète, même si un vieux téléphone l'envoie ouverte */
+  if (!ctx.utilisateur.direction) (tel.lignes || []).forEach(function (l) {
+    if (SANTE6_ACTIFS[l.etat] && incompletes.indexOf(l.ligne) >= 0 && !bloq.some(function (b) { return b.regle === "A_COMPLETER" && (!b.ligne || b.ligne === l.ligne); }))
+      bloq.push({ regle: "A_COMPLETER", ligne: l.ligne, produit: l.produit || "", message: "Carte incomplète : pas de dose pour " + (l.produit_nom || l.produit) + ".", texte_regle: "", appel: "formule", levee: "direction" });
+  });
   if (!carte) bloq.push({ regle: "carte", ligne: "", produit: "", message: "Carte « " + codeCarte + " » inconnue du serveur.", texte_regle: "", appel: "formule", levee: null });
   var ecarts = sante6Ecarts_(tel, srv, p.verdict || null, bloq, P, C, p.animal || null, p);
   if (bloq.length && !horsReseau) {
@@ -1044,6 +1068,9 @@ function sante6ReponseValidation_(s, deja, u) {
   if (!sante6Direction_(u)) {
     var cachees = sante6Cachees_(s);
     r.ecarts = sante6EcartsSalarie_(r.ecarts, cachees); r.fin = sante6FinsSalarie_(r.fin, cachees);
+    /* rien à faire de complet dans ce soin : pas de phrase libre non plus dans les contrôles (les jours restent) */
+    if (((s.P && s.P.prescription && s.P.prescription.lignes) || []).every(function (l) { return !SANTE6_ACTIFS[l.etat] || sante6Incomplete_(l, s); }) && ((s.P && s.P.incompletes) || []).length)
+      r.controles = r.controles.map(function (c) { return { j: c.j, date: c.date, texte: "" }; });
     if (r.prescription_serveur) r.prescription_serveur = sante6PrescriptionSalarie_(r.prescription_serveur, cachees);
   }
   if (deja) r.deja = true;
@@ -1133,8 +1160,8 @@ function mod_sante_v6_administration_(u, p) {
   var tot = !dir || p.prevu ? S6.doses.tropTot(l, n, s.adm, sante6Iso_(faitLe)) : null;
   if (tot) refuser(tot.texte + " Rien n'est noté.", "n° " + n + " noté TROP TÔT (" + tot.texte.replace(/^Trop tôt : |\.$/g, "") + ")");
   /* décision de Kevin du 20/12 : jamais d'injection en veine par un salarié ; puis les autres gestes réservés (Kevin ou la direction) */
-  if (!dir && (sante6EstIV_(choisie) || sante6SansVoieSalarie_(vi))) refuser("Pas d'injection en veine par un salarié (" + nomP + ") : Kevin ou Xavier, ou le vétérinaire. " + sante6Majuscule_(sante6Formule_()) + ".",
-    "injection en veine notée par " + u.prenom);
+  if (!dir && (sante6VoieFermee_(choisie) || sante6SansVoieSalarie_(vi))) refuser(sante6RefusVoie_(vi, choisie, nomP) + " " + sante6Majuscule_(sante6Formule_()) + ".",
+    sante6EstIV_(choisie) || vi.voies.some(sante6EstIV_) ? "injection en veine notée par " + u.prenom : "voie pas claire ou pas permise, notée par " + u.prenom);
   else if (!dir && sante6Reserve_(l, s)) refuser("Geste réservé à Kevin ou Xavier : " + nomP + ". " + sante6Majuscule_(sante6Formule_()) + ".",
     "geste réservé fait par " + u.prenom);
   var voie = choisie || (dir ? vi.voies.join(" ou ") : vi.salarie.join(" ou ")) || l.voie || "";
@@ -1233,7 +1260,9 @@ function sante6Etat_(u) {
       var q1 = s.adm.filter(function (a) { return !a.annule && a.ligne === l.ligne && (a.quartiers || []).length; })[0];
       out.a_faire.push({ soin: s.id, animal: s.animal, categorie: s.categorie, carte: s.carte, carte_nom: nom, nom: nom, ligne: l.ligne, produit: l.produit, produit_nom: l.produit_nom || "",
         n: x.n, nb: inc ? null : (l.administrations || []).length, prevu: sante6Iso_(d), en_retard: d.getTime() < maint.getTime(),
-        voie: !dir && sante6EstIV_(l.voie) && !sante6SansVoieSalarie_(vi) ? vi.salarie.length === 1 ? vi.salarie[0] : "" : l.voie || "", voies: dir ? vi.voies : vi.salarie,
+        /* salarié : « IV » (écrit ainsi pour tous les téléphones : pas de bouton) si la veine est la seule voie ; ligne incomplète : pas de voie */
+        voie: dir ? l.voie || "" : sante6SansVoieSalarie_(vi) ? (sante6EstIV_(l.voie) || vi.voies.some(sante6EstIV_) ? "IV" : "") : inc ? "" : sante6VoieFermee_(l.voie) ? (vi.salarie.length === 1 ? vi.salarie[0] : "") : l.voie || "",
+        voies: dir ? vi.voies : inc ? [] : vi.salarie,
         rythme_texte: inc ? "" : l.rythme_texte || "",
         dose_texte: inc ? "Carte incomplète : pas de dose. Appelle Xavier ou le vétérinaire." : cache ? "réservé à " + (l.qui_texte || "Kevin ou Xavier") : (dl && dl.dose_texte) || l.dose_texte || "",
         quantite: cache ? null : (dl ? dl.quantite : l.quantite === undefined ? null : l.quantite), unite: (dl && dl.unite) || l.unite || "",
