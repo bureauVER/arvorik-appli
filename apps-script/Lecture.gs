@@ -47,6 +47,7 @@ var LECTURE_RAISONS = {
   trop: "C'est plus que le silo peut contenir. Tape le nombre.", absurde: "Nombre pas possible. Tape-le.", hauteur: "Hauteur pas sûre : à taper.",
   repris: "Tu t'es repris : vérifie.", environ: "À peu près : vérifie.", flou: "Mot mal entendu : vérifie l'aliment.", colle: "Nombre collé au numéro du silo : vérifie.",
   entame: "Il y en a un entamé : dis ce qu'il en reste.", taille: "Le poids d'un sac se met dans Réglages : vérifie.", plus_de: "J'ai compris « il n'y en a plus » : vérifie.",
+  pas_stock: "Est-ce bien ce qui reste ? Vérifie.",
   double: "Compté deux fois : garde une seule ligne.", bizarre: "Phrase bizarre : relis bien."
 };
 
@@ -220,6 +221,8 @@ var LECTURE_AUTRES_UNITES = lectureTable_("godet godets brouette brouettes chari
 var LECTURE_ADJ = lectureTable_("gros grosse grosses bon bons bonne bonnes petit petits petite petites grand grands grande grandes beau beaux belle belles");
 var LECTURE_REPRISE = lectureTable_("non pardon plutot trompe corrige rectifie erreur attends");
 var LECTURE_ENVIRON = lectureTable_("environ presque quasi quasiment bonne bonnes bon maximum minimum peu pres peine max mini moins plus genre");
+/* on parle peut-être d'autre chose que de ce qui reste : à vérifier */
+var LECTURE_PAS_STOCK = lectureTable_("manque manquait commander commande commandes livre livres livree livrer livraison livraisons besoin utilise utilises consomme hier demain jour jours semaine double triple equivalent faut faudra faudrait");
 var LECTURE_SANS_SENS = lectureTable_("de du des d le la les l un une et en dans il y a au aux reste restes j ai on euh ben bah alors puis ensuite donc voila bonjour c est ce que qu ce sont pour avec aussi ok bien merci fin inventaire stock stocks compte enfin apres heu hein bon");
 
 /* texte reçu : marque du socle (« '⁠ ») et signes invisibles enlevés ; il n'est jamais écrit dans une feuille par ce fichier */
@@ -246,7 +249,7 @@ function lectureMots_(texte) {
 }
 function lectureMelangeuse_(texte) {
   var T = lectureMots_(texte), s = " " + T.map(function (x) { return x.t; }).join(" ") + " ";
-  return / (melangeu\w*|melange heuse|melange use|mixeuse|bol) /.test(s) || / (ai|deja|avons|a) charge /.test(s) || T.some(function (x) { return !x.chiffre && x.t.length >= 8 && lectureDistance_(x.t, "melangeuse") <= 2; });
+  return / (melangeu\w*|melange heuse|melange use|mixeuse|bol) /.test(s) || / (re)?charge(e|s|es)? /.test(s) || T.some(function (x) { return !x.chiffre && x.t.length >= 8 && lectureDistance_(x.t, "melangeuse") <= 2; });
 }
 function lectureDistance_(a, b) {
   if (Math.abs(a.length - b.length) > 2) return 9;
@@ -402,6 +405,7 @@ function lectureQuantites_(T) {
         else if (!zero && s.v % 1 === 0 && q.v % 1 === 0 && q.u === "m" && s.v >= 10 && s.v < 100) q.v += s.v / 100;
         else q.doute = true;
         q.j = s.j;
+        if (T[s.j] && !T[s.j].pris && !T[s.j].sep && !LECTURE_SANS_SENS[T[s.j].t] && !LECTURE_REPRISE[T[s.j].t]) q.doute = true;            // « trois tonnes 2 silos »
       } else if (/^(sacs|bigbags|bottes)$/.test(q.u) && t(q.j) === "de") {     // « douze sacs de 25 kilos »
         var g = lectureNombreA_(T, q.j + 1), ug = g ? unite(g.j) : null;
         if (g && ug && /^(kg|t)$/.test(ug.u)) { q.j = ug.j; q.taille = true; }
@@ -422,11 +426,12 @@ function lectureCompte_(T, a) {
   if (ke >= 0) {
     if (a_(/^dont$/)) return non("nombre_pas_sur");
     var kd = ke - 1; if (kd >= 0 && LECTURE_UNITES[mots[kd]]) kd--;
-    if (kd < 1 || !/^une?$/.test(mots[kd])) return non("nombre_pas_sur");
+    if (kd < 1 || !/^(une?|1)$/.test(mots[kd])) return non("nombre_pas_sur");
     var suite = lectureQuantites_(T.slice(ke + 1));
     if (suite.length > 1 || (suite.length === 1 && !(suite[0].part && /^(50|25|75)$/.test(String(suite[0].v)) && !suite[0].doute))) return non("nombre_pas_sur");
     o.entame = suite.length ? suite[0].v / 100 : null;
     if (!suite.length) o.alertes.push("entame");
+    if (/^(plus|et)$/.test(mots[kd - 1])) kd--;                         // « plus un entamé » : pas un « à peu près »
     garde = T.slice(0, kd);
   }
   var Q = lectureQuantites_(garde);
@@ -444,7 +449,7 @@ function lectureCompte_(T, a) {
   var environ = garde.some(function (x) { return !x.pris && LECTURE_ENVIRON[x.t]; });
   if (!Q.length) {
     /* « vide », « plein », « il n'y a plus de… » ; « presque vide » ne donne jamais de nombre */
-    if (o.entame !== null || environ && !/ (plus|bon) /.test(phrase) || / (un peu|presque|quasi\w*|pas|non) (plus|vides?|pleine?s?) /.test(phrase) || / en plus /.test(phrase)) return non("nombre");
+    if (o.entame !== null || environ && !/ (plus|bon) /.test(phrase) || / (un peu|presque|quasi\w*|pas|non) (plus|vides?|pleine?s?) /.test(phrase) || / (pas|non) .*(vides?|pleine?s?) /.test(phrase) || / en plus /.test(phrase)) return non("nombre");
     if (/ (vides?|rien|aucune?|rupture) /.test(phrase)) { o.nombre = 0; }
     else if (/ (reste|a|ai|y|n) plus (de |du |d |des )?@/.test(phrase) || / plus (de |du |d |des )@/.test(phrase) && !/ @ .* plus /.test(phrase)) { o.nombre = 0; o.alertes.push("plus_de"); }
     else if (/ pleine? /.test(phrase)) { o.nombre = 100; o.unite = "pct"; }
@@ -460,6 +465,7 @@ function lectureCompte_(T, a) {
     if (q.v === 0 && !q.u) o.unite = a ? a.unites[0] : null;
     if (q.environ || environ) o.alertes.push("environ");
     if (q.taille) o.alertes.push("taille");
+    if (garde.some(function (x) { return LECTURE_PAS_STOCK[x.t]; })) o.alertes.push("pas_stock");
     if (/^(sacs|bigbags|bottes)$/.test(o.unite) && o.nombre % 1) {
       var r = Math.round((o.nombre % 1) * 100) / 100;
       if (o.entame !== null || ke >= 0 || [0.25, 0.5, 0.75].indexOf(r) < 0) return non("nombre_pas_sur");
@@ -557,6 +563,7 @@ function lectureVerifier_(texte, C, L) {
     if (!r.a) return fini("a_completer", "lequel");
     if (l.coupe) return fini("a_completer", "coupe");
     if (o.code === "unite" && lectureAccord_(o, c)) x.nombre = o.nombre;
+    if (o.code === "trop" || o.code === "absurde") x.unite = o.unite;
     if (o.code) return fini("a_completer", o.code);
     if (!sur) return fini("a_completer", "nombre_pas_sur");
     var al = (r.repris ? ["repris"] : []).concat(r.al.flou ? ["flou"] : [], r.al.colle ? ["colle"] : [], o.alertes, bizarre ? ["bizarre"] : []);
@@ -567,9 +574,9 @@ function lectureVerifier_(texte, C, L) {
   for (var i = 0; i < T.length; i++) {
     if (pris[i] !== undefined) continue;
     var j = i + 1; while (j < T.length && pris[j] === undefined && !T[j].sep) j++;
-    var S = T.slice(i, j), dit = S.some(parle) || lectureAliment_(S, L).ids.length > 0;
+    var S = T.slice(i, j), dit = S.some(parle) || (S.some(function (x) { return !x.faible; }) && lectureAliment_(S, L).ids.length > 0);
     if (dit) out.push({ i: i, x: { mots: brut(i, j), id: null, nom: null, nombre: null, unite: null, entame: null, hauteur: null, etat: "pas_compris", coche: false, raison: LECTURE_RAISONS.oublie, code: "oublie" } });
-    else if (S.some(function (x) { return !LECTURE_SANS_SENS[x.t]; })) reste.push(brut(i, j));
+    else if (S.some(function (x) { return !x.faible && !LECTURE_SANS_SENS[x.t]; })) reste.push(brut(i, j));
     i = j - 1;
   }
   out = out.sort(function (a, b) { return a.i - b.i; }).map(function (y) { return y.x; });
