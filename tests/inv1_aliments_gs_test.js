@@ -323,4 +323,11 @@ t('E6 : compté à 23 h 58, aliment pesé à 0 h 05 dans une mélangeuse commenc
   h.a('23:58'); assert.strictEqual(silo(h.compte(5000), 'kaolin').stockCalcule, 5000); assert.strictEqual(h.stock('06:00', LEND).stockCalcule, 5000, 'pesé à 23 h 50 : déjà compté');
 });
 t('un tableau vide ou des espaces ne comptent pas 0 D', () => { const g = base(); assert(!g.inv([{id: 'silo8', valeur: [], unite: 'kg'}]).ok); assert(!g.inv([{id: 'silo8', valeur: '  ', unite: 'kg'}]).ok); assert(g.inv([{id: 'silo8', valeur: 0, unite: 'kg'}]).ok); });
+t('A1 : mélangeuse nommée « constructor », « toString », « __proto__ » : l\'écran Stocks s\'ouvre, les kilos sont retirés D', () => {
+  for (const nom of ['constructor', 'toString', '__proto__', 'valueOf', 'hasOwnProperty']) for (const heure of [false, true]) {
+    const g = jour(); g.a('07:00'); g.compte(5000); g.feuilles.Consommations_jour.d.push([J2, 'A027', 500, nom, J2 + ' 08:40:00']);
+    if (heure) g.feuilles.Chargements.d.push([J2, '08:00', 'aliment', nom + '#1', 'A027', ''], [J2, '08:40', 'fin', nom + '#fin', '', '08:40']);
+    assert.strictEqual(g.stock('10:00').stockCalcule, 4500, nom); g.feuilles.Stocks_releves.d.push([new Date(H('09:00')), J2, 'Léa', nom, '', 1, 'kg', 1, '', '', '', '', '', '', '', '']); assert.strictEqual(g.stock('10:01').stockCalcule, 4500, 'aliment ' + nom);
+  }
+});
 console.log(`\n${bons} tests OK, ${rates} échec(s)`);
