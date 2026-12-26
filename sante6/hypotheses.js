@@ -113,13 +113,18 @@
     [t && t.examen, t && t.question_en_plus].forEach(function (e) { liste(e && e.si).forEach(function (x) { if (x.vers) out.push(x.vers); }); });
     return out;
   };
+  /* les réponses de LA question compatibles avec la réponse à l'examen (si_examen) → [{i, x}], i = rang dans la question */
+  H.reponses = function (q, iEx) {
+    return liste(q && q.si).map(function (x, i) { return {i: i, x: x}; })
+      .filter(function (r) { return !r.x.si_examen || r.x.si_examen.indexOf(iEx) >= 0; });
+  };
   /* après la réponse à l'examen (iEx) et, s'il le faut, à LA question (iQ). Jamais plus d'une question.
      → {question: …} : la poser ; sinon {vers|null, rang, resultat, note, tranche, appeler} */
   H.lire = function (t, iEx, iQ) {
     var ex = liste(t.examen && t.examen.si)[iEx], x = ex;
     if (!ex) return null;
     if (!ex.vers && ex.hypothese == null && t.question_en_plus) {
-      x = iQ === null || iQ === undefined ? null : liste(t.question_en_plus.si)[iQ];
+      x = iQ === null || iQ === undefined ? null : (H.reponses(t.question_en_plus, iEx).filter(function (r) { return r.i === iQ; })[0] || {}).x;
       if (!x) return {question: t.question_en_plus};
     }
     var tranche = t.tranche !== false && !!x.vers;

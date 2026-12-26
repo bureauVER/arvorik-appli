@@ -405,7 +405,7 @@ function appliquerNotesLocales(consulter, S) {
     if (!x || it.cat === 'veau') continue;
     const a = it.att || {}, srv = a.temperatures || a.derniere_note;
     if (srv && new Date(srv.quand).getTime() >= x.t - 120000) continue;          // le serveur la connaît déjà
-    if ((x.etat === 'vue' && a.gravite !== 'grave') || x.etat === 'sortie') {
+    if ((x.etat === 'vue' && a.gravite !== 'grave' && !(a.nb_graves && a.bloc !== 'a_prelever') && !a.sans_traite_long) || x.etat === 'sortie') {
       consulter.splice(i, 1);
       vues.push({numero: it.numero, etat: x.etat, derniere: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', motif: x.motif, texte_propre: x.texte_propre || '', message: x.message || '', date_depart: x.date_depart || ''}, notes: []});
     } else if (x.etat === 'grave' || x.grave) { it.signeGrave = !!x.grave; it.att = Object.assign({}, a, {etat: 'grave_note', gravite: 'grave', temperatures_obligatoires: true, diagnostic_obligatoire: true, note_possible: false, derniere_note: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', texte_propre: x.texte_propre || '', statut: 'compris'}}); it.rang = 0; }

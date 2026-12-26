@@ -154,7 +154,10 @@ function blocMaj(z, ctx, S, relire, toujours) {
         : /r[ée]seau|illisible/i.test(e.message || '') ? 'Pas de réponse : on ne sait pas si la demande est partie. Réessaie.' : String(e.message || e);
       if (!/r[ée]seau|illisible/i.test(e.message || '')) idDemande = '';
     }
-    envoi = false; dessiner();
+    /* toujours relire l'état : une demande rejouée après une réponse perdue revient « doublon », sans état */
+    const refus = erreur; envoi = false;
+    await lire();
+    if (refus && !etatMaj(rep, Date.now(), reglageMin).occupe) { erreur = refus; dessiner(); }
   };
   dessiner(); lire(); suivre();
 }
@@ -409,8 +412,10 @@ const REGLAGES = {
   'sante.signes.fraiche_temp_lait_c': R(39.5, 'Fraîche : T° du lait à ce chiffre ou plus (°C)', 1),
   'sante.signes.fraiche_inactivite': R(true, 'Fraîche : « inactivité aiguë » compte comme un signe', 1),
   'sante.signes.retard_plus_h': R(12, 'Après une note : le retard revient s\'il dure ce nombre d\'heures de plus', 1),
-  'sante.signes.aggrave_ingestion_pct': R(50, 'S\'aggrave : ingestion sous ce % de sa normale', 1),
-  'sante.signes.aggrave_fraiche_pct': R(50, 'S\'aggrave (fraîche) : rumination ou ingestion sous ce % de sa moyenne', 1),
+  'sante.signes.aggrave_ingestion_pct': R(50, 'Signe grave et retour : ingestion sous ce % de sa normale ou des fraîches saines', 1),
+  'sante.signes.aggrave_fraiche_pct': R(50, 'Signe grave et retour (fraîche) : rumination ou ingestion sous ce % de sa moyenne', 1),
+  'sante.signes.apres_soin_j': R(3, 'Vache « en traitement » : jours après la fin du soin', 1),
+  'sante.signes.sans_traite_h': R(24, 'Heures sans traite au-delà desquelles la vache n\'est jamais repliée', 1),
   'sante.signes.groupes_pousses': R('Traites matin/soir ; Traite bloqué', 'Groupes du robot où le retard est normal', 1),
   'sante.signes.apprentissage_signaler_j': R(30, 'Apprend le robot depuis plus de ce nombre de jours : le dire', 1),
   'sante.regles.duree_j': R(21, 'Règle de groupe : durée en jours', 1),
@@ -420,7 +425,7 @@ const REGLAGES = {
   'sante.maj.sans_reponse_min': R(15, 'Relance : « le PC n\'a pas répondu » après ce nombre de minutes', 1)
 };
 
-A.santeAlertes = {ranger, apresRendu, proposer, direction, serveurNeuf, trier, perimee, etatMaj, sansHeures};
+A.santeAlertes = {ranger, apresRendu, proposer, direction, serveurNeuf, trier, perimee, etatMaj, sansHeures, blocMaj};
 
 /* ---------- écran « Alertes : règles et mise à jour » (Kevin et la direction) ---------- */
 A.modules.sante_alertes = {

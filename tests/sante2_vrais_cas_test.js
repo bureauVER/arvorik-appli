@@ -141,6 +141,42 @@ if (reels) {
   });
 }
 
+/* les vraies listes et la vraie note du contrôle qualité (E1, E3, E5, E11) : les données telles qu'elles sont, sans rien ajouter */
+const cq = lire('cas_cq.json');
+if (cq) {
+  const notes = lire('../sources/A5b/sheet_Sante_attention.json');
+  const L = cq.e1.listes.map(listeReelle), n = cq.e1.vache;
+  if (L.every(Boolean) && notes) bloc('CQ E1 : la vraie note, les vraies listes du 21 et du 22/12, règle NON validée', () => {
+    const r = notes.values.find(x => x[2] === n && x[4] === 'note');
+    const g = servirListe(L[0], '2026-12-21T06:44:00');
+    ok(!L[0].vaches.some(v => String(v.numero) === n), 'CQ E1 : elle n\'est pas dans la liste du jour de la note (retard inconnu)');
+    g.G.santeAttentionNote_({prenom: 'Kevin', role: 'kevin'}, {animal: n, motif: 'note', texte: r[6], source: 'vocal'}, {statut: 'compris', note_id: r[10], categorie: r[8], texte_propre: r[7], actions: []});
+    L.slice(1).forEach(x => {
+      g.liste(x.vaches, x); g.heure(String(x.genere_le).slice(0, 19));
+      ok(() => { const a = g.a(n); return !a || (a.etat !== 'aggrave' && !a.diagnostic_obligatoire && !a.temperatures_obligatoires); }, 'CQ E1 : liste du ' + String(x.genere_le).slice(0, 16) + ' : pas de « s\'aggrave », aucune question');
+    });
+  });
+  const L3 = listeReelle(cq.e3.liste);
+  if (L3) bloc('CQ E3 : soin fini depuis 13 jours, vraie liste', () => {
+    const g = servirListe(L3), a = () => g.a(cq.e3.vache);
+    ok(() => a().bloc === 'a_examiner' && a().nb_signes >= 2, 'CQ E3 : à examiner (lait, quartier, cellules)');
+    ok(() => a().ligne.indexOf('soin fini le ' + cq.e3.fin_soin + ' (rechute possible)') >= 0, 'CQ E3 : la carte dit la fin du soin');
+  });
+  const L5 = listeReelle(cq.e5.liste);
+  if (L5) bloc('CQ E5 : vache sans normale, vraie liste', () => {
+    const g = servirListe(L5), a = () => g.a(cq.e5.vache);
+    ok(() => !L5.vaches.find(v => String(v.numero) === cq.e5.vache).normale, 'CQ E5 : la liste n\'a pas de normale pour elle');
+    ok(() => a().bloc === 'a_examiner' && a().signes.some(s => s.code === 'lait') && a().signes.some(s => s.code === 'ingestion'), 'CQ E5 : lait et ingestion contre les 4 jours : à examiner');
+  });
+  cq.e11.forEach(c => {
+    const x = listeReelle(c.liste);
+    if (x) bloc('CQ E11 : alerte cellules, chiffre dans valeurs.S007', () => {
+      const g = servirListe(x), a = () => g.a(c.vache);
+      ok(() => a().niveau_alerte === 'a_examiner' && a().signes.some(s => s.code === 'cellules_1m') && a().ligne.indexOf(c.cellules) === 0, 'CQ E11 : ' + c.liste + ' : à prélever, ' + c.cellules + ' cellules');
+    });
+  });
+}
+
 if (dec) bloc('les 8 cas de décembre', () => {
   const un = (id, o, maintenant) => {
     const e = cas(dec, id).entree, n = e.animal, heure = e.date_rapport.replace(' ', 'T') + ':00';

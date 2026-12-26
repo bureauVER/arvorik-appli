@@ -592,7 +592,8 @@ function vue(el, ctx, P0) {
     if (an.mammites_lactation !== null && an.mammites_lactation !== undefined) connu.push('mammites dans la lactation : ' + an.mammites_lactation);
     if (an.derniere_mammite) connu.push('dernière mammite : ' + an.derniere_mammite);
     if (an.quartier_alerte) connu.push('quartier en alerte : ' + (QUARTIERS[an.quartier_alerte] || an.quartier_alerte));
-    const boutons = (e, a, choisi) => `<div class="s6-reps">${(e.si || []).map((x, i) => `<button type="button" class="s6-rep${choisi === i ? ' propose' : ''}" data-a="${a}" data-i="${i}">${escS(x.resultat || x.reponse || '')}</button>`).join('')}</div>`;
+    /* la question ne propose que les réponses compatibles avec ce qui a été vu à l'examen */
+    const boutons = (e, a, choisi) => `<div class="s6-reps">${(a === 'hypo_q' ? S6.hypotheses.reponses(e, h.ex) : (e.si || []).map((x, i) => ({x, i}))).map(({x, i}) => `<button type="button" class="s6-rep${choisi === i ? ' propose' : ''}" data-a="${a}" data-i="${i}">${escS(x.resultat || x.reponse || '')}</button>`).join('')}</div>`;
     let fin = '';
     if (r && r.question) fin = `<p class="s6-texte"><b>${escS(r.question.question)}</b></p>${r.question.pourquoi ? `<p class="s6-aide">${escS(r.question.pourquoi)}</p>` : ''}${boutons(r.question, 'hypo_q', h.q)}`;
     else if (r) {

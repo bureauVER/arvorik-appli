@@ -61,11 +61,11 @@ else {
       const bouts = [];
       tb.forEach(x => x.examen.si.forEach((e, i) => {
         const r = HY.lire(x, i);
-        (r.question ? r.question.si.map((q, j) => HY.lire(x, i, j)) : [r]).forEach(f => { if (f.question || (!f.vers && !f.appeler)) bouts.push(x.id); });
+        (r.question ? HY.reponses(r.question, i).map(q => HY.lire(x, i, q.i)) : [r]).forEach(f => { if (f.question || (!f.vers && !f.appeler)) bouts.push(x.id); });
       }));
       ok(!bouts.length, 'jamais de 2e question ni de cul-de-sac', bouts.join(' '));
       const non = tb.filter(x => x.tranche === false);
-      ok(non.length === 3 && non.every(x => x.examen.si.every((e, i) => { const r = HY.lire(x, i); return (r.question ? r.question.si.map((q, j) => HY.lire(x, i, j)) : [r]).every(f => f.appeler && !f.tranche); })),
+      ok(non.length === 3 && non.every(x => x.examen.si.every((e, i) => { const r = HY.lire(x, i); return (r.question ? HY.reponses(r.question, i).map(q => HY.lire(x, i, q.i)) : [r]).every(f => f.appeler && !f.tranche); })),
         non.map(x => x.id).join(', ') + ' ne tranchent pas : « appeler » quelle que soit la réponse');
     });
     t.essai('après retouche, les cibles se jouent', () => {

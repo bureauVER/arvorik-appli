@@ -44,6 +44,8 @@ var ATTENTION_ENTETES = ["Horodatage", "Fait le (téléphone)", "Animal", "Prén
   "Catégorie", "Statut", "Id note", "Date de départ", "Actions", "Message", "Liste du", "Instantané (JSON)"];
 var ATTENTION_CACHE = "sante_attention_ev";
 var ATTENTION_QUARTIERS = { AVG: "avant gauche", AVD: "avant droit", ARG: "arrière gauche", ARD: "arrière droit" };
+/* note « cause expliquée » qui parle du robot, de l'apprentissage ou de l'arrivée (texte sans accents) */
+var ATTENTION_CAUSE_ROBOT = /robot|apprend|apprentissage|arrivee|d.arriver|plessala/;
 var ATTENTION_JOURS_LUS = 30;   // les notes plus vieilles ne sont plus relues (lecture des 600 dernières lignes)
 /* Réglages (clé, défaut, titre en français simple). Le téléphone déclare les mêmes (integres.js, test attention_gs_test.js). */
 var ATTENTION_REGLAGES = [
@@ -108,9 +110,9 @@ function santeAttentionAlertes_(v) {
    la raison « pas venue au robot depuis 19 h » de la liste. null = inconnu. */
 function santeAttentionRetardH_(v, brut6, genere) {
   var b = brut6 || {}, h = santeAttentionNb_(b.heures_sans_robot);
-  if (h !== null) return h;
   var dt = santeAttentionDate_(b.derniere_traite), g = santeAttentionDate_(genere);
-  if (dt && g) return santeAttentionArrondi_((g.getTime() - dt.getTime()) / 3600000, 1);
+  var hd = dt && g && g.getTime() >= dt.getTime() ? santeAttentionArrondi_((g.getTime() - dt.getTime()) / 3600000, 1) : null;
+  if (h !== null || hd !== null) return h === null ? hd : hd === null ? h : Math.max(h, hd);   // les deux se contredisent : le plus long
   var re = /(?:pas venue?|absente?|pas passee?)\s+au robot depuis\s+(\d+(?:[.,]\d+)?)\s*h/;
   var l = (v.pourquoi || []).concat(v.criteres || []);
   for (var i = 0; i < l.length; i++) { var m = re.exec(santeAttentionBas_(l[i])); if (m) return Number(m[1].replace(",", ".")); }
@@ -251,12 +253,14 @@ function santeAttentionAggrave_(v, snap, R, expl) {
   var S = typeof santeSignesReglages_ === "function" ? santeSignesReglages_() : null, motifs = (expl && expl.motifs) || {};
   var h = a.retard_h !== undefined ? a.retard_h : null, inconnu = h !== null && h > 24;
   var fraiche = !!a.fraiche, lt = inconnu || motifs.lait ? null : nb(d.lait), nl = nb(no.lait), ru = nb(d.rumination), nru = nb(no.rumination), tl = nb(d.temp_lait_max);
+  var moy = expl && expl.apprend && S ? santeSignesMoyenne_(santeSignesSerie_(v, "lait", snap.genere_liste).slice(-4)) : null;
+  if (moy !== null) nl = moy;   // apprentissage : ses 4 derniers jours contiennent déjà ses retards
   var pl = !fraiche && lt !== null && nl > 0 ? santeAttentionArrondi_(lt / nl * 100) : null;
   var baisse = lt !== null && snap.lait > 0 ? santeAttentionArrondi_((lt - snap.lait) / snap.lait * 100) : null;
   /* lait en % de sa normale au moment de la note (instantané v0.6.1 ; ancien instantané : recalculé avec la normale du jour) */
   var pl0 = Object.prototype.hasOwnProperty.call(snap, "lait_pct") ? nb(snap.lait_pct) : (nb(snap.lait) !== null && nl > 0 ? santeAttentionArrondi_(snap.lait / nl * 100) : null);
   var dejaSous = pl0 !== null && pl0 < R.aggrave_lait_pct;   // déjà sous 70 % à la note : elle ne revient que si le lait BAISSE ENCORE
-  if (pl !== null && pl < R.aggrave_lait_pct && !dejaSous) r.push("lait à " + Math.round(pl) + " % de sa normale");
+  if (pl !== null && pl < R.aggrave_lait_pct && !dejaSous) r.push("lait à " + Math.round(pl) + " % de " + (moy !== null ? "sa moyenne des 4 jours" : "sa normale"));
   else if (baisse !== null && baisse <= -R.aggrave_lait_baisse_pct) r.push("lait \u2212" + Math.round(-baisse) + " % depuis la note");
   var pr = !fraiche && ru !== null && nru > 0 ? santeAttentionArrondi_(ru / nru * 100) : null;
   if (pr !== null && pr < R.aggrave_rumination_pct) r.push("rumination à " + Math.round(pr) + " % de sa normale");
@@ -281,7 +285,8 @@ function santeAttentionAggrave_(v, snap, R, expl) {
   /* conductivité en hausse : +10 % ou plus (réglage) sur un quartier par rapport à sa valeur au moment de la note ; 0 = toute hausse */
   var q = (v.v6 && v.v6.quartiers) || {}, c0 = snap.conductivite || {}, sc = nb(R.aggrave_conductivite_pct);
   if (sc === null || sc < 0) sc = 10;
-  if (!motifs.quartier) Object.keys(ATTENTION_QUARTIERS).forEach(function (k) {
+  /* même pendant un traitement : le PC n'écrit pas quel quartier est soigné */
+  Object.keys(ATTENTION_QUARTIERS).forEach(function (k) {
     var c = nb(q[k] && q[k].conductivite), ck = nb(c0[k]);
     if (c === null || ck === null || ck <= 0) return;
     var hausse = santeAttentionArrondi_((c - ck) / ck * 100);
@@ -290,13 +295,14 @@ function santeAttentionAggrave_(v, snap, R, expl) {
   /* nouvelle alerte du robot : pas celle dont le motif est expliqué */
   var familles = [[/temps d'absence|inacti|pas venue|retard/, "retard_robot"], [/chute de lait/, "lait"], [/rumination/, "rumination"], [/ingestion/, "ingestion"],
     [/performance fraiche/, "perf_fraiche"], [/inactivite/, "inactivite_fraiche"], [/conductivit|mammite|couleur|^alerte a[vr]/, "quartier"], [/cellules/, "cellules"]];
-  var explique = function (x) { return familles.some(function (f) { return motifs[f[1]] && f[0].test(x); }); };
+  var explique = function (x) { return familles.some(function (f) { return f[1] !== "quartier" && motifs[f[1]] && f[0].test(x); }); };
   var avant = (snap.alertes || []).map(santeAttentionBas_), nouv = santeAttentionAlertes_(v).filter(function (x) { return avant.indexOf(x) < 0 && !explique(x); });
   if (nouv.length) r.push("nouvelle alerte du robot (" + nouv.slice(0, 2).join(", ") + ")");
   /* le retard (A1) : pas s'il est expliqué ; seulement s'il est nouveau depuis la note, ou nettement pire */
   if (h !== null && h >= R.aggrave_robot_h && !motifs.retard_robot) {
     var h0 = nb(snap.retard_h), plus = S ? S.retard_plus_h : 12;
-    if (h0 === null || h0 < R.aggrave_robot_h || h >= h0 + plus) r.push("pas venue au robot depuis " + Math.round(h) + " h");
+    /* retard inconnu à la note et note « cause expliquée » qui parle du robot : « pas venue au robot » est expliqué */
+    if ((h0 === null && !snap.cause_robot) || (h0 !== null && (h0 < R.aggrave_robot_h || h >= h0 + plus))) r.push("pas venue au robot depuis " + Math.round(h) + " h");
   }
   return r;
 }
@@ -410,6 +416,15 @@ function santeAttentionTrace_(e, direction) {
   if (direction) { o.texte = e.texte || ""; o.source = e.source || ""; o.message = e.message || ""; o.actions = e.actions || []; }
   return o;
 }
+/* la note « cause expliquée » parle-t-elle du robot, et vaut-elle encore ? Plus si le PC dit que l'apprentissage est fini,
+   ni si la règle de groupe tirée de cette note est finie ou annulée. */
+function santeAttentionCauseRobot_(v, e) {
+  if (e.categorie !== "cause_expliquee" || !ATTENTION_CAUSE_ROBOT.test(santeAttentionBas_((e.texte_propre || "") + " " + (e.texte || "")))) return false;
+  var x = v.v6 || {};
+  if (x.apprend_robot === false || x.apprentissage_fini_le) return false;
+  if (!e.note_id || typeof santeReglesLire_ !== "function") return true;
+  return !santeReglesLire_().some(function (r) { return r.id_note === e.note_id && /^(finie|annulee)$/.test(santeRegleStatut_(r)); });
+}
 /* l'état d'une vache de la liste d'après son dernier événement (note, autre, températures) */
 function santeAttentionEtat_(v, a, evs, R, genere, expl) {
   var l = (evs || []).filter(function (e) { return ["note", "autre", "temperatures"].indexOf(e.motif) >= 0; });
@@ -424,7 +439,8 @@ function santeAttentionEtat_(v, a, evs, R, genere, expl) {
      Une réformée aussi : ses alertes ne reviennent QUE si elle s'aggrave (Kevin, 20/12 à 21 h). */
   var g0 = santeAttentionDate_(e.snap && e.snap.genere ? e.snap.genere : e.genere) || santeAttentionDate_(e.quand), g1 = santeAttentionDate_(genere);
   if (g1 && g0 && g1.getTime() > g0.getTime()) {
-    var snap = Object.assign({}, e.snap || {}, { genere_liste: String(genere || "") });
+    var snap = Object.assign({}, e.snap || {}, { genere_liste: String(genere || ""),
+      cause_robot: santeAttentionCauseRobot_(v, e) });
     var r = santeAttentionAggrave_(v, snap, R, expl);
     if (r.length) { out.etat = "aggrave"; out.reformee = sortie; out.aggrave = { raisons: r, depuis: { quand: e.quand, prenom: e.prenom } }; return out; }
   }
@@ -510,7 +526,8 @@ function santeAttentionPour_(L, u) {
     else santeSignesAppliquer_(v, a, { st: st, expl: expl, R: S, perime: perime, preleve: preleves[k], direction: dir, genere: out.genere, signale: !!sig[k] });
     v.attention = a;
     /* santé 2 : la note n'enlève pas « à pousser » : la vache qui apprend le robot reste sur la liste des vaches à ramener */
-    if ((st.etat === "vue" && a.bloc !== "a_pousser") || st.etat === "sortie") {
+    /* … ni une vache qui a un signe grave ou plus de 24 h sans traite : elle ne sort jamais sans message */
+    if ((st.etat === "vue" && a.bloc !== "a_pousser" && !a.sans_traite_long && !(sg && a.nb_graves > 0 && a.bloc !== "a_prelever")) || st.etat === "sortie") {
       var der = dn || {}; if (st.etat === "sortie" && st.depart) der.date_depart = st.depart;
       vues.push({ numero: String(v.numero), etat: st.etat, derniere: der, notes: a.notes });
     }
