@@ -160,7 +160,7 @@ function mod_melangeuse_semaine_(u, p) {
   var au = bon(p.au) ? String(p.au) : auj, du = bon(p.du) ? String(p.du) : mel_isoPlus_(au, -6);
   if (du > au) throw new Error("Dates à l'envers : du " + du + " au " + au + ".");
   if (mel_jours_(du, au) >= MEL_SEMAINE_JOURS_MAX) throw new Error(MEL_SEMAINE_JOURS_MAX + " jours au plus.");
-  var lignes = mel_lignesDepuis_(MEL_CHARG, du, tz), parId = {}, vus = {}, parJour = {};
+  var lignes = mel_lignesDepuis_(MEL_CHARG, du, tz), parId = Object.create(null), vus = Object.create(null), parJour = {};
   mel_dernieresVersions_(lignes).forEach(function (o) {
     if (String(o.type) === "fin") return;
     var id = String(o.id_chargement || "").split("#")[0]; if (id) (parId[id] = parId[id] || []).push(o);
@@ -1475,7 +1475,7 @@ function mel_dernieresVersions_(lignes) {
 function mel_vlFaitsJour_(f, tz, auj, base) {
   var parNom = {}; base.forEach(function (b) { parNom[mel_norm_(b.aliment)] = b; });
   var cle = function (code, nom) { var c = String(code || "").toUpperCase(); if (c) for (var i = 0; i < base.length; i++) if (String(base[i].code).toUpperCase() === c) return mel_cleAliment_(base[i]); var b = parNom[mel_norm_(nom)]; return b ? mel_cleAliment_(b) : ""; };
-  var charges = {}, finis = {};
+  var charges = Object.create(null), finis = Object.create(null);
   var duJour = mel_lignes_(MEL_CHARG, 500).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && /^VL/.test(String(o.tournee)); });
   mel_dernieresVersions_(duJour).forEach(function (o) {
     var id = String(o.id_chargement || "").split("#")[0];

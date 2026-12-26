@@ -704,7 +704,7 @@ function mod_veaux_consigne_valider_(u, p) {
 }
 function mod_veaux_allee_ecrire_(u, p) {
   kevinSeulApi_(u);
-  var l = Array.isArray(p.allee) ? p.allee : [], vus = {};
+  var l = Array.isArray(p.allee) ? p.allee : [], vus = Object.create(null);
   if (!l.length || l.length > 300) throw new Error("Allée : de 1 à 300 lignes.");
   var allee = l.map(function (x, i) {
     var t = String(x.type || ""), nom = veauxTexte_(x.nom, 30);

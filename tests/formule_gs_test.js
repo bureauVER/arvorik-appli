@@ -4,7 +4,8 @@
    3. Les mêmes actions, puis TOUTES les actions de l'API, avec un texte piégé dans chaque champ (texte, liste, objet, nom de champ, après un
       séparateur) : aucune case d'aucune feuille ne commence par un signe sans apostrophe. Fait deux fois : l'appli entière, puis sans la
       protection de l'entrée (textesRecusApi_) : chaque écriture se protège toute seule.
-   Usage : node tests/formule_gs_test.js (moins d'une minute)   (DETAIL=1 : cases atteintes, actions normales refusées) */
+   4 à 9. Journal, tables, caractères invisibles, lignes piégées déjà dans la feuille, chiffres des photos.
+   Usage : node tests/formule_gs_test.js (environ une minute)   (DETAIL=1 : cases atteintes, actions normales refusées) */
 'use strict';
 process.env.TZ = 'Europe/Paris';
 const fs = require('fs'), path = require('path'), vm = require('vm');
@@ -46,7 +47,11 @@ const J = k => { const d = new Date(T0); d.setDate(d.getDate() + k); return isoJ
 const PHOTO = {base64: 'aGVsbG8=', type: 'image/jpeg'}, PHOTO_LUE = {base64: 'UklGR' + 'A'.repeat(203), type: 'image/webp'};   // 2e : assez grande pour partir au 2e lecteur
 const ALIMENTS_CMD = [{cle: 'A902', code: 'A902', aliment: 'Ensilage de maïs', kg: 2500, ms: 35}, {cle: 'A901', code: 'A901', aliment: 'Paille', kg: 100, ms: 88}];
 const nombreSigne = v => /^\s*[+-]\s*[\d\s]*[.,]?\d*\s*$/.test(v) && /\d/.test(v);
-const danger = v => /^[\s\u00a0\u200b-\u200f\u2060-\u2064\ufeff]*[=+\-@]/.test(v) && !nombreSigne(v);
+/* tout ce qui ne se voit pas : blancs, contrôle (Cc), format (Cf), lettres vides, étiquettes ; liste du test, écrite à part de celle d'Api.gs */
+const INVISIBLES = [[0, 0x20], [0x7f, 0xa0], [0xad, 0xad], [0x61c, 0x61c], [0x115f, 0x1160], [0x180e, 0x180e], [0x200b, 0x200f], [0x2028, 0x202f], [0x2060, 0x206f], [0x3164, 0x3164], [0xfeff, 0xfeff], [0xffa0, 0xffa0], [0xfff9, 0xfffb], [0xe0001, 0xe007f]]
+  .flatMap(([a, b]) => Array.from({length: b - a + 1}, (_, i) => a + i));
+const INV = new Set(INVISIBLES.map(c => String.fromCodePoint(c))), sansBlancs = v => { const l = [...v.slice(0, 40)]; while (l.length && INV.has(l[0])) l.shift(); return l.join(''); };
+const danger = v => /^[=+\-@]/.test(sansBlancs(v)) && !nombreSigne(v);
 /* faux Sheets qui fait comme Google : l'apostrophe de tête n'est pas gardée dans la valeur ; une case qui commence par un signe sans elle est notée.
    La marque invisible de l'entrée compte comme un blanc (plus sévère que Google) */
 function commeGoogle(sh, etat) {
@@ -190,7 +195,7 @@ const cs = avec.g.executer('[caseApi_(-5), caseApi_("-5"), caseApi_("+2,5"), cas
 ok(texte(cs) === texte([-5, '-5', '+2,5', "'=1", "' \t@a", "'08:00", "'-2+3", '', true, null]), 'caseApi_ : nombres, nombres signés et textes déjà protégés pas touchés ; le reste a son apostrophe');
 
 /* ---------- 3. textes piégés partout ---------- */
-const PIEGES = ['=', '+', '-', '@'].flatMap(s => ['', ' ', '\t', '\r', '\n', '\u00a0'].map(b => b + s + 'ZZ1'));
+const PIEGES = ['=', '+', '-', '@'].flatMap(s => ['', ' ', '\t', '\r', '\n', '\u00a0', '\u0000', '\u0001 ', '\u001f', '\u007f', '\u0085', '\u061c', '\u180e', '\u202e', '\u2066', '\u115f', '\u3164', '\uffa0', '\ufff9', '\u{e0001}', '\u{e007f}'].map(b => b + s + 'ZZ1'));
 const FORMES = [t => t, t => 'a;' + t, t => 'a,' + t, t => 'a | ' + t, t => 'a\n' + t, t => [t, t], t => ({[t]: t, texte: t, base64: t}), t => [{id: t, nom: t, texte: t}]];
 const feuillesTexte = (o, c = []) => o && typeof o === 'object' ? Object.keys(o).flatMap(k => feuillesTexte(o[k], c.concat(k))) : [c];
 const remplacer = (o, c, v) => { const n = JSON.parse(JSON.stringify(o)); let x = n; c.slice(0, -1).forEach(k => { x = x[k]; }); x[c[c.length - 1]] = v; return n; };
@@ -259,6 +264,62 @@ ok(/Personne inconnue/.test(lancer(h, [K, 'kpi.regler', {personnes: {[C]: ['vach
 e = lancer(h, [L, 'assistant.note', {animal: '9902', motif: 'note', texte: 'elle boite', source: 'texte'}]);
 ok(/^Décision pas valable/.test(lancer(h, [K, 'assistant.decider', {note_id: e.note_id, categorie: C}]).erreur), 'assistant : catégorie inconnue refusée clairement');
 e = lancer(h, [L, 'assistant.note', {animal: C, motif: 'note', texte: 'elle boite', source: 'texte'}]); ok(e.ok && h.appel(K, 'jour', {}).ok, 'note sur un animal « constructor » : la journée s\'ouvre toujours');
+
+/* ---------- 6. N1 : un caractère qui ne se voit pas devant le signe ---------- */
+const recu = h.executer('(function (t) { var o = {t: t}; textesRecusApi_(o); return o.t; })'), une = h.executer('caseApi_'), rendu = h.executer('textesRendusApi_');
+let rates = INVISIBLES.filter(c => ['=', '+', '-', '@'].some(s => { const t = String.fromCodePoint(c) + s + 'ZZ1'; return une(t) !== "'" + t || recu(t)[0] !== "'" || (c !== 0x2060 && rendu(recu(t)) !== t); }));   // U+2060 = la marque de l'appli, retirée à la sortie
+ok(!rates.length && INVISIBLES.length > 200, `${INVISIBLES.length} caractères invisibles essayés devant = + - @ : toujours une apostrophe, et l'écran reçoit le texte exact` + (rates.length ? ' ; ratés : ' + rates.map(c => 'U+' + c.toString(16)).join(' ') : ''));
+const NORMAUX = ['Le silo 3 est vide', '10-12 jours', "l'auge", '08:00', 'é', '🐄 = ok', '\t2 bottes', 'a = b', '-5', '+2,5', ' - 5', '', ' ', '-', '++', '2026-12-24', '4,5'];
+ok(NORMAUX.every(t => recu(t) === t) && NORMAUX.filter(t => !/^[-+]+$/.test(t)).every(t => une(t) === t), 'textes, nombres signés, heures et dates ordinaires : pas touchés');
+ok(recu(' '.repeat(3e6)).length === 3e6 && recu('\u0001'.repeat(3e6) + '=1')[0] === "'", '3 millions de blancs : pas de panne');
+
+/* ---------- 7. N2 : une ligne au nom piégé DÉJÀ dans la feuille ne casse plus l'écran (et reste dans la feuille) ---------- */
+const NOMS = ['constructor', '__proto__', 'toString', 'valueOf', 'hasOwnProperty'], donnees = a => NORMALES.find(x => x[1] === a)[2];
+/* même ligne, écrite dans la feuille sous un nom piégé ou sous un nom ordinaire : l'écran doit dire la même chose */
+const ecran = (nom, onglet, lignes, lire) => {
+  const g = monde(); NORMALES.forEach(x => { lancer(g, x); g.etat.horloge += 60000; }); vider(g);
+  lignes(g, nom).forEach(l => g.feuilles[onglet].d.push(l)); const n = g.feuilles[onglet].d.length;
+  return [0, 1, 9].map(j => { g.etat.horloge = T0 + 3 * 36e5 + j * 864e5; Object.keys(g.cache).forEach(k => delete g.cache[k]); return lire(g); }).concat(g.feuilles[onglet].d.length === n).map(x => texte(x).split(nom).join('NOM'));
+};
+const copie = (g, onglet, choix, col, nom) => { const d = g.feuilles[onglet].d, l = d.filter((r, i) => i && choix(r, d[0])).slice(-1)[0].slice(); l[col(d[0])] = nom; return l; };
+const pesee = suite => (g, nom) => ['', 'fin'].slice(0, suite ? 2 : 1).map(t => copie(g, 'Chargements', (r, e) => (String(r[e.indexOf('type')]) === 'fin') === (t === 'fin') && /^VL/.test(r[e.indexOf('tournee')]), e => e.indexOf('id_chargement'), nom + (t ? '' : '#1')));
+const lireOk = (a, d) => g => { const r = g.appel(K, a, typeof d === 'function' ? d(g) : d || {}); return r.ok ? r : {ERREUR: r.erreur || 'refusé'}; };
+[['La semaine (pesée seule)', 'Chargements', pesee(false), lireOk('melangeuse.semaine')], ['La semaine (pesée et fin)', 'Chargements', pesee(true), lireOk('melangeuse.semaine')],
+  ['Plan du jour (pesée seule)', 'Chargements', pesee(false), lireOk('melangeuse.plan')], ['Plan du jour (pesée et fin)', 'Chargements', pesee(true), lireOk('melangeuse.plan')],
+  ['Passages du jour (photo)', 'Sante_photos', (g, nom) => { const l = ['24/12/2026', nom, 'Léa', '9902', 'oeil', 'clair', 'F1', 'https://drive.exemple/F1']; return [l, l]; }, lireOk('sante.jour')],
+  ['Passages du jour (passage)', 'Sante_passages', (g, nom) => [copie(g, 'Sante_passages', () => true, () => 4, nom)], lireOk('sante.jour')],
+  ['Bovins signalés', 'Sante_signales', (g, nom) => { const l = copie(g, 'Sante_signales', () => true, () => 5, nom); l[10] = l[11] = l[12] = ''; return [l]; }, lireOk('sante.signales')]
+].forEach(([titre, onglet, lignes, lire]) => {
+  const bon = ecran('nomordinaire', onglet, lignes, lire), faux = NOMS.filter(n => texte(ecran(n, onglet, lignes, lire)) !== texte(bon));
+  ok(!faux.length && !/ERREUR/.test(bon) && bon[3] === 'true', `${titre} : même réponse avec une ligne piégée, le jour même, le lendemain et 9 jours après ; ligne gardée` + (faux.length ? ' ; cassé par ' + faux.join(', ') : ''));
+});
+
+/* ---------- 8. les autres tables : un nom absent n'est jamais cherché dans les propriétés communes à tous les objets ---------- */
+const m = monde(); NORMALES.forEach(x => { lancer(m, x); m.etat.horloge += 60000; }); vider(m);
+const Z = 'zzcanari', sansCache = () => Object.keys(m.cache).forEach(k => delete m.cache[k]);
+m.G.__touche = []; m.executer(`Object.defineProperty(Object.prototype, "${Z}", {configurable: true, get: function () { __touche.push(new Error().stack.split("\\n")[2]); return undefined; }, set: function (v) { Object.defineProperty(this, "${Z}", {value: v, writable: true, enumerable: true, configurable: true}); }})`);
+const canari = (titre, fichier, f) => { m.G.__touche.length = 0; sansCache(); let r; try { r = f(); } catch (e) { r = e.message; } const vu = m.G.__touche.filter(x => x.includes(fichier + '.gs:')), n = vu.length; ok(!n && r !== false, `${titre} : lecture stricte` + (n ? ' ; lu sans garde : ' + vu[0].trim().slice(0, 90) : r === false ? ' ; mauvaise réponse' : '')); };
+canari('Droits (Api)', 'Api', () => m.executer('droitModuleApi_')({prenom: 'Léa', role: 'salarie'}, Z) !== m.executer('droitModuleApi_')({prenom: Z, role: 'nutritionniste'}, 'gnr'));
+canari('État des vaches (Assistant)', 'Assistant', () => { m.etat.claude = {categorie: 'grave', texte_propre: 'Couchée.', date_depart: null, actions: []}; const r = lancer(m, [L, 'assistant.note', {animal: Z, motif: 'note', texte: 'couchée', source: 'texte'}]); m.etat.claude = null; sansCache(); return r.ok && m.executer('assistantEtatAnimaux_()')[Z].diagnostic_obligatoire && m.appel(K, 'jour', {}).ok; });
+canari('Vaches vues (SanteAttention)', 'SanteAttention', () => texte(m.appel(K, 'jour', {}).sante.attention_vues).includes(Z));
+canari('Profils (Kpi)', 'Kpi', () => lancer(m, [K, 'kpi.regler', {personnes: {'Léa': [Z, 'vaches']}}]).ok && !texte(m.feuilles.Reglages.d).includes(Z));
+canari('Voie d\'un produit (Sante6)', 'Sante6', () => !!m.executer(`sante6VoieDe_({P: {voies: {}}}, {ligne: "${Z}"})`));
+canari('Carte d\'un soin (Sante6)', 'Sante6', () => /inconnue du serveur/.test(lancer(m, [K, 'sante.v6_valider', {...fiche(m), id: 's_z', carte: Z}]).erreur));
+canari('Photos d\'ordonnances (Sante6Direction)', 'Sante6Direction', () => lancer(m, [K, 'sante_direction.ordonnance', {id: 'o_z', carte: Z, photo: PHOTO}]).ok && m.executer('s6d_photosRecues_()')[Z].n === 1);
+canari('Genre d\'une carte (Sante6Troupeau)', 'Sante6Troupeau', () => m.executer(`s6tCarteGenre_({paquet: {cartes: {}}}, "${Z}") + s6tCarteGenre_({}, "${Z}")`) === '');
+canari('Allée des veaux (Veaux)', 'Veaux', () => !/en double/.test(lancer(m, [K, 'veaux.allee_ecrire', {allee: [{type: 'niche', nom: '1'}, {type: 'niche', nom: '2'}, {type: 'niche', nom: Z}]}]).erreur || ''));
+canari('Lots des stocks (Stocks)', 'Stocks', () => !!m.executer('stocksPrevoir_')({lots: {[Z]: {animaux: 1, aliments: {}}}}, {valeurs: {}}, {}));
+m.executer(`delete Object.prototype["${Z}"]; Object.prototype.sale = 1`); sansCache();
+ok(m.appel(K, 'stocks.etat', {}).ok, 'Stocks : s\'ouvre même si une autre lecture a sali les propriétés communes'); m.executer('delete Object.prototype.sale');
+NOMS.forEach(n => lancer(m, [K, 'sante_direction.ordonnance', {id: 'o_' + n, carte: n, photo: PHOTO}])); m.appel(K, 'sante_direction.etat', {}); m.appel(K, 'melangeuse.plan', {});
+lancer(m, [K, 'melangeuse.fin', {...donnees('melangeuse.fin'), id: '__proto__'}]);
+ok(m.executer('(function () { var o = []; for (var k in {}) o.push(k); for (var k2 in Object) o.push(k2); return o.join(); })()') === '', 'mélangeuse et ordonnances aux noms piégés : les propriétés communes restent propres');
+
+/* ---------- 9. Photos : « chiffre lu » ---------- */
+const chiffres = d => { lancer(m, [L, 'photos.enregistrer', {module: 'gnr', cle: 'heures', raison: 'essai', ...d}]); return m.feuilles.Photos.d.slice(-1)[0].slice(9, 11); };
+ok(texte([chiffres({chiffreLu: 1762.7, chiffreRetenu: '1762,8'}), chiffres({chiffreLu: 0, chiffreRetenu: '-5'}), chiffres({chiffreLu: null}), chiffres({chiffreLu: '', chiffreRetenu: 'lu : 3'})]) === texte([[1762.7, '1762,8'], [0, '-5'], ['', ''], ['', 'lu : 3']]), 'Photos : nombres et textes écrits comme avant');
+const l1 = chiffres({chiffreLu: [1, '=ZZ1'], chiffreRetenu: {a: {b: 2}}}), l2 = chiffres({chiffreLu: Array(500).fill(7), chiffreRetenu: ['=ZZ1']});
+ok(l1.concat(l2).every(v => typeof v === 'string' && v.length <= 200 && !danger(v)) && /1/.test(l1[0]), 'Photos : une liste ou un objet devient un petit texte, jamais une liste dans la case : ' + l1.join(' | '));
 
 console.log(`formule_gs_test : ${nOk} OK, ${nKo} échec(s)`);
 process.exit(nKo ? 1 : 0);

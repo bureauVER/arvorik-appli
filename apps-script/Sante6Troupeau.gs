@@ -273,7 +273,7 @@ function s6tMoisTexte_(m) { var p = String(m).split("-"); return S6T_MOIS[Number
 /* ---------- cas comptés dans une fenêtre (vaches différentes) : Horizon + soins de l'appli + soins v6 ---------- */
 /* genre : « mammite » (clinique), « pied », « panaris », « tout » ; depuis = date incluse */
 function s6tCarteGenre_(D, code) {
-  var c = D.paquet && D.paquet.cartes && D.paquet.cartes[code];
+  var c = propreApi_(D.paquet && D.paquet.cartes, code);
   if (!c) return "";
   var app = s6tNorm_(c.appareil), nom = s6tNorm_(c.nom);
   if (app === "mamelle" && /mammite/.test(nom) && !/subclinique|tarissement/.test(nom)) return "mammite";
