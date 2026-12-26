@@ -127,11 +127,13 @@ async function bovins(ctx, force) {
   const auj = ctx.aujourdhui || new Date().toISOString().slice(0, 10);
   /* ce qui ne charge pas (erreur, ou réponse sans sa liste) est nommé à l'écran, au lieu de disparaître */
   const pasCharges = [];
-  const sur = (nom, cle, p) => Promise.resolve().then(p).then(r => { if (r !== null && !(r && Array.isArray(r[cle]))) pasCharges.push(nom); return r; }).catch(() => { pasCharges.push(nom); return null; });
+  /* écran fermé pour cette personne (un chauffeur) : ni demandé, ni nommé « pas chargé » ; le même refus venu du serveur non plus */
+  const droit = nom => !ctx.voit || ctx.voit(nom), refusDroit = e => /^Tu n'as pas accès/.test(String((e && e.message) || ''));
+  const sur = (nom, cle, p) => Promise.resolve().then(p).then(r => { if (r !== null && !(r && Array.isArray(r[cle]))) pasCharges.push(nom); return r; }).catch(e => { if (!refusDroit(e)) pasCharges.push(nom); return null; });
   const [rev, vx, sig] = await Promise.all([
-    sur('Contrôles', 'dus', () => ctx.api('sante.a_revoir', {})),
-    sur('Veaux', 'veaux', () => (!ctx.voit || ctx.voit('veaux')) ? ctx.api('veaux.niches', {}) : null),
-    sur('Signalés', 'signales', () => ctx.api('sante.signales', {}))
+    sur('Contrôles', 'dus', () => droit('sante') ? ctx.api('sante.a_revoir', {}) : null),
+    sur('Veaux', 'veaux', () => droit('veaux') ? ctx.api('veaux.niches', {}) : null),
+    sur('Signalés', 'signales', () => droit('sante') ? ctx.api('sante.signales', {}) : null)
   ]);
   const parNum = {}, consulter = [], retablies = [], enCours = [], vuesAss = [];
   const dansRapport = new Set((S.vaches || []).map(v => String(v.numero)));

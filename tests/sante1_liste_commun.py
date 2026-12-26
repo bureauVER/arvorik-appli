@@ -37,10 +37,10 @@ class Test:
     def note(self, c, m):
         (self.ok if c else self.ko).append(m); print(('OK    ' if c else 'ECHEC ') + m, flush=True)
 
-    def telephone(self, sante, reponses=None, pannes=(), v6='non', heure=None, avant=None):
+    def telephone(self, sante, reponses=None, pannes=(), v6='non', heure=None, avant=None, role='salarie'):
         """ouvre l'appli sur un téléphone déjà connu ; reponses = {action: dict ou fonction(donnees)} ; pannes = actions en erreur ;
            heure = « HH:MM » : heure du téléphone, aujourd'hui ; avant(contexte) : réglages de plus avant l'ouverture"""
-        profil = {'utilisateur': {'prenom': 'Elise', 'role': 'salarie'}, 'droits': {}, 'personnes': [],
+        profil = {'utilisateur': {'prenom': 'Elise', 'role': role}, 'droits': {}, 'personnes': [],
                   'reglages': {'sante.v6.ouvert_pour': v6, 'acces.semaine_test': 'non'}}
         monde = {'sante': sante, 'pannes': set(pannes), 'appels': [],
                  'reponses': dict({'sante.signales': {'signales': []}, 'sante.a_revoir': {'dus': []}, 'veaux.niches': {'veaux': []}}, **(reponses or {}))}

@@ -35,6 +35,15 @@ def main():
         m['pannes'].clear(); T.rouvrir(p)
         T.note('pas chargés' not in T.texte(p) and T.vert(p) == 1, f'{nom} revenus : le message part, tout redevient normal'); c.close()
 
+    # 2 bis. écran fermé pour la personne (S4) : ce n'est pas une panne, ni demandé ni écrit
+    SANTE = ('sante.signales', 'sante.a_revoir')
+    c, p, m, t, vert = ouvrir('chauffeur', liste([vache('8801')], f'{jour()}T05:32:00'), role='chauffeur')
+    tt, _ = T.tuile(p)
+    T.note('pas chargés' not in t and 'pas chargés' not in tt and '8801' in t and not [a for a in m['appels'] if a.get('action') in SANTE], f'chauffeur : pas d\'alerte « pas chargés » (tuile « {tt} »)'); c.close()
+    refus = lambda d: {'ok': False, 'erreur': "Tu n'as pas accès à cet écran. Demande à Kevin."}
+    c, p, m, t, vert = ouvrir('refus de droit du serveur', liste([], f'{jour()}T05:32:00'), reponses={a: refus for a in SANTE})
+    T.note('pas chargés' not in t, 'le serveur répond « pas accès » : pas d\'alerte non plus'); c.close()
+
     # 3. liste vide mais pas d'aujourd'hui, ou avec un mot du PC
     for quoi, s in (('vide, d\'hier', liste([], f'{jour(-1)}T05:30:00')), ('vide, mot du PC', liste([], f'{jour()}T05:32:00', probleme='Horizon pas ouvert.'))):
         c, p, m, t, vert = ouvrir(quoi, s)
