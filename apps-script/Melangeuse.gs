@@ -1732,9 +1732,10 @@ function mel_planifier_(o) {
       var ev = { d: d, t: d * 1440 + c.heure, cap: Math.max(0, c.reste * cap - p), ajout: J[d].ajoutKg || 0 };
       if (fx && fx.length) {
         var tous = true, somme = 0;
-        for (var q = 0; q < c.reste; q++) { if (fixe(fx[q])) somme += Number(fx[q]); else tous = false; }
-        if (tous) { ev.cap = Math.max(0, Math.min(ev.cap, somme - p)); ev.force = true; ev.trouOk = !!J[d].trouOk; ev.ajout = 0; }
-        else if (fixe(fx[0])) ev.min = Math.min(ev.cap, Math.max(0, Number(fx[0]) - p));
+        for (var q = 0; q < c.reste; q++) { if (fixe(fx[q])) somme += Number(fx[q]); else { tous = false; somme += cap; } }   // pas fixée : une mélangeuse pleine au plus
+        ev.cap = Math.max(0, Math.min(ev.cap, somme - p));   // v0.6.7 : une petite commande ne fait jamais passer la suivante au-dessus de 10 000 kg
+        if (tous) { ev.force = true; ev.trouOk = !!J[d].trouOk; ev.ajout = 0; }
+        else if (fixe(fx[0])) { ev.min = Math.min(ev.cap, Math.max(0, Number(fx[0]) - p)); ev.trouOk = !!J[d].trouOk; }
       }
       e.push(ev);
     });
@@ -1797,7 +1798,7 @@ function mel_planifier_(o) {
      déjà certaines : si le chemin ne peut plus battre le meilleur (trou à 0,25 h près, plus de mélangeuses), on arrête là */
   var auPlus = function (d, n) {
     var p = J[d].prepaKg || 0, fx = J[d].kgFixes || null, plein = Math.max(0, n * cap - p), x = 0;
-    for (var q = 0; q < n; q++) { if (!fx || !fixe(fx[q])) return plein; x += q ? Number(fx[q]) : Math.max(0, Number(fx[0]) - p); }
+    for (var q = 0; q < n; q++) { var k = fx && fixe(fx[q]) ? Number(fx[q]) : cap; x += q ? k : Math.max(0, k - p); }
     return Math.min(plein, x);
   };
   var explorer = function (d, sPlein, tPrec, nSoFar, dejaEvt, libre, trou) {
@@ -2125,13 +2126,13 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   var nR = j0.mels.length;
   for (var m = 0; m < nR; m++) {
     var num = faits.length + m + 1, cib;
-    var dKs = cmd0 && KS.rang === m;
+    var dKs = cmd0 && KS.rang === m, solde = !dKs && m === nR - 1 && (faits.length || (cmd0 && m > KS.rang));   // solde : ce qui manque au jour, aliment par aliment
     if (dKs) { cib = {}; cmd0.lignes.forEach(function (l) { cib[l.cle] = l.kg; }); }
-    else if (m === nR - 1 && faits.length) { cib = {}; base.forEach(function (b) { var c = mel_cleAliment_(b), autres = 0; mels.forEach(function (x) { if (!x.fait && x.cibles) autres += x.cibles[c] || 0; }); cib[c] = Math.max(0, besoinA[c] - (dejaA[c] || 0) - autres); }); }
+    else if (solde) { cib = {}; base.forEach(function (b) { var c = mel_cleAliment_(b), autres = 0; mels.forEach(function (x) { if (!x.fait && x.cibles) autres += x.cibles[c] || 0; }); cib[c] = Math.max(0, besoinA[c] - (dejaA[c] || 0) - autres); }); }
     else cib = parAliment(j0.mels[m]);
     var t = 0; for (var c2 in cib) { cib[c2] = cib[c2] >= 100 ? Math.round(cib[c2]) : Math.round(cib[c2] * 10) / 10; t += cib[c2]; }
-    if (!dKs && t > cap + 5 && m === nR - 1 && faits.length) { var ft = cap / t; t = 0; for (var c4 in cib) { cib[c4] = Math.floor(cib[c4] * ft * 10) / 10; if (cib[c4] >= 100) cib[c4] = Math.floor(cib[c4]); t += cib[c4]; } }   // v0.6.7 : un aliment déjà trop chargé ne fait jamais passer la suivante au-dessus de 10 000 kg
-    if (!dKs && !(m === nR - 1 && faits.length) && t > j0.mels[m] + 0.05 && t > 0) {   // v0.6.1 : les arrondis ne font pas passer la mélangeuse au-dessus de ses kg (10 000 kg au plus)
+    if (solde && t > cap + 0.05) { var ft = cap / t; t = 0; for (var c4 in cib) { cib[c4] = Math.floor(cib[c4] * ft * 10) / 10; if (cib[c4] >= 100) cib[c4] = Math.floor(cib[c4]); t += cib[c4]; } }   // v0.6.7 : un aliment déjà trop chargé ne fait jamais passer la suivante au-dessus de 10 000 kg
+    if (!dKs && !solde && t > j0.mels[m] + 0.05 && t > 0) {   // v0.6.1 : les arrondis ne font pas passer la mélangeuse au-dessus de ses kg (10 000 kg au plus)
       var gros = null; for (var c3 in cib) if (gros === null || cib[c3] > cib[gros]) gros = c3;
       var ex = Math.round((t - j0.mels[m]) * 10) / 10; cib[gros] = Math.round((cib[gros] - ex) * 10) / 10; t = Math.round((t - ex) * 10) / 10;
     }

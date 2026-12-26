@@ -348,6 +348,7 @@ function resultat(p, titre, avant) {
 function etatCommande(c, voir) {
   const [n, t] = etatTxt(c), rate = /^(refus|echec|laisse)$/.test(c.etat), attend = /^(garde|vieux)$/.test(c.etat);
   return `<p class="cmd-n ${n}" role="status" data-etat="${esc(c.etat)}"><b>${kg(c.total)} kg.</b> ${esc(t)}${c.suivante && !rate ? ' Un chargement est en cours : elle vaut pour la mélangeuse suivante.' : ''}</p>
+    ${(V().commande || {}).id === c.id ? (V().avertissements || []).filter(x => /^Il manque \d+ kg pour les vaches/.test(x)).map(x => note('orange', x)).join('') : ''}
     ${attend && kevin(CTX) && !chargement() && pont().demarrer ? b('ici', 'C\'est moi qui charge : commencer ici') : ''}
     ${kevin(CTX) ? `<div class="cmd-2">${b('annuler', 'Annuler la commande', {off: c.etat === 'envoi'})}${rate && !c.serveur ? b('renvoyer', 'Réessayer', {p: true}) : voir ? b('kilos', 'Voir les kilos', {p: true}) : b('accueil', 'Retour', {p: true})}</div>` : voir ? b('kilos', 'Voir les kilos') : b('accueil', 'Retour')}`;
 }

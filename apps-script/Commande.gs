@@ -172,9 +172,9 @@ function cmd_poser_(K, jours, planifier, prepa, base, avert) {
     var c = K.parDate[j.date]; if (!c) return;
     var normale = j.prepaKg || 0, sienne = c.prepaKg === null ? Math.min(normale, Math.round(c.total)) : c.prepaKg, deja = j.deja || 0, T = Math.round(c.total);
     if (d > 0) { j.kgFixes = [T]; j.prepaKg = sienne; out.jours.push(j); return; }
-    out.cmd = c;
+    var p0 = planifier().jours[0]; out.cmd = c; out.besoin = p0.kg;   // les vaches, sans la commande
     if (K.enCours) {   // une mélangeuse commencée avant la commande : elle garde ses kilos, la commande vient après
-      var p0 = planifier().jours[0], fx = p0.mels.length ? p0.mels.slice() : [0];
+      var fx = p0.mels.length ? p0.mels.slice() : [0];
       if (c.prepaKg === null && p0.prepaKg > 0) sienne = 0;
       fx[1] = T; out.rang = 1; out.prepa = [p0.prepaKg || 0, sienne];
       j.kgFixes = fx; j.forceNb = deja + fx.length; j.prepaKg = (p0.prepaKg || 0) + sienne; out.jours.push(j);
@@ -195,7 +195,11 @@ function cmd_poser_(K, jours, planifier, prepa, base, avert) {
   });
   /* les kilos de Kevin sont suivis même s'ils laissent l'auge vide un moment : le planning le dit, il n'ajoute rien de force. Cherché
      seulement s'il n'y a pas de semaine sans trou (ce calcul-là est plus long). */
-  if (out.jours.length) { out.plan = planifier(); if (out.plan.sansSolution) { out.plan = null; out.jours.forEach(function (j) { j.trouOk = true; }); } }
+  if (out.jours.length) { out.plan = planifier(); if (out.plan.sansSolution) { out.jours.forEach(function (j) { j.trouOk = true; if (!j.premix && !j.forceNb) j.forceNb = 2; }); out.plan = planifier(); } }
+  /* v0.6.7 : jamais plus de 10 000 kg par mélangeuse : ce qui ne tient pas dans la journée est dit, pas ajouté à la suivante */
+  var jr = out.cmd && out.plan.jours[0], donne = jr ? jr.kg : 0, manque = jr ? out.besoin - donne : 0;
+  if (manque > 1) avert.push("Il manque " + manque + " kg pour les vaches aujourd'hui : " + donne + " kg prévus avec la mélangeuse préparée par Kevin, au lieu de " + out.besoin + " kg. " +
+    (out.plan.avert.some(function (x) { return /kg donnés à la main/.test(x); }) ? "Kevin : refais-la plus grosse, ou prépares-en une autre après." : "Le planning les rattrape les jours suivants."));
   if (dites.sans) avert.push("Prépa vêlage : à donner aujourd'hui (" + dites.sans + " kg), mais la mélangeuse préparée par Kevin n'a pas de part pour elle.");
   if (dites.deux) avert.push("Prépa vêlage : une part est déjà prévue ou donnée aujourd'hui, et la mélangeuse préparée par Kevin en a une aussi. Vérifie.");
   if (dites.ms) avert.push("Matière sèche changée depuis la mélangeuse préparée (" + dites.ms.join(", ") + ") : ses kilos n'ont pas bougé. Refais-la si besoin.");
