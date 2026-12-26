@@ -64,6 +64,8 @@
   si la carte est provisoire, si le plan n'est plus sûr ou n'a pas pu être lu, si la page attend une réponse, ou si l'ajustement ne s'enregistre pas.
 - `melangeuse.semaine {du, au}` (Kevin et responsables, 31 jours au plus, lecture seule) → `{jours: [{date, chargements: [{tournee, etiquette, par,
   heure, total, tapes}]}], compte}`. Étiquettes : pesée, déclarée, reprise, à vérifier.
+- v0.6.7 : `chargements[].id`, `declare: [{ordre, aliment, kg, n}]` (aliments déclarés, pas pesés) et `corriges`. Kevin corrige après « Terminé » : `melangeuse.corriger {apresFin: true, id, ordre, n, net}` → une ligne de plus dans Chargements (origine « après fin »), l'écart en plus ou en moins dans Consommations_jour. Kevin seul.
+- v0.6.7 : un poids lu n'est gardé tout seul que **vu** (écran visible) et **dans la tolérance**. Au-delà : « C'est bon » ou « Corriger » d'abord.
 - Écran « La semaine » (`modules/semaine.js`) : ces mélangeuses et les messages urgents (`socle.urgents`, voir `docs/socle.md`). Relu sans réseau.
 - Tests : `tests/semaine_gs_test.js`, `tests/semaine_playwright.py`, `tests/entree_prete_playwright.py` (de bout en bout, avec l'entrée par code).
 

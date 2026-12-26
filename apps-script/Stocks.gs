@@ -186,7 +186,7 @@ function stocksCalculer_(B, R, auj) {
   });
   var demain = stocksJour_(auj, 1), mercredi = stocksMercredi_(auj), nj = stocksR_(R, 'conso_jours');
   var parJour = {}, jours = {};
-  cons.forEach(function (c) { if (!c.code || !(c.kg >= 0)) return; parJour[c.code + '|' + c.date] = (parJour[c.code + '|' + c.date] || 0) + c.kg; jours[c.date] = true; });
+  cons.forEach(function (c) { if (!c.code || !isFinite(c.kg)) return; parJour[c.code + '|' + c.date] = (parJour[c.code + '|' + c.date] || 0) + c.kg; jours[c.date] = true; });
   var joursConnus = Object.keys(jours).sort().filter(function (d) { return d < auj; }).slice(-nj);
   function somme(liste, codes, de, a) { var s = 0; liste.forEach(function (x) { if (codes.indexOf(x.code) >= 0 && x.date >= de && x.date < a) s += Number(x.kg) || 0; }); return s; }
   function consoMoy(codes) {
@@ -613,7 +613,7 @@ function stocksConsommations_(tz) {
   T.v.forEach(function (r) {
     var d = stocksIso_(r[cD], tz), k = stocksNum_(r[cK]), c = String(r[cC] || "").trim().toUpperCase();
     if (cI >= 0 && r[cI]) ids[String(r[cI])] = true;
-    if (d && c && k !== null && k >= 0) out.push({date: d, code: c, kg: k});
+    if (d && c && k !== null) out.push({date: d, code: c, kg: k});
   });
   /* v0.5.9 : les mélangeuses faites dans l'ANCIENNE feuille (Historique rations, lecture seule) sortent aussi du stock,
      sauf celles déjà recopiées dans Consommations_jour (même clé) ; « FOIN » = foin broyé (réglage aliments.alias) */

@@ -5,7 +5,8 @@
    - Messages urgents : qui a lu, qui n'a pas lu, qui n'a pas encore l'appli.
      Action socle.urgents (apps-script/Api.gs) → [{id, quand, texte, a, luPar, pasLu, sansAppli}] (l'API rend une liste dans « donnees »).
    Les deux parties sont indépendantes : si l'une ne répond pas, l'autre s'affiche. Serveur pas à jour : carte d'attente.
-   Lecture seule : cet écran n'écrit rien. Démo : données inventées (melangeuse.js, demoSemaine). */
+   v0.6.7 : les aliments « déclarés » (pas pesés) sont nommés ; Kevin corrige leur poids ici, même après « Terminé » (melangeuse.corriger, apresFin).
+   Le reste est en lecture seule. Démo : données inventées (melangeuse.js, demoSemaine). */
 (function () {
 'use strict';
 const A = window.ARVORIK = window.ARVORIK || {};
@@ -30,17 +31,18 @@ function periodeTxt(du) {
   return `Du ${a.getDate()}${m ? '' : ' ' + MOIS[a.getMonth()]} au ${b.getDate()} ${MOIS[b.getMonth()]}`;
 }
 /* « pesée, 2 poids tapés » */
-const etiquetteTxt = c => c.etiquette + (c.etiquette === 'pesée' && c.tapes > 0 ? `, ${c.tapes} poids tapé${c.tapes > 1 ? 's' : ''}` : '') + (c.declares > 0 ? `, ${c.declares} aliment${c.declares > 1 ? 's' : ''} déclaré${c.declares > 1 ? 's' : ''}` : '');   // v0.6.7
+const etiquetteTxt = c => c.etiquette + (c.etiquette === 'pesée' && c.tapes > 0 ? `, ${c.tapes} poids tapé${c.tapes > 1 ? 's' : ''}` : '') + (c.declares > 0 ? `, ${c.declares} aliment${c.declares > 1 ? 's' : ''} déclaré${c.declares > 1 ? 's' : ''}` : '')
+  + (c.corriges > 0 ? `, ${c.corriges} poids corrigé${c.corriges > 1 ? 's' : ''} par Kevin` : '');   // v0.6.7
 const liste = x => (Array.isArray(x) ? x : String(x ?? '').split(',')).map(y => String(y).trim()).filter(Boolean);
 const GROUPE = {tous: 'tout le monde', salarie: 'les salariés', chauffeur: 'les chauffeurs', nutritionniste: 'les nutritionnistes', kevin: 'Kevin'};
 /* l'API range une liste dans « donnees » */
 const urgentsDe = r => Array.isArray(r) ? r : (r && (Array.isArray(r.donnees) ? r.donnees : Array.isArray(r.urgents) ? r.urgents : null)) || [];
 
-function semaineHtml(r) {
+function semaineHtml(r, peut) {
   const C = r.compte || {}, n = C.total || 0;
   const puces = [['vert', s(C.pesee || 0, 'pesée')], ['bleu', s(C.declaree || 0, 'déclarée')], ['gris', s(C.reprise || 0, 'reprise')]].concat(C.autre ? [['orange', C.autre + ' à vérifier']] : []);
   const ligne = c => `<li><span class="sem-et ${COULEUR[c.etiquette] || 'orange'}">${esc(etiquetteTxt(c))}</span>
-      <span class="sem-d"><b>${esc(nomTournee(c.tournee))} · ${kg(c.total)} kg</b><small>${esc([c.par, hFr(c.heure)].filter(Boolean).join(' · '))}</small></span></li>`;
+      <span class="sem-d"><b>${esc(nomTournee(c.tournee))} · ${kg(c.total)} kg</b><small>${esc([c.par, hFr(c.heure)].filter(Boolean).join(' · '))}</small></span>${(c.declare || []).map(x => `<div class="sem-decl"><span>Déclaré, pas pesé : <b>${esc(x.aliment)}, ${kg(x.kg)} kg</b></span>${peut ? `<button class="btn" type="button" data-cor="${esc(JSON.stringify({id: c.id, ordre: x.ordre, n: x.n, aliment: x.aliment, kg: x.kg}))}">Corriger</button>` : ''}</div>`).join('')}</li>`;
   return `<div class="card sem-tete"><div class="sem-gros">${n ? `${s(C.pesee || 0, 'pesée')} sur ${n}` : 'Aucune mélangeuse notée'}</div>
       ${n ? `<div class="sem-puces">${puces.map(p => `<span class="sem-et ${p[0]}">${esc(p[1])}</span>`).join('')}</div><p class="mut">Reprise = notée après coup par Claude.</p>` : ''}</div>
     <div class="card sem-jours"><h3>Jour par jour</h3>${(r.jours || []).map(j => `<div class="sem-jour" data-jour="${esc(j.date)}"><b class="sem-j">${JOURS[date(j.date).getDay()]} ${date(j.date).getDate()}</b>
@@ -83,8 +85,25 @@ function rendre(el, ctx) {
     const t = ++tour, d = SEMAINE_VUE = du;
     el.querySelector('.sem-per').textContent = periodeTxt(d);
     el.querySelector('[data-sem="7"]').disabled = d >= lundi(ctx.aujourdhui);
-    return partie(zMel, 'Mélangeuses', () => ctx.api('melangeuse.semaine', {du: d, au: plus(d, 6)}), semaineHtml, 'l\'écran Mélangeuse marche comme avant.', () => t === tour);
+    return partie(zMel, 'Mélangeuses', () => ctx.api('melangeuse.semaine', {du: d, au: plus(d, 6)}), r => semaineHtml(r, ctx.utilisateur && /^(kevin|admin)$/.test(ctx.utilisateur.role)), 'l\'écran Mélangeuse marche comme avant.', () => t === tour);
   }
+  /* Kevin corrige un aliment déclaré : le bon poids, puis « Garder ce poids ». Même poids renvoyé après un échec : même numéro d'envoi, compté une fois */
+  zMel.addEventListener('click', async e => {
+    const b = e.target.closest('[data-cor]'), g = e.target.closest('[data-garder]'), z = (b || g) && (b || g).closest('.sem-decl');
+    if (b) {
+      z.dataset.x = b.dataset.cor; const x = JSON.parse(b.dataset.cor);
+      z.innerHTML = `<label>${esc(x.aliment)} : le bon poids, en kg<input inputmode="numeric" autocomplete="off" value="${esc(x.kg)}"></label><button class="btn p" type="button" data-garder>Garder ce poids</button><p role="status"></p>`; z.querySelector('input').focus();
+    } else if (g) {
+      const x = JSON.parse(z.dataset.x), t = z.querySelector('input').value.replace(/\s/g, '').replace(',', '.'), dit = z.querySelector('p');
+      if (!/^\d+(\.\d+)?$/.test(t) || Number(t) > 20000) { dit.textContent = 'Tape d\'abord le poids, en kg.'; return; }
+      if (z.dataset.t !== t) { z.dataset.t = t; z.dataset.env = Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+      g.disabled = true; dit.textContent = 'J\'envoie…';
+      try {
+        const r = await ctx.api('melangeuse.corriger', {_ecriture: true, _id: z.dataset.env, apresFin: true, id: x.id, ordre: x.ordre, n: x.n, aliment: x.aliment, net: Number(t)});
+        if (r && r.enAttente) dit.textContent = 'Gardé sur ce téléphone, pas encore parti.'; else await melangeuses();
+      } catch (err) { g.disabled = false; dit.textContent = 'Pas corrigé : ' + (err.message || err); }
+    }
+  });
   el.querySelector('.sem-nav').addEventListener('click', e => { const b = e.target.closest('[data-sem]'); if (!b || b.disabled) return; du = plus(du, Number(b.dataset.sem)); melangeuses(); });
   return Promise.all([melangeuses(),
     partie(zMsg, 'Messages urgents', () => ctx.api('socle.urgents', {}), r => urgentsHtml(urgentsDe(r)), 'les messages sont dans l\'écran Messages.', () => true)]);

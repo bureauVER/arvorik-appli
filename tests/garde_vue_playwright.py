@@ -2,7 +2,8 @@
    CHROME=/opt/pw-browsers/chromium python3 tests/garde_vue_playwright.py [dossier des captures]     SEULEMENT=cache,tolerance pour une partie
    cache     : photo prise, puis accueil pendant « Je lis… » (cas A) ou « Je vérifie… » (cas B) : rien n'est gardé ni envoyé ; au retour, montré puis gardé.
    tolerance : trop haut : « C'est bon » ou « Corriger » avant tout recalcul et tout message ; trop bas : « Je complète » / « Je continue » / « Corriger » ; juste : aucun toucher.
-   arretee   : 1 aliment sur 7 pesé, puis plus rien pendant 50 min : pas « faite » ; la carte de Tom et l'écran de Kevin le disent ; Léa peut finir."""
+   arretee   : 1 aliment sur 7 pesé, puis plus rien pendant 50 min : pas « faite » ; la carte de Tom et l'écran de Kevin le disent ; Léa peut finir.
+   corrige   : un aliment « déclaré », après « Terminé » : Kevin le voit sur son écran, le corrige dans « La semaine »."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lot2_bout_en_bout_playwright as L
@@ -56,4 +57,17 @@ def arretee(M):
     l.p.wait_for_selector('#mg-melok'); l.finir(); note(l.attendre(lambda: s.feuille('Chargements')[-1]['type'] == 'fin') and s.feuille('Chargements')[-1]['pese_net_kg'] == sum(b) and not s.plan(TOM)['vl'].get('pasFinies'), 'Léa revient et finit : une seule mélangeuse, complète, et plus rien n\'est dit'); e = [x for y in M.ts for x in y.err]; note(not e, f'aucune erreur {e[:2]}')
 
 
-if __name__ == '__main__': L.main((cache, tolerance, arretee))
+def corrige(M):
+    s, l, b = pret(M); p = l.p; p.click('#mg-declarer')
+    with p.expect_file_chooser() as fc: p.click('#mg-declphoto')
+    fc.value.set_files(l.image_de('dedans')); p.fill('#mg-decltxt', 'déjà dedans'); p.click('[data-decal="1"]'); p.click('#mg-declok'); p.wait_for_selector('#mg-declare'); nom, prevu = l.ch()['t']['lignes'][1]['aliment'], round(l.ch()['t']['lignes'][1]['cible'])
+    for n, i in enumerate([0, 2, 3, 4, 5, 6]): l.photo(b[i]); l.pesees(n + 2)
+    p.wait_for_selector('#mg-melok'); l.finir(); l.attendre(lambda: s.feuille('Chargements')[-1]['type'] == 'fin'); total = s.feuille('Chargements')[-1]['pese_net_kg']; conso = lambda: round(sum(x['kg_brut_charge'] for x in s.feuille('Consommations_jour') if x['aliment'] == nom))
+    k = M.tel(s, KEVIN); k.p.evaluate("location.hash = 'm/melangeuse'"); k.p.wait_for_selector('.cmd-corps'); d = k.txt('.cmd-corps'); k.image('declare_kevin'); note(f'déclaré sans être pesé : {nom} {prevu} kg' in d, 'l\'écran de Kevin dit quel aliment est déclaré')
+    k.f('semaine'); k.p.wait_for_selector('.sem-decl'); d = k.txt('.sem-decl'); note(f'Déclaré, pas pesé : {nom}, {prevu} kg' in d, f'« La semaine » aussi : {d!r}'); note(k.p.evaluate("document.querySelector('[data-cor]').getBoundingClientRect().height") >= 44, 'gros bouton'); k.p.click('[data-cor]'); k.image('declare_semaine'); k.forme('La semaine')
+    k.p.fill('.sem-decl input', 'abc'); k.p.click('[data-garder]'); note('Tape d\'abord le poids' in k.txt('.sem-decl'), 'poids illisible : dit'); k.p.fill('.sem-decl input', str(prevu - 40)); k.p.click('[data-garder]'); k.p.wait_for_selector('.sem-decl', state='detached'); d = k.txt('.sem-mel'); k.image('declare_corrige')
+    note(L.mille(total - 40) in d and '1 poids corrigé par Kevin' in d and conso() == prevu - 40, f'corrigé : la semaine dit {total - 40} kg, Consommations_jour {conso()} kg'); k.p.evaluate("location.hash = 'm/melangeuse'"); k.p.wait_for_selector('.cmd-corps'); note(k.attendre(lambda: 'déclaré sans être pesé' not in k.txt('.cmd-corps')), 'et l\'écran de Kevin ne le redemande plus')
+    x = M.tel(s, L.LEA); note(s.appel(LEA, 'melangeuse.semaine', False).get('ok') is False, 'un chauffeur n\'a pas cet écran'); e = [y for z in M.ts for y in z.err]; note(not e, f'aucune erreur {e[:2]}')
+
+
+if __name__ == '__main__': L.main((cache, tolerance, arretee, corrige))

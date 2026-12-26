@@ -174,12 +174,14 @@ function mod_melangeuse_semaine_(u, p) {
     if (String(o.type) !== "fin" || d < du || d > au || (ref && vus[ref])) return;
     if (ref) vus[ref] = true;
     var al = parId[ref.split("#")[0]] || [], e = mel_etiquette_(o, al);
-    var total = Number(o.pese_net_kg) || al.reduce(function (a, x) { return a + (Number(x.pese_net_kg) || 0); }, 0);
+    var corr = al.filter(function (x) { return String(x.origine) === MEL_APRES_FIN; }).length, total = !corr && Number(o.pese_net_kg) || al.reduce(function (a, x) { return a + (Number(x.pese_net_kg) || 0); }, 0);
     (parJour[d] = parJour[d] || []).push({ tournee: String(o.tournee || ""), etiquette: e, par: String(o.chauffeur || ""),
       heure: mel_heureStr_(o.debut_distribution, tz) || mel_heureStr_(o.fin_distribution, tz) || mel_heureStr_(o.heure, tz),
       total: Math.round(total), tapes: e === "pesée" ? al.filter(mel_tape_).length : 0 });
-    var nd = al.filter(function (x) { return String(x.type) !== "annulation" && Number(x.pese_net_kg) > 0 && String(x.marque) === "déclaré"; }).length;
-    if (e === "pesée" && nd) parJour[d][parJour[d].length - 1].declares = nd;   // v0.6.7 : aliments déclarés dans une mélangeuse pesée
+    var nd = al.filter(function (x) { return String(x.type) !== "annulation" && Number(x.pese_net_kg) > 0 && String(x.marque) === "déclaré"; }), der = parJour[d][parJour[d].length - 1];
+    if (nd.length) { der.id = ref.split("#")[0]; der.declare = nd.map(function (x) { return { ordre: Number(x.ordre), aliment: String(x.aliment), kg: Math.round(Number(x.pese_net_kg)), n: Number(String(x.id_chargement).split("#")[2] || 0) + 1 }; }); }   // lesquels ; n : la correction suivante
+    if (corr) der.corriges = corr;
+    if (e === "pesée" && nd.length) der.declares = nd.length;   // v0.6.7 : aliments déclarés dans une mélangeuse pesée
     compte.total++; compte[cles[e] || "autre"]++;
   });
   var jours = [];
@@ -202,7 +204,7 @@ function mel_etiquette_(fin, aliments) {
 }
 /* Poids tapé à la main (dernière version de l'aliment). Avant la v0.6.4, sans marque : rien n'a été lu sur la photo, ou le poids lu a été corrigé. */
 function mel_tape_(o) {
-  if (String(o.type) === "annulation" || !(Number(o.pese_net_kg) > 0)) return false;
+  if (String(o.type) === "annulation" || !(Number(o.pese_net_kg) > 0) || String(o.origine) === MEL_APRES_FIN) return false;
   var m = mel_marque_({ marque: o.marque, exemple: o.exemple_choisi });
   if (m) return m !== "lu" && m !== "déclaré";
   return o.saisi_kg !== "" && o.saisi_kg !== undefined && (o.lu_photo_kg === "" || o.lu_photo_kg === undefined || String(o.corrige) === "oui");
@@ -291,12 +293,44 @@ function mod_melangeuse_pesee_(u, p) {
 function mod_melangeuse_corriger_(u, p) {
   var id = String(p.id || "").slice(0, 60), ordre = Number(p.ordre), n = Number(p.n), annule = p.annule === true || p.annule === "true";
   if (!id || !(ordre >= 1 && ordre <= 60) || !(n >= 1 && n <= 999) || n !== Math.floor(n)) throw new Error("Correction incomplète.");
+  if (p.apresFin) return mel_corrigerApresFin_(u, p, id, ordre, n);
   var net = annule ? 0 : mel_nombre_(p.net, 0, 20000, "Poids net"), ref = id + "#" + ordre + "#" + n;
   if (mel_existe_(MEL_CHARG, ref)) return { recu: true, deja: true };
   var cible = p.cible === "" || p.cible === null || p.cible === undefined ? "" : mel_nombre_(p.cible, 0, 20000, "Cible");
   mel_ajouter_(MEL_CHARG, MEL_ENT_CHARG, mel_lignePesee_(u, p, { type: annule ? "annulation" : "correction", id: ref, nomPhoto: ordre + "_c" + n, ordre: ordre, net: net, cible: cible }));
   mel_journal_(u, annule ? "pesée annulée" : "pesée corrigée", String(p.aliment || "aliment " + ordre).slice(0, 80) + (annule ? "" : " : " + net + " kg"));
   return { recu: true };
+}
+
+/* v0.6.7 (C2) : après « Terminé », Kevin corrige un aliment « déclaré ». Une ligne <chargement>#<ordre>#<n> de plus (origine « après fin », à la date de la
+   mélangeuse) et, dans Consommations_jour, l'écart (en plus ou en moins) en lignes neuves, partagé entre les lots comme l'aliment. Rien n'est changé ni effacé.
+   Renvoyé après une coupure : l'écart est recompté depuis ce qui est écrit, jamais deux fois. */
+var MEL_APRES_FIN = "après fin";
+function mel_corrigerApresFin_(u, p, id, ordre, n) {
+  if (!mel_estKevin_(u)) throw new Error("Après « Terminé », seul Kevin corrige.");
+  var net = mel_nombre_(p.net, 0, 20000, "Poids"), tz = mel_tz_(), ref = id + "#" + ordre + "#" + n;
+  var lire = function () { return mel_dernieresVersions_(mel_lignes_(MEL_CHARG, 4000).filter(function (o) { return String(o.id_chargement).indexOf(id + "#") === 0; })); };
+  var L = lire(), fin = L.filter(function (o) { return String(o.type) === "fin"; })[0], a = L.filter(function (o) { return String(o.type) !== "fin" && Number(o.ordre) === ordre; })[0];
+  if (!fin || !a) throw new Error("Mélangeuse pas retrouvée : rien n'est corrigé.");
+  var deja = String(a.id_chargement) === ref, date = mel_dateStr_(fin.date, tz);
+  if (!deja && Number(String(a.id_chargement).split("#")[2] || 0) >= n) throw new Error("Ce poids a déjà été corrigé. Regarde la semaine, puis recommence.");
+  if (!deja) {
+    var o = mel_lignePesee_(u, { tournee: String(fin.tournee), code: a.code_ferme, aliment: a.aliment, lot: a.code_lot, saisi: net, lecture: "net", marque: "tapé, sans photo", raison: "corrigé par Kevin après « Terminé »", corrige: true, heure: p.heure },
+      { type: "correction", id: ref, ordre: ordre, net: net, cible: a.cible_kg });
+    o.date = "'" + date; o.origine = MEL_APRES_FIN;
+    mel_ajouter_(MEL_CHARG, MEL_ENT_CHARG, o); L = lire();
+  }
+  var meme = function (x) { return String(x.code_ferme) === String(a.code_ferme) && String(x.aliment) === String(a.aliment); }, somme = function (l, c) { return l.reduce(function (s, x) { return s + (Number(x[c]) || 0); }, 0); };
+  var conso = mel_lignes_(MEL_CONSO, 4000).filter(function (x) { return String(x.id_chargement) === id; }), siennes = conso.filter(meme), ecrit = somme(siennes, "kg_brut_charge");
+  var ecart = somme(L.filter(function (x) { return String(x.type) !== "fin" && meme(x); }), "pese_net_kg") - ecrit, base = ecrit > 0 ? siennes : conso, tot = somme(base, "kg_brut_charge"), maj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd HH:mm:ss"), rows = [];
+  if (Math.abs(ecart) >= 0.5 && tot > 0) for (var c in MEL_LOTS) {
+    var r = base.filter(function (x) { return String(x.code_lot) === c; }), k = ecart * somme(r, "kg_brut_charge") / tot; if (!r.length || !k) continue;
+    var j = Number(r[0].jours_couverts) || 1, ms = siennes.length ? Number(siennes[0].ms_pct) || "" : "", nb = Number(r[0].animaux) || "";
+    rows.push(["'" + date, c, MEL_LOTS[c], String(a.code_ferme), String(a.aliment), Math.round(k * 10) / 10, j, Math.round(k / j * 10) / 10, ms, ms ? Math.round(k / j * ms) / 100 : "", nb, nb ? Math.round(k / j / nb * 1000) / 1000 : "", id, String(fin.tournee), "correction de Kevin", maj]);
+  }
+  if (rows.length) { var sh = ongletApi_(MEL_CONSO, MEL_ENT_CONSO); sh.getRange(sh.getLastRow() + 1, 1, rows.length, MEL_ENT_CONSO.length).setValues(casesApi_(rows)); }
+  mel_journal_(u, "corrigé après fin", String(a.aliment).slice(0, 80) + " : " + net + " kg (" + id + ")");
+  return { recu: true, deja: deja };
 }
 
 /* Fin du chargement : une ligne « fin » dans Chargements, et les quantités par lot dans Consommations_jour. */
@@ -1487,6 +1521,7 @@ function mel_vlFaitsJour_(f, tz, auj, base) {
     if (String(o.type) === "fin") { x.fini = true; x.heure = mel_heureStr_(o.debut_distribution, tz) || mel_heureStr_(o.fin_distribution, tz) || mel_heureStr_(o.heure, tz); x.autreKg = Number(o.autre_lot_kg) || 0; x.totalFin = Number(o.pese_net_kg) || 0; finis[id] = true; return; }
     if (String(o.type) !== "annulation") x.n++; x.sur = Math.max(x.sur, Number(o.nb_aliments) || 0);
     var k = cle(o.code_ferme, o.aliment), net = Number(o.pese_net_kg) || 0;
+    if (net > 0 && String(o.marque) === "déclaré") (x.declares = x.declares || []).push({ aliment: String(o.aliment), kg: Math.round(net) });
     x.total += net; if (k) x.kg[k] = (x.kg[k] || 0) + net;   // v0.6.7 : aliment hors de la ration (paille à la place du foin) : compté dans le total
     var hp = mel_heureStr_(o.heure, tz);
     if (!x.debut || hp < x.debut) x.debut = hp;
@@ -2213,6 +2248,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
     }
   };
   if (avecCmd) cmd_rendre_(res.vl, { K: K, KS: KS, pluie: PL.liste, P: P, distribs: distribs, auj: auj, semaine: semaine });   // v0.6.7 : vl.reperes, et (s'il y en a) vl.commande, vl.pluie
+  faits.forEach(function (x, i) { if (x.fini && x.declares) res.vl.melangeuses[i].declares = x.declares; });   // v0.6.7 : Kevin les voit et les corrige dans « La semaine »
   if (faits.pasFinies.length) res.vl.pasFinies = faits.pasFinies;
   try { res.vl.tableau = mel_vlTableau_(f, tz, base, v, dejaTotal + resteVL, C, rv); } catch (e) { res.vl.tableau = { erreur: String(e.message || e).slice(0, 200) }; }
   return res;

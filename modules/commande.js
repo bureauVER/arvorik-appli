@@ -378,6 +378,7 @@ function accueil() {
       <div class="cmd-2">${[1, 2].map(n => b('nb', n + ' distribution' + (n > 1 ? 's' : ''), {v: n, on: Math.min(2, nb) === n, off: !K})).join('')}</div>
       <p class="cmd-pt" data-nbtxt>${!tj && v.nbChoisi && !v.reperes ? 'Aujourd\'hui seulement : le serveur n\'est pas à jour.' : !tj ? 'L\'appli choisit chaque jour.' : 'Tous les jours, jusqu\'à ce que tu changes.' + (tj > 1 ? ' Jour de Plémy : 1 seule. Si une mélangeuse suffit : deux moitiés.' : '')}</p>${tj && K ? b('nb', 'Laisser l\'appli choisir', {v: 'auto', c: 'lien'}) : ''}</div>
     ${msgHtml()}${(v.avertissements || []).filter(x => /pas finie \(/.test(x)).map(x => note('orange', x)).join('')}
+    ${(v.melangeuses || []).filter(m => (m.declares || []).length).map(m => note('orange', `Mélangeuse ${m.num}, déclaré sans être pesé : ${m.declares.map(x => x.aliment + ' ' + kg(x.kg) + ' kg').join(', ')}.`) + (K && CTX.voit && CTX.voit('semaine') ? b('semaine', 'Corriger') : '')).join('')}
     <div class="cmd-carte cmd-sem"><h3>La semaine</h3>${sem.length ? `<table><thead><tr><th scope="col">Jour</th><th scope="col">Mélangeuses</th><th scope="col" class="d">Heures</th></tr></thead><tbody>${sem.map(j =>
       `<tr><td><b>${esc(J[j.jour] || j.jour)} ${Number(String(j.date).slice(8, 10))}</b></td><td>${esc(j.nb)}</td><td class="d">${[j.heure, j.heure2].filter(Boolean).map(hFr).join(', ') || '—'}</td></tr>`).join('')}</tbody></table>` : '<p>Pas encore calculée.</p>'}</div>
     ${lus.length && D() ? voyantHtml(lus) : ''}

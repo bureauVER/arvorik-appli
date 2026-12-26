@@ -215,6 +215,21 @@ ok(true, '7 jours de la semaine × 4 commandes, de 1 066 à 10 000 kg'); T0 = DE
   s = deb(); a('08:05'); pes(s, 'P1', FAITE.slice(0, 2), '08:05', 'VL', F5); env(s, L, 'corriger', {id: 'P1', ordre: 1, n: 1, annule: true, tournee: 'VL', aliment: 'Paille', sur: 5}); a('08:55'); egal(plan(s).prete.commencee.pasFinie, {n: 1, sur: 5, kg: FAITE[1].kg}, 'pesée annulée : pas comptée');
 }
 
+/* ---------- 8 quater. après « Terminé », Kevin corrige un aliment déclaré ---------- */
+{ const s = base({nuit: false}); a('09:00'); pes(s, 'D', FAITE.slice(0, 1), '08:40', 'VL', {marque: 'déclaré', sur: 5}); pes(s, 'Dx', [], '08:40'); FAITE.slice(1).forEach((x, i) => env(s, L, 'pesee', {id: 'D', tournee: 'VL', ordre: i + 2, code: x.code, aliment: x.aliment, cible: x.kg, net: x.kg, saisi: x.kg, heure: '08:4' + i, marque: 'lu', sur: 5}));
+  finir(s, 'D', FAITE, '08:40', '08:55', 'VL', {autreLot: {code: 'PREPA', kg: 518}, joursLots: {PREPA: 2}, animauxLots: {VL_BREHAND: 100, PREPA: 8}});
+  const sem = () => s.appel(K, 'melangeuse.semaine', {du: iso(DEBUT), au: iso(DEBUT)}).jours[0].chargements[0], kc = (lot) => Math.round(lignes(s, 'Consommations_jour').filter(x => x.id_chargement === 'D' && x.code_ferme === 'A901' && (!lot || x.code_lot === lot)).reduce((t, x) => t + x.kg_brut_charge, 0) * 10) / 10;
+  let c = sem(); const tot0 = tot(FAITE), P0 = FAITE[0]; egal([c.id, c.declare, c.declares, c.total, kc()], ['D', [{ordre: 1, aliment: 'Paille', kg: P0.kg, n: 1}], 1, tot0, P0.kg], '« La semaine » dit QUEL aliment est déclaré');
+  egal(plan(s).vl.melangeuses[0].declares, [{aliment: 'Paille', kg: P0.kg}], 'et l\'écran de Kevin aussi');
+  const avant = {ch: JSON.stringify(s.feuilles.Chargements.d), co: JSON.stringify(s.feuilles.Consommations_jour.d)}, fix = o => env(s, K, 'corriger', {apresFin: true, id: 'D', ordre: 1, n: 1, net: 60, ...o});
+  refus(env(s, L, 'corriger', {apresFin: true, id: 'D', ordre: 1, n: 1, net: 60}), /seul Kevin/, 'le chauffeur ne corrige pas après « Terminé »'); refus(fix({id: 'ZZ'}), /pas retrouvée/, 'mélangeuse inconnue'); refus(fix({ordre: 9}), /pas retrouvée/, 'aliment inconnu'); refus(fix({net: 'abc'}), /Poids/, 'poids illisible');
+  a('08:00', 1); r = fix({}); c = sem(); egal([r.ok, r.deja, c.total, c.declare, c.corriges, c.tapes, kc(), kc('PREPA')], [true, false, tot0 - 50, undefined, 1, 0, 60, 6], 'corrigé le lendemain, 110 → 60 kg : « La semaine » et Consommations_jour suivent, part de la prépa comprise');
+  ok(JSON.stringify(s.feuilles.Chargements.d).startsWith(avant.ch.slice(0, -1)) && JSON.stringify(s.feuilles.Consommations_jour.d).startsWith(avant.co.slice(0, -1)), 'des lignes en plus, rien de changé ni d\'effacé');
+  const u = lignes(s, 'Chargements').pop(), w = lignes(s, 'Consommations_jour').pop(); egal([u.type, u.id_chargement, String(u.date).replace("'", ''), u.origine, u.pese_net_kg, w.source, String(w.date).replace("'", '')], ['correction', 'D#1#1', iso(DEBUT), 'après fin', 60, 'correction de Kevin', iso(DEBUT)], 'écrites à la date de la mélangeuse');
+  egal(plan(s).vl.melangeuses.filter(x => x.fait).length, 0, 'et pas comptée comme une mélangeuse d\'aujourd\'hui'); const n0 = s.feuilles.Consommations_jour.d.length;
+  r = fix({}); egal([r.ok, r.deja, s.feuilles.Consommations_jour.d.length], [true, true, n0], 'renvoyée : une seule fois'); s.feuilles.Consommations_jour.d.length = n0 - 2; r = fix({}); egal([r.deja, kc()], [true, 60], 'coupure entre les deux écritures, puis renvoi : Consommations_jour est complété');
+  r = fix({n: 2, net: 200}); egal([r.ok, kc(), sem().total], [true, 200, tot0 + 90], 'corrigé une 2e fois, à la hausse'); refus(fix({n: 1, net: 5}), /déjà été corrigé/, 'numéro dépassé : refusé, rien n\'est perdu en silence'); }
+
 /* ---------- 8 bis. saisie trafiquée : une commande chargée ne revient pas, une commande pas chargée ne disparaît pas ---------- */
 { const etat = P => [P.ok, (P.vl.commandes || []).map(c => c.id), vl(P).map(t => [t.id, !!t.faitAilleurs, !!t.commande]), P.vl.melangeuses.map(x => x.total), vl(P).map(t => t.pct)];
   const deux = () => { const s = base(); env(s, K, 'commander', cmd({id: 'kj'})); env(s, K, 'commander', cmd({id: 'kd', date: iso(DEBUT + JOUR)})); return s; }, ids = s => (plan(s).vl.commandes || []).map(c => c.id);

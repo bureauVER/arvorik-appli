@@ -514,7 +514,7 @@ function kpiRationMs_() {
 function kpiRationJours_() {
   var R = kpiRationMs_(), J = {}, nouveaux = {};
   var ajouter = function (d, aliment, kgJour, msPct, animaux) {
-    if (!d || !(kgJour > 0) || kpiEau_(aliment)) return;
+    if (!d || !kgJour || isNaN(kgJour) || kpiEau_(aliment)) return;
     var j = J[d] = J[d] || { ms: 0, brut: 0, conc: 0, animaux: 0, sansMs: 0 };
     var m = msPct > 0 ? msPct : R.ms[kpiCle_(aliment)];
     if (!(m > 0)) m = kpiFourrage_(aliment) ? null : 88;               // concentré sans % MS connu : 88 %

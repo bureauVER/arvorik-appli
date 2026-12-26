@@ -81,7 +81,10 @@ Une demande refusée n'écrit rien.
 1. La dernière commande du jour gagne. L'annuler ne fait pas revenir la précédente.
 2. Elle est faite quand une mélangeuse des vaches, **commencée après elle**, est finie ; ou quand `fin` / `declarer` donne son `id`.
 3. Une mélangeuse commencée avant garde ses kilos : la commande passe à la suivante (`attend`).
-4. Pas faite le soir : elle est oubliée le lendemain. Rien n'est effacé dans `Commandes_melangeuse` (types `commande`, `annulée`, `faite`).
+4. Faite seulement avec **au moins la moitié de ses kilos**, et si elle est de ce jour : une fin vide, une déclaration de 1 kg ou un numéro inventé ne la font pas sortir (noté au journal).
+5. Arrêtée depuis 45 min avec des aliments qui manquent : **pas faite**. `vl.pasFinies` et `prete.commencee.pasFinie = {n, sur, kg}` (colonne `nb_aliments` de Chargements ; vieux téléphone : comme avant).
+6. Jamais plus de 10 000 kg dans la suivante : ce qui ne tient pas dans la journée est écrit (« Il manque X kg pour les vaches aujourd'hui… »).
+7. Pas faite le soir : elle est oubliée le lendemain. Rien n'est effacé dans `Commandes_melangeuse` (types `commande`, `annulée`, `faite`).
 
 ## 5. Le voyant (`calculs/equilibre.js`)
 `ARVORIK.calculs.equilibre.evaluer(lignes, ration, {reglages, mineralVeillePct})` → `{ok, etat: 'vert' | 'orange' | 'rouge', titre, messages, regles, …}`. `ok: false` : on ne sait pas, ne montrer aucune couleur. À charger avec `ration_depart.js`.
