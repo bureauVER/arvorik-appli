@@ -961,9 +961,9 @@ function stocksHeuresChargements_(tz, jours) {
     var v = r[0], cle = v instanceof Date ? "d" + v.getTime() : "t" + v, der = blocs[blocs.length - 1];
     if (iso[cle] === undefined) iso[cle] = stocksIso_(v, tz) || "";
     if (!veut[iso[cle]]) return;
-    if (der && k - der[1] <= 200) der[1] = k; else blocs.push([k, k]);   // deux jours proches : une seule lecture
+    if (der && k - der[1] <= 400) der[1] = k; else blocs.push([k, k]);   // deux jours proches : une seule lecture
   });
-  while (blocs.length > 8) {   // jamais plus de 8 lectures : les deux blocs les plus proches n'en font qu'un
+  while (blocs.length > 4) {   // jamais plus de 4 lectures : les deux blocs les plus proches n'en font qu'un
     var m = 1; for (var b = 2; b < blocs.length; b++) if (blocs[b][0] - blocs[b - 1][1] < blocs[m][0] - blocs[m - 1][1]) m = b;
     blocs[m - 1][1] = blocs[m][1]; blocs.splice(m, 1);
   }
