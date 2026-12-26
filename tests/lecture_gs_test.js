@@ -100,7 +100,7 @@ for (const [t, code, plus] of [['', 'vide'], ['   ', 'vide'], ['a'.repeat(1001),
 r = dire(null); ok(r.raison === 'vide', 'pas de texte'); r = dire({a: 1}); ok(r.raison === 'vide', 'texte pas en texte');
 r = dire('- soja trois tonnes\n- orge deux tonnes', [S('soja trois tonnes', 'silo8', '3', 't'), S('orge deux tonnes', 'silo_prepa', '2', 't')]); egal(r.lignes.map(vue), ['ok|silo8|3|t|-|-', 'ok|silo_prepa|2|t|-|-'], 'liste avec des tirets (marque du socle retirée)');
 ok(dire('soja trois tonnes', [S('soja trois tonnes', 'silo8', '3', 't')], V).ok === false, 'nutritionniste : refusé');
-g.executer('ecrireDroitApi_("Léa", "stocks", false)'); r = dire('soja trois tonnes'); ok(r.ok === false && /stocks/.test(r.erreur), 'sans le droit « stocks » : refusé'); g.executer('ecrireDroitApi_("Léa", "stocks", true)');
+g.executer('ecrireDroitApi_("Léa", "stocks", false)'); { const av = appels.length; r = dire('soja trois tonnes'); ok(r.ok === false && /accès à cet écran/.test(r.erreur) && appels.length === av, 'sans le droit « stocks » : refusé par Api.gs, Claude pas appelé ' + J(r)); r = g.appel(L, 'lecture.cout'); ok(r.ok === false, 'sans le droit « stocks » : pas le coût non plus'); } g.executer('ecrireDroitApi_("Léa", "stocks", true)');
 
 /* ---------- 5. la requête ---------- */
 dire('soja trois tonnes', [S('soja trois tonnes', 'silo8', '3', 't')]);
