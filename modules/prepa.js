@@ -78,7 +78,7 @@ function bouton(c) {
   return `<button type="button" class="${pareil ? 'ppb-re' : 'ppb-ok'}" data-ppb="garder" data-box="${c.box}" ${n === null || S.occupe ? 'disabled' : ''}>${n === null ? 'Dis combien de vaches' : pareil ? `Recompté : toujours ${s(n, 'vache')}` : `Enregistrer : ${s(n, 'vache')} au ${c.nom.toLowerCase()}`}</button>`;
 }
 /* « 0,8 sac » ; poids du sac pas rempli dans les stocks : on le dit, on ne devine pas */
-const sacsTxt = kg => { const p = Number((S.R || {}).sacZeoKg) || 0; return p > 0 ? `${n1(kg / p)} sac${kg / p >= 2 ? 's' : ''} de ${n1(p)} kg` : 'poids d\'un sac : à remplir dans les stocks'; };
+const sacsTxt = kg => { const p = Number((S.R || {}).sacZeoKg) || 0; return p > 0 ? `${n1(kg / p)} sac${kg / p >= 2 ? 's' : ''} de ${n1(p)} kg` : 'poids d\'un sac : pas connu'; };
 function lignesHtml() {
   const c = carte('3'), R = S.R.regles || REGLES, z = c.zeo.kg, n = nEcran('3');
   const d = S.R.derniere, titre = `<p class="ppb-t">${jourPrepa(d, auJour()) ? 'Prochaine prépa : ' + jourTxt(d.jusqua) : 'Prépa à faire aujourd\'hui'}</p>`;
