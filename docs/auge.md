@@ -1,0 +1,47 @@
+# Module Auge 6 h (v0.6.8)
+
+Chaque matin vers 6 h, celui qui fait les refus montre l'auge des vaches laitières : 4 photos, ce qu'il reste, et si ça chauffe.
+Aucun prix, aucune donnée de la ferme dans le code. Aucune photo n'est lue par Claude ici : zéro coût.
+
+## L'écran du salarié
+- 4 cases photo. « Galerie » : photo déjà prise, ajoutée après coup (l'écran prévient si elle n'est pas du jour).
+- « Il en reste ? » : Vide / Un peu (environ 1 h) / Beaucoup (environ 3 h). « Ça chauffe ? » : Non / Ça chauffe.
+- « Envoyer » : la réponse part tout de suite, puis les photos une par une. On peut envoyer sans les 4 photos et les ajouter ensuite.
+- La consigne s'affiche après « Envoyer ». Elle vient de `deciderLot` (`modules/refus.js`), seule source de la règle, avec le lot des vaches
+  laitières. « Ça chauffe » : tout jeter, puis lame orange. « Tu peux repousser » : seulement si la règle laisse les refus à l'auge.
+- Photos réduites à 1 200 px au plus. 7 touchers, sans ceux de l'appareil photo.
+
+## L'écran de Kevin
+« Ce matin » : qui, quand, ce qu'il reste (« estimé »), ça chauffe, la consigne donnée, les 4 photos, bouton « Vu ». Le salarié voit
+« Vu par Kevin à … ». « Je fais l'auge » : l'écran du salarié.
+
+## Rien ne se perd
+- Réponses dans `localStorage`, photos dans le coffre du socle, dès la prise. Les brouillons sont par personne et par jour. Un brouillon
+  jamais envoyé n'est plus proposé le lendemain (comme l'écran Refus) ; une saisie envoyée part toujours, même un autre jour.
+- Tout passe par la file du socle. Ce qui n'est ni dans la base ni dans la file y est remis à l'ouverture de l'écran ou de l'accueil.
+- Serveur pas à jour : la saisie attend sur le téléphone, et l'écran le dit.
+
+## Réglages
+| Clé | Défaut |
+|---|---|
+| `refus.auge_reperes` | Côté robots, fond ; Côté robots, entrée ; Côté fosse, fond ; Côté fosse, entrée (noms séparés par « ; », pas encore validés par Kevin) |
+| `refus.auge6h` | oui (« non » ferme l'écran) |
+
+## Serveur (`apps-script/Refus.gs`)
+| Action | On envoie | Revient |
+|---|---|---|
+| `refus.auge6h` | `id, heure, reste (vide/peu/beaucoup), chauffe (oui/non), consigne` | l'état du jour (`refus.jour`) |
+| `refus.auge_photo` | `id, cote (1 à 4), repere, prise_a, galerie, photo` | `{recu}` |
+| `refus.auge_vue` (Kevin) | `id` | `{vu_a}` |
+
+`refus.jour` donne en plus `auges` : les passages d'aujourd'hui (numéros Drive des photos : Kevin et le droit `refus_photos`).
+
+Onglet « Refus » : une ligne par passage, `code_lot` = `AUGE_6H`. Ce n'est pas un lot : elle ne coche pas « Refus », ne mesure pas l'appétit
+et n'entre pas dans les chiffres de Kevin. `photo_fond`, `photo_entree`, `photo_3`, `photo_4` = repères 1 à 4. 6 colonnes ajoutées à la
+fin : `photo_3`, `photo_4`, `source`, `vu_par_kevin`, `reste_auge`, `photos_notes`. Seules des cases vides sont remplies après coup.
+La feuille est agrandie avant d'écrire un en-tête.
+
+Pour le planning des mélangeuses : `refus_augeObservation_(tz)` (0, 1 ou 3 h, `estime: true` ; vide si un vrai refus VL est noté aujourd'hui).
+
+## Tests
+`node tests/auge_test.js` · `node tests/auge_gs_test.js` · `python3 tests/auge_playwright.py <dossier des captures>`
