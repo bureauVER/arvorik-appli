@@ -867,7 +867,7 @@ function carteVLSemaine(P, t) {
       <span>Appétit</span><b>${esc0(ap.source || '')}</b>
       <span>Consommation avec ${n1v((V.marge || 0) * 100)} % de refus</span><b>${kg(V.C)} kg/h</b>
       <span>À l'auge maintenant</span><b>${kg(st.kg)} kg = ${n1f(st.heures)} h</b>
-      <span>Prépa vêlage</span><b>${pr.vaches ? `${pr.vaches} vaches (${esc0(pr.source)}) × ${n1f(pr.kgBrutVache)} kg brut × ${pr.jours} j = ${kg(pr.kg)} kg, prochaine part le ${dateFr(pr.prochaine)}` : 'nombre de vaches inconnu'}</b>
+      <span>Prépa vêlage</span><b>${pr.manque ? 'box 3 : nombre de vaches pas rempli, rien n\'est gardé' : pr.vaches || pr.box ? `${pr.vaches} vaches (${esc0(pr.source)}) × ${n1f(pr.kgBrutVache)} kg brut × ${pr.jours} j = ${kg(pr.kg)} kg, prochaine part le ${dateFr(pr.prochaine)}` : 'nombre de vaches inconnu'}</b>
       <span>Ration de base</span><b>${n1v(V.baseTotal)} kg brut/VL (Ration_100)</b>
       </div>
       <div class="mg-mut">Le moins de mélangeuses possible sur 7 jours (au plus ${kg(V.cap)} kg chacune ; jusqu'à ${kg(V.capMax)} kg seulement après une erreur de chargement), puis le moins de vieille ration à l'auge. Lundi, mercredi, vendredi : une seule mélangeuse VL. Heures de distribution entre 9 h 30 et 11 h 30. 2e mélangeuse : à la suite le matin ou le soir (Kevin choisit).</div></details>
@@ -997,7 +997,7 @@ function avantInitial(P) {
     cvH: Number(ap.kgVacheH) || (Number(ap.kgVacheJour) || 0) / 24, margePct: Math.round((Number(V.marge) || 0) * 1000) / 10,
     stockKg: Number(st.kg) || 0, tRef: minutesDe(V.heure) ?? nowMin, hD,
     prepaVaches: Number(pr.vaches) || 0, prepaKgVache: Number(pr.kgBrutVacheExact) || Number(pr.kgBrutVache) || 0, prepaJours: Number(pr.jours) || 2,
-    prepaAujourdhui: (Number(V.prepaJour) || 0) > 0, prepaProchaine: pr.prochaine || '',
+    prepaBox: pr.box || 0, prepaManque: !!pr.manque, prepaAujourdhui: (Number(V.prepaJour) || 0) > 0, prepaProchaine: pr.prochaine || '',
     nb: Math.max(1, Math.min(2, restants.length || 1)), cap: Number(V.cap) || s.cap, capMax: Number(V.capMax) || s.capMax,
     hSoir: minutesDe(d2.heureChoisie), hMin: minutesDe(V.heureMin || s.heureMin), quand: d2.quand || '', cible: 'heures', heures: 0, jusqua: 0};
   const kVL = Math.max(0, (Number(V.resteACharger) || 0) - (Number(V.prepaJour) || 0)), r0 = avantCalcul(Object.assign({}, e, {heures: 0}));
@@ -1014,7 +1014,7 @@ function avantChange(e) {
   return e.vaches !== R.vaches || e.margePct !== R.margePct || e.prepaVaches !== R.prepaVaches || e.nb !== R.nb || e.hD !== R.hD || Math.abs(r.K - R.K) > 5 || (e.quand || '') !== (R.quand || '') || (e.quand === 'soir' && (e.hSoir ?? null) !== (R.hSoir ?? null));
 }
 function valeursAvant(e) {
-  const r = avantCalcul(e), o = {avant: 1, vaches: e.vaches, margePct: e.margePct, prepaVaches: e.prepaVaches, heures: Math.round(r.H * 100) / 100,
+  const r = avantCalcul(e), o = {avant: 1, vaches: e.vaches, margePct: e.margePct, ...(e.prepaBox ? {} : {prepaVaches: e.prepaVaches}), heures: Math.round(r.H * 100) / 100,
     jusqua: isoPlusMin(e.date, r.fin), nb: Math.min(3, e.deja + e.nb)};
   o[e.deja ? 'mel2' : 'mel1'] = hhmmMin(e.hD);
   if (e.nb >= 2 && peutChoisirMel2(CTX)) {
@@ -1047,7 +1047,7 @@ function tourneeVL(P, t, totalKg, prepaKg, titre) {
     repartition: p && total > 0 ? {VL_BREHAND: Math.round((total - p) / total * 10000) / 10000, PREPA: Math.round(p / total * 10000) / 10000} : {VL_BREHAND: 1},
     animauxLots: p ? {VL_BREHAND: v, PREPA: pr.vaches || 0} : {VL_BREHAND: v},
     autreLot: p ? {code: 'PREPA', nom: 'Prépa vêlage', kg: Math.round(p), vaches: pr.vaches || 0, jours: pr.jours || 2} : null,
-    etapesFin: p ? ['Garder ' + Math.round(p) + ' kg pour la prépa vêlage', 'Distribuer le reste aux VL'] : ['Distribuer aux VL']});
+    etapesFin: p ? ['Garder ' + Math.round(p) + ' kg pour la prépa vêlage', 'Distribuer le reste aux VL'].concat(pr.etapes || []) : ['Distribuer aux VL'].concat(pr.note && !((V.prepaJour || 0) > 0) ? [pr.note] : [])});
   return x;
 }
 
@@ -1076,7 +1076,7 @@ function dessinerAvant(c) {
   else if (E.avV !== V) {
     const n0 = avantInitial(P);
     if (!E.av.touche) E.av = n0;
-    else ['stockKg', 'tRef', 'cvH', 'prepaKgVache', 'prepaJours', 'prepaAujourdhui', 'prepaProchaine', 'cap', 'capMax', 'hSoir', 'hMin', 'deja', 'vachesHorizon', 'vachesSource', 'ref'].forEach(k => { E.av[k] = n0[k]; });
+    else ['stockKg', 'tRef', 'cvH', 'prepaKgVache', 'prepaJours', 'prepaAujourdhui', 'prepaProchaine', 'cap', 'capMax', 'hSoir', 'hMin', 'deja', 'vachesHorizon', 'vachesSource', 'ref'].concat(n0.prepaBox ? ['prepaBox', 'prepaManque', 'prepaVaches'] : []).forEach(k => { E.av[k] = n0[k]; });   // v0.6.8 : box 3 compté : son nombre passe avant celui de la page
     E.avV = V;
   }
   const e = E.av, st = V.stock || {}, d2 = V.deuxieme || {}, enCours = E.ch && !E.ch.fini;
@@ -1098,7 +1098,7 @@ function dessinerAvant(c) {
           <input id="av-fin" class="mg-champ av-in" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="La ration tiendra jusqu'à (heure)">
           <button class="av-b" type="button" data-pas="fin" data-sens="1" aria-label="Jusqu'à : plus">+</button></div></div>
       ${champAv('marge', '')}
-      ${champAv('prepa', '<span id="av-ph"></span>')}
+      ${e.prepaBox ? `<div class="av-l"><div class="av-lab">Prépa vêlage : box 3, ${e.prepaManque ? '<b>nombre de vaches pas rempli</b>' : kg(e.prepaVaches) + ' vache' + (e.prepaVaches > 1 ? 's' : '')} <small${e.prepaManque ? '' : ' id="av-ph"'}></small></div></div>` : champAv('prepa', '<span id="av-ph"></span>')}
     </div>${A.prepaBox && typeof A.prepaBox.rendre === 'function' ? '<div data-prepabox></div>' : ''}
     <div class="av-res" id="av-res" aria-live="polite"></div>
     ${msAlerteHtml((E.plan || {}).ms_alerte, kevin(CTX), true)}
@@ -1817,6 +1817,11 @@ function dessinerPause(zone, t, ch) {
    enregistrées). « Ça chauffait ? » seulement s'il en restait, sans bloquer. Part gardée pour un autre lot (ex. la prépa vêlage prise sur
    la 1re mélangeuse VL) comme avant. */
 const AUGE = {vide: 'vide', un_peu: 'il en restait un peu', beaucoup: 'il en restait beaucoup'};
+/* v0.6.8 : après les vaches, la suite pour le box 3 (paille, ZeoBooster) reste à l'écran pendant et après la distribution */
+function suiteBox3(t, ch) {
+  const l = t.autreLot && Number(ch.autreKg) > 0 ? (t.etapesFin || []).slice(2) : [];
+  return l.length ? `<div class="mg-note i" data-box3><b>Après les vaches :</b>${l.map(e => `<br>• ${esc0(e)}`).join('')}</div>` : '';
+}
 function dessinerDistribution(zone, t, ch) {
   const etapes = t.etapesFin && t.etapesFin.length ? t.etapesFin : ['Distribuer'], al = t.autreLot, debut = ch.distribDebut;
   if (al && ch.autreKg === undefined) ch.autreKg = al.kg;
@@ -1830,7 +1835,7 @@ function dessinerDistribution(zone, t, ch) {
       ${auge}<div class="mg-ct">Touche l'état de l'auge : la distribution commence.</div></div>`
     : `<div class="mg-cours"><div class="mg-cl">Distribution en cours depuis ${hFr(hm(new Date(debut)))}</div>
       <div class="mg-big" id="mg-distchrono">${mmss(Date.now() - debut)}</div>
-      ${al ? `<div class="mg-ct">${kg(ch.autreKg)} kg gardés pour ${esc0(al.nom)}.</div>` : ''}
+      ${al ? `<div class="mg-ct">${kg(ch.autreKg)} kg gardés pour ${esc0(al.nom)}.</div>` : ''}${suiteBox3(t, ch)}
       ${auge}
       ${ch.augeAvant && ch.augeAvant !== 'vide' ? `<div class="mg-q2">Ça chauffait ?</div><div class="mg-2">${choix('chauffe', [['oui', 'Oui'], ['non', 'Non']], ch.augeChauffe)}</div>` : ''}
       <div class="mg-q2">Heure de distribution</div><div class="mg-heure"><button class="mg-btn" type="button" data-hd="-15" aria-label="15 minutes plus tôt">−</button><b>${hFr(hm(new Date(debut)))}</b><button class="mg-btn" type="button" data-hd="15" aria-label="15 minutes plus tard">+</button></div>
@@ -1893,6 +1898,7 @@ function dessinerFini(zone, t, ch) {
   zone.innerHTML = `<div class="mg-note ${ch.env === 'garde' ? 'i' : ch.env === 'refus' || ch.env === 'laisse' ? 'w' : 'ok'}"><div class="mg-etiq">Mélangeuse ${toutDeclare(ch) ? 'DÉCLARÉE' : 'PESÉE'} · ${kg(totN)} kg</div><b>${esc0(titre)}</b>${ch.env === 'refus' ? ' <button class="mg-btn mg-voir" type="button" data-corriger>Voir</button>' : ''} Durée ${Math.round(((ch.finChargement || ch.fin) - ch.debut - (ch.pauseMs || 0)) / 60000)} min jusqu'à la distribution${ch.pauseMs ? ' (+ ' + Math.round(ch.pauseMs / 60000) + ' min de pause)' : ''}${ch.distribDebut ? ', distribution ' + Math.round((ch.fin - ch.distribDebut) / 60000) + ' min' : ''}.
       ${hors.length ? hors.length + ' écart(s) hors tolérance.' : 'Tous les écarts dans la tolérance.'}
       ${tapes ? tapes + ' poids tapé' + (tapes > 1 ? 's' : '') + '.' : ''}${decl ? ' ' + decl + ' aliment' + (decl > 1 ? 's' : '') + ' déclaré' + (decl > 1 ? 's' : '') + ', pas pesé' + (decl > 1 ? 's' : '') + '.' : ''}${ch.augeAvant ? ' Auge avant : ' + AUGE[ch.augeAvant] + (ch.augeChauffe ? ', ça chauffait : ' + ch.augeChauffe : '') + '.' : ''}</div>
+    ${suiteBox3(t, ch)}
     <div class="mg-mut">Une erreur dans un poids ? Déjà envoyé, préviens Kevin.</div>
     <div class="mg-plan"><div class="mg-pt">Distribué par lot (kg brut)</div>${Object.keys(conso).map(c => `<div class="mg-kv"><span>${esc0(LOT_NOM[c] || c)}</span><b>${kg(conso[c].reduce((a, x) => a + x.kg, 0))} kg</b></div>`).join('')}</div>
     ${blocDix(ch.dix)}
@@ -2113,7 +2119,7 @@ function cartePour(ctx, P, aJour) {
   const l = (t.lignes || []).map(y => ({nom: y.aliment, brut: (Number(y.cible) || 0) * fac})).filter(y => y.brut > 0);
   if (!l.length) return null;
   const total = Math.round(l.reduce((a, y) => a + y.brut, 0)), commencee = commenceeTxt(x), tard = plusTard(P, t), direct = x.sure === true && !commencee && !tard;
-  return {pour: x.pour, tournee: t.id, titre: t.titre || t.court || '', sure: x.sure === true, commencee, deuxieme: deuxieme(t), prevue: deuxieme(t) && t.heure ? hFr(t.heure) : '', direct, cause: x.cause || null, alerte: msAlerteAliments(P.ms_alerte, true) ? MS_ALERTE_TXT : '', aJour, heure: hFr(P.heure),
+  return {pour: x.pour, tournee: t.id, titre: t.titre || t.court || '', sure: x.sure === true, commencee, deuxieme: deuxieme(t), prevue: deuxieme(t) && t.heure ? hFr(t.heure) : '', direct, cause: x.cause || null, alerte: [msAlerteAliments(P.ms_alerte, true) ? MS_ALERTE_TXT : '', ((P.vl || {}).prepa || {}).alerte || ''].filter(Boolean).join(' '), aJour, heure: hFr(P.heure),
     aliments: l.map(y => ({nom: y.nom, kg: Math.round(y.brut)})), total,
     ouvrir: () => ctx.aller('melangeuse', {page: 'charger', tournee: t.id, direct, vu: {tournee: t.id, total: kgPlan(t), aliments: (t.lignes || []).filter(y => y.cible > 0).map(y => y.aliment)}, t: Date.now()})};
 }
@@ -2364,7 +2370,7 @@ A.modules.melangeuse = {
   demo: new Proxy(demo, {get: (o, k) => A.demoMel && typeof A.demoMel[k] === 'function' ? A.demoMel[k] : o[k]}), demoBase: demo,
   pret,   // v0.6.5 : carte « Ta mélangeuse est prête » du socle
   /* v0.6.3 : une ligne lisible dans « Saisies en attente » / « À corriger » */
-  decrireSaisie: (a, d) => (A.commande && A.commande.decrire(a, d)) || (a === 'melangeuse.corriger' ? (d.annule ? `Pesée annulée : ${d.aliment}` : `Pesée corrigée : ${d.aliment} · ${kg(d.net)} kg`) : a === 'melangeuse.pesee' ? `Pesée : ${d.aliment} · ${kg(d.net)} kg${d.exemple ? ' (' + String(d.exemple).replace(/^poids /, '') + ')' : ''}` : a === 'melangeuse.fin' ? 'Fin du chargement ' + d.tournee : ''),
+  decrireSaisie: (a, d) => (A.commande && A.commande.decrire(a, d)) || (A.prepaBox && A.prepaBox.decrire(a, d)) || (a === 'melangeuse.corriger' ? (d.annule ? `Pesée annulée : ${d.aliment}` : `Pesée corrigée : ${d.aliment} · ${kg(d.net)} kg`) : a === 'melangeuse.pesee' ? `Pesée : ${d.aliment} · ${kg(d.net)} kg${d.exemple ? ' (' + String(d.exemple).replace(/^poids /, '') + ')' : ''}` : a === 'melangeuse.fin' ? 'Fin du chargement ' + d.tournee : ''),
   /* pour les tests */
   reglages: {
     'melangeuse.heure_limite': {defaut: '08:30', titre: 'Mélangeuse : validation de la ration au plus tard (R8)'},
