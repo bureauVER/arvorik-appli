@@ -1,4 +1,4 @@
-# 2e lecteur de la photo de balance (v0.6.6, serveur)
+# 2e lecteur de la photo de balance (v0.6.7, serveur)
 
 `apps-script/Lecteur.gs` : Claude lit le nombre affiché sur l'écran de la balance de la mélangeuse.
 **Pas encore essayé avec le vrai Claude ni une vraie photo.** `melangeuse.banc` sert à le mesurer après la mise en ligne.
@@ -23,7 +23,7 @@ Droit : l'écran Mélangeuse. Pas de verrou général pendant l'appel. À envoye
 ## Quand un nombre est rendu
 Seulement si tout concorde : réponse finie, JSON seul avec les 7 champs demandés, écran vu, pas de moins, pas de point, rien de coupé, aucun
 doute, chiffres un par un = nombre, multiple de `melangeuse.pas_balance_kg` (5), 20 000 kg au plus. Sinon `null`.
-8 s au plus depuis l'arrivée de la demande au serveur. Le trajet en 4G est en plus : le téléphone garde son propre délai.
+8 s au plus depuis l'arrivée de la demande au serveur. Le trajet en 4G est en plus : le téléphone garde son propre délai (8 s) et envoie la photo réduite à 1 200 px de large (`ctx.reduirePhoto`).
 
 ## Réglages (onglet Reglages)
 | Clé | Défaut | |
