@@ -107,6 +107,11 @@ def main():
             note(X('silo 3').locator('[data-d="v"]').input_value() == '' and 'mètres' in X('silo 3').locator('.stk-dl-info').inner_text() and pg.locator('.stk-dit-enr').is_disabled(), '« silo 3 douze tonnes » : jamais 12 mètres, le nombre est à taper'); pg.click('.stk-dit-redire')
             dire('silo 3 deux mètres euh non trois mètres', [l('silo 3 deux mètres euh non trois mètres', 'inconnu', '3', 'm')]); pg.wait_for_selector('.stk-dl-choix'); X('silo 3').locator('[data-al="silo3"]').click()
             note(X('silo 3').get_attribute('data-etat') == 'orange' and "Tu t'es repris" in X('silo 3').inner_text(), 'deux silos et une reprise : choisir ne suffit pas, le doute reste dit'); pg.click('.stk-dit-redire')
+            # deux lectures possibles du même nombre ; un mouvement n'est jamais vert
+            dire('kaolin quatre mille cinq kilos, on a reçu trois tonnes de soja', [l('kaolin quatre mille cinq kilos', 'kaolin', '4005', 'kg'), l('on a reçu trois tonnes de soja', 'silo8', '3', 't')]); pg.wait_for_selector('.stk-dl-deux')
+            note([X(m).get_attribute('data-etat') for m in ('kaolin', 'soja')] == ['orange', 'orange'] and pg.locator('.stk-dit-enr').is_disabled() and 'Est-ce bien ce qui RESTE' in X('soja').inner_text(), '« reçu trois tonnes » : orange, « est-ce bien ce qui RESTE ? »')
+            note([t.replace('\u202f', ' ').replace('\xa0', ' ') for t in X('kaolin').locator('.stk-dl-deux button').all_inner_texts()] == ['4 005 kg', '4 500 kg'] and not petits() and large(), '« quatre mille cinq » : les deux lectures en gros boutons'); X('kaolin').scroll_into_view_if_needed(); cap('11_deux_lectures')
+            X('kaolin').locator('[data-lu="4500"]').click(); note(X('kaolin').get_attribute('data-etat') == 'pret' and X('kaolin').locator('[data-d="v"]').input_value() == '4500', 'un toucher sur 4 500 : la ligne est cochée'); pg.click('.stk-dit-redire')
             # déjà compté dans la liste
             dire('soja six tonnes', [l('soja six tonnes', 'silo8', '6', 't')]); pg.wait_for_selector('.stk-dl'); note(X('soja').get_attribute('data-etat') == 'orange' and 'Déjà compté dans la liste : 4 tonnes' in X('soja').inner_text(), 'aliment déjà compté : orange, « cette ligne le remplace »'); pg.click('.stk-dit-redire')
 

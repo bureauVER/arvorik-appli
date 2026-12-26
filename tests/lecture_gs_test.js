@@ -90,6 +90,36 @@ ok(r.lignes[0].code === 'lequel' && r.lignes[0].nombre === 3 && r.lignes[0].auss
 r = dire('silo 3 trois mètres', [S('silo 3 trois mètres', 'inconnu', '3', 'm')]);
 ok(r.lignes[0].code === 'lequel' && r.lignes[0].aussi === undefined && J(r.lignes[0].choix) === J(['plemy3', 'silo3']), 'deux silos 3, nombre clair : seulement « lequel » ' + J(r.lignes[0]));
 
+/* ---------- 2 bis. les 93 phrases du contrôleur : bon Claude, puis Claude qui se trompe comme le serveur ---------- */
+{
+  const FU = {t: 1000, kg: 1}, compte = {phrases: 0, vertes: 0, orange: 0, enTrop: 0}, L2 = 'var L2_ = lectureAliments_();'; g.executer(L2);
+  const juste = (x, q) => x.id === q.id && q.nombre !== '' && (FU[x.unite] && FU[q.unite] || x.unite === q.unite || !q.unite && +q.nombre === 0) && Math.abs((x.nombre + (x.entame || 0)) * (FU[x.unite] || 1) - (+q.nombre + (+q.entame || 0)) * (FU[q.unite] || 1)) < 1e-6;
+  for (const c of require('./banc_lecture/controle').P) {
+    compte.phrases++; const A = c.lignes.map(s => ligne(s.replace(/^\?/, '')));
+    const pareil = A.map(q => { G.MOTS_TEST = q.mots; const o = g.executer('(function () { var r = lectureRelire_(lectureMots_(lectureNettoyer_(MOTS_TEST)), L2_); return {id: r.a ? r.a.id : (r.al.ids[0] || ""), c: r.compte}; })()'), t = v => v === null || v === undefined ? '' : String(v); return {mots: q.mots, id: o.id || 'inconnu', nombre: t(o.c.nombre), unite: t(o.c.unite), entame: t(o.c.entame), hauteur: t(o.c.hauteur)}; });
+    for (const [qui, C] of [['bon Claude', A], ['Claude se trompe pareil', pareil]]) {
+      const z = dire(c.texte, C); ok(z.ok, 'contrôleur « ' + c.texte + ' »');
+      const vertes = z.lignes.filter(x => x.etat === 'ok');
+      vertes.forEach(x => { const k = A.findIndex(q => q.mots.includes(x.mots) || x.mots.includes(q.mots)); ok(k >= 0 && juste(x, A[k]), 'contrôleur, ' + qui + ' : chiffre vert mal lu « ' + c.texte + ' » → ' + vue(x)); ok(k >= 0 && c.lignes[k][0] !== '?', 'contrôleur, ' + qui + ' : vert au lieu d\'orange « ' + c.texte + ' » → ' + vue(x)); });
+      if (qui === 'bon Claude') { compte.vertes += vertes.length; compte.orange += z.lignes.length - vertes.length; compte.enTrop += c.lignes.filter(s => s[0] !== '?').length - vertes.length; }
+    }
+  }
+  ok(compte.phrases === 93 && compte.enTrop <= 2, 'contrôleur : 93 phrases, pas plus de questions en trop qu\'avant ' + J(compte)); console.log('phrases du contrôleur : ' + J(compte));
+}
+/* une phrase qui ne parle pas de ce qui reste, ou un mot que le serveur ne connaît pas : jamais vert, quel que soit le découpage de Claude */
+const jamaisVert = {
+  mouvement: ['on a reçu trois tonnes de soja', 'le camion a mis trois tonnes de soja', "j'ai sorti trois tonnes de soja", 'on a rentré trois tonnes de soja', 'elles ont mangé trois tonnes de soja', 'trois tonnes de soja à jeter', 'on attend trois tonnes de soja', 'il arrive trois tonnes de soja', 'trois tonnes de soja prévues mardi',
+    'je voudrais trois tonnes de soja', 'il nous faudrait trois tonnes de soja', 'on a vidé trois tonnes de soja', 'demain trois tonnes de soja', "j'en ai donné trois tonnes de soja", 'trois tonnes de soja par semaine', 'on a acheté trois tonnes de soja', 'Xavier a pris trois tonnes de soja', 'trois tonnes de soja chez le voisin'],
+  melangeuse: ['mes langeuses trois tonnes de soja', 'mélange heureuse trois tonnes de soja', 'la mélange euse trois tonnes de soja', 'pesée trois tonnes de soja', 'la balance dit trois tonnes de soja', 'dans la ration trois tonnes de soja', 'dans la DL trois tonnes de soja', 'dans la D L trois tonnes de soja', 'trois tonnes de soja dans la gamelle', 'trois tonnes de soja pour la première tournée'],
+  quantite: ['trois tonnes de soja et quart', 'trois tonnes de soja et un tiers', 'trois tonnes de soja vides', 'trois tonnes de soja à ras', 'trois tonnes de soja et un fond', 'trois tonnes de soja et des miettes', 'à peine trois tonnes de soja', 'trois tonnes de soja bien tassées', 'trois tonnes de soja maximum', 'pas trois tonnes de soja', 'trois tonnes de soja divisé par deux'],
+  doute: ['trois tonnes de soja je crois', 'trois tonnes de soja peut-être', 'trois tonnes de soja à vérifier', 'trois tonnes de soja si je me souviens', 'trois tonnes de soja à vue de nez']};
+let essais = 0;
+for (const [theme, liste] of Object.entries(jamaisVert)) for (const t of liste) for (const mots of [t, 'trois tonnes de soja']) { essais++; const z = dire(t, [S(mots, 'silo8', '3', 't')]); ok(z.ok && z.lignes.every(x => x.etat !== 'ok' && !x.coche) && (z.lignes.length || /photo/.test(z.message)), theme + ', jamais vert « ' + t + ' » (Claude donne « ' + mots + ' ») → ' + J(z.lignes && z.lignes.map(vue))); }
+r = dire("soja trois tonnes, orge deux tonnes, demain il faut commander du kaolin", [S('soja trois tonnes', 'silo8', '3', 't'), S('orge deux tonnes', 'silo_prepa', '2', 't')]); ok(r.lignes.every(x => !x.coche), 'un mot de mouvement ailleurs dans le texte : tout est à relire');
+r = dire('soja quatre mille cinq kilos', [S('soja quatre mille cinq kilos', 'silo8', '4005', 'kg')]); ok(r.lignes[0].etat === 'a_completer' && r.lignes[0].code === 'deux_lectures' && r.lignes[0].nombre === null && r.lignes[0].unite === 'kg' && J(r.lignes[0].lectures) === '[4005,4500]', '« quatre mille cinq » : les deux lectures ' + J(r.lignes[0]));
+for (const [t, n0, u, e] of [['soja trois tonnes et quart', 3.25, 't', null], ['soja trois tonnes trois quarts', 3.75, 't', null], ['soja deux tonnes un quart', 2.25, 't', null], ['ZeoBooster trois sacs et quart', 3, 'sacs', 0.25]]) { r = dire(t, [S(t, /soja/.test(t) ? 'silo8' : 'silo9v2', String(n0 + (e || 0)), u)]); ok(r.lignes[0].etat === 'a_verifier' && r.lignes[0].nombre === n0 && r.lignes[0].entame === e, '« ' + t + ' » : bien lu, à confirmer ' + vue(r.lignes[0])); }
+console.log(essais + ' essais « jamais vert »');
+
 /* ---------- 3. mélangeuse : refusé sans appel ---------- */
 scenario = () => { throw new Error('ne doit pas être appelé'); };
 for (const t of ['la mélangeuse 3 200 kilos', 'soja 650 kilos dans la mélangeuse', 'mélangeuse : soja 650, orge 235', 'mélengeuse huit cents kilos', 'mélange heuse deux tonnes', "j'ai chargé 650 kilos de soja", 'chargé soja 650 kilos']) {

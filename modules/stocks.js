@@ -648,7 +648,7 @@ function lignesDites(r, objets) {
   return (Array.isArray(r && r.lignes) ? r.lignes : []).map((y, k) => {
     const id = y.id && connu(y.id) && y.etat !== 'pas_compris' ? y.id : '', choix = (y.choix || []).filter(connu), perdu = y.etat !== 'pas_compris' && !id && !choix.length;
     const p = {k, mots: String(y.mots || ''), id: '', v: t(y.nombre), u: y.unite || '', e: Number(y.entame) || 0, h: t(y.hauteur), v0: t(y.nombre), etat: perdu ? 'pas_compris' : y.etat, code: y.code || '', aussi: y.aussi || '',
-      raison: perdu ? 'Pas compris : quel aliment ?' : String(y.raison || ''), choix, coche: false, vu: '', msg: ''};
+      raison: perdu ? 'Pas compris : quel aliment ?' : String(y.raison || ''), choix, lectures: y.etat === 'a_completer' && Array.isArray(y.lectures) ? y.lectures.map(Number).filter(n => n >= 0).slice(0, 3) : [], coche: false, vu: '', msg: ''};
     if (id) { poserAliment(p, objets.find(x => x.id === id)); p.coche = y.etat === 'ok' && y.coche === true; }
     return p;
   });
@@ -1040,6 +1040,7 @@ function rendre(el, ctx) {
         <div class="stk-dl-l"><input class="champ" data-d="v" inputmode="decimal" autocomplete="off" aria-label="${esc(x.nom)}, nombre" value="${esc(p.v)}">
           ${x.unites.length > 1 ? `<select class="champ" data-d="u" aria-label="${esc(x.nom)}, unité">${p.u ? '' : '<option value="">Unité ?</option>'}${x.unites.map(k => `<option value="${k}"${k === p.u ? ' selected' : ''}>${esc(STOCKS_UNITES[k][1])}</option>`).join('')}</select>` : `<span>${esc(STOCKS_UNITES[x.unites[0]][1])}</span>`}
           <button type="button" class="btn stk-dl-ok"></button></div>
+        ${(p.lectures || []).length && String(p.v).trim() === '' ? `<div class="stk-dl-deux">${p.lectures.map(n => `<button type="button" class="btn" data-lu="${n}">${esc(fr(n, n % 1 ? 2 : 0))}${p.u ? ' ' + esc(STOCKS_UNITES[p.u][1]) : ''}</button>`).join('')}</div>` : ''}
         ${x.m && (p.h || p.code === 'hauteur') ? `<label>Hauteur du front (m)<input class="champ" data-d="h" inputmode="decimal" autocomplete="off" value="${esc(p.h)}"></label>` : ''}
         ${p.e || p.code === 'entame' ? `<div class="stk-dl-e"><b class="stk-petit">Un entamé, en plus ?</b><div class="chips">${[[0, 'Non'], [0.25, '1/4'], [0.5, '1/2'], [0.75, '3/4']].map(([v, t]) => `<button type="button" class="chip" data-de="${v}">${t}</button>`).join('')}</div></div>` : ''}
         <div class="stk-dl-info" aria-live="polite"></div></div>`;
@@ -1100,6 +1101,8 @@ function rendre(el, ctx) {
       if (b.classList.contains('stk-dit-redire')) { d.texte = d.entier || texteDit(d); d.lignes = null; d.reste = ''; d.msg = null; d.n++; garder(); dessinerDit(); const t = zd.querySelector('textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); return; }
       const z = b.closest('.stk-dl'), p = z && d.lignes && d.lignes.find(y => String(y.k) === z.dataset.k); if (!p) return;
       if (b.dataset.al) return choisir(p, b.dataset.al);
+      /* « quatre mille cinq » : la personne touche la bonne lecture ; c'est elle qui choisit, la ligne est donc cochée (sauf autre doute) */
+      if (b.dataset.lu !== undefined) { p.v = p.v0 = String(b.dataset.lu).replace('.', ','); p.coche = true; p.msg = ''; d.n++; garder(); const y = scrollY; dessinerDit(); etatsDits(); scrollTo(0, y); return; }
       if (b.classList.contains('stk-dl-changer')) { p.id = ''; p.coche = false; p.vu = ''; p.code = ''; p.etat = 'a_completer'; p.raison = 'Quel aliment ? Choisis dans la liste.'; d.n++; garder(); const y = scrollY; dessinerDit(); etatsDits(); scrollTo(0, y); return; }
       if (b.dataset.de !== undefined) { p.e = Number(b.dataset.de); garder(); etatsDits(); return; }
       if (b.classList.contains('stk-dl-ok')) {

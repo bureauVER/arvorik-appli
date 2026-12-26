@@ -90,3 +90,4 @@
 .stocks .alert[hidden]{display:none}
 .stocks .stk-dit{scroll-margin-top:72px}
 .stocks .stk-inv-intro{padding-top:10px;padding-bottom:10px}.stocks .stk-inv-intro p{margin:4px 0}
+.stocks .stk-dl-deux{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.stocks .stk-dl-deux .btn{min-height:60px;font-size:19px}

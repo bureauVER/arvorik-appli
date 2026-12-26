@@ -11,6 +11,8 @@
 - En haut de l'inventaire, une grande case (dictée du clavier, ou tapé). « Voir ce que j'ai compris » envoie `lecture.texte {quoi: "aliments", texte}` (`Lecture.gs`) : une lecture, sans `_ecriture`, jamais dans la file.
 - La réponse devient une liste : **vert** = cochée ; **orange** = à confirmer d'un toucher (repris, à peu près, deux silos du même numéro, unité pas dite, déjà compté, loin du dernier inventaire) ; **rouge** = pas compris, rien de proposé.
   « Loin du dernier inventaire » se calcule sur le téléphone (`stocksEcartInventaire_`) ; le chiffre attendu n'est pas montré. Une unité qui ne va pas avec l'aliment choisi efface le nombre.
+- **Vert seulement si le serveur a compris tous les mots de la ligne.** Un mot inconnu à côté (« je crois », « pas loin de ») = orange. Un mot de mouvement, de pesée ou de ration n'importe où dans le texte (« reçu », « mangé », « camion », « balance ») = tout est orange.
+  « mes langeuses », « mélange heureuse », « la DL » = refusé comme la mélangeuse. « quatre mille cinq » = deux boutons, 4 005 et 4 500. Mots à compléter : `LECTURE_NEUTRES`, `LECTURE_PAS_STOCK` (`Lecture.gs`).
 - « Enregistrer N lignes » remplit la liste à la main et passe par le même chemin (`stocks.inventaire`, une ligne par envoi) : `source` = `dit` (`tapé` si le nombre a été corrigé), `mots` = les mots entendus.
 - Rien ne se perd : texte et liste relue sont dans le brouillon du téléphone (`dit`). Pas de réseau, ou pas de réponse en 15 s : le texte reste, on coche à la main ; une réponse en retard est ignorée. Dicté un autre jour : redevient un texte à vérifier.
   « J'ai fini » dit ce qui est dicté et pas enregistré.
