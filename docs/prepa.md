@@ -26,10 +26,14 @@ Le box vêlage a une carte seulement si l'export Horizon a une colonne « Box v�
 `horodatage, saisi_le, prenom, box, vaches, zeo_kg_vache, zeo_depuis, zeo_revoir`. Une ligne par changement, jamais effacée ; case vide = pas changé. Le geste le plus récent gagne (`saisi_le`), pas le dernier arrivé. Plus de 5 kg de ZeoBooster : refusé (virgule oubliée ; ce n'est pas une règle de ration).
 
 ## Dans le plan de la mélangeuse
-- `prepa_pourPlan_()` rend `null` tant que le box 3 n'a pas de nombre : le plan est exactement celui d'avant. Le box 2 seul ne change rien.
-- Sinon le box 3 passe avant Horizon, les réglages, la feuille et le nombre de la page « Avant », même à 0 vache. `vl.prepa` porte en plus `box, paille, zeo, etapes`.
+- **Le nombre de vaches vient seulement de l'onglet `Prepa_box`** (carte « Box 3 », Kevin ou le responsable). Ni la feuille, ni les réglages, ni Horizon, ni la page « Avant » : ils peuvent compter le box 2.
+- **Pas rempli** : 0 kg gardé, aucun chiffre deviné. C'est écrit sur la carte, sur l'écran de chargement, sur « Ta mélangeuse est prête » et dans l'étape de distribution. Kevin reçoit un message par jour. Box vide : taper 0.
+- **Il date** (compté il y a 2 jours ou plus, la durée d'une prépa) : le dernier nombre compte encore, l'appli demande de recompter. Le jour d'une nouvelle prépa, Kevin reçoit un message.
+- **Une matière sèche manque** : la ration à garder n'est pas calculée (pas de 40 % par défaut), et c'est dit.
+- **Jour 1** : garder la ration, distribuer aux vaches, ajouter la paille et le ZeoBooster, mélanger, distribuer au box 3. **Jour 2** : « Box 3 : rien à garder, jour 2 sur 2 », et la date de la prochaine. Le jour 3 est un nouveau jour 1. Le jour 1 est lu dans `Consommations_jour` (lot PREPA).
+- `vl.prepa` porte en plus `box, manque, paille, zeo, etapes, age, vieux, sansMs, jour, jourSur, aFaire, note, alerte` (`prepa_completer_`).
 - La carte passe à l'orange si le plan compte un autre nombre qu'elle, ou si une autre tournée (Prémix) porte déjà quelque chose pour la prépa.
-- Revenir en arrière : il n'y a pas de bouton ; vider l'onglet `Prepa_box` remet l'ancien calcul (box 2 compris).
+- La paille et le ZeoBooster ajoutés après la distribution ne sont pas pesés dans l'appli : ils ne sortent pas des stocks tout seuls.
 
 ## Tests
-`node tests/prepa_gs_test.js`, `python3 tests/prepa_playwright.py`.
+`node tests/prepa_gs_test.js` (vraie ration : `ARVORIK_RATION_REF`, hors dépôt), `python3 tests/prepa_playwright.py`.
