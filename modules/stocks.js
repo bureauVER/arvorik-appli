@@ -145,17 +145,84 @@ function stocksTexteCompte_(valeur, unite, entame) {
 function stocksEcartInventaire_(o, q) {
   var attendu, compte, pas, u = 'kg';
   if (q.unite === 'm') {
-    if (!o.releve || o.releve.date === q.jour || o.releve.tMs === null || o.calc1 === null || o.calc1 === undefined) return null;
-    attendu = Math.max(0, o.calc1); compte = stocksTmsFront_(o, q.valeur, q.hauteur); pas = stocksTmsFront_(o, 1, q.hauteur); u = 't MS';
+    if (o.attenduJourTms !== undefined) {
+      if (o.attenduJourTms === null) return null;
+      attendu = Math.max(0, o.attenduJourTms + (Number(q.sortiApres) || 0) * (Number(o.ms_pct) || 0) / 1e5);
+    } else {
+      if (!o.releve || o.releve.date === q.jour || o.releve.tMs === null || o.calc1 === null || o.calc1 === undefined) return null;
+      attendu = Math.max(0, o.calc1);
+    }
+    compte = stocksTmsFront_(o, q.valeur, q.hauteur); pas = stocksTmsFront_(o, 1, q.hauteur); u = 't MS';
   } else {
     var r = o.dernierReleve;
-    attendu = !r ? null : r.date === q.jour ? r.calculeKg : o.stockCalcule;   // recompté le même jour : on compare au calcul, pas au comptage d'avant
+    /* attenduJour = stock calculé fin de journée, sans les comptages du jour ; on enlève ce qui bouge APRÈS ce comptage */
+    attendu = o.attenduJour !== undefined ? o.attenduJour : !r ? null : r.date === q.jour ? r.calculeKg : o.stockCalcule;   // (2e forme : serveur pas à jour)
     if (attendu === null || attendu === undefined) return null;
+    if (o.attenduJour !== undefined) attendu += (Number(q.sortiApres) || 0) - (Number(q.livreApres) || 0);
     attendu = Math.max(0, attendu); compte = stocksKg_(o, q.valeur, q.unite, q.entame); pas = Number(o[STOCKS_POIDS[q.unite] || STOCKS_POIDS[o.mesure]]) || 1;   // compté en kg, mais l'aliment est en sacs : 1 unité = 1 sac
   }
   if (compte === null) return null;
-  var d = Math.abs(compte - attendu);
-  return {attendu: stocksArr_(attendu), compte: stocksArr_(compte), unite: u, pct: attendu > 0 ? stocksArr_((compte - attendu) / attendu * 100) : null, gros: d >= pas && d > attendu * 0.2};
+  var rendre = function (a) { var d = Math.abs(compte - a); return {attendu: stocksArr_(a), compte: stocksArr_(compte), unite: u, pct: a > 0 ? stocksArr_((compte - a) / a * 100) : null, gros: d >= pas && d > a * 0.2}; };
+  /* une mélangeuse ou un camion dont l'heure n'est pas sûre : peut-être déjà dans le nombre compté, peut-être pas. Gros écart seulement si c'est loin dans TOUS les cas. */
+  var e = rendre(attendu), enTms = q.unite === 'm' ? (Number(o.ms_pct) || 0) / 1e5 : 1;
+  if (e.gros) {
+    var juste = stocksCasPossibles_(attendu, (o.doutes || []).concat(q.doutes || []).map(function (d) { return d * enTms; })).map(rendre).filter(function (x) { return !x.gros; })[0];
+    if (juste) return juste;
+  }
+  return e;
+}
+/* tous les stocks possibles, chaque doute (en plus ou en moins) étant vrai ou faux */
+function stocksCasPossibles_(attendu, doutes) {
+  return doutes.reduce(function (l, d) { return d ? l.concat(l.map(function (a) { return a + d; })) : l; }, [attendu]).map(function (a) { return Math.max(0, a); });
+}
+/* ---------- un comptage vaut pour l'INSTANT où il est fait ----------
+   Entrées (livraisons du fichier + bons pas encore dans le fichier), avec leur heure quand un bon photographié la donne. */
+function stocksEntrees_(B, R, auj) {
+  var liv = [], bons = B.bons || [], parCode = {};
+  R.silos.forEach(function (s) { (s.codes || []).forEach(function (c) { parCode[c] = s.codes; }); });
+  var pris = [];
+  (B.livraisons || []).forEach(function (l) {
+    var o = {}, j; for (j in l) o[j] = l[j];
+    if (!o.heure) bons.some(function (b, i) {   // le bon du même camion donne l'heure
+      if (pris.indexOf(i) >= 0 || !b.heure || b.date !== l.date || (parCode[b.code] || [b.code]).indexOf(l.code) < 0 || !(Math.abs(b.kg - l.kg) <= l.kg * stocksR_(R, 'ecart_bon_pct') / 100)) return false;
+      o.heure = b.heure; pris.push(i); return true;
+    });
+    liv.push(o);
+  });
+  /* bon photographié dont la livraison n'est pas encore dans le fichier du soir : compté en attendant (source « bon ») */
+  bons.forEach(function (b) {
+    var codes = parCode[b.code] || (b.code ? [b.code] : []);
+    if (!codes.length || !(Number(b.kg) > 0) || !b.date || b.date > auj) return;
+    if (stocksComparerBon_(b, B.livraisons || [], codes, R).statut === 'inconnue') liv.push({date: b.date, code: b.code, kg: Number(b.kg), heure: b.heure || '', source: 'bon', bon: b.nBon || ''});
+  });
+  return liv;
+}
+/* Ce qui est entré ou sorti APRÈS le comptage r = {date, heure 'HH:mm[:ss]'}, jusqu'au soir de « auj ».
+   Même jour : heure connue des deux côtés → on compare. Heure inconnue → ce qui était déjà noté au moment du comptage (deja, en kg), avec la réponse de la personne :
+     'oui' (déjà fait) ou pas de réponse → déjà dans le nombre compté ;
+     'non' (pas fait) → après ; compté le lendemain seulement (pas encore fait) ;
+     noté plus tard, sans heure → après (comme avant), mais pas sûr.
+   → {kg, attente : noté mais pas encore fait, jour : tout ce qui suit le comptage ce jour-là,
+      sansHeure : part de « jour » pas sûre, doute : part prise comme déjà comptée, pas sûre non plus} */
+function stocksApres_(liste, codes, r, auj, reponse, deja) {
+  var plusTard = 0, sur = 0, flou = 0, h = String(r.heure || '').slice(0, 5), kg, apresFlou, dejaNote;
+  (liste || []).forEach(function (x) {
+    if (codes.indexOf(x.code) < 0 || x.date < r.date || x.date > auj) return;
+    kg = Number(x.kg) || 0;
+    if (x.date > r.date) plusTard += kg;
+    else if (h && x.heure) { if (String(x.heure).slice(0, 5) > h) sur += kg; }
+    else flou += kg;
+  });
+  dejaNote = Math.min(flou, Math.max(0, Number(deja) || 0));
+  apresFlou = reponse === 'non' ? flou : reponse === 'oui' && !dejaNote ? 0 : flou - dejaNote;
+  var attente = reponse === 'non' && auj === r.date ? dejaNote : 0;
+  return {kg: plusTard + sur + apresFlou - attente, attente: attente, jour: sur + apresFlou, sansHeure: reponse === 'non' ? 0 : apresFlou, doute: reponse ? 0 : dejaNote};
+}
+/* ce que les heures pas sûres peuvent changer au stock attendu APRÈS le comptage (à l'envers, x -1, pour le stock attendu AU comptage) */
+function stocksDoutes_(livre, sorti, sens) { return [sorti.sansHeure, -sorti.doute, -livre.sansHeure, livre.doute].map(function (x) { return x * sens || 0; }); }
+/* kilos du jour « auj » dont l'heure n'est pas connue (l'écran pose la question) */
+function stocksSansHeure_(liste, codes, auj) {
+  return (liste || []).reduce(function (s, x) { return codes.indexOf(x.code) >= 0 && x.date === auj && !x.heure ? s + (Number(x.kg) || 0) : s; }, 0);
 }
 function stocksCleCol_(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); }
 
@@ -209,21 +276,19 @@ function stocksComparerBon_(bon, livraisons, codes, R) {
 
 /* B : {livraisons:[{date,code,kg,bon,fournisseur}], consommations:[{date,code,kg}], releves:[{id,date,heure,kg,par,photo,raison}],
         relevesCouloirs:[{id,date,heure,longueurRestante,hauteurFront,par,photo,raison}],
-        bons:[{date,id,code,kg}] (v0.5 : bons photographiés), prevision: résultat de stocksPrevoir_ (v0.5)}
+        bons:[{date,id,code,kg,heure}] (v0.5 : bons photographiés), prevision: résultat de stocksPrevoir_ (v0.5),
+        enCours:[{date,code,kg}] (pesées d'une mélangeuse d'aujourd'hui pas finie : sorties du silo, pas encore dans consommations ; sert seulement à ne pas crier au gros écart)}
    R : réglages (STOCKS_DEFAUTS si vide). auj : 'AAAA-MM-JJ'.
    v0.5 : stock = dernier relevé (photo de la jauge) + livraisons (fichier de Claude Arvorik ; à défaut le bon photographié)
           − consommation RÉELLE (pesées de la mélangeuse). Jours restants à la consommation PRÉVUE (ration validée × effectif Horizon). */
 function stocksCalculer_(B, R, auj) {
   R = stocksFusionner_(R);
-  var liv = (B.livraisons || []).slice(), cons = B.consommations || [], rel = (B.releves || []).slice().sort(stocksTri_), rc = (B.relevesCouloirs || []).slice().sort(stocksTri_);
-  var P = B.prevision || null, parCodeSilo = {};
-  R.silos.forEach(function (s) { (s.codes || []).forEach(function (c) { parCodeSilo[c] = s.codes; }); });
-  /* bon photographié dont la livraison n'est pas encore dans le fichier du soir : compté en attendant (source « bon ») */
-  (B.bons || []).forEach(function (b) {
-    var codes = parCodeSilo[b.code] || (b.code ? [b.code] : []);
-    if (!codes.length || !(Number(b.kg) > 0) || !b.date || b.date > auj) return;
-    if (stocksComparerBon_(b, B.livraisons || [], codes, R).statut === 'inconnue') liv.push({date: b.date, code: b.code, kg: Number(b.kg), source: 'bon', bon: b.nBon || ''});
-  });
+  var liv = stocksEntrees_(B, R, auj), cons = B.consommations || [], rel = (B.releves || []).slice().sort(stocksTri_), rc = (B.relevesCouloirs || []).slice().sort(stocksTri_);
+  var P = B.prevision || null;
+  /* après un comptage : r.jour = {melangeuse, camion, sorti, livre} noté avec lui (réponses, et kilos déjà notés sans heure) */
+  function sortiApres(codes, r, a) { var j = r.jour || {}; return stocksApres_(cons, codes, r, a, j.melangeuse, j.sorti); }
+  function enCours(codes) { return (B.enCours || []).reduce(function (t, x) { return x.date === auj && codes.indexOf(x.code) >= 0 ? t + (Number(x.kg) || 0) : t; }, 0); }
+  function livreApres(codes, r, a) { var j = r.jour || {}; return stocksApres_(liv, codes, r, a, j.camion, j.livre); }
   var demain = stocksJour_(auj, 1), mercredi = stocksMercredi_(auj), nj = stocksR_(R, 'conso_jours');
   var parJour = {}, jours = {};
   cons.forEach(function (c) { if (!c.code || !(c.kg >= 0)) return; parJour[c.code + '|' + c.date] = (parJour[c.code + '|' + c.date] || 0) + c.kg; jours[c.date] = true; });
@@ -265,6 +330,15 @@ function stocksCalculer_(B, R, auj) {
     /* le dernier comptage n'a pas de kilos : l'ancien relevé en kilos ne vaut plus rien, on ne calcule pas */
     var dernier = rs.length && rs[rs.length - 1] === vu ? vu : null;
     o.releveSemaine = o.compteSemaine && !!dernier;   // lu par les téléphones pas à jour, qui tombent en erreur si « relevé » n'a pas de kilos
+    /* sert au « gros écart » : stock calculé ce soir, sans tenir compte des comptages d'aujourd'hui */
+    var veille = tous.filter(function (r) { return r.date < auj; }).pop();
+    o.attenduJour = null;
+    if (veille && veille.kg !== null && !isNaN(Number(veille.kg)) && (s.conso || 'melangeuse') === 'melangeuse') {
+      var lv = livreApres(codes, veille, auj), sv = sortiApres(codes, veille, auj);
+      o.attenduJour = Math.round(Number(veille.kg) + lv.kg - sv.kg);
+      o.doutes = stocksDoutes_(lv, sv, 1).concat(-enCours(codes)).filter(Boolean);
+    }
+    o.sansHeure = {sorti: Math.round(stocksSansHeure_(cons, codes, auj)), livre: Math.round(stocksSansHeure_(liv, codes, auj))};
     var avant = dernier ? rs.filter(function (r) { return r.date < dernier.date; }).pop() : null;
     o.livraisons7j = somme(liv, codes, stocksJour_(auj, -7), demain);
     o.consoSource = null;
@@ -276,7 +350,12 @@ function stocksCalculer_(B, R, auj) {
     if (dernier) {
       o.dernierReleve = {date: dernier.date, heure: dernier.heure || '', kg: Number(dernier.kg), par: dernier.par || '', photo: !!dernier.photo, raison: dernier.raison || ''};
       if (avant && o.conso === 'melangeuse') {
-        var calc = Number(avant.kg) + somme(liv, codes, avant.date, dernier.date) - somme(cons, codes, avant.date, dernier.date);
+        /* ce que l'appli attendait à l'instant du comptage : tout ce qui a bougé depuis le comptage d'avant, moins ce qui suit celui-ci.
+           Heures pas sûres : on garde le cas possible le plus proche du nombre compté (pas de faux écart) */
+        var l1 = livreApres(codes, avant, dernier.date), s1 = sortiApres(codes, avant, dernier.date), l2 = livreApres(codes, dernier, dernier.date), s2 = sortiApres(codes, dernier, dernier.date);
+        var calc = Number(avant.kg) + l1.kg - l2.jour - s1.kg + s2.jour, loin = function (a) { return Math.abs(Number(dernier.kg) - a); };
+        var doutes = stocksDoutes_(l1, s1, 1).concat(stocksDoutes_(l2, s2, -1)).filter(Boolean);
+        if (doutes.length) calc = stocksCasPossibles_(calc, doutes).reduce(function (m, a) { return loin(a) < loin(m) ? a : m; });
         o.dernierReleve.calculeKg = Math.round(calc);
         o.dernierReleve.ecartKg = Math.round(Number(dernier.kg) - calc);
         o.dernierReleve.ecartPct = calc > 0 ? stocksArr_((Number(dernier.kg) - calc) / calc * 100) : null;
@@ -285,8 +364,17 @@ function stocksCalculer_(B, R, auj) {
             texte: s.nom + ' : relevé du ' + dernier.date.slice(8, 10) + '/' + dernier.date.slice(5, 7) + ' à ' + Math.round(dernier.kg) + ' kg, calculé ' + Math.round(calc) + ' kg (écart ' + o.dernierReleve.ecartPct + ' %). À vérifier.'});
       }
       if (o.conso === 'melangeuse') {
-        o.stockCalcule = Math.round(Number(dernier.kg) + somme(liv, codes, dernier.date, demain) - somme(cons, codes, dernier.date, demain));
-        o.livreParBon = Math.round(somme(liv.filter(function (l) { return l.source === 'bon'; }), codes, dernier.date, demain)) || 0;
+        var la = livreApres(codes, dernier, auj), so = sortiApres(codes, dernier, auj);
+        /* camion du jour du comptage, noté ensuite sans son heure : après, il ne rentrerait pas dans le silo → il était déjà vidé */
+        var dejaVide = la.sansHeure > 0 && s.capacite_kg > 0 && Number(dernier.kg) + la.sansHeure - so.jour - so.doute > s.capacite_kg * 1.05;
+        if (dejaVide) la.kg -= la.sansHeure;
+        var stock = Math.round(Number(dernier.kg) + la.kg - so.kg);
+        if (stock < 0) o.aRecompter = 'il est sorti plus que ce qui était compté';
+        else if (dejaVide) o.aRecompter = 'le camion du jour du comptage n\'est pas ajouté (il ne rentrerait pas dans le silo)';
+        else if (la.sansHeure > 0) o.aRecompter = 'le camion du jour du comptage est ajouté. S\'il était déjà vidé quand tu as compté, le stock est trop haut';
+        o.stockCalcule = Math.max(0, stock); o.stockBrut = stock;
+        if (la.attente || so.attente) o.attenteJour = {livre: Math.round(la.attente), sorti: Math.round(so.attente)};
+        o.livreParBon = dejaVide ? 0 : Math.round(la.kg && stocksApres_(liv.filter(function (l) { return l.source === 'bon'; }), codes, dernier, auj, (dernier.jour || {}).camion, (dernier.jour || {}).livre).kg) || 0;
       }
     }
     if (o.stockCalcule !== null && o.consoJour !== null) {
@@ -312,13 +400,15 @@ function stocksCalculer_(B, R, auj) {
       else if (o.niveau === 'a_commander')
         alertes.push({id: 'cmd-' + s.id + '-' + o.dateLimite + '-attention', niveau: 'attention', type: 'commande', objet: s.id,
           texte: base0 + '. Commander avant le ' + jj(o.dateLimite) + ' (livraison en ' + o.delai_livraison_j + ' j' + (o.fournisseur ? ', ' + o.fournisseur : '') + ').'});
-      if (o.stockCalcule < 0)
-        alertes.push({id: 'neg-' + s.id + '-' + auj, niveau: 'info', type: 'releve', objet: s.id, texte: s.nom + ' : le stock calculé est négatif. Une livraison manque ou le relevé est à refaire.'});
+      if (o.stockBrut < 0)
+        alertes.push({id: 'neg-' + s.id + '-' + auj, niveau: 'info', type: 'releve', objet: s.id, texte: s.nom + ' : à recompter. Il est sorti plus que ce qui était compté (une livraison manque ?).'});
     }
     if (o.capacite_kg && o.stockCalcule !== null) {
       o.pctPlein = Math.round(Math.max(0, o.stockCalcule) / o.capacite_kg * 100);
-      if (o.stockCalcule > o.capacite_kg * 1.05)
+      if (o.stockCalcule > o.capacite_kg * 1.05) {
+        o.aRecompter = o.aRecompter || 'plus que ce que le silo peut contenir';
         alertes.push({id: 'cap-' + s.id + '-' + auj, niveau: 'info', type: 'releve', objet: s.id, texte: s.nom + ' : le stock calculé dépasse la capacité du silo. Livraison rangée dans un autre silo ?'});
+      }
     }
     return o;
   });
@@ -340,6 +430,11 @@ function stocksCalculer_(B, R, auj) {
     if (!c.largeur_m || !dens) o.manque.push('largeur et densité (pour le relevé)');
     if (recolte !== null && o.distribueTms !== null) o.calc2 = stocksArr_(recolte - o.distribueTms);
     var r = rc.filter(function (x) { return x.id === c.id && x.date <= auj && Number(x.longueurRestante) >= 0; }).pop();
+    var rv = rc.filter(function (x) { return x.id === c.id && x.date < auj && Number(x.longueurRestante) >= 0; }).pop(), tv = rv ? stocksTmsFront_(c, rv.longueurRestante, rv.hauteurFront) : null;
+    var svc = tv === null ? null : sortiApres(codes, rv, auj);
+    o.attenduJourTms = tv === null ? null : tv - (ms ? svc.kg * ms / 1000 : 0);
+    if (svc) o.doutes = [svc.sansHeure, -svc.doute, -enCours(codes)].filter(Boolean);
+    o.sansHeure = {sorti: Math.round(stocksSansHeure_(cons, codes, auj)), livre: 0};
     var h = r ? Number(r.hauteurFront) || Number(c.hauteur_m) || 0 : 0, tR = r ? stocksTmsFront_(c, r.longueurRestante, r.hauteurFront) : null;
     if (r) {   // sans hauteur, largeur ou densité : les mètres sont gardés, et l'écran dit ce qui manque pour avoir les tonnes
       o.releve = {date: r.date, heure: r.heure || '', longueurRestante: Number(r.longueurRestante), hauteurFront: h || null, par: r.par || '', photo: !!r.photo, raison: r.raison || '', tMs: tR === null ? null : stocksArr_(tR),
@@ -347,9 +442,12 @@ function stocksCalculer_(B, R, auj) {
       o.releveSemaine = r.date >= mercredi;
     }
     if (tR !== null) {
-      o.calc1 = stocksArr_(tR - (distTms(r.date, demain) || 0));
+      var sc = sortiApres(codes, r, auj);
+      o.calc1 = Math.max(0, stocksArr_(tR - (ms ? sc.kg * ms / 1000 : 0)));
+      if (tR - (ms ? sc.kg * ms / 1000 : 0) < -0.05) o.aRecompter = 'il est sorti plus que ce qui était compté';
+      if (sc.attente) o.attenteJour = {livre: 0, sorti: Math.round(sc.attente)};
       if (recolte !== null && c.ouverture && ms) {
-        var c2r = recolte - distTms(c.ouverture, r.date);
+        var c2r = recolte - (r.date < c.ouverture ? 0 : distTms(c.ouverture, stocksJour_(r.date, 1)) - sortiApres(codes, r, r.date).jour * ms / 1000);   // distribué jusqu'à l'instant du relevé
         o.calc2AuReleve = stocksArr_(c2r);
         if (c2r > 0) o.ecartPct = stocksArr_(Math.abs(tR - c2r) / c2r * 100);
         if (o.ecartPct !== null && o.ecartPct > stocksR_(R, 'ecart_couloir_pct'))
@@ -464,13 +562,23 @@ const neufInv = () => ({id: 'inv' + uidInv().slice(0, 20), debut: Date.now(), li
 const cleInv = ctx => PREFIXE_INV + (ctx.demo ? 'demo_' : '') + String((ctx.utilisateur || {}).prenom || '');
 const brouillon = {
   lire(cle) { if (MEM_INV[cle]) return MEM_INV[cle]; let b = null; try { b = JSON.parse(localStorage.getItem(cle) || 'null'); } catch (e) {} return (MEM_INV[cle] = b && b.id && b.lignes ? b : neufInv()); },
-  garder(cle) { try { localStorage.setItem(cle, JSON.stringify(MEM_INV[cle])); return true; } catch (e) { return false; } },
+  garder(cle, touche) { if (touche) MEM_INV[cle].quand = Date.now(); try { localStorage.setItem(cle, JSON.stringify(MEM_INV[cle])); return true; } catch (e) { return false; } },
   neuf(cle) { MEM_INV[cle] = neufInv(); this.garder(cle); return MEM_INV[cle]; },
   cles() { const l = new Set(Object.keys(MEM_INV)); try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(PREFIXE_INV)) l.add(k); } } catch (e) {} return [...l]; }
 };
 const sigInv = l => JSON.stringify([String(l.v ?? '').trim(), l.u || '', Number(l.e) || 0, String(l.h ?? '').trim()]);
-/* vide | a_cocher | modifie (corrigé après envoi) | envoi | garde | parti | refuse */
-const etatLigne = l => !l ? 'vide' : l.env && l.env.sig === sigInv(l) ? l.env.etat : String(l.v ?? '').trim() === '' ? 'vide' : l.env ? 'modifie' : 'a_cocher';
+/* Rien touché depuis 3 jours (« J'ai fini » oublié, ou inventaire fini) : on repart à neuf, comme pour les médicaments. Ce qui est coché est
+   déjà dans la base ou dans la file ; ce qui était tapé sans être coché n'est plus vrai : on le dit, on ne l'envoie pas.
+   → {jour, tapes: [ids]} si un inventaire pas fini vient d'être fermé, sinon null */
+function repartirANeuf(cle) {
+  const b = brouillon.lire(cle), quand = b.quand || (b.fini && b.fini.quand) || b.debut;
+  if (!Object.keys(b.lignes).length || Date.now() - quand <= 3 * 864e5) return null;
+  const tapes = Object.keys(b.lignes).filter(k => ['a_cocher', 'modifie', 'refuse'].includes(etatLigne(b.lignes[k]))), r = b.fini && !tapes.length ? null : {jour: isoLocal(new Date(quand)), tapes};
+  brouillon.neuf(cle); return r;
+}
+/* un comptage vaut pour son jour : le même nombre un autre jour est un nouveau comptage */
+/* vide | a_cocher | ancien (coché un autre jour) | modifie (corrigé après envoi) | envoi | garde | parti | refuse */
+const etatLigne = l => !l ? 'vide' : l.env && l.env.sig === sigInv(l) ? (l.env.etat !== 'refuse' && l.env.jour !== isoLocal() ? 'ancien' : l.env.etat) : String(l.v ?? '').trim() === '' ? 'vide' : l.env ? 'modifie' : 'a_cocher';
 const OUVERTS = new Set();   // envois faits depuis l'ouverture de la page (pas encore rangés dans la file)
 let VUE = null;                // écran Stocks ouvert : {maj(), recu(E)}
 /* le serveur a trouvé un gros écart : qui est prévenu */
@@ -503,13 +611,23 @@ if (typeof document !== 'undefined' && document.addEventListener) ['arvorik:envo
 
 /* ce qu'on compte : les fourrages en mètres d'abord, puis le reste ; les silos fermés à part */
 function objetsInventaire(E) {
+  /* serveur pas encore à jour (pas de « dernierCompte ») : il croit le ZeoBooster en kg dans un silo. On prend la liste de l'appli, en sacs
+     SEULEMENT : 4 sacs ne doivent jamais partir comme 4 kg. Ces lignes attendent dans la file jusqu'à la mise à jour du serveur. */
+  if ((E.silos || []).some(s => !('dernierCompte' in s)))
+    E = Object.assign({}, E, {silos: stocksFusionner_({silos: E.silos}).silos.map(s => s.id === 'silo9v2' && s.mesure === 'sacs' ? Object.assign({}, s, {sacsSeulement: true}) : s)});
   return (E.couloirs || []).map(c => ({id: c.id, nom: c.nom, o: c, m: true, ferme: !!c.ferme, unites: ['m'], defaut: 'm'}))
-    .concat((E.silos || []).map(s => { const un = stocksUnites_(s), d = s.dernierCompte; return {id: s.id, nom: s.nom, o: s, m: false, ferme: false, unites: un, defaut: s.mesure !== 'choix' ? un[0] : d && un.includes(d.unite) ? d.unite : ''}; }));
+    .concat((E.silos || []).map(s => { const un = s.sacsSeulement ? ['sacs'] : stocksUnites_(s), d = s.dernierCompte; return {id: s.id, nom: s.nom, o: s, m: false, ferme: false, unites: un, defaut: s.mesure !== 'choix' ? un[0] : d && un.includes(d.unite) ? d.unite : ''}; }));
+}
+/* ce qu'il faut demander avant de compter : seulement une mélangeuse ou un camion d'aujourd'hui noté SANS son heure. Cas normal : rien.
+   → {melangeuse: [ids concernés], camions: [{id, nom}]} */
+function questionsJour(E, objets, auj) {
+  const O = E.demo || E.aujourdhui === auj ? objets.filter(x => !x.ferme && x.o.sansHeure) : [];   // état d'hier ou serveur pas à jour : rien à demander, le serveur s'en charge
+  return {melangeuse: O.filter(x => x.o.sansHeure.sorti > 0).map(x => x.id), camions: O.filter(x => x.o.sansHeure.livre > 0).map(x => ({id: x.id, nom: x.nom}))};
 }
 /* contrôle d'une ligne : {err} ou {q (ce qui part), ecart} */
-function controlerLigne(x, l, E, auj) {
+function controlerLigne(x, l, E, auj, avant) {
   const nb = t => { t = String(t ?? '').replace(/\s/g, '').replace(',', '.'); return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null; };
-  const v = nb(l.v), u = l.u || x.defaut, s = x.o;
+  const v = nb(l.v), u = x.unites.includes(l.u) ? l.u : x.defaut, s = x.o;
   if (v === null) return {err: 'Tape un nombre, en chiffres (0 s\'il n\'y a plus rien).'};
   if (!u) return {err: 'Choisis l\'unité.'};
   const q = {id: x.id, valeur: v, unite: u, hauteur: null, entame: 0, source: 'tapé', mots: '', photo: l.photo || '', recompte: !!l.recompte && l.recompte === sigInv(l)};
@@ -525,7 +643,9 @@ function controlerLigne(x, l, E, auj) {
   }
   /* l'état gardé sur le téléphone est trop vieux : pas de comparaison, le serveur la fera */
   const age = E.demo ? 0 : E.aujourdhui ? stocksNbJours_(E.aujourdhui, auj) : 99;
-  const ecart = age >= 0 && age <= 1 ? stocksEcartInventaire_(s, {jour: E.demo ? E.aujourdhui : auj, valeur: v, unite: u, entame: q.entame, hauteur: q.hauteur}) : null;
+  const du = !E.demo && E.aujourdhui !== auj ? Object.assign({}, s, {attenduJour: undefined, attenduJourTms: undefined, doutes: [-(Number(s.consoJour) || 0)]}) : s;   // état d'hier : le stock d'hier soir, la mélangeuse d'aujourd'hui peut-être sortie
+  avant = avant || {}; q.avant = {melangeuse: avant.melangeuse || '', camion: avant.camion || ''};
+  const sh = s.sansHeure || {}, ecart = age >= 0 && age <= 1 ? stocksEcartInventaire_(du, {sortiApres: avant.melangeuse === 'non' ? sh.sorti : 0, livreApres: avant.camion === 'non' ? sh.livre : 0, jour: E.demo ? E.aujourdhui : auj, valeur: v, unite: u, entame: q.entame, hauteur: q.hauteur}) : null;
   return {q, ecart};
 }
 /* « 12 mètres : sans la largeur, les tonnes ne se calculent pas » : ce qui manque pour avoir des kilos */
@@ -545,8 +665,9 @@ function rendre(el, ctx) {
   const E0 = cache.lire(ctx);
   const CLE_INV = cleInv(ctx);
   const demande = ctx.params && ctx.params.onglet ? (ctx.params.onglet === 'releve' ? 'inventaire' : ctx.params.onglet) : '';   // « releve » : anciens liens (Ma journée)
-  const invCommence = () => { const b = brouillon.lire(CLE_INV); return !b.fini && Object.keys(b.lignes).length > 0 && Date.now() - b.debut < 864e5; };
+  const invCommence = () => { const b = brouillon.lire(CLE_INV); return !b.fini && Object.keys(b.lignes).length > 0 && Date.now() - (b.quand || b.debut) < 864e5; };
   const ongletDe = E => (E && estMercredi(E) && E.releveAFaire) || invCommence() ? 'inventaire' : 'stocks';
+  const ferme = repartirANeuf(CLE_INV);
   const etat = {onglet: demande || ongletDe(E0), E: E0, msg: ''};
   el.classList.add('stocks');
   el.innerHTML = `<h2>Stocks</h2><div class="chips stk-onglets" role="tablist"></div><div class="stk-msg" aria-live="polite"></div><div class="stk-corps"></div>`;
@@ -611,6 +732,11 @@ function rendre(el, ctx) {
     const f = E.livraisonsFichier;
     return 'Livraisons : ' + (f ? '« ' + f.nom + ' »' + (f.maj ? ' (' + f.maj + ')' : '') : 'fichier du soir pas trouvé') + '. Consommations : mélangeuse, ' + (E.joursConso || 0) + ' derniers jours. Calculé le ' + (E.maj || dateFr(E.aujourdhui)) + '.';
   }
+  /* « non » répondu au comptage alors que c'était déjà noté : pas encore bougé, compté demain */
+  function attente(s) {
+    const a = s.attenteJour; if (!a) return '';
+    return `<div class="mut stk-petit">${[a.sorti ? kg(a.sorti) + ' de la mélangeuse du jour, pas encore retirés' : '', a.livre ? kg(a.livre) + ' du camion du jour, pas encore ajoutés' : ''].filter(Boolean).join(' ; ')} : pas faits au moment du comptage. Compté demain.</div>`;
+  }
   function carteSilo(s, kev) {
     const cls = s.niveau === 'urgent' ? 'alerte' : s.niveau === 'a_commander' ? 'a_faire' : '';
     const r = s.dernierReleve, dc = s.dernierCompte, sansKg = !!dc && dc.kg === null;
@@ -629,7 +755,7 @@ function rendre(el, ctx) {
     const jauge = s.capacite_kg && s.pctPlein !== undefined ? `<div class="stk-jauge" role="img" aria-label="Plein à ${s.pctPlein} %"><i style="width:${Math.min(100, s.pctPlein)}%" class="${s.niveau === 'urgent' ? 'b' : s.niveau === 'a_commander' ? 'w' : ''}"></i></div><div class="mut stk-petit">${s.pctPlein} % de ${fr(s.capacite_kg)} kg${s.capacite_a_confirmer ? ' (capacité à confirmer)' : ''}</div>` : '';
     const rel = r ? `<div class="mut stk-petit">Relevé ${esc(dateFr(r.date))} : ${kg(r.kg)}${r.par ? ' par ' + esc(r.par) : ''}${r.ecartPct !== undefined && r.ecartPct !== null ? ` · écart ${pct(r.ecartPct)} avec le calcul` : ''}${!r.photo ? ' · sans photo' + (r.raison ? ' (' + esc(r.raison) + ')' : '') : ''}</div>` : '';
     return `<div class="card stk-silo ${cls}"><div class="stk-tete"><div><b>${esc(s.nom)}</b><div class="mut stk-petit">${esc([s.lieu, s.codes.join(', ')].filter(Boolean).join(' · '))}</div></div>
-      <div class="stk-gros">${s.stockCalcule !== null ? kg(Math.max(0, s.stockCalcule)) : dc && (sansKg || s.conso === 'robot') ? esc(sansKg ? stocksTexteCompte_(dc.valeur, dc.unite, 0) : kg(dc.kg)) : '—'}</div></div>${sansKg && dc.entame ? `<div>${esc(stocksTexteCompte_(dc.valeur, dc.unite, dc.entame))}</div>` : ''}${jauge}<div>${ligne2}</div>${cmd}${delai}${rel}</div>`;
+      <div class="stk-gros">${s.stockCalcule !== null ? kg(Math.max(0, s.stockCalcule)) : dc && (sansKg || s.conso === 'robot') ? esc(sansKg ? stocksTexteCompte_(dc.valeur, dc.unite, 0) : kg(dc.kg)) : '—'}</div></div>${sansKg && dc.entame ? `<div>${esc(stocksTexteCompte_(dc.valeur, dc.unite, dc.entame))}</div>` : ''}${jauge}${s.aRecompter ? `<div class="alert w stk-petit"><b>À recompter</b> : ${esc(s.aRecompter)}.</div>` : ''}<div>${ligne2}</div>${attente(s)}${cmd}${delai}${rel}</div>`;
   }
 
   /* --- 2. Inventaire : tous les aliments en une liste, à la main ---
@@ -641,10 +767,13 @@ function rendre(el, ctx) {
     if (B.fini) return vueInvFini(c, B, objets);
     const deja = c.querySelector('.stk-inv-liste');
     if (deja && deja.dataset.ids === ids && deja.dataset.inv === B.id) { majInventaire(); return; }   // déjà à l'écran : on ne touche pas à ce que la personne tape
+    const nomDe = id => (objets.find(x => x.id === id) || {}).nom || id;
     const jour0 = isoLocal(new Date(B.debut)), vieux = Object.keys(B.lignes).length && jour0 !== isoLocal();
     c.innerHTML = `<div class="card"><p><b>Compte, tape le nombre, coche.</b> Chaque ligne cochée est gardée tout de suite. Ce que tu ne comptes pas garde son ancien chiffre.</p>
-        ${vieux ? `<div class="alert w">Inventaire commencé ${esc(dateFr(jour0))}. Ce qui n'est pas coché est à recompter.</div>` : ''}
+        ${vieux ? `<div class="alert w">Inventaire commencé ${esc(dateFr(jour0))}. Ce qui est coché garde son jour. Tu peux recompter aujourd'hui.</div>` : ''}
+        ${ferme ? `<div class="alert i">L'inventaire du ${esc(dateFr(ferme.jour))} n'était pas fini. Ce qui était coché est gardé. On repart à neuf.${ferme.tapes.length ? ' Pas enregistré, à recompter : ' + esc(ferme.tapes.map(nomDe).join(', ')) + '.' : ''}</div>` : ''}
         <p class="stk-inv-avance" aria-live="polite"></p>${Object.keys(B.lignes).length ? '<button type="button" class="btn stk-inv-zero">Recommencer à zéro</button>' : ''}</div>
+      <div class="stk-inv-jour" aria-live="polite"></div>
       <div class="stk-inv-liste" data-ids="${esc(ids)}" data-inv="${esc(B.id)}">
         <h3>Fourrages : mètres qui restent</h3>${objets.filter(x => x.m && !x.ferme).map(ligneInv).join('')}
         <h3>Silos, sacs, bottes</h3>${objets.filter(x => !x.m).map(ligneInv).join('')}
@@ -652,7 +781,12 @@ function rendre(el, ctx) {
       </div>
       <div class="stk-inv-fin" aria-live="polite"></div><button type="button" class="btn p stk-fini">J'ai fini</button>`;
     const parId = id => objets.find(x => x.id === id), ligneDe = id => B.lignes[id] || (B.lignes[id] = {v: '', u: '', e: 0, h: ''});
-    const garder = () => { if (!brouillon.garder(CLE_INV)) msg('w', 'Ce téléphone ne garde plus le brouillon (mémoire pleine) : coche chaque ligne tout de suite.'); };
+    const garder = () => { if (!brouillon.garder(CLE_INV, true)) msg('w', 'Ce téléphone ne garde plus le brouillon (mémoire pleine) : coche chaque ligne tout de suite.'); };
+    c.querySelector('.stk-inv-jour').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return; const J = jourInv();
+      if (b.dataset.changer !== undefined) { J.m = ''; J.c = {}; } else if (b.dataset.m) J.m = b.dataset.m; else if (b.dataset.c) J.c[b.dataset.c] = b.dataset.r;
+      garder(); majJour();
+    });
     const liste = c.querySelector('.stk-inv-liste');
     liste.addEventListener('focusin', e => { const r = e.target.closest('.stk-inv'); if (r) r.classList.add('ouvert'); });
     liste.addEventListener('input', e => {
@@ -682,12 +816,15 @@ function rendre(el, ctx) {
 
     /* coche une ligne : contrôle, « Recompte » si gros écart, puis la file du téléphone. → vrai si la ligne est gardée */
     async function cocher(x) {
-      const r = liste.querySelector(`.stk-inv[data-id="${x.id}"]`), info = r.querySelector('.stk-inv-info'), l = ligneDe(x.id), et = etatLigne(l);
+      const r = liste.querySelector(`.stk-inv[data-id="${x.id}"]`), info = r.querySelector('.stk-inv-info'), l = ligneDe(x.id), et = etatLigne(l), J = jourInv();
       r.classList.add('ouvert');
       if (['envoi', 'garde', 'parti'].includes(et)) return true;
       if (!l.u) l.u = x.defaut;
-      const k = controlerLigne(x, l, etat.E, isoLocal());
+      const k = controlerLigne(x, l, etat.E, isoLocal(), {melangeuse: J.m, camion: J.c[x.id]});
       if (k.err) { info.innerHTML = `<div class="alert b">${esc(k.err)}</div>`; return false; }
+      if (manqueReponse(x)) {
+        info.innerHTML = '<div class="alert w">Réponds d\'abord à la question du haut.</div>'; const z = c.querySelector('.stk-inv-jour'); z.classList.add('stk-appel'); z.scrollIntoView({block: 'center'}); return false;
+      }
       const sig = sigInv(l);
       if (k.ecart && k.ecart.gros && l.recompte !== sig) {
         /* comme pour les médicaments : le chiffre attendu n'est pas montré (on recompte, on ne recopie pas) */
@@ -698,7 +835,7 @@ function rendre(el, ctx) {
       }
       info.innerHTML = '';
       const _id = uidInv(); OUVERTS.add(_id);
-      l.env = {_id, sig, etat: 'envoi', msg: ''}; garder(); majInventaire();
+      l.env = {_id, sig, etat: 'envoi', jour: isoLocal(), msg: ''}; garder(); majInventaire();
       try {
         const rep = await ctx.api('stocks.inventaire', {_ecriture: true, _file: true, _id, inventaire: B.id, lignes: [k.q]});
         if (l.env && l.env._id === _id && l.env.etat === 'envoi') { l.env.etat = enAttente(rep) ? 'garde' : 'parti'; noterEcart(l.env, x.id, rep); }
@@ -727,7 +864,7 @@ function rendre(el, ctx) {
       const fin = c.querySelector('.stk-inv-fin'), bouton = c.querySelector('.stk-fini'); fin.innerHTML = '';
       const actifs = objets.filter(x => etatLigne(B.lignes[x.id]) !== 'vide'), aRevoir = [];
       bouton.disabled = true;
-      try { for (const x of actifs) if (!await cocher(x)) aRevoir.push(x); } finally { bouton.disabled = false; }
+      try { for (const x of actifs) if (etatLigne(B.lignes[x.id]) !== 'ancien' && !await cocher(x)) aRevoir.push(x); } finally { bouton.disabled = false; }
       if (aRevoir.length) {
         fin.innerHTML = `<div class="alert w">À finir avant : ${esc(aRevoir.map(x => x.nom).join(', '))}.</div>`;
         const r = liste.querySelector(`.stk-inv[data-id="${aRevoir[0].id}"]`), d = r.closest('details'); if (d) d.open = true; r.scrollIntoView({block: 'center'}); return;
@@ -752,8 +889,24 @@ function rendre(el, ctx) {
     }
     majInventaire();
   }
+  /* réponses du jour : redemandées chaque jour, gardées avec le brouillon */
+  function jourInv() { const B = brouillon.lire(CLE_INV), j = isoLocal(); if (!B.jour || B.jour.date !== j) B.jour = {date: j, m: '', c: {}}; return B.jour; }
+  function manqueReponse(x) { const J = jourInv(), q = questionsJour(etat.E, objetsInventaire(etat.E), isoLocal()); return (q.melangeuse.includes(x.id) && !J.m) || (q.camions.some(k => k.id === x.id) && !J.c[x.id]); }
+  function majJour() {
+    const z = el.querySelector('.stk-inv-jour'); if (!z) return;
+    const J = jourInv(), q = questionsJour(etat.E, objetsInventaire(etat.E), isoLocal()), dit = [];
+    let h = '';
+    if (q.melangeuse.length && !J.m) h += `<h3>La mélangeuse d'aujourd'hui est déjà partie ?</h3><div class="stk-gros-choix"><button type="button" class="btn" data-m="oui">Oui</button><button type="button" class="btn" data-m="non">Non</button></div>`;
+    else if (J.m) dit.push('Mélangeuse d\'aujourd\'hui : ' + (J.m === 'oui' ? 'déjà partie' : 'pas encore partie'));
+    q.camions.forEach(k => {
+      if (!J.c[k.id]) h += `<h3>Le camion d'aujourd'hui est déjà vidé ? <span class="mut">${esc(k.nom)}</span></h3><div class="stk-gros-choix"><button type="button" class="btn" data-c="${esc(k.id)}" data-r="oui">Oui</button><button type="button" class="btn" data-c="${esc(k.id)}" data-r="non">Non</button></div>`;
+      else dit.push('Camion de ' + k.nom + ' : ' + (J.c[k.id] === 'oui' ? 'déjà vidé' : 'pas encore vidé'));
+    });
+    const t = h ? `<div class="card stk-question">${h}</div>` : dit.length ? `<div class="card"><p>${dit.map(esc).join('<br>')}</p><button type="button" class="btn" data-changer>Ça a changé</button></div>` : '';
+    if (z.dataset.t !== t) { z.innerHTML = t; z.dataset.t = t; z.classList.remove('stk-appel'); }
+  }
   function ligneInv(x) {
-    const l = brouillon.lire(CLE_INV).lignes[x.id] || {}, s = x.o, u = l.u || x.defaut, d = s.dernierCompte, rl = s.releve, nomU = k => STOCKS_UNITES[k][1];
+    const l = brouillon.lire(CLE_INV).lignes[x.id] || {}, s = x.o, u = x.unites.includes(l.u) ? l.u : x.defaut, d = s.dernierCompte, rl = s.releve, nomU = k => STOCKS_UNITES[k][1];
     const avant = x.m ? (rl ? `${fr(rl.longueurRestante, rl.longueurRestante % 1 ? 1 : 0)} m, ${dateFr(rl.date)}` : '') : d ? `${stocksTexteCompte_(d.valeur, d.unite, d.entame)}, ${dateFr(d.date)}` : '';
     return `<div class="card stk-inv${l.v || l.h || l.nPhotos ? ' ouvert' : ''}" data-id="${esc(x.id)}">
       <div class="stk-inv-l"><div><b>${esc(x.nom)}</b><div class="mut stk-petit">${avant ? 'Avant : ' + esc(avant) : 'Jamais compté'}</div></div>
@@ -769,29 +922,32 @@ function rendre(el, ctx) {
   /* met à jour les états sans toucher aux cases */
   function majInventaire() {
     const liste = el.querySelector('.stk-inv-liste'); if (!liste) return;
+    majJour();
     const B = brouillon.lire(CLE_INV), objets = objetsInventaire(etat.E); let faits = 0, attente = 0;
     liste.querySelectorAll('.stk-inv').forEach(r => {
       const x = objets.find(y => y.id === r.dataset.id), l = B.lignes[r.dataset.id], et = etatLigne(l); if (!x) return;
-      if (['envoi', 'garde', 'parti'].includes(et)) faits++; if (et === 'garde' || et === 'envoi') attente++;
+      const vrai = et === 'ancien' ? l.env.etat : et;   // coché un autre jour : compté, mais on peut recompter
+      if (['envoi', 'garde', 'parti'].includes(vrai)) faits++; if (vrai === 'garde' || vrai === 'envoi') attente++;
       r.dataset.etat = et; if (l && (l.v || l.nPhotos)) r.classList.add('ouvert');
-      const b = BADGE[et], fait = ['envoi', 'garde', 'parti'].includes(et), k = fait ? controlerLigne(x, l, etat.E, isoLocal()) : null, m = k && k.q ? manquePourKilos(x, k.q) : '';
+      const b = et === 'ancien' ? [BADGE[vrai][0], 'Compté ' + (l.env.jour ? dateFr(l.env.jour) : 'un autre jour') + (vrai === 'parti' ? '' : ', en attente')] : BADGE[et], fait = ['envoi', 'garde', 'parti'].includes(et), k = fait ? controlerLigne(x, l, etat.E, isoLocal()) : null, m = k && k.q ? manquePourKilos(x, k.q) : '';
       r.querySelector('.stk-inv-etat').innerHTML = (b ? `<span class="badge ${b[0]}">${esc(b[1])}</span> ` : '') + (l && l.nPhotos ? `<span class="badge i">${l.nPhotos > 1 ? l.nPhotos + ' photos gardées' : 'Photo gardée'}</span>` : '')
         + (et === 'refuse' ? `<div class="alert b">Le serveur a répondu : ${esc(l.env.msg)} Corrige la ligne, puis coche encore.</div>` : '') + (m ? `<div class="mut stk-petit">${esc(m)}</div>` : '')
         + (et === 'parti' && l.env.gros ? `<div class="mut stk-petit">Loin du stock calculé${l.env.prevenus ? ' : ' + esc(l.env.prevenus) + ' est prévenu' : ''}.</div>` : '');
       const en = r.querySelector('.stk-entame'), u = (l && l.u) || x.defaut;
       if (en) { en.classList.toggle('hide', !STOCKS_POIDS[u]); en.querySelectorAll('[data-e]').forEach(z => z.setAttribute('aria-pressed', Number(z.dataset.e) === (Number(l && l.e) || 0))); }
-      const co = r.querySelector('.stk-coche'); co.textContent = fait ? '✓ Compté' : et === 'modifie' ? 'Enregistrer la correction' : 'C\'est compté'; co.setAttribute('aria-pressed', fait);
+      const co = r.querySelector('.stk-coche'); co.textContent = fait ? '✓ Compté' : et === 'ancien' ? 'Recompté aujourd\'hui' : et === 'modifie' ? 'Enregistrer la correction' : 'C\'est compté'; co.setAttribute('aria-pressed', fait);
     });
     const a = el.querySelector('.stk-inv-avance');
     if (a) a.innerHTML = `<b>${faits} compté${faits > 1 ? 's' : ''}</b> sur ${objets.filter(x => !x.ferme).length}${attente ? ` · <span class="badge w">${attente} en attente</span>` : ''}`;
   }
   function vueInvFini(c, B, objets) {
     const L = objets.filter(x => etatLigne(B.lignes[x.id]) !== 'vide'), et = {envoi: 0, garde: 0, parti: 0, refuse: 0};
-    L.forEach(x => { const e = etatLigne(B.lignes[x.id]); et[e] = (et[e] || 0) + 1; });
+    const vraiDe = x => { const l = B.lignes[x.id], e = etatLigne(l); return e === 'ancien' ? l.env.etat : e; };
+    L.forEach(x => { const e = vraiDe(x); et[e] = (et[e] || 0) + 1; });
     const attente = et.envoi + et.garde;
     c.innerHTML = `<div class="card stk-inv-fini"><h3>Inventaire fini</h3>
         ${et.refuse ? `<div class="alert b">${et.refuse} ligne(s) à corriger, pas dans la base : touche « J'ai oublié quelque chose » pour corriger.</div>` : attente ? `<div class="alert w">${attente} ligne(s) en attente : gardées sur le téléphone, elles partent dès que le réseau revient.</div>` : '<div class="alert o">Tout est parti. Merci.</div>'}
-        ${L.map(x => { const l = B.lignes[x.id], b = BADGE[etatLigne(l)] || ['i', '']; return `<div class="stk-ligne"><span>${esc(x.nom)}</span><span><b>${esc(stocksTexteCompte_(String(l.v).replace(/\s/g, '').replace(',', '.'), l.u || x.defaut, l.e))}</b> <span class="badge ${b[0]}">${esc(b[1])}</span></span></div>`; }).join('')}
+        ${L.map(x => { const l = B.lignes[x.id], b = BADGE[vraiDe(x)] || ['i', '']; return `<div class="stk-ligne"><span>${esc(x.nom)}</span><span><b>${esc(stocksTexteCompte_(String(l.v).replace(/\s/g, '').replace(',', '.'), l.u || x.defaut, l.e))}</b> <span class="badge ${b[0]}">${esc(b[1])}</span></span></div>`; }).join('')}
         <div class="btns"><button type="button" class="btn p stk-voir">Voir les stocks</button><button type="button" class="btn stk-oubli">J'ai oublié quelque chose</button><button type="button" class="btn stk-neuf">Nouvel inventaire</button></div></div>`;
     c.querySelector('.stk-voir').addEventListener('click', () => { etat.onglet = 'stocks'; etat.choisi = true; dessiner(); });
     c.querySelector('.stk-oubli').addEventListener('click', () => { B.fini = null; brouillon.garder(CLE_INV); dessiner(); });
@@ -828,6 +984,7 @@ function rendre(el, ctx) {
           ${ec ? `<span>Écart au relevé</span><b class="${trop ? 'stk-rouge' : ''}">${fr(k.ecartPct, 0)} %</b>` : ''}
           <span>Reste</span><b>${k.joursRestants !== null ? fr(k.joursRestants) + ' jours (' + fr(k.mois, 1) + ' mois)' : '—'}</b>
           ${k.depuisAnalyseTms !== undefined ? `<span>Depuis l'analyse</span><b>${tms(k.depuisAnalyseTms)}</b>` : ''}</div>
+          ${k.aRecompter ? `<div class="alert w stk-petit"><b>À recompter</b> : ${esc(k.aRecompter)}.</div>` : ''}${attente(k)}
           ${k.releve ? `<div class="mut stk-petit">Relevé ${esc(dateFr(k.releve.date))} : ${fr(k.releve.longueurRestante, 1)} m restants${k.releve.hauteurFront ? ', front de ' + fr(k.releve.hauteurFront, 1) + ' m' : ''}${k.releve.par ? ' par ' + esc(k.releve.par) : ''}${k.releve.photo ? '' : ' · sans photo'}</div>${k.releve.manque && k.releve.manque.length && k.releve.tMs === null ? `<div class="alert i stk-petit">Pour avoir les tonnes, il manque : ${esc(k.releve.manque.join(', '))}.</div>` : ''}` : ''}
           ${!k.recoltePesee && k.recolteTms !== null && kev ? `<div class="mut stk-petit">Récolte estimée : ${tms(k.recolteTms)} (capacité de conception, densité ${k.densite ? fr(k.densite) + ' kg MS/m³' : 'inconnue'} ; rien de pesé en 2026).</div>` : ''}
           ${k.manque && k.manque.length && !k.ferme ? `<div class="alert i stk-petit">À saisir par Kevin dans Réglages : ${esc(k.manque.join(', '))}.</div>` : ''}
@@ -1106,9 +1263,9 @@ const DEMO = (() => {
       (d.lignes || []).forEach(q => {
         const c = R.couloirs.find(x => x.id === q.id), a = R.silos.find(x => x.id === q.id), o = E0[c ? 'couloirs' : 'silos'].find(x => x.id === q.id);
         const e = stocksEcartInventaire_(o, Object.assign({jour: s.auj}, q)); if (e && e.gros) ecarts.push(Object.assign(e, {id: q.id, nom: o.nom}));
-        if (c) { s.rc.push({id: q.id, date: s.auj, heure: heure(), longueurRestante: Number(q.valeur), hauteurFront: q.hauteur, par: 'démo', photo: !!q.photo, raison: ''}); return; }
+        if (c) { s.rc.push({id: q.id, date: s.auj, heure: heure(), longueurRestante: Number(q.valeur), hauteurFront: q.hauteur, par: 'démo', photo: !!q.photo, raison: '', jour: q.avant || {}}); return; }
         const k = stocksKg_(a, q.valeur, q.unite, q.entame); if (k === null) sans.push(q.id);
-        s.rel.push({id: q.id, date: s.auj, heure: heure(), kg: k, valeur: q.valeur, unite: q.unite, entame: q.entame, par: 'démo', photo: !!q.photo, raison: ''});
+        s.rel.push({id: q.id, date: s.auj, heure: heure(), kg: k, valeur: q.valeur, unite: q.unite, entame: q.entame, par: 'démo', photo: !!q.photo, raison: '', jour: q.avant || {}});
       });
       return Object.assign(etat(), {ecarts, sans_poids: sans, inventaire: d.inventaire || ''});
     },
@@ -1138,6 +1295,6 @@ ARVORIK.modules.stocks = {
     return 'Inventaire : ' + (d.lignes || []).map(q => (noms[q.id] || q.id) + ' · ' + stocksTexteCompte_(q.valeur, q.unite, q.entame)).join(', ');
   },
   moteur: {prevoir: stocksPrevoir_, calculer: stocksCalculer_, comparerBon: stocksComparerBon_, defauts: STOCKS_DEFAUTS, jour: stocksJour_, mercredi: stocksMercredi_, prochaineRecolte: stocksProchaineRecolte_, fusionner: stocksFusionner_,
-    unites: stocksUnites_, kg: stocksKg_, ecartInventaire: stocksEcartInventaire_, texteCompte: stocksTexteCompte_, chiffrePhoto, photoAEnvoyer, controlerLigne, objetsInventaire}
+    unites: stocksUnites_, kg: stocksKg_, ecartInventaire: stocksEcartInventaire_, texteCompte: stocksTexteCompte_, chiffrePhoto, photoAEnvoyer, controlerLigne, objetsInventaire, questionsJour, etatLigne, apres: stocksApres_}
 };
 })();
