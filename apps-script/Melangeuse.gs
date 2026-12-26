@@ -2141,7 +2141,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
     if (dKs) { cib = {}; cmd0.lignes.forEach(function (l) { cib[l.cle] = l.kg; }); }
     else if (solde) { cib = {}; base.forEach(function (b) { var c = mel_cleAliment_(b), autres = 0; mels.forEach(function (x) { if (!x.fait && x.cibles) autres += x.cibles[c] || 0; }); cib[c] = Math.max(0, besoinA[c] - (dejaA[c] || 0) - autres); }); }
     else cib = parAliment(j0.mels[m]);
-    var t = 0; for (var c2 in cib) { cib[c2] = cib[c2] >= 100 ? Math.round(cib[c2]) : Math.round(cib[c2] * 10) / 10; t += cib[c2]; }
+    var t = 0; for (var c2 in cib) { if (!dKs) cib[c2] = cib[c2] >= 100 ? Math.round(cib[c2]) : Math.round(cib[c2] * 10) / 10; t += cib[c2]; }
     if (solde && t > cap + 0.05) { var ft = cap / t; t = 0; for (var c4 in cib) { cib[c4] = Math.floor(cib[c4] * ft * 10) / 10; if (cib[c4] >= 100) cib[c4] = Math.floor(cib[c4]); t += cib[c4]; } }   // v0.6.7 : un aliment déjà trop chargé ne fait jamais passer la suivante au-dessus de 10 000 kg
     if (!dKs && !solde && t > j0.mels[m] + 0.05 && t > 0) {   // v0.6.1 : les arrondis ne font pas passer la mélangeuse au-dessus de ses kg (10 000 kg au plus)
       var gros = null; for (var c3 in cib) if (gros === null || cib[c3] > cib[gros]) gros = c3;

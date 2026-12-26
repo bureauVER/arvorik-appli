@@ -164,11 +164,13 @@ function ranger(lignes) {
   const rang = l => { const i = ref.indexOf(String(l.cle)); if (i >= 0) return i; const f = D().famille(l), v = f ? lignes.find(x => ref.includes(String(x.cle)) && D().famille(x) === f) : null; return v ? ref.indexOf(String(v.cle)) + 0.5 : 99; };
   return lignes.slice().sort((a, b) => rang(a) - rang(b));
 }
-const prepaKg = total => Math.max(0, Math.min(Math.round(Number(V().prepaJour) || 0), Math.round(total)));
+/* v0.6.8 : une commande est déjà là : prepaJour est la part de CETTE commande. Refaite après un nouveau comptage du box 3, elle doit prendre la part qu'il faut maintenant. */
+const prepaDuJour = () => { const v = V(), p = v.prepa || {}; return Number(v.commande && !v.commande.attend && p.box ? (p.prochaine === v.date && !p.donneeAujourdhui ? p.kg : 0) : v.prepaJour) || 0; };
+const prepaKg = total => Math.max(0, Math.min(Math.round(prepaDuJour()), Math.round(total)));
 function conso() {
   const v = V(), ap = v.appetit || {}, st = v.stock || {}, hD = min(heure('auj').h) ?? 600, C = Number(v.C) || 0;
   if (!(Number(v.vaches) > 0)) return null;
-  const c = {vaches: v.vaches, margePct: Math.round((Number(v.marge) || 0) * 1000) / 10, prepaKg: Math.max(0, Number(v.prepaJour) || 0), distribution: (v.date || auj()) + 'T' + hhmm(hD),
+  const c = {vaches: v.vaches, margePct: Math.round((Number(v.marge) || 0) * 1000) / 10, prepaKg: Math.max(0, prepaDuJour()), distribution: (v.date || auj()) + 'T' + hhmm(hD),
     resteAugeKg: Math.max(0, (Number(st.kg) || 0) - C * Math.max(0, hD - (min(v.heure) ?? hD)) / 60)};
   if (Number(ap.kgVacheH) > 0) c.kgVacheH = Number(ap.kgVacheH);
   return c;
