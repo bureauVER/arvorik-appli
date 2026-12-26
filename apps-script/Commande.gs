@@ -187,6 +187,7 @@ function cmd_poser_(K, jours, planifier, prepa, base, avert) {
       if (deja) j.forceNb = Math.max(j.forceNb || 0, deja + 1);
       j.prepaKg = sienne; out.jours.push(j); out.prepa = [sienne];
       if (!sienne && normale > 0) dites.sans = normale;
+      else if (c.prepaKg !== null && normale > 0 && Math.abs(sienne - normale) > 1) dites.autre = [sienne, normale];   // v0.6.8 : le box 3 a été recompté après la commande
       if (sienne > 0 && prepa.donneeAujourdhui) dites.deux = true;
     }
     c.lignes.forEach(function (l) {   // la ration a changé de matière sèche depuis : la commande garde ses kilos, et on le dit
@@ -197,6 +198,7 @@ function cmd_poser_(K, jours, planifier, prepa, base, avert) {
      seulement s'il n'y a pas de semaine sans trou (ce calcul-là est plus long). */
   if (out.jours.length) { out.plan = planifier(); if (out.plan.sansSolution) { out.plan = null; out.jours.forEach(function (j) { j.trouOk = true; }); } }
   if (dites.sans) avert.push("Prépa vêlage : à donner aujourd'hui (" + dites.sans + " kg), mais la mélangeuse préparée par Kevin n'a pas de part pour elle.");
+  if (dites.autre) avert.push("Prépa vêlage : la mélangeuse préparée par Kevin garde " + dites.autre[0] + " kg pour le box 3, il en faut maintenant " + dites.autre[1] + " kg. Kevin doit la refaire.");
   if (dites.deux) avert.push("Prépa vêlage : une part est déjà prévue ou donnée aujourd'hui, et la mélangeuse préparée par Kevin en a une aussi. Vérifie.");
   if (dites.ms) avert.push("Matière sèche changée depuis la mélangeuse préparée (" + dites.ms.join(", ") + ") : ses kilos n'ont pas bougé. Refais-la si besoin.");
   return out;
