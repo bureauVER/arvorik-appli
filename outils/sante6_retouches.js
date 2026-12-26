@@ -82,6 +82,9 @@ function retoucher(origine) {
   nouvelle('A-0.2/07', {t: 'question', texte: qg, sorties: [{r: 'Oui', vers: 'A-1.10/02'}, {r: 'Non', vers: 'A-0.2/03'}], photo: true}, G + ' : question posée avant celle du quartier');
   texte('A-0.2/03', 'Premiers jets anormaux, ou quartier dur ?', G + ' : « froid et violacé » a sa question à part (A-0.2/07)');
 
+  /* la case d'entrée de la mamelle : un quartier froid ne doit pas faire répondre « Non » (CQ E12) */
+  texte('A-0.1/02', 'Premiers jets anormaux, quartier chaud, froid ou violacé, gonflé ou dur, ou CMT positif ?', G + ' : la question d\'entrée dit aussi « froid ou violacé »');
+
   /* ---------- C4 : le test à la ferme est retiré ---------- */
   const C4 = 'C4 : test à la ferme retiré';
   const titre = 'Mammite grades 1 et 2 : prélèvement et traitement';
@@ -138,16 +141,16 @@ function retoucher(origine) {
   [l1, l4].forEach(l => { l.produit_nom = POTS; l.texte_source = source; l.decision_kevin = ancienneDecision; });
   l1.condition = {texte: 'cellules au-dessus de 1 million, sans signe : pas encore de germe trouvé', si: [{fait: 'animal.resultat_labo', op: '!=', valeur: 'germe'}]};
   l1.rythme_texte = '2 pots stériles, avant la traite et tout traitement';
-  [l2, l3].forEach(l => { l.condition = {texte: 'résultat du laboratoire : germe trouvé ; conduite décidée par Kevin ou Xavier',
+  [l2, l3].forEach(l => { l.condition = {texte: 'résultat du laboratoire : germe trouvé ; montré à Kevin ou Xavier (à confirmer par Kevin)',
     si: [{fait: 'animal.resultat_labo', op: '=', valeur: 'germe'}, {fait: 'utilisateur.direction', op: 'vrai'}]}; l.decision_kevin = ancienneDecision; });
   l4.condition = {texte: 'pour qui ne décide pas du traitement', si: [{fait: 'utilisateur.direction', op: 'faux'}]};
-  l4.rythme_texte = 'Le résultat du laboratoire décide : germe trouvé = Kevin ou Xavier décident ; pas de pousse = pas d\'antibiotique.';
+  l4.rythme_texte = 'Le résultat du laboratoire décide : germe trouvé = appeler Kevin ou Xavier (à confirmer par Kevin) ; pas de pousse = pas d\'antibiotique.';
   l4.dose_texte = "Résultat arrivé : appeler Kevin ou Xavier. Pas arrivé : attendre, pas d'antibiotique.";
   const tm4 = carte('M-04').texte;
   changer(tm4, 'dose_et_consigne', 'faire un Mastigram+.', 'prélever 2 pots stériles et attendre le résultat du laboratoire.');
   changer(tm4, 'dose_et_consigne', 'Positif :', 'Germe trouvé :');
   changer(tm4, 'dose_et_consigne', 'Négatif :', 'Pas de pousse :');
-  carte('M-04').bandeaux.find(b => b.id === 'QK-07').texte = 'Cellules élevées en lactation : on traite seulement si le laboratoire trouve un germe ; Kevin ou Xavier décident (' + DECISION + ').';
+  carte('M-04').bandeaux.find(b => b.id === 'QK-07').texte = 'À confirmer par Kevin (QK-07 a) : on traite les cellules élevées en lactation, seulement si le laboratoire trouve un germe.';
   note('cartes/M-04/', M4);
 
   /* ---------- produit, réglages QK, pages de la direction ---------- */
@@ -178,8 +181,8 @@ function retoucher(origine) {
   });
   q9.decide = {le: '2026-12-25', source: DECISION, texte: 'Le test à la ferme est retiré ; on prélève pour le laboratoire.'};
   note('reglages/8/', C4 + ' : la question QK-09 n\'a plus d\'objet');
-  P.direction.annexe_e.forEach((x, i) => { if (/mastigram/i.test(x.produit || '')) { changer(x, 'produit', 'Mastigram+ positif', 'germe trouvé'); note('direction/annexe_e/' + i + '/', C4); } });
-  P.direction.questions.forEach((x, i) => { if (/mastigram/i.test(x.proposition || '')) { changer(x, 'proposition', 'Mastigram+ positif', 'germe trouvé'); note('direction/questions/' + i + '/', C4); } });
+  P.direction.annexe_e.forEach((x, i) => { if (/mastigram/i.test(x.produit || '')) { changer(x, 'produit', 'fiche « Mastigram+ positif » du 17/11', 'fiche du 17/11'); note('direction/annexe_e/' + i + '/', C4); } });
+  P.direction.questions.forEach((x, i) => { if (/mastigram/i.test(x.proposition || '')) { changer(x, 'proposition', 'fiche « Mastigram+ positif »', 'fiche du 17/11'); note('direction/questions/' + i + '/', C4); } });
   P.direction.relecture.forEach((x, i) => { if (['M-01A', 'M-01B', 'M-01C'].indexOf(x.carte) >= 0) { x.nom = P.cartes[x.carte].nom; note('direction/relecture/' + i + '/', C4 + ' : nom de la carte'); } });
 
   /* version : différente de l'origine et liée au contenu */
@@ -236,6 +239,16 @@ function complements(P, fichiers) {
   const tableaux = JSON.parse(JSON.stringify(D.tableaux));
   tableaux.forEach(t => {
     [t.examen, t.question_en_plus].forEach(e => (e && e.si || []).forEach(x => { if (x.vers) x.vers = cible(x.vers); }));
+  });
+  /* la question en plus ne propose pas une réponse contraire à l'examen (CQ E13) : réponse → rangs des réponses d'examen */
+  const COMPATIBLE = {'DX-M2': {'Non, et lait anormal': [0], 'Non, et lait normal': [1]}, 'DX-F1': {'Non, et BHB 1,2 ou plus': [0], 'Non, et BHB sous 1,2': [1]},
+    'DX-F6': {'Non, et fièvre': [0], 'Non, et pas de fièvre': [1]}};
+  tableaux.forEach(t => {
+    const c = COMPATIBLE[t.id];
+    if (!c) return;
+    const vus = [];
+    (t.question_en_plus.si || []).forEach(x => { const r = x.resultat || x.reponse; if (c[r]) { x.si_examen = c[r]; vus.push(r); } });
+    if (vus.length !== Object.keys(c).length) throw new Error('réponses attendues absentes du tableau ' + t.id);
   });
   const corps = {format: 'arvorik-sante6-complements-1', paquet: P.version, ouvrages: S.ouvrages, sources,
     differentiels: {regles_communes: D.regles_communes || [], tableaux},
