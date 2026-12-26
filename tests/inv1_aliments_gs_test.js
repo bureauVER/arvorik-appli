@@ -298,5 +298,29 @@ t('camion noté le soir sans heure : ne rentrerait pas dans le silo → déjà v
   let g = jour(); g.a('10:00'); g.compte(8000); g.camion(5000); let s = g.stock('22:00'); assert.strictEqual(s.stockCalcule, 8000); assert(/pas ajouté/.test(s.aRecompter));
   g = jour(); g.a('07:00'); g.compte(2000); g.camion(5000); s = g.stock('22:00'); assert.strictEqual(s.stockCalcule, 7000); assert(/déjà vidé/.test(s.aRecompter));
 });
+/* --- recalage 0.6.6 : 2e contrôle (E1, E4, E6) --- */
+const bon = (g, h, kg, codeId) => { g.a(h); const r = g.appel(L, 'stocks.bon', {_ecriture: true, _id: 'bon' + h, _cree: H(h), _envoi: H(h), id: codeId, date: J2, valeur: kg, unite: 'kg', kg, raison: 'x'}); assert(r.ok, r.erreur); return silo(r, codeId); };
+t('E1 : bon photographié APRÈS le comptage : « à recompter », le jour même et ensuite ; bon d\'avant ou recompté = rien', () => {
+  const g = jour('kaolin', 'A135'); g.a('14:00'); g.compte(7000); let s = bon(g, '18:00', 5000, 'kaolin'); assert.strictEqual(s.stockCalcule, 12000); assert(/photographié après/.test(s.aRecompter), s.aRecompter);
+  g.camion(5000); s = g.stock('08:00', LEND); assert.strictEqual(s.stockCalcule, 12000); assert(/photographié après/.test(s.aRecompter), 'le fichier du soir remplace le bon, l\'avis reste');
+  g.G.HORLOGE.t = H('09:00', LEND); assert(!silo(g.compte(7000), 'kaolin').aRecompter, 'recompté : plus d\'avis');
+  const h = jour('kaolin', 'A135'); bon(h, '10:00', 5000, 'kaolin'); h.a('14:00'); s = silo(h.compte(7000), 'kaolin'); assert.deepStrictEqual([s.stockCalcule, s.aRecompter], [7000, undefined], 'bon à l\'arrivée : juste, aucun avis');
+});
+t('E4 : comptage de 30 jours, puis 3 000 pesées d\'autres aliments : le stock ne bouge pas (aliment et silo en mètres), peu de lectures', () => {
+  for (const [id, code, unite, lire] of [['kaolin', 'A135', 'kg', s => s.stockCalcule], ['silo4', 'A130', 'm', s => s.calc1]]) {
+    const g = jour(id, code), objet = r => r.silos.concat(r.couloirs).find(s => s.id === id); g.mel('08:00', 500); g.a('14:00');
+    const r0 = g.appel(L, 'stocks.inventaire', {_ecriture: true, _id: 'v', inventaire: 'i', lignes: [{id, valeur: unite === 'm' ? 30 : 5000, unite, hauteur: unite === 'm' ? 3 : ''}]}); assert(r0.ok, r0.erreur); const v0 = lire(objet(r0));
+    for (let i = 0; i < 3000; i++) g.feuilles.Chargements.d.push(['2026-03-' + String(5 + Math.floor(i / 120)).padStart(2, '0'), '08:00', 'aliment', 'X' + (i >> 3) + '#' + (i % 8 + 1), 'A000', '']);
+    const sh = g.feuilles.Chargements, vrai = sh.getRange; let lus = 0, cases = 0; sh.getRange = (...a) => { const p = vrai(...a), gv = p.getValues; p.getValues = () => { lus++; cases += (a[2] || 1) * (a[3] || 1); return gv(); }; return p; };
+    g.G.HORLOGE.t = H('10:00', '2026-04-03'); const r = g.appel(L, 'stocks.etat', {}); assert.strictEqual(lire(objet(r)), v0, id); assert(lus <= 4 && cases < 6000, lus + ' lectures, ' + cases + ' cases');
+  }
+});
+t('E6 : compté à 23 h 58, aliment pesé à 0 h 05 dans une mélangeuse commencée la veille : retiré', () => {
+  const g = jour('kaolin', 'A135'); g.a('23:58'); g.compte(5000);
+  g.feuilles.Chargements.d.push([LEND, '00:05', 'aliment', 'NUIT#1', 'A135', ''], [J2, '00:20', 'fin', 'NUIT#fin', '', '00:20']); g.feuilles.Consommations_jour.d.push([J2, 'A135', 400, 'NUIT', LEND + ' 00:20:00']);
+  assert.strictEqual(g.stock('06:00', LEND).stockCalcule, 4600);
+  const h = jour('kaolin', 'A135'); h.feuilles.Chargements.d.push([J2, '23:50', 'aliment', 'NUIT#1', 'A135', ''], [J2, '00:20', 'fin', 'NUIT#fin', '', '00:20']); h.feuilles.Consommations_jour.d.push([J2, 'A135', 400, 'NUIT', LEND + ' 00:20:00']);
+  h.a('23:58'); assert.strictEqual(silo(h.compte(5000), 'kaolin').stockCalcule, 5000); assert.strictEqual(h.stock('06:00', LEND).stockCalcule, 5000, 'pesé à 23 h 50 : déjà compté');
+});
 t('un tableau vide ou des espaces ne comptent pas 0 D', () => { const g = base(); assert(!g.inv([{id: 'silo8', valeur: [], unite: 'kg'}]).ok); assert(!g.inv([{id: 'silo8', valeur: '  ', unite: 'kg'}]).ok); assert(g.inv([{id: 'silo8', valeur: 0, unite: 'kg'}]).ok); });
 console.log(`\n${bons} tests OK, ${rates} échec(s)`);

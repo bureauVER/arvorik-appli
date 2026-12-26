@@ -372,6 +372,9 @@ function stocksCalculer_(B, R, auj) {
         if (stock < 0) o.aRecompter = 'il est sorti plus que ce qui était compté';
         else if (dejaVide) o.aRecompter = 'le camion du jour du comptage n\'est pas ajouté (il ne rentrerait pas dans le silo)';
         else if (la.sansHeure > 0) o.aRecompter = 'le camion du jour du comptage est ajouté. S\'il était déjà vidé quand tu as compté, le stock est trop haut';
+        /* l'heure d'un bon est celle de sa PHOTO : photographié après le comptage, le camion était peut-être déjà vidé */
+        else if (liv.some(function (l) { return codes.indexOf(l.code) >= 0 && l.date === dernier.date && Number(l.kg) > 0 && l.heure && dernier.heure && String(l.heure).slice(0, 5) > String(dernier.heure).slice(0, 5); }))
+          o.aRecompter = 'le bon du camion a été photographié après ce comptage. Si le camion était déjà vidé quand tu as compté, le stock est trop haut';
         o.stockCalcule = Math.max(0, stock); o.stockBrut = stock;
         if (la.attente || so.attente) o.attenteJour = {livre: Math.round(la.attente), sorti: Math.round(so.attente)};
         o.livreParBon = dejaVide ? 0 : Math.round(la.kg && stocksApres_(liv.filter(function (l) { return l.source === 'bon'; }), codes, dernier, auj, (dernier.jour || {}).camion, (dernier.jour || {}).livre).kg) || 0;
