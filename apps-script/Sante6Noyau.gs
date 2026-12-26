@@ -6,7 +6,7 @@
    Pour le mettre à jour après un changement de sante6/*.js : node outils/sante6_noyau_gs.js, puis recopier ce fichier dans
    l'éditeur Apps Script (fichier « Sante6Noyau »).
    Sources :
-     sante6/contrat.js  sha256 dd7a3ccffe56e63c
+     sante6/contrat.js  sha256 e35625ceeedd787d
      sante6/moteur.js  sha256 bcabff4e4ff12e33
      sante6/horizon.js  sha256 46a38a74dac85c84
      sante6/doses.js  sha256 aefe8805847e5992
@@ -223,7 +223,8 @@
   };
   /* voies connues → leur code (clés de C.VOIES) ; seulement les écritures de l'outil du paquet et les mots de l'écran. Le reste → null */
   var VOIES_ECRITES = {im: 'IM', 'dans le muscle': 'IM', sc: 'SC', 'sous la peau': 'SC', iv: 'IV', intramammaire: 'intramammaire', orale: 'orale', 'par la bouche': 'orale', bolus: 'bolus',
-    drench: 'drench', locale: 'locale', cutanee: 'locale', 'sur place': 'locale', 'intra uterine': 'intra_uterine', pansement: 'pansement', autre: 'autre'};
+    drench: 'drench', locale: 'locale', cutanee: 'locale', 'sur place': 'locale', 'intra uterine': 'intra_uterine', pansement: 'pansement', autre: 'autre',
+    intramusculaire: 'IM', 'intra musculaire': 'IM', 'sous cutanee': 'SC', 'sous cutane': 'SC', 'intra mammaire': 'intramammaire'};
   C.codeVoie = function (v) {
     if (C.estVeine(v)) return 'IV';
     var n = voieNorm(v).replace(/\./g, '').replace(/[\-_]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -239,18 +240,49 @@
     var texte = String(l.voie_texte === null || l.voie_texte === undefined ? '' : l.voie_texte).replace(/\(?\s*jamais (en veine|dans la veine|en iv|iv)\s*\)?/ig, '').trim();
     var ecrite = function (v) { return v !== null && v !== undefined && voieNorm(v) !== '' && voieNorm(v) !== 'autre'; };
     var toutes = (Array.isArray(l.voies) && l.voies.length ? l.voies : [l.voie]).filter(ecrite).map(function (v) { return typeof v === 'string' ? v : '?'; });
-    if (!toutes.length && texte) toutes = texte.split(/\s+ou\s+|\s*,\s*/i).map(function (v) { return v.trim(); }).filter(ecrite);
+    var dites = texte ? texte.split(/\s+ou\s+|\s*,\s*/i).map(function (v) { return v.trim(); }).filter(ecrite) : [], parCode = toutes.length > 0;
+    if (!parCode) toutes = dites;
     var liste = Array.isArray(l.voies_salarie) ? l.voies_salarie : null;
     if (!toutes.length) return liste && !liste.length ? {toutes: [], ouvertes: []} : null;
-    /* le texte dit la veine, les voies non : on ne sait pas laquelle est juste */
-    if (texte && C.estVeine(texte) && !toutes.some(C.estVeine)) return {toutes: toutes, ouvertes: []};
+    /* liste fermée : chaque voie dite dans le texte doit être connue ET, s'il y a un code, être l'une des voies du code. Sinon on ne sait pas
+       laquelle est juste (« 1V », « E.V. », « dans le sang », autre langue, ou « SC » à côté du code IM) : fermée en entier */
+    var codes = toutes.map(C.codeVoie);
+    if (dites.some(function (v) { var c = C.codeVoie(v); return c === null || (parCode && codes.indexOf(c) < 0); })) return {toutes: toutes, ouvertes: []};
+    /* la dose, le rythme ou le détail de la ligne propose la veine, et aucun code ne la dit : même doute */
+    if (codes.indexOf('IV') < 0 && [l.dose_texte, l.rythme_texte, l.detail].some(C.proposeVeine)) return {toutes: toutes, ouvertes: []};
     toutes = toutes.filter(function (v, i) { return toutes.indexOf(v) === i; });
     return {toutes: toutes, ouvertes: (liste ? liste.filter(function (v) { return toutes.indexOf(v) >= 0; }) : toutes).filter(C.voiePermise)};
   };
-  /* pour un salarié, une carte dont le statut n'est ni « complet » ni « appel_seul » est incomplète EN ENTIER, même si aucune de ses lignes
-     n'est marquée ; une ligne l'est si sa carte l'est, si elle est « à compléter » ou si elle n'est pas vérifiée. */
-  C.carteIncomplete = function (carte) { return !!carte && !!carte.statut && carte.statut !== 'complet' && carte.statut !== 'appel_seul'; };
-  C.ligneIncomplete = function (l, carte) { return !!l && (C.carteIncomplete(carte) || !!l.a_completer || l.verifie_pdf !== true); };
+  /* une phrase qui parle de la veine la PROPOSE, sauf si elle l'interdit ou la réserve (« jamais en veine », « en veine : Kevin ou Xavier »,
+     « le vétérinaire seulement ») : décision de la direction du 26/12, ces phrases-là restent affichées */
+  C.proposeVeine = function (t) {
+    return typeof t === 'string' && t.split(/[;|\n]|\.\s/).some(function (x) { return C.estVeine(x) && !/jamais|interdit|ne pas |pas (d.|en|dans|par) |kevin|xavier|veterinaire/.test(voieNorm(x)); });
+  };
+  /* pour un salarié, une carte dont le statut n'est ni « complet » ni « appel_seul » (ou n'est pas écrit) est incomplète EN ENTIER, même si
+     aucune de ses lignes n'est marquée ; une ligne l'est si sa carte l'est, si elle est « à compléter », si elle n'est pas vérifiée, ou s'il
+     lui manque son produit, sa dose, sa voie ou un délai. Règle : complet = écrit et vérifiable ; tout le reste est incomplet. */
+  C.carteIncomplete = function (carte) { return !!carte && carte.statut !== 'complet' && carte.statut !== 'appel_seul'; };
+  C.ligneIncomplete = function (l, carte) {
+    return !!l && (C.carteIncomplete(carte) || !!l.a_completer || l.verifie_pdf !== true || (l.masquee !== 'reserve' && C.trous(l).length > 0));   // geste réservé déjà masqué : ses vides sont voulus
+  };
+  /* ce qui manque à une ligne, même pas marquée → ['produit', 'dose', 'voie', 'délai lait', 'délai viande'] ([] : rien) */
+  function troue(t) { return /a[ _\-]*completer/.test(voieNorm(t)); }
+  function vide(t) { return typeof t !== 'string' || !/[a-z0-9]/.test(voieNorm(t)) || troue(t); }
+  function positif(n) { return typeof n === 'number' && isFinite(n) && n > 0; }
+  C.trous = function (l) {
+    var r = [], m = l.mode;
+    if (vide(l.produit) || vide(l.produit_nom)) r.push('produit');
+    /* « à compléter » dans le texte de la carte : levé seulement par une décision de Kevin écrite sur la ligne */
+    if ((m === 'par_poids' ? !positif(l.ml_par_kg) : m === 'texte' ? vide(l.dose_texte || l.texte_source) : ['fixe', 'par_quartier', 'par_onglon'].indexOf(m) < 0 || !positif(l.dose_fixe))
+      || (m !== 'texte' && vide(l.unite)) || [l.dose_texte, l.rythme_texte, l.detail].some(troue) || (troue(l.texte_source) && vide(l.decision_kevin))) r.push('dose');
+    /* « autre » sans rien de plus : un geste (test, pédiluve, talonnette), jamais une quantité à injecter */
+    if (vide(l.voie) || troue(l.voie_texte) || (l.voies || []).some(troue) || (l.voie === 'autre' && !(l.voies || []).length && !l.voie_texte && m !== 'texte' && m !== 'par_onglon')) r.push('voie');
+    ['lait', 'viande'].forEach(function (k) {
+      var d = (l.delai || {})[k], t = d && d.type;
+      if (!d || troue(d.texte) || !(t === 'sans_objet' || t === 'interdit' || (['notice', 'hors_notice', 'ordonnance'].indexOf(t) >= 0 && typeof d.h === 'number' && d.h >= 0 && isFinite(d.h)))) r.push('délai ' + k);
+    });
+    return r;
+  };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = S6;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
