@@ -261,6 +261,7 @@ function chargerIci() {
   const c = commande(), t = prochaine();
   if (!c || !t || chargement() || !pont().demarrer || !pont().tourneeVL) return false;
   const x = pont().tourneeVL(P, t, c.total, c.prepaKg, 'commande de Kevin');
+  x.commande = {id: c.id, par: qui(), heure: c.heure};                                      // « fin » dira quelle commande a été chargée, même si le serveur ne l'avait pas encore
   x.lignes = c.lignes.map(l => Object.assign({}, (t.lignes || []).find(y => cleL(y) === l.cle), {cle: l.cle, code: l.code, aliment: l.aliment, cible: l.kg, ms: l.ms}));
   if (pont().demarrer(x, 1, 'commande de Kevin') === false) return false;                    // le chargement s'ouvre tout seul
   if (mem().cmd && mem().cmd.id === c.id) { mem().cmd.commencee = true; retenir(); }

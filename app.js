@@ -638,6 +638,7 @@ function ctxPour(nom, params) {
     bandeau: (msg, niveau) => bandeau(msg, niveau),
     aller: (n, p) => aller(n, p),
     photo: (src, max) => photo(src, max || 1600),
+    reduirePhoto: (ph, largeur) => reduirePhoto(ph, largeur),
     photoEtape: (el, opts) => photoEtape(el, opts || {}, nom),
     images: categorie => images(categorie),
     lireChiffre: (ph, o) => lireChiffre(ph, o),
@@ -867,6 +868,19 @@ async function photo(src, max = 1600) {
   c.getContext('2d').drawImage(img, 0, 0, l, h);
   const dataUrl = c.toDataURL('image/jpeg', 0.82);
   return avecApercu({base64: dataUrl.split(',')[1], type: 'image/jpeg', largeur: l, hauteur: h}, dataUrl);
+}
+/* v0.6.7 : ctx.reduirePhoto(photo, largeur) → la même photo, moins large, pour partir vite (2e lecteur). Déjà assez petite, ou illisible : rendue telle quelle.
+   La photo gardée et envoyée avec la pesée n'est pas touchée. */
+async function reduirePhoto(ph, largeur) {
+  if (!ph || !ph.base64) return ph;
+  const p = {base64: ph.base64, type: ph.type, largeur: ph.largeur, hauteur: ph.hauteur};
+  try {
+    const img = await chargerImage('data:' + (ph.type || 'image/jpeg') + ';base64,' + ph.base64);
+    if (img.naturalWidth <= largeur) return p;
+    const c = document.createElement('canvas'); c.width = largeur; c.height = Math.max(1, Math.round(img.naturalHeight * largeur / img.naturalWidth));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return {base64: c.toDataURL('image/jpeg', 0.82).split(',')[1], type: 'image/jpeg', largeur: c.width, hauteur: c.height};
+  } catch (e) { return p; }
 }
 /* dataUrl (aperçu) lisible mais NON énumérable : il ne part ni dans l'API ni dans la file (sinon la photo pèserait 2 fois plus) */
 function avecApercu(o, dataUrl) { Object.defineProperty(o, 'dataUrl', {value: dataUrl, enumerable: false, writable: true, configurable: true}); return o; }
@@ -1870,14 +1884,17 @@ async function cartePrete(o = {}) {
   cartePreteMontrer(c);
   if (c && c.suite) c.suite.then(c2 => { if (n === preteVue && c2 !== undefined) cartePreteMontrer(c2); }).catch(() => {});
 }
+/* v0.6.7 : déjà commencée ailleurs, ou 2e mélangeuse (avec son heure) : le titre ne dit pas « prête » */
+const titrePrete = c => c.commencee ? 'Ta mélangeuse : déjà commencée' : c.deuxieme ? 'Ta 2e mélangeuse' + (c.prevue ? ' : prévue à ' + esc(c.prevue) : '') + (c.sure ? '' : ' (provisoire)')
+  : c.sure ? 'Ta mélangeuse est prête' : 'Ta mélangeuse : provisoire';
 function cartePreteMontrer(c) {
   const z = $('#cartePrete');
   if (!c || !Array.isArray(c.aliments) || !c.aliments.length || typeof c.ouvrir !== 'function' || nrmPrenom(c.pour) !== nrmPrenom(U.prenom)) { z.innerHTML = ''; return; }
-  z.innerHTML = `<div class="card prete${c.sure ? '' : ' provisoire'}"><h2>${c.sure ? 'Ta mélangeuse est prête' : 'Ta mélangeuse : provisoire'}</h2>
-    ${c.titre || c.tournee ? `<div class="mut">${esc(c.titre || c.tournee)}</div>` : ''}${c.sure ? '' : `<div class="alert w">${CAUSE_PRETE[c.cause] || 'Poids provisoires.'}</div>`}
+  z.innerHTML = `<div class="card prete${c.sure && !c.commencee ? '' : ' provisoire'}"><h2>${titrePrete(c)}</h2>
+    ${c.titre || c.tournee ? `<div class="mut">${esc(c.titre || c.tournee)}</div>` : ''}${c.commencee ? `<div class="alert w" data-commencee>${esc(c.commencee)}</div>` : ''}${c.sure ? '' : `<div class="alert w">${CAUSE_PRETE[c.cause] || 'Poids provisoires.'}</div>`}
     ${c.alerte ? `<div class="alert w" data-ms>${esc(c.alerte)}</div>` : ''}${c.aJour === false ? `<div class="alert w" data-vieux>Plan${c.heure ? ' de ' + esc(c.heure) : ''}, pas à jour.</div>` : ''}
     <div class="kv">${c.aliments.map(a => `<span>${esc(a.nom)}</span><b>${esc(fr(a.kg))} kg</b>`).join('')}<span class="tot">Total</span><b class="tot">${esc(fr(c.total))} kg</b></div>
-    <div class="btns deux"><button class="btn p" type="button" id="preteOuvrir">Commencer</button><button class="btn" type="button" id="preteFermer">Plus tard</button></div></div>`;
+    <div class="btns deux"><button class="btn p" type="button" id="preteOuvrir">${c.direct === false && (c.commencee || c.deuxieme) ? 'Voir' : 'Commencer'}</button><button class="btn" type="button" id="preteFermer">Plus tard</button></div></div>`;
   preteEcartee = false;
   $('#preteFermer').addEventListener('click', cartePreteFermer);
   $('#preteOuvrir').addEventListener('click', async () => { cartePreteFermer(); try { await c.ouvrir(); } catch (e) { bandeau(e.message); } });

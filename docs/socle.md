@@ -265,7 +265,7 @@ const r = await ctx.photoEtape(zone, {
   categories: ['cmt_negatif', {id: 'cmt_2plus', titre: '++'}],   // facultatif : galerie par sous-catégorie
   raisons: ['Appareil en panne', 'Urgence', 'Autre'],              // facultatif : remplace le réglage photos.raisons
   surChange: etat => {},        // facultatif : appelé à chaque changement (photo, raison, image, chiffre), même forme que r
-  attendu: 2450                 // facultatif : chiffre attendu ; une lecture 10 fois trop grande ou trop petite est écartée
+  attendu: 2450                 // facultatif : chiffre attendu ; le lecteur ne le reçoit pas, la comparaison se fait après ; une lecture 10 fois trop grande ou trop petite est écartée
 });
 // r = {photo: {base64, type, largeur, hauteur, id (+ dataUrl non énumérable)} | null,
 //      raison: 'Animal dangereux' | 'Autre : …' | null,
