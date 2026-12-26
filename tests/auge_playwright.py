@@ -43,7 +43,7 @@ LIGNES = 'JSON.stringify(refus_lignes_("Refus", 400).filter(function (o) { retur
 
 def main():
     srv = serveur(); base = f'http://127.0.0.1:{srv.server_address[1]}/'
-    pa, api = faux_api(); pb, vieux = faux_api('v064'); err = []
+    pa, api = faux_api(); pb, vieux = faux_api('v064'); err, autres = [], []
     js(api, PARENTS)
     lignes = lambda: json.loads(js(api, LIGNES))
     tmp = pathlib.Path(tempfile.mkdtemp()); photos = [dessin(tmp / f'{i}.jpg', i) for i in range(1, 5)]
@@ -159,6 +159,21 @@ def main():
             note(len(L) == 2 and L[1]['reste_auge'] == 'vide' and all(L[1][k] for k in ('photo_fond', 'photo_entree', 'photo_3', 'photo_4')), 'page fermée tout de suite après « Envoyer » : tout repart depuis l\'accueil')
             p.wait_for_selector('#tuilesAccueil [data-aller=auge]'); note('Auge 6 h' in p.inner_text('#tuilesAccueil [data-aller=auge]'), 'la tuile « Auge 6 h » est sur l\'accueil'); t.c.close()
 
+            # 3c. R3 : appli tuée à l'instant de « Envoyer », avant la mise en file ; rouverte le lendemain. Heures inventées, téléphone et serveur.
+            pc, api3 = faux_api(); autres.append(pc); hs = lambda i: js(api3, f'__dec=new __RD("{i}").getTime()-__RD.now();1')
+            js(api3, 'var __RD=Date,__dec=0;Date=class extends __RD{constructor(...a){if(a.length)super(...a);else super(__RD.now()+__dec)}static now(){return __RD.now()+__dec}};1')
+            t = Tel(TOM, api3); t.c.clock.install(time=datetime.datetime.fromisoformat('2026-12-26T06:05:00+01:00')); hs('2026-12-26T06:05:00'); p = t.ouvrir()
+            for i in range(1, 5): t.photo(i)
+            t.dire('beaucoup', 'non'); t.coupe = True; p.evaluate("document.querySelector('[data-a=envoyer]').click(); location.href = 'about:blank'"); p.wait_for_timeout(400); p.close(); t.coupe = False
+            note(js(api3, LIGNES) == '[]' and not any(d['action'].startswith('refus.auge') for d in t.appels), 'tuée à l\'instant de « Envoyer » : rien n\'est encore parti')
+            t.c.clock.fast_forward('23:55:00'); hs('2026-12-27T06:00:00'); p = t.ouvrir()
+            for _ in range(80):
+                L = json.loads(js(api3, LIGNES))
+                if L and all(L[0].get(k) for k in ('photo_fond', 'photo_entree', 'photo_3', 'photo_4')): break
+                p.wait_for_timeout(250)
+            note(len(L) == 1 and '2026-12-26' in str(L[0]['date']) and '06:05' in str(L[0]['heure']) and bool(L[0]['photo_4']), f'rouverte le lendemain : 1 ligne, 4 photos, rangée à la veille {[(x["date"], x["heure"]) for x in L]}')
+            note(js(api3, 'refus_augeObservation_("Europe/Paris").length') == 0 and p.locator('.ag-consigne').count() == 0, 'le planning du lendemain ne compte pas l\'auge de la veille, l\'écran est vierge'); t.c.close()
+
             # 4. brouillon, 5. galerie et photo ajoutée après
             t = Tel(TOM); p = t.ouvrir(); p.wait_for_timeout(300)
             t.photo(1); t.photo(2); p.click('[data-q=reste][data-v=peu]'); p.close(); p = t.ouvrir(); p.wait_for_function("document.querySelectorAll('.ag-prendre img').length === 2")
@@ -207,7 +222,7 @@ def main():
             note(not err, f'aucune erreur dans la page {err[:3] or ""}')
             nav.close()
     finally:
-        pa.kill(); pb.kill()
+        for x in [pa, pb] + autres: x.kill()
     print(f'auge_playwright : {len(ok)} OK, {len(ko)} échec(s)'); sys.exit(1 if ko else 0)
 
 

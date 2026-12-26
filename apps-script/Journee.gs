@@ -26,7 +26,7 @@ var JR_TOUS_JOURS = [0, 1, 2, 3, 4, 5, 6];
    « avant » (HH:MM, facultatif) : après cette heure, une tâche pas faite passe en orange (en retard) ;
    « auto » : la tâche est cochée toute seule quand l'écran du module dit que c'est fait (sa tuile est « ok »). */
 var JR_POSTES_DEFAUT = {
-  refus: { titre: "Refus", taches: [{ id: "refus", titre: "Refus de tous les lots", sous: "avant de charger la mélangeuse", module: "refus", auto: true }] },
+  refus: { titre: "Refus", taches: [{ id: "auge6h", titre: "Auge 6 h", sous: "4 photos, ce qu'il reste, et si ça chauffe", module: "auge", auto: true, premier: ["05:30", "08:00"], duJour: true }, { id: "refus", titre: "Refus de tous les lots", sous: "avant de charger la mélangeuse", module: "refus", auto: true }] },
   melangeuse: { titre: "Mélangeuse", taches: [{ id: "melangeuse", titre: "Chargements de la mélangeuse", sous: "plan du jour, pesées", module: "melangeuse", auto: true }] },
   vaches: { titre: "Vaches", taches: [{ id: "vaches_revoir", titre: "Vaches à revoir", sous: "liste du matin et soins à suivre", module: "sante" }] },
   veaux: { titre: "Veaux", taches: [{ id: "veaux_matin", titre: "Buvées des veaux, matin", module: "veaux" }, { id: "veaux_soir", titre: "Buvées des veaux, soir", module: "veaux" }] }
@@ -115,7 +115,7 @@ function jr_titrePoste_(c, p) { var d = (c.postesDef || {})[p]; return (d && d.t
 function jr_tache_(t, owner, origine, poste, posteTitre) {
   return { id: String(t.id).slice(0, 60), owner: owner, titre: texteCourtApi_(t.titre || t.id, 200), sous: texteCourtApi_(t.sous || "", 200), module: String(t.module || "").replace(/[^a-z0-9_]/g, ""),
     params: t.params && typeof t.params === "object" ? t.params : {}, avant: /^\d{1,2}:\d{2}$/.test(String(t.avant || "")) ? String(t.avant) : "",
-    origine: origine, poste: poste || "", posteTitre: posteTitre || "", reporteeDe: "", fait: null, auto: t.auto === true };
+    origine: origine, poste: poste || "", posteTitre: posteTitre || "", reporteeDe: "", fait: null, auto: t.auto === true, premier: t.premier || null, duJour: t.duJour === true };
 }
 
 /* Toutes les tâches du jour (hors consignes), chacune une seule fois, avec son « propriétaire » :
@@ -133,6 +133,7 @@ function jr_tachesDuJour_(c) {
     var d = defs[p] || {}, owner = jr_titulaires_(c, p).length ? "poste:" + p : "équipe";
     (d.taches || []).forEach(function (t) {
       if (!t || !t.id || (Object.prototype.toString.call(t.jours) === "[object Array]" && t.jours.indexOf(js) < 0)) return;
+      if (t.module === "auge" && reglageApi_("refus.auge6h", true) === false) return;   // v0.6.8 : écran fermé par Kevin
       ajouter(jr_tache_(t, owner, "poste", p, jr_titrePoste_(c, p)));
     });
   });
@@ -179,8 +180,9 @@ function jr_etat_(c, t) {
 var JR_ORDRE_ETAT = { urgent: 0, retard: 1, a_faire: 2, fait: 3 };
 var JR_ORDRE_ORIGINE = { consigne: 0, poste: 1, reportee: 1, recurrente: 2 };
 function jr_trier_(L) {
+  var h = jr_hm_(new Date()), p = function (t) { return !t.fait && t.premier && h >= t.premier[0] && h < t.premier[1] ? 0 : 1; };   // v0.6.8 : « Auge 6 h » en tête de 5 h 30 à 8 h
   return L.sort(function (a, b) {
-    return (JR_ORDRE_ETAT[a.etat] - JR_ORDRE_ETAT[b.etat]) || ((a.owner === "équipe") - (b.owner === "équipe")) || ((JR_ORDRE_ORIGINE[a.origine] || 0) - (JR_ORDRE_ORIGINE[b.origine] || 0));
+    return (p(a) - p(b)) || (JR_ORDRE_ETAT[a.etat] - JR_ORDRE_ETAT[b.etat]) || ((a.owner === "équipe") - (b.owner === "équipe")) || ((JR_ORDRE_ORIGINE[a.origine] || 0) - (JR_ORDRE_ORIGINE[b.origine] || 0));
   });
 }
 /* tâches d'une personne : celles de ses postes, les siennes (« qui »), celles de l'équipe, ses consignes */
@@ -299,7 +301,7 @@ function journeeSoir(e) {
     var lignes = [], parQui = {}, nb = 0;
     var noter = function (qui, txt) { (parQui[qui] = parQui[qui] || []).push(txt); nb++; };
     jr_tachesDuJour_(c).forEach(function (t) {
-      if (t.fait) return;
+      if (t.fait || t.duJour) return;   // v0.6.8 : l'auge de ce matin ne se reporte pas à demain
       var qui = jr_quiDe_(c, t, pers);
       if (!qui.length) return;
       if (!deja[t.id]) lignes.push([new Date(), demain, t.owner, t.id, t.titre, "reportee", "Appli",
