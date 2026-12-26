@@ -49,6 +49,8 @@ function reglages(ctx) {
     photos: String(r('melangeuse.photos', 'presque')),
     photosPesee: String(r('melangeuse.photos_pesee', 'oui')),  // v0.5.6b : photo de l'écran OBLIGATOIRE avant de taper le chiffre (Kevin, 07/12)
     pasBalance: n('melangeuse.pas_balance_kg', 5),             // v0.5.12 : la balance affiche de 5 en 5 kg (unités 0 ou 5) : aide la lecture de la photo
+    gardeAuto: String(r('melangeuse.garde_auto', 'oui')) !== 'non',   // v0.6.6 (Kevin, 26/12) : un poids bien lu se garde tout seul ; non = « C'est bon »
+    lecteur2: String(r('melangeuse.lecteur2', 'oui')) !== 'non',      // v0.6.6 : 2e lecture par le serveur en cas de doute ; non = coupée
     cap: n('melangeuse.vl_max_kg', 10000),                     // v0.6.1 (Kevin, 20/12) : 10 000 kg au plus par mélangeuse dans les calculs (avant 10 500)
     capMax: n('melangeuse.vl_max_ajuste_kg', 10500),           // v0.6.4 (Kevin, 25/12) : jusqu'à 10 500 kg (avant 11 000), seulement après une erreur de chargement (un aliment trop chargé)
     heureMin: String(r('melangeuse.vl_heure_min', '07:30'))    // v0.6.1 : 1re distribution au plus tôt (avertissement sur la page « Avant la mélangeuse »)
@@ -132,7 +134,7 @@ function photoEtape(ctx, el, o) {
       const p = ctx && ctx.photo ? await ctx.photo(ev.target) : null;
       let lu = null;
       if (p && o.lireChiffre && ctx.lireChiffre && o.surChange) o.surChange({photo: p, raison: null, choixExemple: null, chiffreLu: null, lecture: 'en_cours'});
-      if (o.lireChiffre && ctx && ctx.lireChiffre && p) { try { lu = await ctx.lireChiffre(p, {afficheur: o.afficheur, pas: o.pas, attendu: o.attendu, secours: o.secours}); } catch (e) {} }
+      if (o.lireChiffre && ctx && ctx.lireChiffre && p) { try { lu = await ctx.lireChiffre(p, {afficheur: o.afficheur, pas: o.pas, secours: o.secours}); } catch (e) {} }
       el.querySelector('span').textContent = 'Photo prise ' + hFr(hm(new Date()));
       const fin = {photo: p, raison: null, choixExemple: null, chiffreLu: lu};
       if (o.surChange) o.surChange(fin);
@@ -206,7 +208,9 @@ const GARDE_TXT = 'Gardé sur le téléphone : ça partira tout seul au retour d
 /* ---------- v0.6.3 : pesée en cours (photo, chiffre lu, chiffre tapé) ----------
    Gardée dès la photo prise : l'état dans le chargement (ch.sais, localStorage), la photo dans le coffre du module (IndexedDB).
    ch.sais = {i, ph (n° de photo), etat: '' | 'lecture' | 'lu' | 'pas_lu' | 'non', lu: {nombre, confiance}, tape, val, raison, essais (photos
-   illisibles de suite), essaye (appareil photo ouvert), perdue, nonGardee}. Un chiffre lu ne vit qu'avec SA photo. */
+   illisibles de suite), essaye (appareil photo ouvert), perdue, nonGardee}. Un chiffre lu ne vit qu'avec SA photo.
+   v0.6.6 : etat 'verif' (2e lecteur demandé) ; brut {nombre, confiance} = ce que le téléphone a lu, même pas montré ; l2 = réponse du 2e lecteur
+   ({nombre} ou 'absent') ; prec = chiffre de la photo d'avant, resté sans 2e lecteur ; cas 'A' à 'D' ; auto = se garde tout seul. */
 const CLE_PHOTO = 'pesee_en_cours', IDS = new WeakMap();   // objet photo → son n°
 const nid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 const PREFIXE_LS = 'arvorik_mel_';
@@ -227,6 +231,57 @@ function reprendrePhoto() {
   return Promise.race([lecture, new Promise(r => setTimeout(() => { tard = true; r(); }, 2000))]);
 }
 /* tout ce qui vient du bloc photo passe ici, même si l'écran a été refait entre-temps (Stop, Réduire, réponse du serveur) */
+/* ---------- v0.6.6 : un chiffre n'est montré que s'il est sûr (règle des 4 cas) ----------
+   lu = {nombre, confiance} du téléphone, qui ne connaît pas le poids prévu ; l2 = undefined (pas encore demandé), 'absent' (pas de réseau,
+   trop long, serveur pas à jour) ou {nombre} ; prec = chiffre de la photo d'avant, resté sans 2e lecteur.
+   A : sûr et proche du prévu. B : les deux lecteurs d'accord. C : pas lu, ou pas d'accord. D : pas de 2e lecteur : il faut 2 photos pareilles.
+   → {cas, montre, garde, verif} ; garde : se garde tout seul (cas A et B ; cas D : le chauffeur regarde la balance et confirme). */
+const CONF_SURE = 80, PRES_PCT = 25, PRES_KG = 10, DELAI_LECTEUR2 = 8000;
+function choisirLecture(lu, prevu, l2, prec) {
+  const n = lu && typeof lu.nombre === 'number' && isFinite(lu.nombre) ? lu.nombre : null;
+  if (n === null) return {cas: 'C', montre: false, garde: false};
+  if (l2 && typeof l2 === 'object') return l2.nombre === n ? {cas: 'B', montre: true, garde: true} : {cas: 'C', montre: false, garde: false};
+  if (Number(lu.confiance) >= CONF_SURE && prevu > 0 && Math.abs(n - prevu) <= Math.max(PRES_KG, prevu * PRES_PCT / 100)) return {cas: 'A', montre: true, garde: true};
+  if (l2 !== 'absent') return {cas: 'B', montre: false, garde: false, verif: true};
+  return {cas: 'D', montre: prec === n, garde: false};
+}
+/* le chiffre que la balance doit montrer pour l'aliment en cours */
+function prevuAffiche(t, ch, s) {
+  const i = ch.i, mel = finMelange(t), c = compenser(t, ch, ciblesBase(t, ch), s).cibles[i];
+  return s.lecture !== 'net' && i <= mel && !t.lignes[i].avant ? cumulAvant(ch, i, mel) + c : c;
+}
+/* décide avec ce qu'on sait : après la lecture, après le 2e lecteur, ou quand la photo change d'aliment */
+function trancher(ch) {
+  const S = ch.sais, t = ch.t || (E.vue && E.vue.t), s = reglages(CTX);
+  if (!S || !S.ph || !S.brut || !t || !t.lignes[S.i]) return;
+  const c = choisirLecture(S.brut, prevuAffiche(t, ch, s), s.lecteur2 ? S.l2 : 'absent', S.prec);
+  S.cas = c.cas; S.auto = c.garde && s.gardeAuto; S.lu = null;
+  if (c.verif) { S.etat = 'verif'; verifier(ch); return; }
+  if (c.montre) { S.etat = 'lu'; S.lu = {nombre: S.brut.nombre, confiance: S.brut.confiance}; S.essais = 0; S.rate = false; if (!S.val) S.tape = false; return; }
+  S.etat = 'pas_lu';
+  if (!S.rate) { S.rate = true; S.essais = (S.essais || 0) + 1; }
+  if (S.essais >= 2) S.tape = true;                                      // 2e photo sans chiffre sûr : on tape, la photo est gardée
+}
+/* 2e lecteur (serveur) : la photo seule, JAMAIS le poids prévu ; 8 s au plus */
+function verifier(ch) {
+  const ph = ch.sais.ph, p = photoDe(ch.sais);
+  if (!p || E.verif === ph) return;
+  E.verif = ph;
+  const demande = !navigator.onLine ? Promise.resolve('absent') : Promise.race([
+    Promise.resolve().then(() => api('lire', {photo: {base64: p.base64, type: p.type, largeur: p.largeur, hauteur: p.hauteur}})).then(r => {
+      /* il n'a pas pu lire (coupé, sans clé, en panne, crédit du mois atteint) : comme sans réseau. « pas lu » : raison absente ou autre */
+      if (!r || r.plafond || r.nombre === undefined || (r.nombre === null && /^(delai|arrete|pause|cle|credit|reseau|claude)$/.test(String(r.raison)))) return 'absent';
+      return {nombre: typeof r.nombre === 'number' && !r.negatif && r.complet !== false ? r.nombre : null};
+    }).catch(() => new Promise(ok => setTimeout(() => ok('absent'), 300))),   // 0,3 s : une page qui se recharge coupe l'appel, elle ne doit pas noter « absent »
+    new Promise(ok => setTimeout(() => ok('absent'), DELAI_LECTEUR2))]);
+  demande.then(l2 => {
+    if (E.verif === ph) E.verif = null;
+    const C = E.ch, S = C && C.id === ch.id && C.sais;
+    if (!S || S.ph !== ph || S.etat !== 'verif') return;                 // photo reprise, ou aliment changé entre-temps
+    S.l2 = l2; trancher(C); store.ecrire(C);
+    if (E.zone && E.peindre) E.peindre();
+  });
+}
 function recevoirPhoto(id, i, zone, r) {
   const ch = E.ch;
   if (!r || !ch || ch.id !== id || ch.i !== i || ch.fini || ch.lignes[i] || E.enEnvoi) return;
@@ -235,7 +290,8 @@ function recevoirPhoto(id, i, zone, r) {
   if (!IDS.has(r.photo)) {
     /* nouvelle photo : l'ancien chiffre (lu ou tapé) est vidé tout de suite, et la photo est gardée avant la lecture */
     const ph = nid(); IDS.set(r.photo, ph); E.photo = {id: ph, photo: r.photo};
-    ch.sais = S = Object.assign(saisieVide(i), {ph, etat: 'lecture', essais: S.essais});
+    ch.sais = S = Object.assign(saisieVide(i), {ph, etat: 'lecture', essais: S.essais, prec: S.cas === 'D' && S.brut ? S.brut.nombre : null});
+    ch.vu = null; if (EL) EL.querySelectorAll('#mg-garde').forEach(b => b.remove());
     const p = r.photo;
     Promise.resolve().then(() => coffre().ecrire(CLE_PHOTO, {ch: ch.id, i, ph, photo: {base64: p.base64, type: p.type, largeur: p.largeur, hauteur: p.hauteur}}))
       .catch(() => { if (E.ch && E.ch.sais && E.ch.sais.ph === ph) { E.ch.sais.nonGardee = true; if (E.peindre) E.peindre(); } });
@@ -243,8 +299,7 @@ function recevoirPhoto(id, i, zone, r) {
   if (r.lecture !== 'en_cours' && S.etat === 'lecture') {
     const c = r.chiffreLu, n = !c || r.lecture === 'pas_lu' ? null : c.lu !== undefined && c.lu !== null ? c.lu : c.nombre;
     if (r.lecture === 'non' || (r.lecture === undefined && !c)) { S.etat = 'non'; S.tape = true; }
-    else if (typeof n === 'number' && isFinite(n)) { S.etat = 'lu'; S.lu = {nombre: n, confiance: c.confiance}; S.essais = 0; }
-    else { S.etat = 'pas_lu'; S.essais = (S.essais || 0) + 1; if (S.essais >= 2) S.tape = true; }   // 2e photo illisible : on tape
+    else { S.brut = {nombre: typeof n === 'number' && isFinite(n) ? n : null, confiance: c && Number(c.confiance) || 0}; trancher(ch); }
   }
   store.ecrire(ch);
   if (EL && !dixAnnulable(ch)) EL.querySelectorAll('#mg-annuler10').forEach(b => b.remove());   // photo prise : plus d'annulation, donc plus de bouton
@@ -256,6 +311,7 @@ const photoObligatoire = () => { const s = reglages(CTX); return s.photosPesee !
 function suivreEnvoi(d, etat) {
   if (!d) return;
   if (d.action === 'messages.envoyer') { const c0 = E.ch || store.lire(); if (c0 && c0.msgK && c0.msgK._id && c0.msgK._id === d._id) { c0.msgK.etat = etat === 'parti' || etat === 'garde' ? etat : 'echec'; store.ecrire(c0); majMsgK(); } return; }
+  if (d.action === 'photos.enregistrer') { const c1 = E.ch || store.lire(), x = c1 && c1.decl; if (x && x._id === d._id) { x.env = etat; store.ecrire(c1); const z = EL && EL.querySelector('#mg-declare'); if (z) z.outerHTML = declareHtml(c1); } return; }
   if (!/^melangeuse\.(pesee|corriger|fin)$/.test(d.action)) return;
   const fin = d.action === 'melangeuse.fin', plan = fin && etat === 'parti' && d.reponse && d.reponse.tournees ? d.reponse : null;
   if (fin) {
@@ -290,6 +346,7 @@ async function verifierEnvois() {
       const g = m.get(id); x.env = !g ? (x.env === 'refus' ? 'laisse' : 'parti') : g.refus ? 'refus' : 'garde'; x.refus = g ? g.refus : '';
     };
     if (ch) { suivre(ch, ch.finId); lignesEnvoyees(ch).forEach(l => suivre(l, l._id));
+      if (ch.decl && ch.decl._id) suivre(ch.decl, ch.decl._id);
       const k = ch.msgK; if (k && k.etat === 'garde' && k._id && !m.has(k._id)) k.etat = 'parti';
       store.ecrire(ch); }
     const l = faitsLocaux(); l.forEach(f => { const avant = f.env; suivre(f, f.finId); if (f.env === 'parti' && avant !== 'parti') faitParti(f, null); });
@@ -354,13 +411,31 @@ function rendre(el, ctx) {
   if (pa.page === 'avant' && pa.t && pa.t !== E.jetonAvant) { E.jetonAvant = pa.t; E.onglet = 'avant'; E.av = null; }
   /* v0.6.5 : ouverte depuis la carte « Ta mélangeuse est prête » : ce chargement (sauf si un autre est en cours) ; direct : il commence tout de suite */
   if (pa.page === 'charger' && pa.t && pa.t !== E.jetonAvant) { E.jetonAvant = pa.t; E.onglet = 'chargement'; if (!E.ch || E.ch.fini) { E.tournee = pa.tournee || null; direct = pa.direct === true; } }
-  el.innerHTML = `<div class="mg-onglets" role="tablist"><button role="tab" data-o="avant">Avant la mélangeuse</button><button role="tab" data-o="chargement">Chargement</button><button role="tab" data-o="bouses">Bouses</button><button role="tab" data-o="ms">MS</button>${kevin(ctx) ? '<button role="tab" data-o="valider">Valider</button>' : ''}</div>
+  el.innerHTML = `<div class="mg-onglets" role="tablist">${commandeVisible(ctx) ? '<button role="tab" data-o="commande">Mélangeuse</button>' : ''}<button role="tab" data-o="avant">Avant la mélangeuse</button><button role="tab" data-o="chargement">Chargement</button><button role="tab" data-o="bouses">Bouses</button><button role="tab" data-o="ms">MS</button>${kevin(ctx) ? '<button role="tab" data-o="valider">Valider</button>' : ''}</div>
     <div class="mg-corps"><p class="mg-mut">Chargement de la ration…</p></div>`;
   el.querySelector('.mg-onglets').addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (b) { E.onglet = b.dataset.o; dessiner(); } });
   if (!E.minuteur) E.minuteur = setInterval(tic, 1000);
+  el.addEventListener('click', e => { const b = e.target.closest('[data-cori]'); if (b) ouvrirCorriger(Number(b.dataset.cori)); });
   el.addEventListener('click', e => { if (e.target.closest('[data-corriger]')) { E.reduit = true; pleinEcran(false); CTX.aller('appli'); } });
   Promise.all([charger(), reprendrePhoto(), verifierEnvois()]).then(() => { dessiner(); if (direct) return commencerDirect(pa.tournee); });
 }
+
+/* ---------- v0.6.6 : prises pour d'autres fichiers (contrat dans docs/melangeuse.md) ; sans eux, rien ne change ---------- */
+const commandeVisible = ctx => { const x = A.commande; if (!x || typeof x.rendre !== 'function') return false; try { return typeof x.visible === 'function' ? !!x.visible(ctx) : kevin(ctx); } catch (e) { return false; } };
+function prise(el, nom) {
+  const z = document.createElement('div'); el.replaceChildren(z);           // un bloc neuf à chaque dessin : pas d'écouteurs qui s'empilent
+  try { A[nom].rendre(z, CTX, E.plan); }
+  catch (e) { console.error(nom + ' :', e); el.innerHTML = '<div class="mg-note b">Cette partie ne s\'ouvre pas. Le reste de la mélangeuse marche.</div>'; }
+}
+/* demarrer : ouvre « Je charge » avec cette tournée ; faux si un chargement est déjà en cours, ou si l'écran de la mélangeuse n'est pas ouvert */
+A.melPont = {
+  demarrer(t, facteur, note) {
+    if (!t || !E.plan || !EL || !document.body.contains(EL) || (E.ch && !E.ch.fini)) return false;
+    E.onglet = 'chargement'; E.tournee = t.id; demarrer(t, facteur, note); return true;
+  },
+  poserPlan(P) { if (P && P.tournees) { poserPlan(P); signaler(); } return E.plan; },
+  tourneeVL, avantCalcul, prochaineVL
+};
 
 function dessiner() {
   if (!EL) return;
@@ -369,6 +444,7 @@ function dessiner() {
   const c = EL.querySelector('.mg-corps');
   if (!E.plan) { c.innerHTML = '<div class="mg-note b">Ration illisible pour le moment. Réessaie dans un instant.</div>'; return; }
   if (E.onglet !== 'chargement') pleinEcran(false);
+  if (E.onglet === 'commande') { if (commandeVisible(CTX)) return prise(c, 'commande'); E.onglet = 'chargement'; }
   if (E.onglet === 'bouses') return dessinerBouses(c);
   if (E.onglet === 'ms') return dessinerMS(c);
   if (E.onglet === 'valider') return dessinerValider(c);
@@ -427,19 +503,21 @@ function dessinerChargement(c) {
   if (enCours && !E.reduit) {
     /* v0.6.4, écran 3 : la liste (on touche l'aliment qu'on charge), puis l'aliment en cours et son gros bouton photo.
        « mg-seul » : un écran à part (corriger, trop chargé, pause) ; « mg-devant » : photo prise, mélange ou distribution : la carte passe au-dessus de la liste */
-    const seul = !!(ch.pauseDebut || ch.cor || ch.trop);
+    const seul = !!(ch.pauseDebut || ch.cor || ch.trop || ch.decl && ch.decl.ouvert);
     c.innerHTML = `<div class="mg-mode${seul ? ' mg-seul' : ''}${ch.phase === 'melange' || ch.phase === 'distribution' || ch.phase === 'avant' ? ' mg-devant' : ''}">
       <div class="mg-mode-haut"><span><b>${esc0(t.court || t.titre)}</b> · ${esc0(prenom())}</span><span class="mg-mode-chrono" id="mg-chrono">${mmss(chronoMs(ch))}</span>
         ${ch.phase === 'pesee' || ch.phase === 'melange' || ch.phase === 'avant' ? `<button class="mg-mode-reduire mg-stop" id="mg-stop" type="button">${ch.pauseDebut ? '⏸️ En pause' : '⏸️ Stop'}</button>` : ''}
         <button class="mg-mode-reduire" id="mg-reduire" type="button">Réduire</button></div>
       <div class="mg-compte" id="mg-compte"><span>Chargé <b>${kg(comp.charge)} kg</b></span><span>Reste <b>${kg(comp.reste)} kg</b></span></div>
       ${msAlerteHtml(ch.msAlerte, kevin(CTX), true)}
+      ${gardeHtml(t, ch)}<div id="mg-desaccords" role="status">${desaccordsHtml(t, ch)}</div>
       ${infoHtml()}${seul ? '' : recalculHtml(comp)}
       ${seul ? '' : blocDix(ch.dix)}${seul ? '' : annulerDixHtml(ch)}
       <details class="mg-plan mg-mode-plan" open><summary>Plan : ${t.lignes.length} aliments · ${kg(comp.charge + comp.reste)} kg</summary>
         <div class="mg-grille mg-liste">${ENTETE_GRILLE}${lignesGrille(t, ch, cibles)}</div></details>
-      <div id="mg-action"></div><div id="mg-msg"></div><div id="mg-etats" aria-live="polite">${etatsHtml(t, ch)}</div>
+      <div id="mg-action"></div><div id="mg-msg"></div><div id="mg-etats" aria-live="polite">${etatsHtml(t, ch)}</div>${seul ? '' : declareHtml(ch)}
     </div>`;
+    c.querySelector('#mg-declarer')?.addEventListener('click', () => { ch.decl = Object.assign({texte: ''}, ch.decl, {ouvert: true}); store.ecrire(ch); dessiner(); window.scrollTo(0, 0); });
     c.querySelector('#mg-reduire').addEventListener('click', () => { E.reduit = true; dessiner(); });
     brancherDix(c.querySelector('.mg-mode'), 0);
     c.querySelector('#mg-annuler10')?.addEventListener('click', annulerDix);
@@ -471,7 +549,7 @@ function dessinerChargement(c) {
   else if (facteur !== 1 && appli && P.vl && P.vl.mode === 'semaine') html += `<div class="mg-note i"><b>Aperçu : ${hSigne((Number(E.ajust) || 0) - (Number(P.vl.ajustH) || 0))} sur cette mélangeuse (${pct1((facteur - 1) * 100)})</b>. Il part avec « Préparer la mélangeuse ».</div>`;
   else if (facteur !== 1) html += `<div class="mg-note i"><b>Ration ajustée toute seule aux refus : ${pct1((facteur - 1) * 100)}</b>${fr ? ` (les refus VL finissent vers ${hFr(fr.finRefus)} au lieu de ${hFr(fr.augeFeuille)})` : ''}.</div>`;
   if (appli && !ch) html += carteVL(P, t);
-  if (ch) html += (enCours ? msAlerteHtml(ch.msAlerte, kevin(CTX), true) : '') + infoHtml() + recalculHtml(comp);
+  if (ch) html += (enCours ? msAlerteHtml(ch.msAlerte, kevin(CTX), true) : '') + gardeHtml(t, ch) + `<div id="mg-desaccords" role="status">${desaccordsHtml(t, ch)}</div>` + infoHtml() + recalculHtml(comp);
 
   if (enCours && E.reduit) html += `<button class="mg-grand" id="mg-agrandir" type="button">Revenir au chargement en grand</button>`;
   html += `<div class="mg-chrono"><div><div class="mg-mut">Chrono du chargement</div><div class="mg-big" id="mg-chrono">${ch ? mmss(chronoMs(ch)) : '00:00'}</div></div>
@@ -953,7 +1031,7 @@ function dessinerAvant(c) {
           <button class="av-b" type="button" data-pas="fin" data-sens="1" aria-label="Jusqu'à : plus">+</button></div></div>
       ${champAv('marge', '')}
       ${champAv('prepa', '<span id="av-ph"></span>')}
-    </div>
+    </div>${A.prepaBox && typeof A.prepaBox.rendre === 'function' ? '<div data-prepabox></div>' : ''}
     <div class="av-res" id="av-res" aria-live="polite"></div>
     ${msAlerteHtml((E.plan || {}).ms_alerte, kevin(CTX), true)}
     <button class="mg-grand" id="av-go" type="button">Préparer la mélangeuse</button>
@@ -961,6 +1039,7 @@ function dessinerAvant(c) {
     <button class="mg-lien2" id="av-auto" type="button">Remettre le calcul de l'appli</button>
     <div id="mg-msg"></div>`;
   avantMaj(c);
+  const zp = c.querySelector('[data-prepabox]'); if (zp) prise(zp, 'prepaBox');
   const lire = (k, x) => {
     if (CHAMPS_AV[k].heure) return lireHeure(x);
     const v = nombre(x); return v === null || v < 0 ? null : v;
@@ -1220,6 +1299,7 @@ function avancer(ch, t) {
 }
 function dessinerAction(zone, t, ch, cibles, s) {
   if (ch.pauseDebut) dessinerPause(zone, t, ch);
+  else if (ch.decl && ch.decl.ouvert && !ch.fini) ecranDeclarer(zone, t, ch);
   else if (ch.cor && !ch.fini) ecranCorriger(zone, t, ch, cibles, s);
   else if (ch.trop && !ch.fini) ecranTrop(zone, t, ch, cibles);
   else if (ch.phase === 'pesee') dessinerPesee(zone, t, ch, cibles, s);
@@ -1227,6 +1307,90 @@ function dessinerAction(zone, t, ch, cibles, s) {
   else if (ch.phase === 'melange') dessinerMelange(zone, t, ch, s);
   else if (ch.phase === 'distribution') dessinerDistribution(zone, t, ch);
   else if (ch.phase === 'fini') dessinerFini(zone, t, ch);
+}
+/* v0.6.6 : le poids qui vient d'être gardé tout seul, en gros, avec « Corriger » : il reste jusqu'à la photo suivante */
+function gardeHtml(t, ch) {
+  const i = ch.vu, l = typeof i === 'number' && ch.lignes[i];
+  if (!l || ch.fini || ch.cor || ch.pauseDebut || ch.phase === 'distribution') return '';
+  return `<div class="mg-garde" id="mg-garde" role="status"><div><span>${esc0(t.lignes[i].aliment)}</span><b>${kg(l.net)} kg</b><small>✔ lu et gardé</small></div><button class="mg-btn" type="button" data-cori="${i}">Corriger</button></div>`;
+}
+/* v0.6.6 : le serveur a relu les photos de ce chargement : là où il n'est pas d'accord, on le dit. Le poids n'est jamais changé tout seul. */
+function desaccordsHtml(t, ch) {
+  const L = ch.ctrl && ch.ctrl.desaccords || [];
+  return L.map(d => {
+    const i = Number(d.ordre) - 1, l = ch.lignes[i];
+    if (!l || !t.lignes[i] || l.corr || Math.round(l.net) !== Math.round(d.retenu) || typeof d.relu !== 'number') return '';   // corrigé depuis
+    return `<div class="mg-note w mg-des"><b>${esc0(t.lignes[i].aliment)} : ${kg(d.retenu)} noté, la photo semble dire ${kg(d.relu)}. Regarde.</b> ${ch.fini ? 'Déjà envoyé, préviens Kevin.' : `<button class="mg-btn mg-voir" type="button" data-cori="${i}">Corriger</button>`}</div>`;
+  }).join('');
+}
+function ouvrirCorriger(i) {
+  const ch = E.ch; if (!ch || ch.fini || ch.pauseDebut || E.enEnvoi || !ch.lignes[i]) return;
+  E.info = null; ch.cor = {i, edite: false, val: ''}; store.ecrire(ch); dessiner(); window.scrollTo(0, 0);
+}
+/* tout est chargé et parti : le serveur relit les photos, une fois, pendant le mélange. Rien n'attend sa réponse.
+   Redemandé (3 fois au plus) seulement si le réseau a coupé, ou si le serveur dit qu'il lui en reste à relire (restent). */
+function controler() {
+  const ch = E.ch; if (!ch || !CTX || !navigator.onLine || !reglages(CTX).lecteur2 || E.ctrl === ch.id) return;
+  const k = ch.ctrl || (ch.ctrl = {n: 0});
+  if (k.fait || k.n >= 3 || Date.now() - (k.a || 0) < 20000 || !ch.lignes.length || !ch.lignes.every(l => l && l.env !== 'garde') || !ch.lignes.some(l => l.marque)) return;
+  k.n++; k.a = Date.now(); E.ctrl = ch.id; store.ecrire(ch);
+  const fin = f => { E.ctrl = null; const C = E.ch; if (!C || C.id !== ch.id || !C.ctrl) return; f(C.ctrl); store.ecrire(C); const z = EL && EL.querySelector('#mg-desaccords'); if (z) z.innerHTML = desaccordsHtml(C.t || E.vue.t, C); };
+  api('controler', {id: ch.id}).then(r => fin(c => { c.fait = !(r && r.restent > 0); c.desaccords = r && Array.isArray(r.desaccords) ? r.desaccords : []; }),
+    e => fin(c => { if (/inconnue/i.test(String(e && e.message))) c.fait = true; }));   // serveur pas à jour : on ne redemande pas
+}
+
+/* ---------- v0.6.6 (Kevin, 25/12) : « J'ai déjà chargé des aliments sans photo » ----------
+   UNE photo + UN vocal ou un texte, envoyés à Kevin. PREMIÈRE PARTIE SEULEMENT : aucun kilo n'est compté, et l'écran le dit.
+   ch.decl = {ouvert, texte, ph (n° de photo), _id, env, h}. */
+const CLE_DECL = 'declare';
+const declareHtml = ch => {
+  const d = ch.decl; if (d && d.env) return `<div class="mg-note w" id="mg-declare"><b>Déjà chargé sans photo : déclaré, à voir par Kevin.</b> « ${esc0(d.texte)} » · ${esc0(envTxt(d))}. Les kilos ne sont pas comptés.</div>`;
+  return ch.phase === 'pesee' ? '<button class="mg-lien2" id="mg-declarer" type="button">J\'ai déjà chargé des aliments sans photo</button>' : '';
+};
+function ecranDeclarer(zone, t, ch) {
+  const d = ch.decl, vocal = CTX.dicteePossible && CTX.dicteePossible(), photo = () => d.ph && E.declPhoto && E.declPhoto.id === d.ph ? E.declPhoto.photo : null;
+  zone.innerHTML = `<div class="mg-q mg-q6">Déjà chargé sans photo</div>
+    <div class="mg-carte"><div class="mg-q">1. Une photo</div><div class="mg-ct5">La balance, ou l'intérieur de la mélangeuse.</div>
+      <img class="mg-declph hide" id="mg-declimg" alt="Ta photo"><button class="mg-btn mg-haut" id="mg-declphoto" type="button">Prendre la photo</button></div>
+    <div class="mg-carte"><label class="mg-q" for="mg-decltxt">2. ${vocal ? 'Dis ou écris' : 'Écris'} ce qui est dedans</label>
+      <textarea class="mg-champ" id="mg-decltxt" rows="3" maxlength="500" placeholder="Exemple : le foin et l'orge sont déjà dedans">${esc0(d.texte || '')}</textarea>
+      ${vocal ? '<button class="mg-btn mg-haut" id="mg-declvoix" type="button">🎤 Dire</button><div class="mg-ct5">Relis avant d\'envoyer.</div>' : ''}</div>
+    <div class="mg-note w">Kevin verra la photo et ton explication. L'appli ne compte pas ces kilos.</div>
+    <button class="mg-grand" id="mg-declok" type="button" disabled>Envoyer à Kevin</button><button class="mg-btn mg-haut" id="mg-declretour" type="button">Retour</button>`;
+  const q = x => zone.querySelector(x), txt = q('#mg-decltxt'), ok = q('#mg-declok');
+  const maj = () => {
+    const p = photo(), im = q('#mg-declimg'); if (p) im.src = 'data:' + (p.type || 'image/jpeg') + ';base64,' + p.base64;
+    im.classList.toggle('hide', !p); q('#mg-declphoto').textContent = p ? 'Reprendre la photo' : 'Prendre la photo';
+    ok.disabled = !p || txt.value.trim().length < 3;
+  };
+  maj();
+  if (d.ph && !photo()) coffre().lire(CLE_DECL).then(x => { if (x && x.ph === d.ph) { E.declPhoto = {id: x.ph, photo: x.photo}; if (document.body.contains(zone) && q('#mg-declimg')) maj(); } }).catch(() => {});
+  txt.addEventListener('input', () => { d.texte = txt.value; store.ecrire(ch); maj(); });
+  q('#mg-declphoto').addEventListener('click', async () => {
+    let p; try { p = await CTX.photo(); } catch (e) { msg(e.message, 'w'); return; }
+    if (!p) return;
+    const x = {base64: p.base64, type: p.type, largeur: p.largeur, hauteur: p.hauteur};
+    d.ph = nid(); E.declPhoto = {id: d.ph, photo: x}; store.ecrire(ch); if (q('#mg-declimg')) maj();
+    coffre().ecrire(CLE_DECL, {ph: d.ph, photo: x}).catch(() => {});
+  });
+  q('#mg-declvoix')?.addEventListener('click', async e => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'Je t\'écoute…';
+    try { const v = await CTX.dicter(); if (v) { txt.value = (txt.value.trim() ? txt.value.trim() + ' ' : '') + v; d.texte = txt.value; store.ecrire(ch); maj(); } } catch (x) { msg(x.message, 'w'); }
+    b.disabled = false; b.textContent = '🎤 Dire';
+  });
+  q('#mg-declretour').addEventListener('click', () => { d.ouvert = false; store.ecrire(ch); dessiner(); window.scrollTo(0, 0); });
+  ok.addEventListener('click', async () => {
+    const p = photo(), texte = txt.value.trim(); if (!p || E.enEnvoi) return;
+    d.texte = texte; d._id = d._id || nid(); E.enEnvoi = true; zone.inert = true;
+    const stop = patienter(); let rep;
+    try { rep = await CTX.api('photos.enregistrer', {_ecriture: true, _file: true, _id: d._id, module: 'melangeuse', cle: 'declare_' + t.id, ref: ch.id, photo: p, raison: 'déclaré, à voir par Kevin : ' + texte}); }
+    catch (e) { stop(); E.enEnvoi = false; dessiner(); msg('Pas envoyé : ' + e.message + '. Ta photo et ton texte sont encore là.', 'w'); return; }
+    stop(); E.enEnvoi = false;
+    d.env = rep && rep.enAttente ? 'garde' : 'parti'; d.ouvert = false; store.ecrire(ch);
+    if (!kevin(CTX) && CTX.messages && CTX.messages.envoyer)
+      Promise.resolve().then(() => CTX.messages.envoyer({a: 'kevin', texte: `Mélangeuse ${t.court || t.titre}, ${prenom()} : des aliments déjà chargés sans photo. « ${texte} ». La photo est dans Administration › Photos. Les kilos ne sont pas comptés.`, lien: 'melangeuse', heures: false})).catch(() => msg('Message à Kevin pas parti. Appelle Kevin.', 'w'));
+    dessiner(); window.scrollTo(0, 0);
+  });
 }
 /* ligne du haut : ce qui vient d'être noté (« 170 kg pour 164 prévus. Noté, rien ne change. ») */
 const infoHtml = () => E.info ? `<div class="mg-note ${E.info.n}" id="mg-info" role="status">${esc0(E.info.t)}</div>` : '';
@@ -1245,14 +1409,15 @@ function toucherLigne(t, ch, i) {
   if (i === ch.i) return;
   /* photo déjà prise : elle montre ce qui vient d'être chargé, elle suit l'aliment choisi */
   const S = ch.sais;
-  if (S && S.ph) { S.i = i; S.envoi = null; S.manque = false; if (S.etat === 'pas_lu' && !S.val) { S.etat = 'lecture'; S.tape = false; S.essais = 0; } }
-  ch.i = i; ch.phase = 'pesee'; store.ecrire(ch); dessiner();
+  ch.i = i; ch.phase = 'pesee';
+  if (S && S.ph) { S.i = i; S.envoi = null; S.manque = false; if (S.brut && !S.val) { S.tape = false; trancher(ch); } }   // v0.6.6 : même chiffre, comparé au poids prévu du bon aliment
+  store.ecrire(ch); dessiner();
 }
 
 /* ce qui part au serveur pour une pesée (« pesee » et « corriger » : mêmes champs) */
 const champsPesee = (t, ch, i, l, photo, lecture) => ({id: ch.id, tournee: t.id, ordre: i + 1, seq: l.seq, code: t.lignes[i].code, aliment: t.lignes[i].aliment, lot: t.lignes[i].lot || '', cible: Math.round(l.cible), lu: l.lu, saisi: l.saisi,
   net: l.net, ecart: l.ecart, horsTolerance: l.hors, tolerance: l.tol, lecture: lecture || 'net', corrige: l.corrige, heure: l.heure, photo: photo || null, raison: l.raison,
-  marque: l.marque, exemple: l.marque ? 'poids ' + l.marque : '', ration: ch.ration, chauffeur: prenom()});   // exemple : pour un serveur d'avant la 0.6.4
+  marque: l.marque, confiance: l.confiance === undefined ? '' : l.confiance, cas: l.cas || '', luTel: l.luTel === undefined ? '' : l.luTel, exemple: l.marque ? 'poids ' + l.marque : '', ration: ch.ration, chauffeur: prenom()});   // exemple : pour un serveur d'avant la 0.6.4
 /* une pesée prête à être gardée : écart et tolérance calculés sur la cible montrée (tolérance envoyée en % de la cible) */
 function lignePesee(t, i, net, cible, s, o) {
   const tolKg = toleranceKg(t, t.lignes[i], cible, s);
@@ -1321,8 +1486,8 @@ async function corrigerPesee(t, ch, i, poids, s) {
   stop(); E.enEnvoi = false;
   const C = E.ch && E.ch.id === ch.id ? E.ch : ch;
   l.env = rep && rep.enAttente ? 'garde' : 'parti'; l.ev = C.ev = Math.max(C.ev || 0, C.seq) + 1;
-  C.cor = null; C.nCorr[i] = Math.max(C.nCorr[i] || 0, m.n);
-  if (annule) { C.lignes[i] = null; C.annul[i] = {_id: l._id, env: l.env, corr: true, ev: l.ev}; } else C.lignes[i] = l;
+  C.cor = null; if (C.vu === i) C.vu = null; C.nCorr[i] = Math.max(C.nCorr[i] || 0, m.n);
+  if (annule) { C.lignes[i] = null; if (C.vu === i) C.vu = null; C.annul[i] = {_id: l._id, env: l.env, corr: true, ev: l.ev}; } else C.lignes[i] = l;
   suite(C, t, s, i, avant, annule ? 'annuler' : 'corriger');
   store.ecrire(C); dessiner(); window.scrollTo(0, 0);
 }
@@ -1430,12 +1595,14 @@ function dessinerPesee(zone, t, ch, cibles, s) {
     inp.disabled = !libre;
     inp.value = libre ? S.val : S.etat === 'lu' ? String(Math.round(S.lu.nombre)) : '';
     inp.placeholder = libre && !S.ph && !S.raison ? kg(parTotal ? totalCible : cible) : '';
+    const auto = S.etat === 'lu' && !S.tape && S.auto && !S.manque;
     if (S.etat === 'lecture') lu.textContent = 'Je lis la photo…';
+    else if (S.etat === 'verif') { lu.textContent = 'Je vérifie…'; verifier(ch); }
     else if (S.etat === 'lu' && !S.tape) {
       /* v0.5.9 (Kevin, 10/12) : « J'ai lu 2 915 kg » → C'est bon / Je tape le poids ; v0.6.4 : le nom de l'aliment à côté du chiffre */
-      const doute = typeof S.lu.confiance === 'number' && S.lu.confiance > 0 && S.lu.confiance < 60;
-      lu.innerHTML = `<div class="mg-jailu">J'ai lu <b>${kg(S.lu.nombre)} kg</b> · ${esc0(l.aliment)}${doute ? ' <small>(pas sûr : regarde bien l\'écran)</small>' : ''}</div>
-        ${S.manque ? '' : '<button class="mg-blanc mg-bon" id="mg-bon" type="button">C\'est bon</button><button class="mg-btn mg-haut" id="mg-tape" type="button">Je tape le poids</button>'}`;
+      /* v0.6.6 (Kevin, 26/12) : un poids sûr se garde tout seul ; « C'est bon » reste pour le cas D, ou si la garde a échoué */
+      lu.innerHTML = `<div class="mg-jailu">J'ai lu <b>${kg(S.lu.nombre)} kg</b> · ${esc0(l.aliment)}${S.cas === 'D' ? '<div class="mg-regarde">Regarde bien la balance.</div>' : ''}</div>
+        ${S.manque || auto ? '' : '<button class="mg-blanc mg-bon" id="mg-bon" type="button">C\'est bon</button><button class="mg-btn mg-haut" id="mg-tape" type="button">Je tape le poids</button>'}`;
       lu.querySelector('#mg-bon')?.addEventListener('click', () => valider());
       lu.querySelector('#mg-tape')?.addEventListener('click', () => taper(''));
     } else if (S.etat === 'pas_lu') lu.innerHTML = S.tape ? 'Je n\'arrive pas à lire. <b>Tape le poids affiché sur la balance.</b> La photo est gardée.' : '<b>Je n\'arrive pas à lire. Reprends la photo.</b>';
@@ -1449,6 +1616,18 @@ function dessinerPesee(zone, t, ch, cibles, s) {
         : `<div class="mg-q2">Pourquoi pas de photo ?</div><div class="mg-raisons">${RAISONS_PESEE.map(x => `<button class="mg-btn" type="button" data-raison="${esc0(x)}">${esc0(x)}</button>`).join('')}</div>`;
     const x = calc();
     manque.innerHTML = S.manque && x ? `<div class="mg-q2">Il manque ${kg(cible - x.net)} kg</div><button class="mg-blanc" type="button" data-manque="complete">Je complète</button><button class="mg-btn mg-haut" type="button" data-manque="continue">Je continue</button>` : '';
+    if (auto) garderSeul(S.ph);
+  };
+  /* le chiffre est d'abord PEINT à l'écran (2 images), puis gardé. Écran éteint ou appli cachée : ça attend que le chauffeur le voie. */
+  const garderSeul = ph => {
+    if (E.auto === ph) return;
+    E.auto = ph;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (E.auto === ph) E.auto = null;
+      const C = E.ch && E.ch.sais;
+      if (E.zone !== zone || !document.body.contains(zone)) { if (E.zone && E.peindre) E.peindre(); return; }   // écran refait entre-temps
+      if (C && C === S && S.ph === ph && S.etat === 'lu' && S.auto && !S.tape && !S.manque && !E.enEnvoi) valider();
+    }));
   };
   panne.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1470,7 +1649,7 @@ function dessinerPesee(zone, t, ch, cibles, s) {
   peindre();
   const titre = 'Photo de la balance · ' + l.aliment;
   photoEtape(CTX, bloc, {cle: `pesee_${t.id}_${i + 1}`, titre, aide: 'Le chiffre bien droit, sans reflet.',
-    obligatoire: photoOblig ? 'oui' : 'non', lireChiffre: true, afficheur: '7seg', pas: s.pasBalance, attendu: parTotal ? totalCible : cible, surChange: recevoir,
+    obligatoire: photoOblig ? 'oui' : 'non', lireChiffre: true, afficheur: '7seg', pas: s.pasBalance, surChange: recevoir,
     photoInitiale: photoDe(S), dejaLue: S.etat !== 'lecture'})
     .then(recevoir).catch(() => {});
   const bPhoto = bloc.querySelector('.pe-prendre span'); if (bPhoto && !S.ph) bPhoto.textContent = titre;   // bloc du socle : le nom de l'aliment sur le bouton
@@ -1478,12 +1657,12 @@ function dessinerPesee(zone, t, ch, cibles, s) {
   const valider = async (o = {}) => {
     if (E.enEnvoi) return;
     const x = o.zero ? {v: parTotal ? avant : 0, net: 0, hors: cible > 0} : calc();
-    if (!x || x.net < 0) return;
+    if (!x || x.net < 0) { if (S.auto) { S.auto = false; store.ecrire(ch); peindre(); } return; }
     const photo = photoDe(S);
     if (!o.zero && !photo && !S.raison && photoOblig) { msg('Prends d\'abord la photo de l\'écran de pesée.', 'w'); return; }
     if (!o.zero && !o.manqueVu && x.hors && x.net < cible) { S.manque = true; store.ecrire(ch); peindre(); return; }
     const luKg = photo && S.etat === 'lu' ? S.lu.nombre : null, marque = o.zero ? '' : !photo ? 'tapé, sans photo' : S.etat === 'lu' && !S.tape ? 'lu' : 'tapé';
-    const ligne = lignePesee(t, i, x.net, cible, s, {lu: luKg, saisi: x.v, marque, seq: ch.seq + 1, corrige: luKg !== null && Math.round(luKg) !== Math.round(x.v),
+    const ligne = lignePesee(t, i, x.net, cible, s, {lu: luKg, saisi: x.v, marque, confiance: photo && S.brut ? S.brut.confiance : undefined, luTel: photo && S.brut && S.brut.nombre !== null ? S.brut.nombre : undefined, cas: photo ? S.cas : '', seq: ch.seq + 1, corrige: luKg !== null && Math.round(luKg) !== Math.round(x.v),
       raison: o.zero ? 'pas chargé' : photo ? '' : 'tapé, sans photo' + (S.raison ? ' : ' + S.raison : '')});
     /* aliment déjà pesé puis annulé : le serveur ne prend plus de « pesee » pour lui, la nouvelle pesée part par « corriger » */
     const refaite = ch.nCorr[i] > 0, m = refaite ? S.envoiCorr = envoiCorrection(ch, i, S.envoiCorr, false, ligne.net) : null;
@@ -1494,12 +1673,13 @@ function dessinerPesee(zone, t, ch, cibles, s) {
     E.enEnvoi = true; zone.inert = true;
     const stop = patienter(); let rep;
     try { rep = await api(refaite ? 'corriger' : 'pesee', envoi); }
-    catch (e) { stop(); E.enEnvoi = false; dessiner(); msg(echecTxt(e, 'Poids', `${l.aliment}, ${kg(ligne.net)} kg`, 'valide à nouveau'), 'w'); return; }
+    catch (e) { stop(); E.enEnvoi = false; S.auto = false; store.ecrire(ch); dessiner(); msg(echecTxt(e, 'Poids', `${l.aliment}, ${kg(ligne.net)} kg`, 'valide à nouveau'), 'w'); return; }
     stop(); E.enEnvoi = false;
     const C = E.ch && E.ch.id === ch.id ? E.ch : ch;                   // l'écran a pu être rouvert pendant ce temps
     ligne.env = rep && rep.enAttente ? 'garde' : 'parti'; ligne.ev = C.ev = Math.max(C.ev || 0, C.seq) + 1;
     C.seq = ligne.seq; C.lignes[i] = ligne; delete C.annul[i]; C.sais = null; E.photo = null;
     if (refaite) C.nCorr[i] = Math.max(C.nCorr[i] || 0, m.n);
+    C.vu = marque === 'lu' ? i : null;
     suite(C, t, s, i, avantComp, 'peser');
     store.ecrire(C); dessiner(); window.scrollTo(0, 0);
   };
@@ -1631,6 +1811,7 @@ function dessinerFini(zone, t, ch) {
 function tic() {
   if (!EL || !document.body.contains(EL)) { clearInterval(E.minuteur); E.minuteur = null; pleinEcran(false); return; }
   const ch = E.ch, z = EL.querySelector('#mg-chrono');
+  controler();
   /* v0.5.6 : hors chargement, la ration se recalcule toute seule (refus notés, mélangeuse faite ailleurs) */
   if ((!ch || ch.fini) && E.onglet === 'chargement' && !document.hidden && !E.recharge && Date.now() - (E.chargeA || 0) > 120000
       && !(EL.contains(document.activeElement) && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) && !(EL.querySelector('details[open]'))) {
@@ -2044,6 +2225,9 @@ const demo = {
   plan: () => demoPlan(),
   chauffeur: d => { demoPlan(); D.mel.chauffeur = d.prenom; D.mel.chauffeurSource = 'manuel'; if (D.refus) { D.refus.chauffeur = d.prenom; D.refus.chauffeurSource = 'manuel'; } return demoPlan(); },
   pesee: () => ({recu: true}),
+  /* v0.6.6 : 2e lecteur de la démo : il ne lit rien (aucune photo ne part) ; contrôle : aucun désaccord */
+  lire: () => ({nombre: null, complet: false, negatif: false}),
+  controler: () => ({relues: 0, desaccords: []}),
   corriger: () => ({recu: true}),
   fin: d => {
     demoPlan(); D.mel.faits[d.tournee] = {chauffeur: d.chauffeur, fin: d.fin, duree: d.dureeChargementMin, hors: d.horsTolerance};
@@ -2077,7 +2261,9 @@ A.modules.melangeuse = {
   groupe: 'alim',
   roles: ['chauffeur', 'salarie', 'kevin'],
   remplace: ['pesee', 'question6h', 'validation'],   // écrans v0.2 (integres.js) que ce module remplace
-  tuile, rendre, demo,
+  tuile, rendre,
+  /* v0.6.6 : A.demoMel = {action: d => réponse} : actions de démo ajoutées par d'autres fichiers (chargés avant ou après) ; elles passent devant */
+  demo: new Proxy(demo, {get: (o, k) => A.demoMel && typeof A.demoMel[k] === 'function' ? A.demoMel[k] : o[k]}), demoBase: demo,
   pret,   // v0.6.5 : carte « Ta mélangeuse est prête » du socle
   /* v0.6.3 : une ligne lisible dans « Saisies en attente » / « À corriger » */
   decrireSaisie: (a, d) => a === 'melangeuse.corriger' ? (d.annule ? `Pesée annulée : ${d.aliment}` : `Pesée corrigée : ${d.aliment} · ${kg(d.net)} kg`) : a === 'melangeuse.pesee' ? `Pesée : ${d.aliment} · ${kg(d.net)} kg${d.exemple ? ' (' + String(d.exemple).replace(/^poids /, '') + ')' : ''}` : a === 'melangeuse.fin' ? 'Fin du chargement ' + d.tournee : '',
@@ -2090,6 +2276,8 @@ A.modules.melangeuse = {
     'melangeuse.lecture': {defaut: 'net', titre: 'Mélangeuse : la pesée affiche net (tare à chaque ingrédient) ou total (R12)'},
     'melangeuse.ajuster_refus': {defaut: 'oui', titre: 'Mélangeuse : ajuster la ration aux refus VL : oui / proposer / non (R13)'},
     'melangeuse.vl_calcul': {defaut: 'appli', titre: 'Mélangeuse : ration VL calculée par l\'appli (appli) ou lue dans la feuille (feuille)'},
+    'melangeuse.garde_auto': {defaut: 'oui', titre: 'Mélangeuse : un poids bien lu se garde tout seul : oui / non (non : toucher « C\'est bon »)'},
+    'melangeuse.lecteur2': {defaut: 'oui', titre: 'Mélangeuse : 2e lecture de la photo par le serveur, en cas de doute et à la fin du chargement : oui / non'},
     'melangeuse.pas_balance_kg': {defaut: 5, titre: 'Mélangeuse : pas d\'affichage de la balance, kg (5 : le chiffre des unités est 0 ou 5 ; aide la lecture des photos)'},
     /* v0.6.1 (Kevin, 20/12/2026) */
     'melangeuse.vl_max_kg': {defaut: 10000, titre: 'Mélangeuse VL : kg au plus par mélangeuse dans tous les calculs (10 000 ; avant 10 500)'},
@@ -2097,7 +2285,7 @@ A.modules.melangeuse = {
     'melangeuse.vl_heure_min': {defaut: '07:30', titre: 'Mélangeuse VL : 1re distribution au plus tôt (avertissement sur la page « Avant la mélangeuse »)'}
   },
   /* pour les tests */
-  regleRation, bandeauRefus, facteurRefus, consommations, toleranceDe, toleranceKg, estPetit, reglagesDe: reglages, compenser, ouvreEcranTrop,
+  regleRation, bandeauRefus, facteurRefus, consommations, toleranceDe, toleranceKg, estPetit, reglagesDe: reglages, compenser, ouvreEcranTrop, choisirLecture,
   avantCalcul, lireHeure, tourneeVL, quandTxt, reglagesServeur, retourAvant10
 };
 

@@ -114,14 +114,12 @@ with sync_playwright() as p:
     n = page.locator(".mg-grille > div").count() // 4 - 1
     for i in range(n):
         expect(page.locator(".mg-ct")).to_contain_text("Fais la tare")
-        page.click("[data-photo] .t-demo-ph")
-        expect(page.locator("#mg-lu")).to_contain_text("J'ai lu")
-        expect(page.locator("#mg-bon")).to_be_visible()
         if i == n - 1:
             expect(page.locator(".mg-gros .mg-ct")).to_contain_text("± 5 %")   # minéral : petit ingrédient
             expect(page.locator(".mg-gros .mg-etape")).to_contain_text("petit ingrédient")
             capture(page, "08_melangeuse_pesee_net", ".mg-cours")
-        page.click("#mg-bon")
+        page.click("[data-photo] .t-demo-ph")
+        expect(page.locator(".mg-grille .mg-marque")).to_have_count(i + 1)   # v0.6.6 : le poids lu se garde tout seul (plus de « C'est bon »)
     expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     page.click("#mg-melok")
     page.click("[data-auge=vide]")   # v0.6.4 : l'état de l'auge = la distribution commence
@@ -203,8 +201,7 @@ with sync_playwright() as p:
     n = k.locator(".mg-grille > div").count() // 4 - 1
     for i in range(n):
         k.click("[data-photo] .t-demo-ph")
-        expect(k.locator("#mg-bon")).to_be_visible()
-        k.click("#mg-bon")
+        expect(k.locator(".mg-grille .mg-marque")).to_have_count(i + 1)   # v0.6.6 : le poids lu se garde tout seul (plus de « C'est bon »)
     expect(k.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     k.click("#mg-melok")
     k.click("[data-auge=vide]")   # v0.6.4 : l'état de l'auge = la distribution commence

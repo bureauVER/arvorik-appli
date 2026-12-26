@@ -1,7 +1,7 @@
 """v0.6.4 – « Je charge » en liste (390 × 844, vrai socle, serveur et lecteur de photo imités ; plan du cahier des charges).
    CHROME=/opt/pw-browsers/chromium python3 tests/charge_v064_playwright.py [dossier des captures]
    1. n'importe quel ordre, sans blocage ; mélange quand tout est fait ; additifs après le mélange ; la photo suit l'aliment choisi ;
-   2. cas normal : 2 touchers par aliment ; petit écart noté, rien ne bouge ; gros manque : « Je complète » / « Je continue » ;
+   2. cas normal : 1 toucher par aliment (v0.6.6 : le poids lu se garde tout seul, plus de « C'est bon ») ; petit écart noté, rien ne bouge ; gros manque : « Je complète » / « Je continue » ;
    3. écran 6 « avant → après », un seul message à Kevin, son état vrai ; « Appelle Kevin » ; aucun message si le chauffeur est Kevin ;
    4. corriger, annuler, repeser : le reste recalculé, action melangeuse.corriger du contrat ; plus possible après « Terminé » ;
    5. fin : l'état de l'auge en un toucher ; 6. chargement de la 0.6.3 repris ; 7. serveur encore en 0.6.1 ;
@@ -30,7 +30,7 @@ class T4(Tel):
     def choisir(self, i): self.p.click(f'.mg-liste [data-ligne="{i}"] .mg-al'); self.p.wait_for_timeout(80)
     def peser(self, kg, i=None):
         if i is not None and self.cur() != i: self.choisir(i)
-        self.lire(kg); self.photo(); self.attendre_lu("J'ai lu"); self.p.click('#mg-bon'); self.p.wait_for_timeout(200)
+        self.garder(kg); self.p.wait_for_timeout(100)
     def cur(self): return self.p.evaluate("Number((document.querySelector('.mg-liste .cur') || {dataset: {}}).dataset.ligne ?? -1)")
     def cible(self, i): return nb(self.p.locator(f'.mg-liste [data-ligne="{i}"]').nth(2).inner_text())
     def cibles(self): return [self.cible(i) for i in range(self.p.locator('.mg-liste .mg-al').count())]
@@ -54,8 +54,8 @@ def ordre_libre(T):
     note([d['ordre'] for d in t.pesees()] == [1, 2, 7, 5, 4] and [d['seq'] for d in t.pesees()] == [1, 2, 3, 4, 5], f"1. ordre choisi : place dans la liste et rang réel envoyés ({[(d['ordre'], d['seq']) for d in t.pesees()]})")
     note(t.cur() == MIN and p.locator('#mg-melok').count() == 0, '1. le mélange attend les aliments oubliés')
     # la photo est prise, puis on se rend compte que c'est du Plémy
-    t.lire(3218, 3218); t.photo(); t.attendre_lu("Je n'arrive pas à lire"); t.choisir(PLEMY); t.attendre_lu('Maïs Plémy')
-    note("J'ai lu 3 218 kg" in t.lu(), f'1. mauvais aliment : on touche le bon, la photo suit et elle est relue ({t.lu()!r})'); p.click('#mg-bon'); p.wait_for_timeout(200)
+    t.lire(3218); t.dernier = None; t.photo(); t.attendre_lu("Je n'arrive pas à lire"); t.retenir.add('melangeuse.lire'); t.lire(3218); t.photo(); t.attendre_lu('Je vérifie'); n0 = len(t.pesees()); t.choisir(PLEMY); t.attendre(lambda: len(t.pesees()) > n0); t.lacher()
+    note('Maïs Plémy 3 218 kg' in t.texte('#mg-garde'), f"1. mauvais aliment : on touche le bon, la photo suit, le chiffre colle au prévu : gardé ({t.texte('#mg-garde')!r})")
     note(t.pesees()[-1]['ordre'] == 6 and bool(t.pesees()[-1]['photo']), '1. poids et photo rangés sur le bon aliment')
     p.click('#mg-zero'); p.wait_for_selector('#mg-melok'); note(t.pese(MIN).startswith('✔ 0'), '1. le dernier « pas chargé » : le mélange est proposé')
     # additifs : après le mélange et l'étape « Distribue d'abord »
@@ -64,7 +64,7 @@ def ordre_libre(T):
     t = T(plan=pm); p = t.p; t.commencer(); t.choisir(2)
     note(t.cur() == 0 and "D'abord" in t.texte('#mg-msg'), '1. additif touché trop tôt : on le dit')
     t.peser(200, 1); t.peser(300, 0); p.click('#mg-melok'); p.click('#mg-av'); note('ZeoBooster' in t.texte('.mg-alim'), "1. additif : après le mélange et « Distribue d'abord… »")
-    t.lire(9); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); note('Il manque 1 kg' in t.texte('#mg-manque'), '1. ZeoBooster 9 pour 10 : ± 5 %, pas de tolérance de 10 kg')
+    t.lire(9); t.photo(); p.wait_for_selector('[data-manque]'); note('Il manque 1 kg' in t.texte('#mg-manque'), '1. ZeoBooster 9 pour 10 : ± 5 %, pas de tolérance de 10 kg')
     p.click('[data-manque=continue]'); p.wait_for_selector('[data-auge]'); note(not t.err, f'1. aucune erreur de page {t.err[:2]}')
 
 
@@ -73,19 +73,19 @@ def touchers(T):
     p.evaluate("window.__touchers = 0; document.addEventListener('click', e => { if (e.isTrusted) window.__touchers++; }, true)")
     for a, k in NOMS: t.peser(k)
     p.wait_for_selector('#mg-melok'); n = p.evaluate('window.__touchers')
-    note(n == 14 and len(t.pesees()) == 7 and not t.dialogues, f'2. cas normal : {n} touchers pour 7 aliments (2 par aliment)')
+    note(n == 7 and len(t.pesees()) == 7 and not t.dialogues, f'2. cas normal : {n} touchers pour 7 aliments (1 par aliment, 2 avant)')
     t = T(); p = t.p; t.commencer(); t.peser(360); t.peser(170); d = t.pesees()[1]
     note('170 kg pour 164 prévus. Noté, rien ne change.' in t.info() and t.cibles() == [c for _, c in NOMS] and d['horsTolerance'] is False, f'2. petit écart : noté, aucun kilo ne bouge ({t.info()!r})')
-    t.lire(255); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); p.wait_for_timeout(150)
+    t.lire(255); t.photo(); p.wait_for_selector('[data-manque]'); p.wait_for_timeout(150)
     note('Il manque 60 kg' in t.texte('#mg-manque') and len(t.pesees()) == 2, '2. gros manque : « Il manque 60 kg », rien de parti'); t.image('4_manque.png')
     p.click('[data-manque=complete]'); p.wait_for_timeout(150); note('Ajoute 60 kg, sans remettre à zéro' in t.lu() and p.locator('.pe-apercu.hide').count() == 1, f'2. « Je complète » : nouvelle photo demandée ({t.lu()!r})')
     t.peser(315); note(t.pesees()[-1]['net'] == 315 and t.pesees()[-1]['ordre'] == 3 and len(t.pesees()) == 3, '2. complété : une seule pesée, 315')
-    t.lire(2000); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); p.click('[data-manque=continue]'); p.wait_for_timeout(200)
+    t.lire(2000); t.photo(); p.click('[data-manque=continue]'); p.wait_for_timeout(200)
     note(t.pesees()[-1]['net'] == 2000 and t.cibles()[SOJA:] == [670, 3218, 2327], '2. « Je continue » : noté, rien n\'est recalculé'); note(not t.err, f'2. aucune erreur de page {t.err[:2]}')
 
 
 def trop(T):
-    t = T(); p = t.p; t.commencer(); t.peser(360); t.retenir.add('messages.envoyer'); t.lire(235); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); p.wait_for_selector('#mg-compris')
+    t = T(); p = t.p; t.commencer(); t.peser(360); t.retenir.add('messages.envoyer'); t.lire(235); t.photo(); p.wait_for_selector('#mg-compris')
     note('envoi en cours' in t.texte('#mg-msgk'), f"3. message en route : pas dit « parti » ({t.texte('#mg-msgk')!r})"); t.lacher(); expect(p.locator('#mg-msgk')).to_have_text('Message à Kevin : parti.')
     l = [lisse(x) for x in p.locator('.mg-t6 tbody tr').all_inner_texts()]; txt = t.texte('#mg-action'); t.image('6_trop.png')
     note(l == ['Minéral 315 329 kg', 'Herbe silo 2 2 948 3 081 kg', 'Dual Soy 670 700 kg', 'Maïs Plémy 3 218 3 363 kg', 'Maïs silo 4 2 327 2 432 kg'], f'3. avant → après : {l}')
@@ -94,8 +94,8 @@ def trop(T):
     t.ouvrir(1); note(p.is_visible('#mg-compris') and 'parti' in t.texte('#mg-msgk'), '3. page rechargée : l\'écran 6 est encore là'); p.click('#mg-compris')
     note(t.cibles()[MIN:] == [329, 3081, 700, 3363, 2432] and 'Reste 9 905 kg' in t.texte('#mg-compte'), '3. nouveaux kilos dans la liste')
     for i, k in ((MIN, 255), (HERBE, 3000)):
-        t.lire(k); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); p.click('[data-manque=continue]'); p.wait_for_timeout(200)
-    t.peser(3350, PLEMY); t.lire(650); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); p.click('[data-manque=continue]'); p.wait_for_timeout(200)
+        t.lire(k); t.photo(); p.click('[data-manque=continue]'); p.wait_for_timeout(200)
+    t.peser(3350, PLEMY); t.lire(650); t.photo(); p.click('[data-manque=continue]'); p.wait_for_timeout(200)
     note(t.cible(SILO4) == 2432 and '10 282 kg' in t.texte('.mg-mode-plan summary'), f"3. des manques ensuite : le silo 4 reste à 2 432 ({t.texte('.mg-mode-plan summary')!r})")
     # sans réseau : « gardé », puis « parti » ; deuxième trop : pas de deuxième message
     t = T(); p = t.p; t.commencer(); t.ctx.set_offline(True); t.peser(235, ORGE); note('gardé sur le téléphone' in t.texte('#mg-msgk'), '3. sans réseau : « gardé »')
@@ -124,7 +124,7 @@ def tolere_apres_plafond(T):
     note('Pas de nouveau message' in t.texte('#mg-msgk') and len(t.de('messages.envoyer')) == 1, f"11. {t.texte('#mg-msgk')!r}"); p.click('#mg-compris')
     # vrai « Appelle Kevin » après un premier message : un deuxième message, une seule fois, avec son propre état
     t = T(); p = t.p; t.commencer(); [t.peser(*x) for x in A]; expect(p.locator('#mg-msgk')).to_have_text('Message à Kevin : parti.'); p.click('#mg-compris')
-    t.retenir.add('messages.envoyer'); t.lire(4200); t.choisir(PLEMY); t.photo(); t.attendre_lu("J'ai lu"); p.click('#mg-bon'); p.wait_for_selector('#mg-compris'); txt = t.texte('#mg-action'); t.image('11_appelle.png')
+    t.retenir.add('messages.envoyer'); t.lire(4200); t.choisir(PLEMY); t.photo(); p.wait_for_selector('#mg-compris'); txt = t.texte('#mg-action'); t.image('11_appelle.png')
     note('Appelle Kevin.' in txt and 'Le reste revient au plan de départ' in txt and 'plus que 10 500 kg' in txt, f'11. trop qui ne tient pas : {txt[:200]!r}')
     note('parti.' not in t.texte('#mg-msgk'), f"11. deuxième message en route : pas dit « parti » ({t.texte('#mg-msgk')!r})"); t.lacher(); expect(p.locator('#mg-msgk')).to_have_text('Message à Kevin : parti.')
     m = t.de('messages.envoyer'); note(len(m) == 2 and 'attend ta réponse' in m[1]['texte'] and 'attend ta réponse' not in m[0]['texte'], '11. deux messages : l\'équilibre, puis « Appelle Kevin »')
@@ -209,8 +209,8 @@ def recharge(T):
     note(p.input_value('#mg-cor') == '16' and 'Orge-farine' in t.texte('#mg-action') and not t.de('melangeuse.corriger'), '9. page rechargée en pleine correction : même écran, chiffre gardé, rien de parti')
     p.fill('#mg-cor', '164'); p.click('#mg-corok'); p.wait_for_timeout(250); note(len(t.de('melangeuse.corriger')) == 1 and t.cible(MIN) == 315, '9. on finit la correction : comptée une fois')
     # une photo en cours, on corrige un autre aliment : la photo est encore là après
-    t.lire(315); t.photo(); t.attendre_lu("J'ai lu 315"); t.corriger(FOIN, 355); note("J'ai lu 315 kg" in t.lu() and t.cur() == MIN, '9. corriger un autre aliment ne perd pas la photo en cours')
-    t.ouvrir(6); note("J'ai lu 315 kg" in t.lu() and t.pese(FOIN).startswith('✔ 355'), '9. rechargée : photo et correction encore là'); note(not t.err, f'9. aucune erreur de page {t.err[:2]}')
+    t.lire(255); t.photo(); t.attendre_lu("J'ai lu 255"); t.corriger(FOIN, 355); note("J'ai lu 255 kg" in t.lu() and t.cur() == MIN, '9. corriger un autre aliment ne perd pas la photo en cours')
+    t.ouvrir(6); note("J'ai lu 255 kg" in t.lu() and t.pese(FOIN).startswith('✔ 355'), '9. rechargée : photo et correction encore là'); note(not t.err, f'9. aucune erreur de page {t.err[:2]}')
 
 
 MS_AL = {'cause': 'absente', 'aliments': [{'nom': 'Maïs Plémy', 'ms_utilisee': 35, 'origine': 'Ration_100', 'vl': True}, {'nom': 'Herbe silo 2', 'ms_utilisee': 30.5, 'origine': 'Ration_100', 'vl': True}, {'nom': 'Foin Plémy', 'ms_utilisee': 88, 'origine': 'Réglage Plémy', 'vl': False}]}
@@ -227,7 +227,7 @@ def ms_pas_lue(T):
     p.click('#mg-avant'); p.wait_for_selector('#av-go'); note(al(t) == [MS_TXT + 'Préviens Kevin.'], '12. aussi sur la page « Avant la mélangeuse »'); p.click('[data-o=chargement]')
     t.commencer(); note(vu(t) and p.locator('.mg-msal').bounding_box()['y'] < 200, '12. « Je charge » : en haut, sans toucher de plus'); t.image('12_charge.png')
     p.wait_for_timeout(200); b = p.locator('.pe-prendre').bounding_box(); note(b['y'] + b['height'] <= 844, '12. le bouton photo reste visible')
-    t.lire(360); t.photo(); t.attendre_lu("J'ai lu"); note(vu(t), '12. photo prise : encore là'); p.click('#mg-bon'); p.wait_for_timeout(200)
+    t.lire(360, delai=600); t.photo(); t.attendre_lu('Je lis la photo'); note(vu(t), '12. photo prise : encore là'); t.attendre(lambda: t.pesees()); p.wait_for_timeout(200)
     t.peser(235); note(p.is_visible('#mg-compris') and vu(t), '12. écran « trop chargé » : encore là'); p.click('#mg-compris')
     p.click('#mg-stop'); note(vu(t), '12. en pause : encore là')
     del t.plan['ms_alerte']; t.ouvrir(7); note(vu(t), '12. page rechargée, onglet réparé entre-temps : ce chargement garde l\'avertissement (ses cibles n\'ont pas changé)')
@@ -252,7 +252,7 @@ def demo(nav):
     p.on('pageerror', lambda e: err.append(str(e))); p.on('dialog', lambda d: d.accept())
     p.goto((RACINE / 'tests' / 'alim.html').as_uri() + '?melangeuse.temps_melange_min=0&melangeuse.vl_calcul=appli&melangeuse.vl_max_kg=10000&qui=Kevin&vue=melangeuse'); p.click('#mg-10t'); p.wait_for_selector('.mg-liste')
     n = p.locator('.mg-liste .mg-al').count(); lire = lambda i: nb(p.locator(f'.mg-liste [data-ligne="{i}"]').nth(2).inner_text()); avant = [lire(i) for i in range(n)]; j = max(range(1, n), key=lambda i: -avant[i])
-    p.click(f'.mg-liste [data-ligne="{j}"] .mg-al'); p.click('.t-demo-ph'); p.click('#mg-tape'); p.fill('#mg-val', str(avant[j] + 100)); p.click('#mg-ok'); p.wait_for_selector('#mg-compris'); p.click('#mg-compris')
+    p.click(f'.mg-liste [data-ligne="{j}"] .mg-al'); p.click('.t-demo-ph'); p.click('#mg-garde button'); p.click('#mg-corpoids'); p.fill('#mg-cor', str(avant[j] + 100)); p.click('#mg-corok'); p.wait_for_selector('#mg-compris'); p.click('#mg-compris')
     note(all(lire(i) > avant[i] for i in range(n) if i != j), f'10. démo : aliment {j + 1} chargé en premier et trop : tous les autres montent')
     p.click(f'.mg-liste [data-ligne="{j}"] .mg-al'); p.click('#mg-corannul'); p.wait_for_timeout(300); note([lire(i) for i in range(n)] == avant, '10. démo : annulé, le plan de départ revient'); note(not err, f'10. aucune erreur de page {err[:2]}'); c.close()
 

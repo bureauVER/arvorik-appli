@@ -96,12 +96,10 @@ with sync_playwright() as p:
     expect(page.locator(".mg-ph")).not_to_contain_text("À quoi ça ressemble")
     page.screenshot(path=str(SORTIE / "035_mode_chargement.png"))
     page.click("[data-photo] .t-demo-ph")
-    expect(page.locator("#mg-lu")).to_contain_text("J'ai lu")
-    page.click("#mg-tape")   # v0.5.9 : « Non, je tape »
-    page.fill("#mg-val", str(round(base[0][1] * 1.2)))
-    expect(page.locator("#mg-ecart")).to_contain_text("les aliments suivants seront augmentés")
-    expect(page.locator("#mg-ok")).to_have_text("Garder ce poids")
-    page.click("#mg-ok")
+    page.click("#mg-garde button")   # v0.6.6 : le poids lu se garde tout seul ; on le corrige (avant : « Non, je tape »)
+    page.click("#mg-corpoids")
+    page.fill("#mg-cor", str(round(base[0][1] * 1.2)))
+    page.click("#mg-corok")
     expect(page.locator(".mg-t6 tbody tr")).to_have_count(len(base) - 1)   # v0.6.4, écran 6 : avant → après
     page.click("#mg-compris")
     expect(page.locator(".mg-note.w").filter(has_text="Recalculé en direct")).to_contain_text("+20,0 %")
@@ -112,9 +110,8 @@ with sync_playwright() as p:
     charges = [round(base[0][1] * 1.2)]
     for i in range(1, len(base)):
         page.click("[data-photo] .t-demo-ph")
-        expect(page.locator("#mg-lu")).to_contain_text("J'ai lu")
-        charges.append(nb(page.locator("#mg-val").input_value()))
-        page.click("#mg-bon")
+        expect(page.locator(".mg-grille .mg-marque")).to_have_count(i + 1)   # v0.6.6 : le poids lu se garde tout seul (plus de « C'est bon »)
+        charges.append(nb(page.locator("#mg-garde b").inner_text()))
     expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     page.click("#mg-melok")
     page.click("[data-auge=vide]")   # v0.6.4 : l'état de l'auge = la distribution commence
