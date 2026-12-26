@@ -1,4 +1,4 @@
-# Arvorik – appli de la ferme (v0.6.6)
+# Arvorik – appli de la ferme (v0.6.7)
 
 Appli à installer sur le téléphone (PWA) pour la SCEA Ferme d'Arvorik : refus, mélangeuse, stocks, santé, veaux,
 reproduction, carnet GNR, et la Partie Kevin (lue à la demande, jamais gardée).

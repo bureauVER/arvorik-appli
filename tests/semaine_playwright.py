@@ -63,7 +63,7 @@ class Tel:
             elif a == 'socle.urgents': r = dict(URGENTS)
             elif a == 'melangeuse.plan': r = dict(PLAN, date=str(AUJ), heure=datetime.datetime.now().strftime('%H:%M'), **self.plan) if 'date' not in self.plan else dict(PLAN, heure='08:00', **self.plan)
             else: r = {'ok': True}
-            r['version'] = '0.6.6'
+            r['version'] = '0.6.7'
             route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(r))
         self.ctx = c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', timezone_id='Europe/Paris', locale='fr-FR')
         c.set_default_timeout(6000)

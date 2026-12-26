@@ -32,7 +32,7 @@ def main():
             try: nav = p.chromium.launch()
             except Exception: nav = p.chromium.launch(executable_path='/usr/bin/google-chrome')
             ctx = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
-            ctx.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body='self.ARVORIK_CONFIG = {apiUrl: "%s/exec", version: "0.6.6", modules: ["journee+css"], tesseract: "", kevinApiUrl: ""};' % api))
+            ctx.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body='self.ARVORIK_CONFIG = {apiUrl: "%s/exec", version: "0.6.7", modules: ["journee+css"], tesseract: "", kevinApiUrl: ""};' % api))
             t = ctx.new_page()
             t.on('pageerror', lambda e: None if "(reading 'update')" in str(e) else fautes.append(str(e)))
             t.goto(base + 'index.html#accueil'); t.wait_for_selector('#v-cle:not(.hide)')
