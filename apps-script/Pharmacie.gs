@@ -666,7 +666,8 @@ function mod_pharmacie_produit_(u, p) {
 }
 /* ---------- inventaire V1 « Rien de faux » ----------
    pharmacie.inventaire {format: 2, inventaire, fini, comptes: [{id, nom, confirme, quantite, perimes, recompte, remarque, detail: [groupes],
-     ajoute, compte_envoi, compte_le}]}   (ajoute : « Ajouter » à un comptage du même jour ; sinon refusé)
+     ajoute, compte_envoi, compte_le}]}   (ajoute : « Ajouter » à un comptage du même jour ; sinon refusé. Champ « ajoute » oublié mais
+     compte_envoi, compte_le ou plusieurs groupes : même règle. « quantite » est toujours le total : le serveur n'additionne rien)
    → {enregistre, ecarts, gros_ecarts: [{id, produit, compte, calcule, unite}], prevenus: [prénoms], a_ranger: [noms], avertissements: [textes], crees: []}
    - confirme (« Oui, c'est lui », ou choisi dans la liste) + Id connu : ligne « inventaire » ; sinon ligne « à vérifier », jamais dans le stock ;
    - « quantite » ne contient PAS les périmés (« perimes », gardés dans le détail et la remarque) ;
@@ -726,8 +727,14 @@ function mod_pharmacie_inventaire_(u, p) {
   var produits = pharmaProduits_(), mouv = pharmaMouvements_(), g = pharmaGeste_(p), quand = pharmaQuand_(g.quand), jour = quand.slice(0, 10), douteux = g.douteux ? " · date à vérifier" : "";
   /* « Ajouter » ne complète qu'un comptage du MÊME jour : entre deux jours, des flacons ont pu servir (refusé avant d'écrire quoi que ce soit) */
   comptes.forEach(function (c) {
-    if (c.ajoute !== true) return;
-    var base = pharmaJourBase_(c, p, mouv, inventaire, g.quand);
+    var base;
+    if (c.ajoute || (c.ajoute !== false && (c.compte_envoi || c.compte_le))) base = pharmaJourBase_(c, p, mouv, inventaire, g.quand);
+    else {
+      /* « ajoute » oublié : plusieurs groupes pour un produit déjà compté dans cet inventaire = un ajout */
+      var avant = f2 && c.ajoute !== false && Array.isArray(c.detail) && c.detail.length > 1 ? mouv.filter(function (m) { return m.type === "inventaire" && m.id === String(c.id) && String(m.ref).indexOf("inv:" + inventaire + ":") === 0; }).pop() : null;
+      if (!avant) return;
+      base = avant.date;
+    }
     if (base !== jour) throw new Error(base ? "Ce comptage date du " + base.slice(8, 10) + "/" + base.slice(5, 7) + ". Recompte tout ce produit." : "Je ne sais pas de quel jour date ce comptage. Recompte tout ce produit.");
   });
   var idPhoto = p.photo && p.photo.base64 && typeof photoApi_ === "function" ? photoApi_(u, p.photo, "pharmacie", "armoire") : "";

@@ -130,6 +130,12 @@ ok(() => r.ok && r.gros_ecarts.length === 1 && r.gros_ecarts[0].calcule === 3, '
 r = compte('E', 'J1', golf, 4, {recompte: true}, {_id: 'phi_g4'});
 r = compte('E', 'J1', golf, 5, {ajoute: true, compte_envoi: 'phi_g4', compte_le: Date.now()});
 ok(() => r.ok && stock('Produit Golf') === 5, 'R3 : « Ajouter » le même jour marche toujours');
+/* E7 : le champ « ajoute » oublié */
+const kilo = produitNeuf('Produit Kilo'); compte('E', 'K1', kilo, 5, {}, {_id: 'phi_k1', _cree: t0, _envoi: Date.now()});
+G.pharmaSortieSoin_({prenom: 'Elise'}, {ref: 'soin:K:1', produit_id: kilo, quantite: 200, unite: 'ml', date: J(0), quand: new Date(Date.now() - 60000).toISOString(), animal: '9902', soin: 'K'});
+const nK = mouv().length, g2 = [{nb: 5, quantite: 5}, {nb: 1, quantite: 1}];
+ok(() => [{compte_envoi: 'phi_k1'}, {compte_le: t0}, {ajoute: 'true', compte_envoi: 'phi_k1'}, {detail: g2}].every(x => /Recompte tout ce produit/.test(compte('E', 'K1', kilo, 6, x).erreur || '')) && mouv().length === nK && stock('Produit Kilo') === 3, 'E7 : ajout d\'un autre jour sans le champ « ajoute » : refusé, le stock reste 3 (pas 6)');
+ok(() => compte('E', 'K1', kilo, 4, {detail: [{nb: 4, quantite: 4}]}).ok && stock('Produit Kilo') === 4 && compte('E', 'K1', kilo, 6, {detail: g2}).ok && stock('Produit Kilo') === 6, 'E7 : tout recompté = accepté ; plusieurs groupes le même jour = accepté');
 const derMsg = () => messages().pop()[4];
 compte('E', 'J2', hotel, 1); r = compte('E', 'J3', hotel, 5, {recompte: true});
 ok(() => r.gros_ecarts.length === 1 && /Compté 5 flacons,/.test(derMsg()), 'R9 : « Compté 5 flacons » : ' + derMsg());
