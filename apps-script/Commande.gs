@@ -135,9 +135,9 @@ function cmd_chargements_(tz, auj) {
   var par = Object.create(null), min = function (v) { return mel_min_(mel_heureStr_(v, tz)); };
   mel_dernieresVersions_(mel_lignes_(MEL_CHARG, 500)).forEach(function (o) {
     if (mel_dateStr_(o.date, tz) !== auj || !/^VL/.test(String(o.tournee))) return;
-    var id = String(o.id_chargement || "").split("#")[0], x = par[id] || (par[id] = { id: id, debut: null, dernier: null, fini: false, kg: 0 });
+    var id = String(o.id_chargement || "").split("#")[0], x = par[id] || (par[id] = { id: id, debut: null, dernier: null, fini: false, kg: 0, n: 0, sur: 0 });
     var fin = String(o.type) === "fin", h = fin ? min(o.debut) : min(o.heure);
-    if (fin) { x.fini = true; x.kgFin = Number(o.pese_net_kg) || 0; } else x.kg += Number(o.pese_net_kg) || 0;
+    if (fin) { x.fini = true; x.kgFin = Number(o.pese_net_kg) || 0; } else { x.kg += Number(o.pese_net_kg) || 0; x.sur = Math.max(x.sur, Number(o.nb_aliments) || 0); if (String(o.type) !== "annulation") x.n++; }
     if (h !== null) { x.debut = x.debut === null ? h : Math.min(x.debut, h); if (!fin) x.dernier = Math.max(x.dernier === null ? 0 : x.dernier, h); }
     if (fin && x.debut === null) x.debut = min(o.debut_distribution);
   });
@@ -163,7 +163,8 @@ function cmd_jour_(tz, auj) {
   var c0 = par[auj], enCours = false, now = mel_min_(Utilities.formatDate(new Date(), tz, "HH:mm"));
   if (c0) cmd_chargements_(tz, auj).forEach(function (x) {
     if (!par[auj] || x.debut === null) return;
-    var finie = x.fini || (x.dernier !== null && now - x.dernier >= CMD_OUBLI_MIN), apres = x.debut >= c0.des && (!connues[liees[x.id]] || liees[x.id] === c0.id);   // reliée à un numéro qui n'existe pas : comme pas reliée
+    var arretee = !x.fini && x.dernier !== null && now - x.dernier >= CMD_OUBLI_MIN, finie = x.fini || arretee, apres = x.debut >= c0.des && (!connues[liees[x.id]] || liees[x.id] === c0.id);   // reliée à un numéro qui n'existe pas : comme pas reliée
+    if (arretee && x.sur && x.n < x.sur) return;   // arrêtée avec des aliments qui manquent : pas faite
     if (finie && apres && !cmd_assez_(x.kg, c0.total)) return;   // fin vide ou presque : la commande reste à charger
     if (finie && apres) { delete par[auj]; n--; } else if (!finie && !apres) enCours = true;
   });

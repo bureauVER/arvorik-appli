@@ -193,13 +193,27 @@ refus(env(g, L, 'vljour', {nb: 2, portee: 'toujours'}), /C'est Kevin/, 'un chauf
 
 /* feuilles à la largeur maximale : VL_jour d'avant (20 colonnes sur 20), Chargements 39 sur 39 */
 g = base({nuit: false}); { const sh = g.G.SpreadsheetApp.getActive().insertSheet('VL_jour').largeur(20); sh.appendRow(g.executer('MEL_ENT_VLJOUR.slice(0, 20)')); r = env(g, K, 'vljour', {augeVide: '10:00', nb: 2, portee: 'toujours'}); egal([r.ok, sh.d[0].slice(-2), sh.d[1].length], [true, ['auge_vide', 'portee'], 22], 'VL_jour pleine : agrandie avant les 2 colonnes');
-  const c = g.G.SpreadsheetApp.getActive().insertSheet('Chargements').largeur(39); c.appendRow(g.executer('MEL_ENT_CHARG.slice(0, 39)')); a('10:00'); r = env(g, L, 'declarer', dec); egal([r.ok, c.d.length, c.d[0].length], [true, 7, 46], 'Chargements pleine (39 sur 39) : déclarée quand même'); }
+  const c = g.G.SpreadsheetApp.getActive().insertSheet('Chargements').largeur(39); c.appendRow(g.executer('MEL_ENT_CHARG.slice(0, 39)')); a('10:00'); r = env(g, L, 'declarer', dec); egal([r.ok, c.d.length, c.d[0].length], [true, 7, 47], 'Chargements pleine (39 sur 39) : déclarée quand même'); }
 /* réglages coupés, fichier absent */
 g = base(); g.executer(`ecrireReglageApi_(${KEV}, "melangeuse.vl_planning", "jour", "", "melangeuse")`); refus(env(g, K, 'commander', cmd()), /planning de la semaine est coupé/, 'mode « jour » : refusé au lieu d\'être perdu');
 g = base({sansFichier: true}); Q = plan(g); ok(Q.ok && Q.vl.mode === 'semaine' && !Q.vl.reperes, 'Commande.gs pas encore copié : le plan marche comme avant'); refus(env(g, K, 'commander', cmd()), /Action inconnue/, 'et la commande dit « Action inconnue »');
 /* 9 jours, une commande par jour possible : jamais plus de 10 000 kg, jamais d'exception */
 for (let j = 0; j < 7; j++) { T0 = DEBUT + j * JOUR; g = base(); [LG(20, 700, 270, 70, 6), C1, C2, LG(212, 6563.3, 2509.7, 656, 59)].forEach((l, i) => { const x = env(g, K, 'commander', cmd({id: 'j' + i, lignes: l, total: tot(l), prepaKg: i % 2 ? undefined : 0})); if (!x.ok || x.vl.erreur || x.vl.semaine[0].mels[0] !== Math.round(tot(l)) || !vl(x)[0].commande || x.vl.semaine.some(s => s.mels.some(m => m > 10000))) ok(false, 'jour ' + j + ', commande ' + i + ' : ' + JSON.stringify(x.erreur || x.vl.erreur || x.vl.semaine[0].mels)); }); }
 ok(true, '7 jours de la semaine × 4 commandes, de 1 066 à 10 000 kg'); T0 = DEBUT;
+
+/* ---------- 8 ter. une mélangeuse arrêtée avec des aliments qui manquent n'est pas « faite » ---------- */
+{ const deb = o => { const s = base(o); s.appel(K, 'melangeuse.chauffeur', {_ecriture: true, _id: 'cj', prenom: 'Paul'}); return s; }, F5 = {sur: 5};
+  let s = deb(); const neuf = plan(s); a('08:05'); pes(s, 'P1', FAITE.slice(0, 1), '08:05', 'VL', F5); a('08:25'); let x = plan(s);
+  egal([x.prete.commencee, x.vl.pasFinies], [{id: 'P1', par: 'Léa', heure: '08:05'}, undefined], 'dernière pesée il y a 20 min : « déjà commencée », comme avant');
+  a('08:55'); x = plan(s); egal([vl(x).filter(t => t.faitAilleurs).length, x.prete.tournee, vl(x).length], [0, vl(neuf)[0].id, vl(neuf).length], '50 min après, 1 aliment sur 5 : pas « faite », le plan garde sa mélangeuse');
+  egal(x.prete.commencee, {id: 'P1', par: 'Léa', heure: '08:05', pasFinie: {n: 1, sur: 5, kg: FAITE[0].kg}}, 'la carte de la suivante le sait');
+  ok(x.vl.avertissements.some(t => t.includes('Mélangeuse de Léa, commencée à 8 h 05 : pas finie (1 aliment sur 5, ' + FAITE[0].kg + ' kg)')), 'et Kevin le lit : ' + x.vl.avertissements.find(t => /pas finie/.test(t)));
+  pes(s, 'P2', FAITE, '08:56', 'VL', F5); a('09:20'); finir(s, 'P2', FAITE, '08:56', '09:15'); x = plan(s); egal([x.vl.pasFinies, vl(x).filter(t => t.faitAilleurs).length, x.vl.avertissements.some(t => /pas finie/.test(t))], [undefined, 1, false], 'une autre est distribuée après : on n\'en parle plus');
+  s = deb(); a('08:05'); pes(s, 'P1', FAITE, '08:05', 'VL', F5); a('08:55'); egal(vl(plan(s)).filter(t => t.faitAilleurs).length, 1, 'tous les aliments, « Terminé » oublié : faite, comme avant');
+  s = deb(); a('08:05'); pes(s, 'P1', FAITE.slice(0, 1), '08:05'); a('08:55'); egal(vl(plan(s)).filter(t => t.faitAilleurs).length, 1, 'vieux téléphone (il ne dit pas combien d\'aliments) : comme avant');
+  s = deb(); env(s, K, 'commander', cmd({id: 'kj'})); a('08:10'); pes(s, 'P1', C1.slice(0, 2), '08:10', 'VL', F5); a('09:00'); x = plan(s); egal([x.vl.commande.id, x.vl.commande.attend, vl(x)[0].commande.id, x.prete.commencee.pasFinie.n], ['kj', false, 'kj', 2], 'la commande de Kevin arrêtée en route : toujours à charger, et la carte dit « pas finie »');
+  s = deb(); a('08:05'); pes(s, 'P1', FAITE.slice(0, 2), '08:05', 'VL', F5); env(s, L, 'corriger', {id: 'P1', ordre: 1, n: 1, annule: true, tournee: 'VL', aliment: 'Paille', sur: 5}); a('08:55'); egal(plan(s).prete.commencee.pasFinie, {n: 1, sur: 5, kg: FAITE[1].kg}, 'pesée annulée : pas comptée');
+}
 
 /* ---------- 8 bis. saisie trafiquée : une commande chargée ne revient pas, une commande pas chargée ne disparaît pas ---------- */
 { const etat = P => [P.ok, (P.vl.commandes || []).map(c => c.id), vl(P).map(t => [t.id, !!t.faitAilleurs, !!t.commande]), P.vl.melangeuses.map(x => x.total), vl(P).map(t => t.pct)];

@@ -28,7 +28,8 @@ var MEL_ENT_CHARG = ["horodatage", "date", "heure", "type", "id_chargement", "to
   "exemple_choisi", "ration", "debut", "fin_chargement", "fin_distribution", "duree_chargement_min", "duree_melange_min", "duree_totale_min", "facteur_refus", "note_refus", "etapes", "animaux",
   "debut_distribution", "duree_distribution_min", "pause_min", "autre_lot", "autre_lot_kg",   // v0.5.9
   "marque", "origine", "auge_avant", "auge_chauffe",   // v0.6.4 : toujours à la fin
-  "confiance", "cas", "lu_tel_kg"];   // v0.6.7 : lecture de la photo : confiance du téléphone, cas A à D, chiffre lu par le téléphone (même pas montré)
+  "confiance", "cas", "lu_tel_kg",   // v0.6.7 : lecture de la photo : confiance du téléphone, cas A à D, chiffre lu par le téléphone (même pas montré)
+  "nb_aliments"];   // v0.6.7 : combien d'aliments en tout dans cette mélangeuse (pour dire « pas finie »)
 var MEL_ENT_CONSO = ["date", "code_lot", "lot", "code_ferme", "aliment", "kg_brut_charge", "jours_couverts", "kg_brut_jour", "ms_pct", "kg_ms_jour",
   "animaux", "kg_brut_animal_j", "id_chargement", "tournee", "source", "date_maj"];
 var MEL_ENT_PLANS = ["horodatage", "date", "heure", "prenom", "decision", "commentaire", "proposition", "plan_json"];
@@ -116,7 +117,7 @@ function mod_melangeuse_plan_(u, p) {
     personnes: mel_personnes_(), tempsRef: mel_tempsReference_(),
     refus: refusJ, vl: vl,
     faits: faits, bouses: mel_bousesDuJour_(tz),
-    prete: mel_enCours_(mel_prete_(tournees, faits, ch.prenom, refusJ, validation, vl), tz, auj),
+    prete: mel_enCours_(mel_prete_(tournees, faits, ch.prenom, refusJ, validation, vl), tz, auj, vl && vl.pasFinies),
     ms: { jours: String(mel_reglage_("melangeuse.ms_jours", "1,4")), fourrages: f.analyses, faites: mel_msDuJour_(tz) },
     ms_alerte: mel_msAlerte_(f)
   };
@@ -135,8 +136,9 @@ function mel_prete_(tournees, faits, chauffeur, refus, validation, vl) {
 }
 
 /* v0.6.7 : la mélangeuse de la carte a déjà des pesées au serveur (autre téléphone, autre personne) : prete.commencee = {id, par, heure (1re pesée)}.
-   Même règle que mel_vlFaitsJour_ : pas finie, dernière pesée de moins de 45 min. Pesées annulées : pas comptées. Le reste de prete ne change pas. */
-function mel_enCours_(prete, tz, auj) {
+   Même règle que mel_vlFaitsJour_ : pas finie, dernière pesée de moins de 45 min. Pesées annulées : pas comptées. Le reste de prete ne change pas.
+   Arrêtée depuis plus longtemps avec des aliments qui manquent (pasFinies) : prete.commencee = {id, par, heure, pasFinie: {n, sur, kg}}. */
+function mel_enCours_(prete, tz, auj, pasFinies) {
   if (!prete) return prete;
   var par = Object.create(null), fini = Object.create(null), now = mel_min_(Utilities.formatDate(new Date(), tz, "HH:mm")), der = null;
   mel_dernieresVersions_(mel_lignes_(MEL_CHARG, 300).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && /^VL/.test(String(o.tournee)); })).forEach(function (o) {
@@ -148,6 +150,7 @@ function mel_enCours_(prete, tz, auj) {
   });
   for (var k in par) if (!fini[k] && now - mel_min_(par[k].dernier) < 45 && (!der || par[k].dernier > der.dernier)) der = par[k];
   if (der) prete.commencee = { id: der.id, par: der.par, heure: der.heure };
+  else if (pasFinies && pasFinies.length) { var y = pasFinies[pasFinies.length - 1]; prete.commencee = { id: y.id, par: y.par, heure: y.heure, pasFinie: { n: y.n, sur: y.sur, kg: y.kg } }; }
   return prete;
 }
 
@@ -268,7 +271,8 @@ function mel_lignePesee_(u, p, o) {
     corrige: p.corrige ? "oui" : "non", photo: photo, raison_sans_photo: photo ? "" : String(p.raison || "non donnée").slice(0, 120),
     exemple_choisi: String(p.exemple || "").slice(0, 60), ration: String(p.ration || "").slice(0, 40), marque: mel_marque_(p),
     confiance: mel_vide_(p.confiance) ? "" : Number(p.confiance) || 0, cas: /^[ABCD]$/.test(String(p.cas)) ? String(p.cas) : "",
-    lu_tel_kg: mel_vide_(p.luTel) || !isFinite(Number(p.luTel)) ? "" : Number(p.luTel)
+    lu_tel_kg: mel_vide_(p.luTel) || !isFinite(Number(p.luTel)) ? "" : Number(p.luTel),
+    nb_aliments: Number(p.sur) >= 1 && Number(p.sur) <= 60 ? Math.round(Number(p.sur)) : ""
   };
 }
 /* Une pesée (un ingrédient) : écrite tout de suite, photo de l'écran comprise. */
@@ -1479,8 +1483,9 @@ function mel_vlFaitsJour_(f, tz, auj, base) {
   var duJour = mel_lignes_(MEL_CHARG, 500).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && /^VL/.test(String(o.tournee)); });
   mel_dernieresVersions_(duJour).forEach(function (o) {
     var id = String(o.id_chargement || "").split("#")[0];
-    var x = charges[id] || (charges[id] = { id: id, tournee: String(o.tournee), source: "appli", kg: {}, total: 0, heure: "", chauffeur: String(o.chauffeur || ""), fini: false });
+    var x = charges[id] || (charges[id] = { id: id, tournee: String(o.tournee), source: "appli", kg: {}, total: 0, heure: "", chauffeur: String(o.chauffeur || ""), fini: false, n: 0, sur: 0 });
     if (String(o.type) === "fin") { x.fini = true; x.heure = mel_heureStr_(o.debut_distribution, tz) || mel_heureStr_(o.fin_distribution, tz) || mel_heureStr_(o.heure, tz); x.autreKg = Number(o.autre_lot_kg) || 0; x.totalFin = Number(o.pese_net_kg) || 0; finis[id] = true; return; }
+    if (String(o.type) !== "annulation") x.n++; x.sur = Math.max(x.sur, Number(o.nb_aliments) || 0);
     var k = cle(o.code_ferme, o.aliment), net = Number(o.pese_net_kg) || 0;
     x.total += net; if (k) x.kg[k] = (x.kg[k] || 0) + net;   // v0.6.7 : aliment hors de la ration (paille à la place du foin) : compté dans le total
     var hp = mel_heureStr_(o.heure, tz);
@@ -1498,15 +1503,24 @@ function mel_vlFaitsJour_(f, tz, auj, base) {
     x.kg[k] = (x.kg[k] || 0) + r.charge; x.total += r.charge;
   });
   var nowMin = mel_min_(Utilities.formatDate(new Date(), tz, "HH:mm"));
+  var pasFinies = [], finies = Object.keys(charges).filter(function (k) { return charges[k].fini; });
   Object.keys(charges).forEach(function (k) {   /* chargement de l'appli pas fini : compté seulement si la dernière pesée date de 45 min (oubli de « fini ») */
     var x = charges[k]; if (x.fini) return;
-    if (!(x.dernier && nowMin - mel_min_(x.dernier) >= 45)) delete charges[k]; else x.pasFini = true;
+    if (!(x.dernier && nowMin - mel_min_(x.dernier) >= 45)) { delete charges[k]; return; }
+    if (!(x.sur && x.n < x.sur)) { x.pasFini = true; return; }
+    /* v0.6.7 : des aliments manquent : elle n'est pas « faite » ; dite tant qu'aucune autre n'a été distribuée après */
+    if (x.n && !finies.some(function (f2) { return charges[f2].heure > x.dernier; })) pasFinies.push({ id: x.id, par: x.chauffeur, heure: x.debut, n: x.n, sur: x.sur, kg: Math.round(x.total) });
+    delete charges[k];
   });
   var l = Object.keys(charges).map(function (k) { return charges[k]; }).concat(Object.keys(feuille).map(function (k) { return feuille[k]; }))
     .filter(function (x) { return x.total > 0 || x.fini; });
   l.forEach(function (x) { if (!(x.total > 0) && x.totalFin > 0) x.total = x.totalFin; x.total = Math.round(x.total); for (var k in x.kg) x.kg[k] = Math.round(x.kg[k]); });
   l.sort(function (a, b) { return String(a.debut || a.heure) < String(b.debut || b.heure) ? -1 : 1; });
+  l.pasFinies = pasFinies.sort(function (a, b) { return a.heure < b.heure ? -1 : 1; });
   return l;
+}
+function mel_vlPasFinies_(faits, avert) {   // v0.6.7 : dit à Kevin ; la carte de la suivante le dit aussi (mel_enCours_)
+  faits.pasFinies.forEach(function (x) { avert.push("Mélangeuse de " + (x.par || "?") + ", commencée à " + x.heure.replace(/^0/, "").replace(":", " h ") + " : pas finie (" + x.n + " aliment" + (x.n > 1 ? "s" : "") + " sur " + x.sur + ", " + x.kg + " kg). Elle n'est pas comptée comme faite."); });
 }
 
 /* --- le calcul du jour --- */
@@ -1553,7 +1567,7 @@ function mel_vlCalcul_(f, tz, refus) {
   if (!rho) { rho = baseTotal / 24; rhoSrc = "base"; avert.push("Pas de distribution précédente connue : ration à 100 %."); }
 
   /* heures */
-  var faits = mel_vlFaitsJour_(f, tz, auj, base);
+  var faits = mel_vlFaitsJour_(f, tz, auj, base); mel_vlPasFinies_(faits, avert);
   var defM1 = mel_min_(mel_reglage_("melangeuse.vl_heure_mel1", "07:30")), defDem = mel_min_(mel_reglage_("melangeuse.vl_heure_demain", "07:30")), defM2 = mel_min_(mel_reglage_("melangeuse.vl_heure_mel2", "17:00"));
   var d1 = mel_min_(P.heure_mel1), d1Src = "donnée";
   if (d1 === null && faits.length && mel_min_(faits[0].heure || faits[0].debut) !== null) { d1 = mel_min_(faits[0].heure || faits[0].debut); d1Src = "faite"; }
@@ -2039,7 +2053,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
 
   /* ce qui reste à l'auge maintenant ; ce qui est déjà chargé aujourd'hui */
   var stock = mel_vlStockMaintenant_(obs, distribs, C0, nowMs);
-  var faits = mel_vlFaitsJour_(f, tz, auj, base);
+  var faits = mel_vlFaitsJour_(f, tz, auj, base); mel_vlPasFinies_(faits, avert);
   faits.forEach(function (x) { if (x.pasFini && x.source === "appli") stock.kg += x.total; });   // chargement sans « fini » : compté à l'auge
   var prepa = mel_vlPrepa_(f, tz, auj, base);
   var pvMain = P.prepa_vaches === undefined || P.prepa_vaches === "" ? null : mel_num_(P.prepa_vaches);   // v0.6.1 : vaches en prépa données à la main
@@ -2199,6 +2213,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
     }
   };
   if (avecCmd) cmd_rendre_(res.vl, { K: K, KS: KS, pluie: PL.liste, P: P, distribs: distribs, auj: auj, semaine: semaine });   // v0.6.7 : vl.reperes, et (s'il y en a) vl.commande, vl.pluie
+  if (faits.pasFinies.length) res.vl.pasFinies = faits.pasFinies;
   try { res.vl.tableau = mel_vlTableau_(f, tz, base, v, dejaTotal + resteVL, C, rv); } catch (e) { res.vl.tableau = { erreur: String(e.message || e).slice(0, 200) }; }
   return res;
 }

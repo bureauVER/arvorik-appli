@@ -48,7 +48,7 @@ const faits = g => JSON.parse(JSON.stringify(g.executer(`mel_vlFaitsJour_({histo
 let g = base(), r = g.appel(L, 'melangeuse.pesee', pesee());
 ok(r.ok && r.recu === true && !r.deja, 'pesée reçue : ' + JSON.stringify(r));
 egal(r.versions, {api: '0.6.7', melangeuse: '0.6.7'}, 'versions {api, melangeuse}'); ok(r.version === '0.6.7', 'version 0.6.7');
-egal(g.executer('MEL_ENT_CHARG.slice(-7).join()'), 'marque,origine,auge_avant,auge_chauffe,confiance,cas,lu_tel_kg', '7 colonnes à la fin');
+egal(g.executer('MEL_ENT_CHARG.slice(-8).join()'), 'marque,origine,auge_avant,auge_chauffe,confiance,cas,lu_tel_kg,nb_aliments', '8 colonnes à la fin');
 egal(g.executer('MEL_ENT_CHARG.slice(0, 39).join().length') > 0 && g.executer('MEL_ENT_CHARG[38]'), 'autre_lot_kg', 'les 39 premières ne bougent pas');
 const origine = JSON.stringify(g.feuilles.Chargements.d[1]);
 const c1 = {...pesee(), n: 1, annule: false, net: 2400, saisi: 2400, marque: 'tapé', exemple: 'poids tapé'};
@@ -100,14 +100,14 @@ const sh = g.G.SpreadsheetApp.getActive().insertSheet('Chargements').largeur(39)
 sh.d.push(ent39.slice()); const vieille = ent39.map((e, i) => 'v' + i); sh.d.push(vieille.slice());
 let leve = false; try { sh.getRange(1, 40).setValue('x'); } catch (e) { leve = true; } ok(leve, 'la fausse feuille refuse la colonne 40 sur 39');
 r = g.appel(L, 'melangeuse.pesee', pesee()); ok(r.ok && r.recu, 'pesée acceptée sur l\'onglet de 39 colonnes : ' + (r.erreur || 'oui'));
-egal([sh.getMaxColumns(), sh.d[0].slice(38)], [46, ['autre_lot_kg', 'marque', 'origine', 'auge_avant', 'auge_chauffe', 'confiance', 'cas', 'lu_tel_kg']], 'feuille agrandie à 46, en-têtes à la suite, sans trou');
+egal([sh.getMaxColumns(), sh.d[0].slice(38)], [47, ['autre_lot_kg', 'marque', 'origine', 'auge_avant', 'auge_chauffe', 'confiance', 'cas', 'lu_tel_kg', 'nb_aliments']], 'feuille agrandie à 47, en-têtes à la suite, sans trou');
 egal(sh.d[1], vieille, 'anciennes lignes intactes'); egal(charg(g)[1].marque, 'lu', 'marque écrite dans la nouvelle colonne');
-g.appel(L, 'melangeuse.pesee', pesee({ordre: 2})); egal(sh.getMaxColumns(), 46, '2e pesée : la feuille ne grandit plus');
+g.appel(L, 'melangeuse.pesee', pesee({ordre: 2})); egal(sh.getMaxColumns(), 47, '2e pesée : la feuille ne grandit plus');
 /* Google refuse d'agrandir : le poids est écrit quand même, et le journal le dit */
 g = base(); { const s = g.G.SpreadsheetApp.getActive().insertSheet('Chargements').largeur(39); s.d.push(ent39.slice()); s.insertColumnsAfter = () => { throw new Error('refus'); };
   r = g.appel(L, 'melangeuse.pesee', pesee()); ok(r.ok && charg(g).length === 1 && charg(g)[0].pese_net_kg === 3010, 'agrandir impossible : le poids n\'est pas perdu');
   ok(g.journal().some(l => /colonnes manquantes|marque/.test(l.join(' '))), 'et le journal le dit'); }
-g = base(); g.appel(L, 'melangeuse.pesee', pesee()); egal(g.feuilles.Chargements.getMaxColumns(), 46, 'base neuve (onglet de 26 colonnes) : créé à la bonne largeur');
+g = base(); g.appel(L, 'melangeuse.pesee', pesee()); egal(g.feuilles.Chargements.getMaxColumns(), 47, 'base neuve (onglet de 26 colonnes) : créé à la bonne largeur');
 
 /* ---------- 5. marque ---------- */
 g = base();
@@ -131,7 +131,7 @@ if (vieux) {
     ['melangeuse.pesee', pesee({_id: 'x3', ordre: 2, exemple: '', _envoi: undefined})], ['melangeuse.pesee', pesee({_id: 'x4', ordre: 3, net: 'abc'})], ['melangeuse.pesee', pesee({_id: 'x5', ordre: 0})], ['melangeuse.pesee', pesee({_id: 'x6', ordre: 4, cible: ''})],
     ['melangeuse.fin', fin({_id: 'x7'})], ['melangeuse.fin', fin({_id: 'x8'})], ['melangeuse.bouses', {_ecriture: true, _id: 'x9', niveau: 'normales'}], ['melangeuse.plan', {}], ['refus.jour', {}]];
   envois.forEach(([a, d], i) => egal(net(neuf.appel(L, a, d)), net(vieux.appel(L, a, d)), `ancien téléphone, appel ${i + 1} (${a}) : même réponse`));
-  const cols = g2 => charg(g2).map(o => { const x = {...o}; ['horodatage', 'marque', 'origine', 'auge_avant', 'auge_chauffe', 'confiance', 'cas', 'lu_tel_kg', 'photo'].forEach(k => delete x[k]); return x; });
+  const cols = g2 => charg(g2).map(o => { const x = {...o}; ['horodatage', 'marque', 'origine', 'auge_avant', 'auge_chauffe', 'confiance', 'cas', 'lu_tel_kg', 'nb_aliments', 'photo'].forEach(k => delete x[k]); return x; });
   egal(cols(neuf), cols(vieux), 'et mêmes lignes dans Chargements, colonnes ajoutées à part');
   egal(neuf.feuilles.Consommations_jour.d.map(l => l.slice(0, 15)), vieux.feuilles.Consommations_jour.d.map(l => l.slice(0, 15)), 'et mêmes lignes dans Consommations_jour');
 }

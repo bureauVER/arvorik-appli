@@ -691,7 +691,7 @@ function aviser(t) { E.avis = t; dessiner(); avisVu(); }
 function commenceeTxt(x) {
   const c = x && x.commencee, ch = E.ch || store.lire();
   if (!c || (ch && ch.id === c.id)) return '';
-  return (memeNom(c.par, prenom()) ? 'Tu as' : (c.par || 'Quelqu\'un') + ' a') + ` commencé cette mélangeuse à ${hFr(c.heure)}.`;
+  return (memeNom(c.par, prenom()) ? 'Tu as' : (c.par || 'Quelqu\'un') + ' a') + ` commencé cette mélangeuse à ${hFr(c.heure)}.` + (c.pasFinie ? ` Pas finie (${c.pasFinie.n} aliment${c.pasFinie.n > 1 ? 's' : ''} sur ${c.pasFinie.sur}, ${kg(c.pasFinie.kg)} kg).` : '');
 }
 /* v0.6.7 : 2e mélangeuse du jour, pas encore l'heure (ou heure inconnue) : jamais de départ en un toucher */
 const deuxieme = t => /^VL[2-9]/.test(String(t && t.id));
@@ -1508,7 +1508,7 @@ function toucherLigne(t, ch, i) {
 /* ce qui part au serveur pour une pesée (« pesee » et « corriger » : mêmes champs) */
 const champsPesee = (t, ch, i, l, photo, lecture) => ({id: ch.id, tournee: t.id, ordre: i + 1, seq: l.seq, code: t.lignes[i].code, aliment: t.lignes[i].aliment, lot: t.lignes[i].lot || '', cible: Math.round(l.cible), lu: l.lu, saisi: l.saisi,
   net: l.net, ecart: l.ecart, horsTolerance: l.hors, tolerance: l.tol, lecture: lecture || 'net', corrige: l.corrige, heure: l.heure, photo: photo || null, raison: l.raison,
-  marque: l.marque, confiance: l.confiance === undefined ? '' : l.confiance, cas: l.cas || '', luTel: l.luTel === undefined ? '' : l.luTel, exemple: l.marque ? 'poids ' + l.marque : '', ration: ch.ration, chauffeur: prenom()});   // exemple : pour un serveur d'avant la 0.6.4
+  marque: l.marque, confiance: l.confiance === undefined ? '' : l.confiance, cas: l.cas || '', sur: t.lignes.length, luTel: l.luTel === undefined ? '' : l.luTel, exemple: l.marque ? 'poids ' + l.marque : '', ration: ch.ration, chauffeur: prenom()});   // exemple : pour un serveur d'avant la 0.6.4
 /* une pesée prête à être gardée : écart et tolérance calculés sur la cible montrée (tolérance envoyée en % de la cible) */
 function lignePesee(t, i, net, cible, s, o) {
   const tolKg = toleranceKg(t, t.lignes[i], cible, s);

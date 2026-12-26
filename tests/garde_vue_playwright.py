@@ -1,11 +1,12 @@
 """v0.6.7 – UN POIDS LU N'EST GARDÉ QUE VU, ET SEUL SEULEMENT S'IL EST DANS LA TOLÉRANCE. Même banc que lot2_bout_en_bout (vrai téléphone, vrai code du serveur, tout inventé).
    CHROME=/opt/pw-browsers/chromium python3 tests/garde_vue_playwright.py [dossier des captures]     SEULEMENT=cache,tolerance pour une partie
    cache     : photo prise, puis accueil pendant « Je lis… » (cas A) ou « Je vérifie… » (cas B) : rien n'est gardé ni envoyé ; au retour, montré puis gardé.
-   tolerance : trop haut : « C'est bon » ou « Corriger » avant tout recalcul et tout message ; trop bas : « Je complète » / « Je continue » / « Corriger » ; juste : aucun toucher."""
+   tolerance : trop haut : « C'est bon » ou « Corriger » avant tout recalcul et tout message ; trop bas : « Je complète » / « Je continue » / « Corriger » ; juste : aucun toucher.
+   arretee   : 1 aliment sur 7 pesé, puis plus rien pendant 50 min : pas « faite » ; la carte de Tom et l'écran de Kevin le disent ; Léa peut finir."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lot2_bout_en_bout_playwright as L
-from lot2_bout_en_bout_playwright import KEVIN, LEA, note, rond
+from lot2_bout_en_bout_playwright import KEVIN, LEA, TOM, note, rond
 
 
 def pret(M):
@@ -45,4 +46,14 @@ def tolerance(M):
     n = int(L.nb(p.evaluate("[...document.querySelectorAll('.mg-tete3 .mg-kg')].map(x => x.textContent)[0]"))); l.touchers(); l.photo(rond(n)); note(l.pesees(4) and p.evaluate('window.__t') == 1, 'dans la tolérance : 1 toucher (la photo), comme avant'); note(not l.err, f'aucune erreur {l.err[:2]}')
 
 
-if __name__ == '__main__': L.main((cache, tolerance))
+def arretee(M):
+    s, l, b = pret(M); l.photo(b[0]); l.pesees(1); l.attendre(lambda: len(s.feuille('Chargements')) == 1); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Tom'); s.lire('/avance', min=50)
+    P = s.plan(TOM); note(not any(x.get('faitAilleurs') for x in P['tournees'] if x['id'].startswith('VL')), 'une mélangeuse arrêtée avec 1 aliment sur 7 n\'est pas « faite »')
+    t = M.tel(s, TOM); t.p.evaluate('window.__plus = 50 * 60000'); d = t.carte(); t.image('pas_finie_carte'); t.forme('carte'); q = f'Pas finie (1 aliment sur 7, {b[0]} kg).'; note(q in d and 'Léa a commencé cette mélangeuse à' in d and 'est prête' not in d and 'Voir' in d, f'la carte de Tom : {d[:150]!r}')
+    t.p.click('#preteOuvrir'); t.p.wait_for_selector('#mg-commencee'); t.p.wait_for_timeout(600); note(t.ch() is None and q in t.txt('#mg-commencee'), '« Voir » : la page le dit, rien ne démarre')
+    k = M.tel(s, KEVIN); k.p.evaluate('window.__plus = 50 * 60000'); k.p.evaluate("location.hash = 'm/melangeuse'"); k.p.wait_for_selector('.cmd-corps'); d = k.txt('.cmd-corps'); k.image('pas_finie_kevin'); k.forme('Kevin'); note(f'pas finie (1 aliment sur 7, {b[0]} kg)' in d and 'Mélangeuse de Léa' in d, 'Kevin le lit sur son écran « Mélangeuse »')
+    for i in range(1, 7): l.photo(b[i]); l.pesees(i + 1)
+    l.p.wait_for_selector('#mg-melok'); l.finir(); note(l.attendre(lambda: s.feuille('Chargements')[-1]['type'] == 'fin') and s.feuille('Chargements')[-1]['pese_net_kg'] == sum(b) and not s.plan(TOM)['vl'].get('pasFinies'), 'Léa revient et finit : une seule mélangeuse, complète, et plus rien n\'est dit'); e = [x for y in M.ts for x in y.err]; note(not e, f'aucune erreur {e[:2]}')
+
+
+if __name__ == '__main__': L.main((cache, tolerance, arretee))
