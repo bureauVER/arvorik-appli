@@ -64,12 +64,14 @@ class Tel:
         c = lambda b, nom, r: {'box': b, 'nom': nom, 'ration': r, 'vaches': self.v[b], 'vuLe': self.vu if self.v[b] is not None else '', 'vuPar': self.qui if self.v[b] is not None else '', 'horizon': None}
         return {'ok': True, 'date': J(0), 'cartes': [c('2', 'Box 2', 'maguelo'), dict(c('3', 'Box 3', 'vl'), zeo=self.zeo)], 'vide': self.v['3'] is None, 'regles': {'kgMs': 10, 'paille': 2, 'zeo': 1.6, 'jours': 2}, 'sacZeoKg': self.sac, 'derniere': self.derniere, 'droits': {}}
     def plan(self):
-        n3 = self.v['3'] if self.suit else None; n = 16 if n3 is None else n3; pk = VL(n)
-        pr = {'vaches': n, 'source': 'feuille' if n3 is None else 'box 3', 'kgMsVache': 10, 'kgBrutVache': round(10 / MS, 1), 'kgBrutVacheExact': 10 / MS, 'jours': 2, 'kg': pk, 'derniere': '', 'prochaine': J(0), 'donneeAujourdhui': False}
-        if n3 is not None: pr.update(box=3, paille=n * 4, zeo=n * 3.2, etapes=[f'Ajouter {n * 4} kg de paille et du ZeoBooster', 'Mélanger, puis distribuer au box 3'])
+        n3 = self.v['3']; n = 16 if not self.suit else n3 or 0; d = self.derniere; k = (AUJ - datetime.date.fromisoformat(d['date'])).days + 1 if d else 0; tient = 1 <= k <= 2; manque = self.suit and n3 is None
+        due = VL(n); pk = 0 if tient else due
+        pr = {'vaches': n, 'source': 'box 3 : nombre de vaches à remplir' if manque else 'box 3' if self.suit else 'feuille', 'kgMsVache': 10, 'kgBrutVache': round(10 / MS, 1), 'kgBrutVacheExact': 10 / MS, 'jours': 2, 'kg': due, 'derniere': d['date'] if d else '', 'prochaine': d['jusqua'] if tient else J(0), 'donneeAujourdhui': k == 1}
+        if self.suit: pr.update(box=3, manque=manque, paille=n * 4, zeo=n * 3.2, etapes=[] if manque else [f'Ajouter {n * 4} kg de paille et du ZeoBooster', 'Mélanger, puis distribuer au box 3'], alerte='Box 3 : nombre de vaches pas rempli.' if manque else '',
+                                note='Box 3 : nombre de vaches pas rempli. Appelle Kevin.' if manque else f'Box 3 : rien à garder, jour {k} sur 2.' if tient else '')
         tot = 6000 + pk; base = [dict(b, ms=0) for b in BASE] if self.sans_ms else BASE
-        t = {'id': 'VL', 'titre': 'Vaches laitières', 'court': 'VL', 'lots': ['VL_BREHAND', 'PREPA'], 'jours': 1, 'animaux': 100, 'calcul': 'appli', 'heure': '10:00', 'repartition': {'VL_BREHAND': 1}, 'animauxLots': {'VL_BREHAND': 100, 'PREPA': n}, 'plafond': 10000, 'plafondMax': 10500,
-             'autreLot': {'code': 'PREPA', 'nom': 'Prépa vêlage', 'kg': pk, 'vaches': n, 'jours': 2}, 'etapesFin': [f'Garder {pk} kg pour la prépa vêlage', 'Distribuer le reste aux VL'], 'lignes': [{'cle': b['cle'], 'code': b['code'], 'aliment': b['aliment'], 'cible': round(tot * b['kgBrut'] / 45), 'ms': b['ms']} for b in BASE], 'faitAilleurs': None}
+        t = {'id': 'VL', 'titre': 'Vaches laitières', 'court': 'VL', 'lots': ['VL_BREHAND', 'PREPA'] if pk else ['VL_BREHAND'], 'jours': 1, 'animaux': 100, 'calcul': 'appli', 'heure': '10:00', 'repartition': {'VL_BREHAND': 1}, 'animauxLots': {'VL_BREHAND': 100, 'PREPA': n}, 'plafond': 10000, 'plafondMax': 10500,
+             'autreLot': {'code': 'PREPA', 'nom': 'Prépa vêlage', 'kg': pk, 'vaches': n, 'jours': 2} if pk else None, 'etapesFin': [f'Garder {pk} kg pour la prépa vêlage', 'Distribuer le reste aux VL'] + pr.get('etapes', []) if pk else ['Distribuer aux VL'] + ([pr['note']] if pr.get('note') else []), 'lignes': [{'cle': b['cle'], 'code': b['code'], 'aliment': b['aliment'], 'cible': round(tot * b['kgBrut'] / 45), 'ms': b['ms']} for b in BASE], 'faitAilleurs': None}
         T = [t] + ([{'id': 'PREMIX', 'titre': 'Prémix', 'court': 'Prémix', 'lots': ['GEN_HANGAR'], 'jours': 2, 'lignes': [{'code': 'Z', 'aliment': 'Additif inventé', 'cible': 20, 'lot': 'PREPA'}]}] if self.premix else [])
         vl = {'mode': 'semaine', 'date': J(0), 'heure': '08:00', 'vaches': 100, 'base': base, 'baseTotal': 45, 'marge': 0.03, 'cap': 10000, 'capMax': 10500, 'C': 193, 'appetit': {'kgVacheH': 45 / 24, 'kgVacheJour': 45}, 'stock': {'kg': 500, 'jusqua': '10:30', 'joursPlus': 0}, 'deuxieme': {}, 'avant': {}, 'params': {},
               'prepa': pr, 'prepaJour': pk, 'resteACharger': tot, 'dejaCharge': 0, 'total': tot, 'totalVL': 6000, 'heures': {'mel1': '10:00', 'mel2': ''}, 'melangeuses': [{'num': 1, 'fait': False, 'total': tot, 'heure': '10:00', 'prepaKg': pk}], 'ordre': [], 'semaine': [], 'avertissements': []}
@@ -90,12 +92,12 @@ class Tel:
 
 def vide_puis_six(T):
     t = T(); t.ouvrir(); p = t.p
-    note("L'appli compte encore le box 2 dans la prépa : dis combien de vaches il y a au box 3" in t.b3() and p.locator('[data-carte="3"] .ppb-ar').count() == 3, '1. vide : la phrase orange, et les kilos « à remplir »')
-    note('Ration de Maguelo' in t.txt('[data-carte="2"]') and 'pas de ZeoBooster' in t.txt('[data-carte="2"]') and '10 kg' not in t.txt('[data-carte="2"]') and 'Pas compté' not in t.txt('[data-carte="2"]'), '1. box 2 : ration de Maguelo, pas de ZeoBooster')
+    note("Nombre de vaches pas rempli : l'appli ne garde rien pour le box 3. Tape-le avant de charger (0 si le box est vide)." in t.b3() and p.locator('[data-carte="3"] .ppb-ar').count() == 3, '1. vide : la phrase orange, et les kilos « à remplir »')
+    note('Ration de Maguelo' in t.txt('[data-carte="2"]') and 'pas de ZeoBooster' in t.txt('[data-carte="2"]') and '10 kg' not in t.txt('[data-carte="2"]') and 'Pas compté dans la prépa' in t.txt('[data-carte="2"]'), '1. box 2 : ration de Maguelo, pas de ZeoBooster')
     note(p.is_disabled('[data-ppb=garder][data-box="3"]') and p.locator('[data-ppb=zdose]').count() == 0, '1. rien à enregistrer tant que le nombre manque')
     t.photo('prepa-0-vide.png')
     p.fill('[data-n="3"]', '6'); note(t.kg() == [f'{VL(6)} kg', '24 kg', '19,2 kg'] and 'pas encore enregistré' in t.b3(), f'1. 6 vaches tapées : {t.kg()} tout de suite'); note(p.evaluate("document.activeElement.dataset.n") == '3', '1. le clavier reste ouvert')
-    p.click('[data-ppb=garder][data-box="3"]'); p.wait_for_selector('.ppb-n.vert'); expect(p.locator('[data-carte="3"]')).not_to_contain_text('compte encore')
+    p.click('[data-ppb=garder][data-box="3"]'); p.wait_for_selector('.ppb-n.vert'); expect(p.locator('[data-carte="3"]')).not_to_contain_text('pas rempli')
     e = t.ecritures(); note(len(e) == 1 and e[0]['box'] == '3' and e[0]['vaches'] == 6 and 'zeo' not in e[0] and e[0]['_ecriture'], '1. un seul envoi : box 3, 6 vaches')
     note(f'vu le {JJ(0)} · Kevin' in t.b3() and 'Pour 2 jours' in t.b3() and 'poids d\'un sac : à remplir' in t.b3() and 'Pas compté' in t.txt('[data-carte="2"]'), '1. vu aujourd\'hui, pour 2 jours, poids du sac « à remplir »')
     note('distribution aux vaches : ajoute la paille et le ZeoBooster dans la mélangeuse, mélange, puis distribue au box 3' in t.b3(), '1. quand et où les mettre')
@@ -133,7 +135,7 @@ def droits(T):
     note(t.p.locator('[data-ppb=garder]').count() == 2 and t.p.locator('[data-ppb^=z]').count() == 0 and 'ZeoBooster arrêté' in t.b3(), '4. Xavier : le nombre oui, le ZeoBooster non (il voit qu\'il est arrêté)')
     for pr, ro in (('Léa', 'chauffeur'), ('Tom', 'salarie')):
         t = T(prenom=pr, role=ro, responsable=False, v3=6); t.ouvrir(); note(t.p.locator('.ppb button, .ppb input').count() == 0 and t.kg()[0] == f'{VL(6)} kg', f'4. {ro} : lit les kilos, ne change rien')
-    t = T(prenom='Léa', role='chauffeur', responsable=False); t.ouvrir(); note('au box 3 (Kevin ou Xavier)' in t.b3(), '4. vide, chauffeur : dit qui peut le remplir')
+    t = T(prenom='Léa', role='chauffeur', responsable=False); t.ouvrir(); note('Appelle Kevin ou Xavier avant de charger' in t.b3(), '4. vide, chauffeur : dit qui peut le remplir')
 
 
 def reseau(T):
@@ -150,7 +152,26 @@ def alertes(T):
     t = T(v3=6, suit=False); t.ouvrir(); note('Le plan de la mélangeuse compte 16 vaches en prépa, pas 6' in t.b3(), '6. le plan ne suit pas la carte : orange')
     t = T(v3=6, premix=True); t.ouvrir(); note('« Prémix » compte aussi quelque chose pour la prépa' in t.b3(), '6. la prépa est aussi dans le Prémix : orange (pas deux fois)')
     t = T(v3=6, sans_ms=True); t.ouvrir(); note('matière sèche pas connue' in t.b3() and t.p.locator('[data-k=vl]').count() == 0 and t.txt('[data-k=paille]') == '24 kg', '6. matière sèche inconnue : ration « à remplir », rien de deviné')
-    t = T(v3=6, vu=-3, derniere={'date': J(-3), 'jours': 2, 'kg': 287, 'vaches': 6, 'jusqua': J(-1)}); t.ouvrir(); note('Finie depuis' in t.b3() and 'Recompte les vaches' in t.b3(), '6. dernière prépa finie : à refaire, et recompter')
+    t = T(v3=6, vu=-3, derniere={'date': J(-3), 'jours': 2, 'kg': 287, 'vaches': 6, 'jusqua': J(-1)}); t.ouvrir(); note('Finie depuis' in t.b3() and 'Compté il y a 3 jours. Recompte avant la prochaine prépa.' in t.b3() and 'Prépa à faire aujourd\'hui' in t.b3(), '6. dernière prépa finie : à refaire, et recompter')
+
+
+
+def jours(T):
+    d = lambda k: {'date': J(k), 'jours': 2, 'kg': 700, 'vaches': 14, 'jusqua': J(k + 2)}
+    t = T(prenom='Léa', role='chauffeur', responsable=False, v3=14); t.ouvrir(); p = t.p
+    note("Prépa à faire aujourd'hui" in t.b3() and t.kg() == [f'{VL(14)} kg', '56 kg', '44,8 kg'], f'8. jour 1, 14 vaches, chauffeur : {t.kg()}')
+    if PAGE:
+        p.click('#av-go'); p.wait_for_function("!!document.querySelector('.mg')"); p.evaluate("""() => { const k = Object.keys(localStorage).find(k => { try { return JSON.parse(localStorage[k]).tournee === 'VL' && JSON.parse(localStorage[k]).lignes; } catch (e) { return false; } }), c = JSON.parse(localStorage[k]);
+            c.lignes = c.t.lignes.map((l, i) => ({net: l.cible, seq: i + 1})); c.phase = 'distribution'; c.finChargement = Date.now(); localStorage[k] = JSON.stringify(c); }""")
+        p.goto(t.base + 'index.html?x=2#m/melangeuse'); p.wait_for_selector('[data-auge=vide]'); av = t.txt('#app' if p.locator('#app').count() else 'body')
+        p.click('[data-auge=vide]'); p.wait_for_selector('#mg-fin'); note(f'Garder {VL(14)} kg' in av and 'Ajouter 56 kg de paille' in av and 'Ajouter 56 kg de paille' in t.txt('[data-box3]'), '8. distribution : la paille et le ZeoBooster sont dits avant, et restent à l\'écran après le début')
+    t = T(prenom='Léa', role='chauffeur', responsable=False, v3=14, derniere=d(0)); t.ouvrir(); note('Jour 1 sur 2 : la prépa est faite.' in t.b3() and 'Prochaine prépa : ' in t.b3() and JJ(2) in t.b3(), '8. jour 1, après : faite')
+    t = T(prenom='Léa', role='chauffeur', responsable=False, v3=14, derniere=d(-1)); t.ouvrir(); note("Jour 2 sur 2 : rien à garder, rien à ajouter aujourd'hui." in t.b3() and 'Prochaine prépa : ' in t.b3() and JJ(1) in t.b3() and "Prépa à faire aujourd'hui" not in t.b3(), '8. jour 2 : rien à faire, et la date de la prochaine')
+    t.photo('prepa-2-jour2.png')
+    if PAGE:
+        t.p.click('#av-go'); t.p.wait_for_timeout(500); ch = t.p.evaluate('JSON.stringify(localStorage)'); note('jour 2 sur 2' in ch and 'Garder ' not in ch, '8. jour 2 : le chargement qui part ne garde rien et le dit')
+    t = T(v3=0); t.ouvrir(); note('Box vide : pas de prépa' in t.b3() and t.p.locator('[data-k=vl]').count() == 0, '8. box vide : pas de prépa')
+    note(not t.err, f'8. aucune erreur {t.err[:2]}')
 
 
 def demo(nav, base):
@@ -163,7 +184,7 @@ def main():
     srv = serveur(); base = f'http://127.0.0.1:{srv.server_address[1]}/'
     with sync_playwright() as pw:
         nav = pw.chromium.launch(executable_path=os.environ.get('CHROME') or None)
-        for f in (vide_puis_six, page_deja_touchee, zeo, droits, reseau, alertes):
+        for f in (vide_puis_six, page_deja_touchee, zeo, droits, reseau, alertes, jours):
             ts = []
             def T(**o): ts.append(Tel(nav, base, **o)); return ts[-1]
             try: f(T)
