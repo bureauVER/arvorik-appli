@@ -98,7 +98,10 @@ function blocDate(S, esc) {
 }
 /* peut-on dire « aucun bovin à consulter » ? seulement si la liste est là, du jour, sans mot du PC, et que tout a chargé */
 const toutVu = B => dateListe(B.S).etat === 'jour' && !B.S.probleme && !B.pasCharges.length;
+/* santé 2 : les vaches rangées dans les autres groupes (à pousser, en traitement, à surveiller) ne sont pas « rien » */
+const autresGroupes = B => [['pousser', 'à pousser'], ['traitement', 'en traitement'], ['surveiller', 'à surveiller']].filter(g => (B[g[0]] || []).length).map(g => B[g[0]].length + ' ' + g[1]).join(', ');
 function phraseVide(B) {
+  if (autresGroupes(B)) return '';                                        // les groupes et la ligne du compte le disent
   const e = dateListe(B.S).etat;
   if (toutVu(B)) return '<div class="alert o">Aucun bovin à consulter.</div>';
   if (e === 'absente') return '';                                          // « Liste pas reçue » est déjà en haut
@@ -214,7 +217,8 @@ A.integres.vaches_voir = {
     const B = await bovins(ctx), n = B.consulter.length, D = dateListe(B.S);
     /* santé 1 (SD-9) : ce qu'on ne sait pas est écrit sur la tuile ; « rien à voir » seulement si tout a été vu */
     const doute = D.etat === 'absente' ? (n ? 'liste pas reçue' : D.texte) : D.etat !== 'jour' ? (n ? D.texte : D.texte + ' : on ne sait pas') : B.pasCharges.length ? B.pasCharges.join(', ') + ' : pas chargés' : n || toutVu(B) ? '' : 'lis le mot du PC';
-    return {titre: 'Bovins à consulter', sous: [n ? n + ' bovin' + (n > 1 ? 's' : '') + ' à voir' : '', doute].filter(Boolean).join(' · ') || 'rien à voir', etat: n ? 'alerte' : doute ? 'a_faire' : '', badge: n || (doute ? '?' : '')};
+    const autres = autresGroupes(B);
+    return {titre: 'Bovins à consulter', sous: [n ? n + ' bovin' + (n > 1 ? 's' : '') + ' à voir' : autres, doute].filter(Boolean).join(' · ') || 'rien à voir', etat: n ? 'alerte' : doute ? 'a_faire' : '', badge: n || (doute ? '?' : '')};
   },
   /* « Ma journée » : la même ligne orange que la tuile, aussi quand on ne sait pas (le socle ne reprend seul que les tuiles « alerte ») */
   async alertes(ctx) {

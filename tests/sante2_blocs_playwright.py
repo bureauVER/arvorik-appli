@@ -77,6 +77,9 @@ def main():
     # liste vide devant : le bandeau ne ment pas
     c, p, m = T.ouvrir(liste([pousser('9865'), pousser('9866'), pousser('9867')], perime={'oui': False}))
     T.note('0 à examiner, 3 à pousser.' in T.texte(p) and p.locator('.sa-titre[data-bloc=a_examiner]').count() == 0, '« 0 à examiner, 3 à pousser », pas de groupe vide')
+    T.note('Aucun bovin à consulter' not in T.texte(p), '3 à pousser : l\'écran ne dit pas « Aucun bovin à consulter »')
+    tuile, _ = T.tuile(p)
+    T.note('3 à pousser' in tuile and 'rien à voir' not in tuile, f'la tuile ne dit pas « rien à voir » : {tuile}')
     c.close()
 
     # ---------- règle de groupe : 14 vaches, 1 clic ----------
