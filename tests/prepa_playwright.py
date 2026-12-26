@@ -96,6 +96,9 @@ def vide_puis_six(T):
     note('Ration de Maguelo' in t.txt('[data-carte="2"]') and 'pas de ZeoBooster' in t.txt('[data-carte="2"]') and '10 kg' not in t.txt('[data-carte="2"]') and 'Pas compté dans la prépa' in t.txt('[data-carte="2"]'), '1. box 2 : ration de Maguelo, pas de ZeoBooster')
     note(p.is_disabled('[data-ppb=garder][data-box="3"]') and p.locator('[data-ppb=zdose]').count() == 0, '1. rien à enregistrer tant que le nombre manque')
     t.photo('prepa-0-vide.png')
+    if (RACINE / 'modules/commande.js').exists():
+        p.click('[data-o=commande]'); p.wait_for_selector('.cmd-corps'); note('Box 3 : nombre de vaches pas rempli.' in t.txt('.cmd-corps'), '1. écran « Mélangeuse » de Kevin : le box 3 pas rempli est dit')
+        p.click('[data-o=avant]'); p.wait_for_selector('[data-carte="3"]')
     p.fill('[data-n="3"]', '6'); note(t.kg() == [f'{VL(6)} kg', '24 kg', '19,2 kg'] and 'pas encore enregistré' in t.b3(), f'1. 6 vaches tapées : {t.kg()} tout de suite'); note(p.evaluate("document.activeElement.dataset.n") == '3', '1. le clavier reste ouvert')
     p.click('[data-ppb=garder][data-box="3"]'); p.wait_for_selector('.ppb-n.vert'); expect(p.locator('[data-carte="3"]')).not_to_contain_text('pas rempli')
     e = t.ecritures(); note(len(e) == 1 and e[0]['box'] == '3' and e[0]['vaches'] == 6 and 'zeo' not in e[0] and e[0]['_ecriture'], '1. un seul envoi : box 3, 6 vaches')
