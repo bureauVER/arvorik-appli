@@ -27,7 +27,8 @@ var MEL_ENT_CHARG = ["horodatage", "date", "heure", "type", "id_chargement", "to
   "cible_kg", "lu_photo_kg", "saisi_kg", "lecture", "pese_net_kg", "ecart_pct", "tolerance_pct", "hors_tolerance", "corrige", "photo", "raison_sans_photo",
   "exemple_choisi", "ration", "debut", "fin_chargement", "fin_distribution", "duree_chargement_min", "duree_melange_min", "duree_totale_min", "facteur_refus", "note_refus", "etapes", "animaux",
   "debut_distribution", "duree_distribution_min", "pause_min", "autre_lot", "autre_lot_kg",   // v0.5.9
-  "marque", "origine", "auge_avant", "auge_chauffe"];   // v0.6.4 : toujours à la fin
+  "marque", "origine", "auge_avant", "auge_chauffe",   // v0.6.4 : toujours à la fin
+  "confiance", "cas", "lu_tel_kg"];   // v0.6.7 : lecture de la photo : confiance du téléphone, cas A à D, chiffre lu par le téléphone (même pas montré)
 var MEL_ENT_CONSO = ["date", "code_lot", "lot", "code_ferme", "aliment", "kg_brut_charge", "jours_couverts", "kg_brut_jour", "ms_pct", "kg_ms_jour",
   "animaux", "kg_brut_animal_j", "id_chargement", "tournee", "source", "date_maj"];
 var MEL_ENT_PLANS = ["horodatage", "date", "heure", "prenom", "decision", "commentaire", "proposition", "plan_json"];
@@ -115,7 +116,7 @@ function mod_melangeuse_plan_(u, p) {
     personnes: mel_personnes_(), tempsRef: mel_tempsReference_(),
     refus: refusJ, vl: vl,
     faits: faits, bouses: mel_bousesDuJour_(tz),
-    prete: mel_prete_(tournees, faits, ch.prenom, refusJ, validation, vl),
+    prete: mel_enCours_(mel_prete_(tournees, faits, ch.prenom, refusJ, validation, vl), tz, auj),
     ms: { jours: String(mel_reglage_("melangeuse.ms_jours", "1,4")), fourrages: f.analyses, faites: mel_msDuJour_(tz) },
     ms_alerte: mel_msAlerte_(f)
   };
@@ -131,6 +132,23 @@ function mel_prete_(tournees, faits, chauffeur, refus, validation, vl) {
   (tournees || []).forEach(function (x) { if (!t && /^VL/.test(String(x.id)) && !x.faitAilleurs && !(faits || {})[x.id] && (x.lignes || []).length) t = x; });
   var cause = t && t.commande ? null : !(refus && refus.VL_BREHAND) ? "refus" : etat === "attente" ? "validation" : null;
   return t ? { pour: String(chauffeur), tournee: t.id, sure: !cause, cause: cause } : null;
+}
+
+/* v0.6.7 : la mélangeuse de la carte a déjà des pesées au serveur (autre téléphone, autre personne) : prete.commencee = {id, par, heure (1re pesée)}.
+   Même règle que mel_vlFaitsJour_ : pas finie, dernière pesée de moins de 45 min. Pesées annulées : pas comptées. Le reste de prete ne change pas. */
+function mel_enCours_(prete, tz, auj) {
+  if (!prete) return prete;
+  var par = {}, fini = {}, now = mel_min_(Utilities.formatDate(new Date(), tz, "HH:mm")), der = null;
+  mel_dernieresVersions_(mel_lignes_(MEL_CHARG, 300).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && /^VL/.test(String(o.tournee)); })).forEach(function (o) {
+    var id = String(o.id_chargement || "").replace(/^'/, "").split("#")[0], h = mel_heureStr_(o.heure, tz);
+    if (String(o.type) === "fin") { fini[id] = true; return; }
+    if (String(o.type) === "annulation" || mel_min_(h) === null) return;
+    var x = par[id] || (par[id] = { id: id, par: String(o.chauffeur || ""), heure: h, dernier: h });
+    if (h < x.heure) x.heure = h; if (h > x.dernier) x.dernier = h;
+  });
+  for (var k in par) if (!fini[k] && now - mel_min_(par[k].dernier) < 45 && (!der || par[k].dernier > der.dernier)) der = par[k];
+  if (der) prete.commencee = { id: der.id, par: der.par, heure: der.heure };
+  return prete;
 }
 
 /* v0.6.5 : la semaine de Kevin : une étiquette par mélangeuse finie (ligne « fin » de Chargements, toutes tournées). Lecture seule. */
@@ -233,6 +251,7 @@ function mel_marque_(p) {
   for (var i = 0; i < l.length; i++) { var x = String(l[i] || "").replace(/^poids /, ""); if (["lu", "tapé", "tapé, sans photo"].indexOf(x) >= 0) return x; }
   return "";
 }
+function mel_vide_(x) { return x === undefined || x === null || x === ""; }
 /* Les champs d'une ligne d'aliment, communs à la pesée et à sa correction. */
 function mel_lignePesee_(u, p, o) {
   var tz = mel_tz_(), m = new Date(), quand = mel_quandGeste_(p, m);
@@ -245,7 +264,9 @@ function mel_lignePesee_(u, p, o) {
     saisi_kg: p.saisi === null || p.saisi === undefined ? "" : Number(p.saisi), lecture: p.lecture === "net" ? "net" : "total",
     pese_net_kg: o.net, ecart_pct: Number(p.ecart) || 0, tolerance_pct: Number(p.tolerance) || "", hors_tolerance: p.horsTolerance ? "oui" : "non",
     corrige: p.corrige ? "oui" : "non", photo: photo, raison_sans_photo: photo ? "" : String(p.raison || "non donnée").slice(0, 120),
-    exemple_choisi: String(p.exemple || "").slice(0, 60), ration: String(p.ration || "").slice(0, 40), marque: mel_marque_(p)
+    exemple_choisi: String(p.exemple || "").slice(0, 60), ration: String(p.ration || "").slice(0, 40), marque: mel_marque_(p),
+    confiance: mel_vide_(p.confiance) ? "" : Number(p.confiance) || 0, cas: /^[ABCD]$/.test(String(p.cas)) ? String(p.cas) : "",
+    lu_tel_kg: mel_vide_(p.luTel) || !isFinite(Number(p.luTel)) ? "" : Number(p.luTel)
   };
 }
 /* Une pesée (un ingrédient) : écrite tout de suite, photo de l'écran comprise. */

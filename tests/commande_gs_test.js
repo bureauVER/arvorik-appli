@@ -1,7 +1,7 @@
 /* v0.6.7 – commande de Kevin, mélangeuse déclarée, pluie, heures (Api.gs + Refus.gs + Melangeuse.gs + Commande.gs, faux services Google).
    Données INVENTÉES. L'horloge est figée et avance quand le test le dit (à('09:10')). Usage : node tests/commande_gs_test.js
    Autre jour : ARV_HEURE=2026-12-25T08:00:00 (l'heure doit rester entre 07:00 et 09:00). Partie 9 : comparaison avec le serveur
-   d'avant (5ebcdd2) sur 100 appels d'un téléphone 0.6.4. */
+   d'avant (c700d82 = v0.6.6) sur 100 appels d'un téléphone 0.6.4. */
 'use strict';
 process.env.TZ = 'Europe/Paris';
 const vm = require('vm'), cp = require('child_process'), F = require('./faux_google'), fic = require('./alim_feuille_fictive');
@@ -16,7 +16,7 @@ const p2 = n => String(n).padStart(2, '0'), iso = t => { const d = new VD(t); re
 const a = (h, j = 0) => { const d = new VD(DEBUT + j * JOUR), [x, y] = h.split(':'); d.setHours(+x, +y, 0, 0); T0 = d.getTime(); };
 function figer(V) { const D = function (...z) { return z.length ? new V(...z) : new V(T0); }; D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; return D; }
 const K = 'CLEKEVIN000000000001', L = 'CLELEA00000000000001', P = 'CLEPAUL0000000000001', KEV = '{prenom: "Kevin", role: "kevin"}';
-const FICH = ['apps-script/Api.gs', 'apps-script/Refus.gs', 'apps-script/Melangeuse.gs'], AVANT = '5ebcdd2';
+const FICH = ['apps-script/Api.gs', 'apps-script/Refus.gs', 'apps-script/Melangeuse.gs'], AVANT = 'c700d82';
 /* o.version : code d'avant ; o.nuit : distribution hier 9 h 30 (5 900 kg) et refus notés hier et ce matin */
 function base(o = {}) {
   T0 = DEBUT; const g = F.creer({colonnes: 26}); g.G.Date = figer(vm.runInContext('Date', g.G));
@@ -193,7 +193,7 @@ refus(env(g, L, 'vljour', {nb: 2, portee: 'toujours'}), /C'est Kevin/, 'un chauf
 
 /* feuilles à la largeur maximale : VL_jour d'avant (20 colonnes sur 20), Chargements 39 sur 39 */
 g = base({nuit: false}); { const sh = g.G.SpreadsheetApp.getActive().insertSheet('VL_jour').largeur(20); sh.appendRow(g.executer('MEL_ENT_VLJOUR.slice(0, 20)')); r = env(g, K, 'vljour', {augeVide: '10:00', nb: 2, portee: 'toujours'}); egal([r.ok, sh.d[0].slice(-2), sh.d[1].length], [true, ['auge_vide', 'portee'], 22], 'VL_jour pleine : agrandie avant les 2 colonnes');
-  const c = g.G.SpreadsheetApp.getActive().insertSheet('Chargements').largeur(39); c.appendRow(g.executer('MEL_ENT_CHARG.slice(0, 39)')); a('10:00'); r = env(g, L, 'declarer', dec); egal([r.ok, c.d.length, c.d[0].length], [true, 7, 43], 'Chargements pleine (39 sur 39) : déclarée quand même'); }
+  const c = g.G.SpreadsheetApp.getActive().insertSheet('Chargements').largeur(39); c.appendRow(g.executer('MEL_ENT_CHARG.slice(0, 39)')); a('10:00'); r = env(g, L, 'declarer', dec); egal([r.ok, c.d.length, c.d[0].length], [true, 7, 46], 'Chargements pleine (39 sur 39) : déclarée quand même'); }
 /* réglages coupés, fichier absent */
 g = base(); g.executer(`ecrireReglageApi_(${KEV}, "melangeuse.vl_planning", "jour", "", "melangeuse")`); refus(env(g, K, 'commander', cmd()), /planning de la semaine est coupé/, 'mode « jour » : refusé au lieu d\'être perdu');
 g = base({sansFichier: true}); Q = plan(g); ok(Q.ok && Q.vl.mode === 'semaine' && !Q.vl.reperes, 'Commande.gs pas encore copié : le plan marche comme avant'); refus(env(g, K, 'commander', cmd()), /Action inconnue/, 'et la commande dit « Action inconnue »');
@@ -205,7 +205,7 @@ ok(true, '7 jours de la semaine × 4 commandes, de 1 066 à 10 000 kg'); T0 = DE
 let v = null; try { v = base({version: AVANT}); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec ' + AVANT + ' : ' + String(e.message).split('\n')[0]); }
 if (v) {
   const n = base(); let gr = 20261226, diff = 0, nb = 0; const al = () => { gr = (gr * 1103515245 + 12345) % 2147483648; return gr / 2147483648; }, un = l => l[Math.floor(al() * l.length)];
-  const net = x => { const y = JSON.parse(JSON.stringify(x)); if (y.vl) delete y.vl.reperes; return JSON.stringify(y); };
+  const net = x => { const y = JSON.parse(JSON.stringify(x)); delete y.version; delete y.versions; if (y.vl) delete y.vl.reperes; if (y.prete) delete y.prete.commencee; return JSON.stringify(y); };
   const etapes = []; for (let j = 0; j < 5; j++) { const id = 'S' + j, d = al() * 0.1 + 0.95, l = LG(110, 3400, 1300, 340, 30).map(x => ({...x, kg: Math.round(x.kg * d)}));
     etapes.push([j, '07:10', P, 'refus.enregistrer', {id: 'R' + j, lot: 'VL_BREHAND', kgRestant: 300, chauffe: un(['oui', 'non']), cas: 3, fin: '09:00', resteMin: un([60, 110, 200]), consigne: 'x'}], [j, '07:20', K, 'melangeuse.plan', {}], [j, '07:30', L, 'melangeuse.vljour', un([{ajustH: 1}, {vaches: 105}, {nb: 2}, {heures: 20}, {dixT: 1}, {mel1: '09:30'}])], [j, '07:40', L, 'melangeuse.plan', {}]);
     l.forEach((x, i) => etapes.push([j, '08:0' + i, L, 'melangeuse.pesee', {id, tournee: 'VL', ordre: i + 1, code: x.code, aliment: x.aliment, cible: x.kg, net: x.kg, saisi: x.kg, lu: x.kg, heure: '08:0' + i}]));
@@ -216,7 +216,7 @@ if (v) {
   etapes.forEach(([j, h, cle, act, d], i) => { a(h, j); const e = act.split('.')[1], q = /plan|jour$|semaine/.test(e) && e !== 'vljour' ? d : {_ecriture: true, _id: 'n' + i, _cree: T0, _envoi: T0, ...d}, x = net(v.appel(cle, act, q)), y = net(n.appel(cle, act, q)); nb++;
     if (x !== y) { diff++; if (diff < 4) { let k = 0; while (x[k] === y[k]) k++; console.log('  écart ' + i + ' ' + act + ' : ' + x.slice(k - 60, k + 80) + '\n     neuf : ' + y.slice(k - 60, k + 80)); } } });
   ok(nb >= 100 && diff === 0, `téléphone 0.6.4 : ${nb} appels sur 5 jours, ${diff} réponse différente`);
-  const sans = (s, nom) => JSON.stringify(s.feuilles[nom].d.map(l => l.slice(0, nom === 'VL_jour' ? 20 : undefined))); ['Chargements', 'Consommations_jour', 'VL_jour', 'Refus'].forEach(x => egal(sans(n, x) === sans(v, x), true, 'base identique : ' + x));
+  const sans = (s, nom) => JSON.stringify(s.feuilles[nom].d.map(l => l.slice(0, {VL_jour: 20, Chargements: 43}[nom]))); ['Chargements', 'Consommations_jour', 'VL_jour', 'Refus'].forEach(x => egal(sans(n, x) === sans(v, x), true, 'base identique : ' + x));
   ok(!n.feuilles.Commandes_melangeuse && !n.feuilles.MS_pluie, 'aucun onglet neuf tant que personne ne s\'en sert');
 }
 console.log(`commande_gs_test : ${nOk} OK, ${nKo} ECHEC, ${nSaute} sauté`); process.exit(nKo ? 1 : 0);

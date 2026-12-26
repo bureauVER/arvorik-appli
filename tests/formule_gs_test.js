@@ -20,7 +20,7 @@ const PERMIS = {
   'Api.gs': ['setValue(Number(net))', 'setValue(true)', 'setValue(bouses)', '"Porcherie (heures restantes)"])).appendRow(ligne)', 'setValues([entetes])', 'setValue(champs.actif ? "oui" : "non")',
     'setValue(voit === true ? "oui"', 'setValue("Visible dès")', 'ligne.push(visibleDes); ongletMessagesApi_().appendRow(ligne)', 'MESSAGES_ENTETES).appendRow(ligne)', 'setValues([JOURNAL_ENTETES])',
     'appendRow([mois, f.getId(), lignes.length, new Date()])'],
-  'Assistant.gs': ['setValue("annulée")', 'setValues([ent])'], 'Gnr.gs': ['setValues(l)', 'setValue(k)'], 'Images.gs': ['setValue(h)'], 'Melangeuse.gs': ['setValues([manque])'],
+  'Assistant.gs': ['setValue("annulée")', 'setValues([ent])'], 'Commande.gs': ['setValues([manque])'], 'Gnr.gs': ['setValues(l)', 'setValue(k)'], 'Images.gs': ['setValue(h)'], 'Melangeuse.gs': ['setValues([manque])'],
   'Pharmacie.gs': ['setValues([entetes.slice(n)])', 'setValues([["reçue", "\'" + c.commandee, "\'" + pharmaAujourdhui_()]])'], 'Refus.gs': ['setValue("\'" + Utilities.formatDate', 'setValue(e)'],
   'Sante.gs': ['setValues([entetes.slice(n)])'], 'SanteAttention.gs': ['appendRow(ATTENTION_ENTETES)'], 'Stocks.gs': ['setValues([entetes])'], 'Veaux.gs': ['setValues([manque])']
 };
@@ -43,7 +43,8 @@ const K = 'CLEKEVIN000000000001', L = 'CLELEA00000000000001', X = 'CLEXAVIER0000
 const T0 = new Date('2026-12-24T09:00:00').getTime(), p2 = x => String(x).padStart(2, '0');
 const isoJ = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
 const J = k => { const d = new Date(T0); d.setDate(d.getDate() + k); return isoJ(d); };
-const PHOTO = {base64: 'aGVsbG8=', type: 'image/jpeg'};
+const PHOTO = {base64: 'aGVsbG8=', type: 'image/jpeg'}, PHOTO_LUE = {base64: 'UklGR' + 'A'.repeat(203), type: 'image/webp'};   // 2e : assez grande pour partir au 2e lecteur
+const ALIMENTS_CMD = [{cle: 'A902', code: 'A902', aliment: 'Ensilage de maïs', kg: 2500, ms: 35}, {cle: 'A901', code: 'A901', aliment: 'Paille', kg: 100, ms: 88}];
 const nombreSigne = v => /^\s*[+-]\s*[\d\s]*[.,]?\d*\s*$/.test(v) && /\d/.test(v);
 const danger = v => /^[\s\u00a0\u200b-\u200f\u2060-\u2064\ufeff]*[=+\-@]/.test(v) && !nombreSigne(v);
 /* faux Sheets qui fait comme Google : l'apostrophe de tête n'est pas gardée dans la valeur ; une case qui commence par un signe sans elle est notée.
@@ -126,6 +127,14 @@ const NORMALES = [
   [K, 'melangeuse.pesee', {id: 'CH1', tournee: 'VL', ordre: 1, code: 'A902', aliment: 'Ensilage de maïs', lot: '', cible: 3000, lu: 3010, saisi: '3010', net: 3010, ecart: -0.3, horsTolerance: false, tolerance: 2, lecture: 'net', corrige: false, heure: '07:15', photo: PHOTO, raison: 'sombre', exemple: 'poids lu', ration: 'auto', marque: 'tapé'}],
   [K, 'melangeuse.corriger', {id: 'CH1', tournee: 'VL', ordre: 1, code: 'A902', aliment: 'Ensilage de maïs', lot: '', cible: 3000, lu: 3010, saisi: 2400, net: 2400, ecart: 0.3, horsTolerance: false, tolerance: 2, lecture: 'net', heure: '07:16', raison: 'erreur', exemple: 'poids tapé', ration: 'auto', n: 1, annule: false, marque: 'tapé'}],
   [K, 'melangeuse.fin', {id: 'CH1', tournee: 'VL', date: J(0), debut: '07:10', finChargement: '07:40', fin: '08:00', debutDistribution: '07:50', dureeDistributionMin: 10, pauseMin: 5, horsTolerance: 0, ration: 'auto', repartition: {VL_BREHAND: 1}, animauxLots: {VL_BREHAND: 100}, jours: 1, lignes: [{code: 'A902', aliment: 'Ensilage de maïs', net: 3010, ms: 35}], etapes: [{etape: 'Distribuer aux VL', heure: '08:00'}], augeAvant: 'un_peu', augeChauffe: true, origine: 'déclarée', remarque: 'ok', commentaire: 'ok', message: 'ok'}],
+  /* v0.6.7 : Commande.gs et Lecteur.gs */
+  [K, 'melangeuse.pluie', {code: 'A902', baisse: 0.5}],
+  [K, 'melangeuse.commander', {id: 'K1', date: J(0), depart: {type: 'poids', cle: 'A902', kg: 2500}, lignes: ALIMENTS_CMD, total: 2600, prepaKg: 0, equilibre: {etat: 'vert', titre: 'Équilibre bon', messages: ['rien']}}],
+  [K, 'melangeuse.commander', {id: 'K1', annule: true}], [K, 'melangeuse.commander', {id: 'K2', date: J(0), depart: 'pleine', lignes: ALIMENTS_CMD, total: 2600, equilibre: 'vert'}],
+  [K, 'melangeuse.pesee', {id: 'CH2', tournee: 'VL2', ordre: 1, code: 'A902', aliment: 'Ensilage de maïs', cible: 2500, lu: 2500, saisi: 2500, net: 2500, ecart: 0, tolerance: 2, lecture: 'net', heure: '09:40', photo: PHOTO_LUE, ration: 'auto', marque: 'lu', confiance: 95, cas: 'A', luTel: 2500}],
+  [K, 'melangeuse.lire', {photo: PHOTO_LUE}], [K, 'melangeuse.controler', {id: 'CH2'}], [K, 'melangeuse.banc', {n: 5}],
+  [L, 'melangeuse.vljour', {augeVide: '08:30', debutVeille: '09:30', demain: '10:00'}], [K, 'melangeuse.vljour', {nb: 2, portee: 'toujours'}],
+  [K, 'melangeuse.declarer', {id: 'D1', date: J(0), heure: '09:30', lignes: ALIMENTS_CMD, total: 2600, auge: 'un_peu', chauffe: 'oui', prepaKg: 0, commande: 'K2'}],
   [K, 'melangeuse.ms', {code: 'A902', fourrage: 'Maïs', vide: 100, frais: 600, sec: 275, photo: PHOTO, remarque: 'ok', raison: 'rien', exemple: 'balance', source: 'four'}],
   [K, 'ration.proposer', {lot: 'VL_BREHAND', aliments: [{code: 'A902', aliment: 'Ensilage de maïs', kgMS: 8.5}], commentaire: 'plus de maïs', raison: 'stock'}], [K, 'ration.decider', g => ({id: derniere(g, 'Propositions_ration', g.feuilles.Propositions_ration.d[0].indexOf('id')), decision: 'acceptée', commentaire: 'oui'})], [K, 'ration.ms', {code: 'A902', fourrage: 'Maïs', ms: 35, source: 'labo'}],
   [K, 'pharmacie.produit', {nom: 'Flacon FAUX', unite: 'flacon', contenance: 100, unite_contenance: 'ml', seuil: 1, vise: 3, alias: 'flacon demo', fournisseur: 'demo', remarque: 'frigo', categorie: 'autre'}],

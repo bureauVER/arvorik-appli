@@ -84,7 +84,7 @@ function cmd_ajouterBloc_(nom, entetes, objets) {
   }
   var deb = sh.getLastRow() + 1, max = typeof sh.getMaxRows === "function" ? sh.getMaxRows() : Infinity;
   if (deb + objets.length - 1 > max) sh.insertRowsAfter(max, deb + objets.length - 1 - max);
-  sh.getRange(deb, 1, objets.length, ent.length).setValues(objets.map(function (o) { return ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }); }));
+  sh.getRange(deb, 1, objets.length, ent.length).setValues(casesApi_(objets.map(function (o) { return ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }); })));
 }
 
 /* ---------- commander ---------- */
