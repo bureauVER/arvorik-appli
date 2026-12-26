@@ -224,7 +224,7 @@ ok(true, '7 jours de la semaine × 4 commandes, de 1 066 à 10 000 kg'); T0 = DE
 let v = null; try { v = base({version: AVANT}); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec ' + AVANT + ' : ' + String(e.message).split('\n')[0]); }
 if (v) {
   const n = base(); let gr = 20261226, diff = 0, nb = 0; const al = () => { gr = (gr * 1103515245 + 12345) % 2147483648; return gr / 2147483648; }, un = l => l[Math.floor(al() * l.length)];
-  const net = x => { const y = JSON.parse(JSON.stringify(x)); delete y.version; delete y.versions; if (y.vl) delete y.vl.reperes; if (y.prete) delete y.prete.commencee; return JSON.stringify(y); };
+  const net = x => { const y = JSON.parse(JSON.stringify(x)); delete y.version; delete y.versions; if (y.vl) delete y.vl.reperes; if (y.prete) delete y.prete.commencee; if (Array.isArray(y.auges) && !y.auges.length) delete y.auges; return JSON.stringify(y); };
   const etapes = []; for (let j = 0; j < 5; j++) { const id = 'S' + j, d = al() * 0.1 + 0.95, l = LG(110, 3400, 1300, 340, 30).map(x => ({...x, kg: Math.round(x.kg * d)}));
     etapes.push([j, '07:10', P, 'refus.enregistrer', {id: 'R' + j, lot: 'VL_BREHAND', kgRestant: 300, chauffe: un(['oui', 'non']), cas: 3, fin: '09:00', resteMin: un([60, 110, 200]), consigne: 'x'}], [j, '07:20', K, 'melangeuse.plan', {}], [j, '07:30', L, 'melangeuse.vljour', un([{ajustH: 1}, {vaches: 105}, {nb: 2}, {heures: 20}, {dixT: 1}, {mel1: '09:30'}])], [j, '07:40', L, 'melangeuse.plan', {}]);
     l.forEach((x, i) => etapes.push([j, '08:0' + i, L, 'melangeuse.pesee', {id, tournee: 'VL', ordre: i + 1, code: x.code, aliment: x.aliment, cible: x.kg, net: x.kg, saisi: x.kg, lu: x.kg, heure: '08:0' + i}]));
