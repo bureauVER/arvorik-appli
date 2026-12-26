@@ -863,7 +863,7 @@ function sante6Restantes_(s) {
   out.sort(function (a, b) { return String(a.prevu).localeCompare(String(b.prevu)); });
   return out;
 }
-function sante6VoieDe_(s, l) { return ((s && s.P && s.P.voies) || {})[l.ligne] || sante6VoieInfo_(l); }
+function sante6VoieDe_(s, l) { return propreApi_(s && s.P && s.P.voies, l.ligne) || sante6VoieInfo_(l); }
 /* geste réservé (pas pour un salarié) : ligne « reserve », « qui » sans salarié formé, ou injection en veine seulement */
 function sante6Reserve_(l, s) {
   return l.etat === "reserve" || (Array.isArray(l.qui) && l.qui.length && l.qui.indexOf("salarie_forme") < 0) || sante6VoieDe_(s, l).iv_seule;
@@ -924,7 +924,7 @@ function mod_sante_v6_valider_(u, p) {
   var maint = new Date(), valideLe = sante6Date_(p.valide_le) || maint;
   if (valideLe.getTime() > maint.getTime() + 10 * 60000) valideLe = maint;   // horloge du téléphone en avance
   var horsReseau = p.hors_reseau === true || sante6Attente_(p, p.valide_le) > SANTE6_RETARD_FILE_MIN;
-  var P = sante6PaquetPrepare_(), codeCarte = String(p.carte || (p.prescription || {}).carte || ""), carte = (P.cartes || {})[codeCarte] || null;
+  var P = sante6PaquetPrepare_(), codeCarte = String(p.carte || (p.prescription || {}).carte || ""), carte = propreApi_(P.cartes, codeCarte) || null;
   SANTE6_MEMO.formule = P.formule_appel || SANTE6_FORMULE;
   if (!carte && !horsReseau) throw new Error("Carte « " + sante6Txt_(codeCarte, 20) + " » inconnue du serveur : mets l'appli à jour, puis recommence. En attendant : " + sante6Formule_() + ".");
   var C = sante6Contexte_(u, numero, p, valideLe, id), ctx = C.ctx;

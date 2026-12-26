@@ -223,12 +223,12 @@ function mod_sante_jour_(u, p) {
   if (!sh || sh.getLastRow() < 2) return { passages: [] };
   var n = Math.min(sh.getLastRow() - 1, 400), d = Utilities.formatDate(new Date(), tz, "dd/MM/yyyy");
   var t = sh.getRange(sh.getLastRow() - n + 1, 1, n, SANTE_ENTETES_PASSAGES.length).getValues();
-  var liens = {}, ph = ss.getSheetByName(SANTE_ONGLET_PHOTOS);
+  var liens = Object.create(null), ph = ss.getSheetByName(SANTE_ONGLET_PHOTOS);
   if (ph && ph.getLastRow() > 1 && santeEstKevin_(u)) {
     var m = Math.min(ph.getLastRow() - 1, 600);
     ph.getRange(ph.getLastRow() - m + 1, 1, m, 8).getValues().forEach(function (r) { (liens[r[1]] = liens[r[1]] || []).push(r[7]); });
   }
-  var vus = {}, out = [];
+  var vus = Object.create(null), out = [];
   for (var i = t.length - 1; i >= 0; i--) {
     var r = t[i];
     if (String(r[1]) !== d && !(r[1] instanceof Date && Utilities.formatDate(r[1], tz, "dd/MM/yyyy") === d)) continue;
@@ -663,7 +663,7 @@ function mod_sante_signales_(u, p) {
   var sh = SpreadsheetApp.getActive().getSheetByName(SANTE_ONGLET_SIGNALES);
   if (!sh || sh.getLastRow() < 2) return { signales: [] };
   var auj = santeAujourdhui_(), depuis = santeAjouterJours_(auj, -3), n = Math.min(sh.getLastRow() - 1, 500);
-  var v = sh.getRange(sh.getLastRow() - n + 1, 1, n, SANTE_ENTETES_SIGNALES.length).getValues(), vus = {}, out = [];
+  var v = sh.getRange(sh.getLastRow() - n + 1, 1, n, SANTE_ENTETES_SIGNALES.length).getValues(), vus = Object.create(null), out = [];
   for (var i = v.length - 1; i >= 0; i--) {
     var r = v[i], date = String(r[2]).replace(/^'/, ""), animal = String(r[5]).replace(/^'/, "");
     if (date < depuis || r[10] || vus[animal]) continue;

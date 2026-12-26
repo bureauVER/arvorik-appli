@@ -121,7 +121,7 @@ var KPI_PROFILS_DEFAUT = {
   robots: ["traites_vache", "refus_vache", "echecs", "robot_echecs_max", "vitesse", "temps_mort_s", "temps_mort_max_s", "box_min", "libre_pct", "conc_100",
     "conc_robot_ecart", "reste_conc", "cellules_robot", "alertes_robots", "mammites_pct", "mammites_recidives", "cellules_300_pct", "nouvelles_infections_pct"]
 };
-var KPI_PROFILS_NOMS = { vaches: "Vaches", melangeuse: "Mélangeuse", robots: "Robots" };
+var KPI_PROFILS_NOMS = Object.assign(Object.create(null), { vaches: "Vaches", melangeuse: "Mélangeuse", robots: "Robots" });
 /* profils de chaque salarié (réglage kpi.profils_personnes, JSON {prénom: [profils]}) ; sans réglage : chauffeur = mélangeuse,
    salarié = vaches. Décision de Kevin du 07/12 : Alexis = mélangeuse + robots. */
 var KPI_PROFILS_PERSONNES_DEFAUT = { Alexis: ["melangeuse", "robots"] };

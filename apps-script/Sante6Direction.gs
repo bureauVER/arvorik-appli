@@ -67,7 +67,7 @@ function s6d_corrections_() {
 function s6d_date_(d) { return d instanceof Date ? Utilities.formatDate(d, typeof tzApi_ === "function" ? tzApi_() : "Europe/Paris", "dd/MM HH:mm") : String(d || ""); }
 /* carte (ou question) → nombre de photos reçues et dernière date */
 function s6d_photosRecues_() {
-  var o = {};
+  var o = Object.create(null);
   s6d_lignes_(S6D_ONG_ORD, S6D_ENT_ORD).forEach(function (r) {
     if (!r[5]) return;
     [String(r[3] || ""), String(r[4] || "")].forEach(function (cle) {

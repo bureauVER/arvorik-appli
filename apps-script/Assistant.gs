@@ -729,9 +729,9 @@ function assistantReformeAnnuler_(noteId) {
 function assistantEtatAnimaux_() {
   var c = CacheService.getScriptCache(), s = c.get(ASSISTANT_ETAT_CACHE);
   if (s) { try { return JSON.parse(s); } catch (e) { /* refait */ } }
-  var tz = assistantTz_(), auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"), now = Date.now(), out = {};
+  var tz = assistantTz_(), auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"), now = Date.now(), out = Object.create(null);
   var de = function (a) { return out[a] || (out[a] = { reformee: false, depart: null, alertes_coupees: false, diagnostic_obligatoire: false, depuis: null, note: null }); };
-  var R = {};
+  var R = Object.create(null);
   assistantDernieres_(ASSISTANT_REFORMES, ASSISTANT_REFORMES_ENT.length, 1000).forEach(function (r) {
     var a = String(r[0]).replace(/^'/, "").trim(); if (a) R[a] = r;   // la dernière ligne de l'animal fait foi
   });
@@ -740,7 +740,7 @@ function assistantEtatAnimaux_() {
     if (String(r[8]) !== "réformée") return;
     var e = de(a); e.reformee = true; e.depart = assistantDateValide_(dep) ? dep : null; e.alertes_coupees = true;
   });
-  var graves = {};
+  var graves = Object.create(null);
   assistantNotesLignes_(600).v.forEach(function (r) {
     var n = assistantNoteDeLigne_(r), t = n.quand instanceof Date ? n.quand.getTime() : 0;
     if (!n.id || !n.animal || !t) return;

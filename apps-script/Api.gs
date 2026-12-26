@@ -551,8 +551,10 @@ function quandApi_(d) { return d instanceof Date ? Utilities.formatDate(d, tzApi
      Pas touchés : nombres signés (-5, +2,5, -0.3), signes seuls (« - », « ++ »), photos (champ base64), action et clé (lues avant).
    - textesRendusApi_ : à la sortie, la marque est retirée : l'écran reçoit exactement ce que la personne a écrit. */
 var TEXTE_MARQUE_API = "\u2060";
-var TEXTE_BLANCS_API = "\\s\\u00ad\\u200b-\\u200f\\u2060-\\u2064\\ufeff'", TEXTE_SIGNES_API = "=+\\-@\\uff1d\\uff0b\\uff0d\\uff20";
-var TEXTE_SIGNE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + "]*[" + TEXTE_SIGNES_API + "]"), TEXTE_VIDE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + TEXTE_SIGNES_API + "]*$");
+/* « blancs » = tout ce qui ne se voit pas devant un signe : espaces, caractères de contrôle (Cc) et de format (Cf : sens d'écriture, largeur nulle…),
+   lettres vides du coréen, étiquettes U+E0001 à U+E007F. Le drapeau « u » des expressions en dépend. */
+var TEXTE_BLANCS_API = "\\s\\p{Cc}\\p{Cf}\\u115f\\u1160\\u2060-\\u206f\\u3164\\uffa0\\u{e0000}-\\u{e007f}'", TEXTE_SIGNES_API = "=+\\-@\\uff1d\\uff0b\\uff0d\\uff20";
+var TEXTE_SIGNE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + "]*[" + TEXTE_SIGNES_API + "]", "u"), TEXTE_VIDE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + TEXTE_SIGNES_API + "]*$", "u");
 var TEXTE_NOMBRE_RE_API = /^\s*[+-]\s*(\d[\d\s]*([.,]\d*)?|[.,]\d+)\s*$/;
 function celluleApi_(v) { return typeof v === "string" && v.charAt(0) !== "'" && TEXTE_SIGNE_RE_API.test(v) ? "'" + v : v; }
 /* v0.6.6 : TOUTE écriture d'un texte reçu, dans tous les fichiers .gs, passe par caseApi_ (une ligne : .map(caseApi_)) ou casesApi_ (plusieurs
@@ -676,7 +678,7 @@ function droitModuleApi_(u, mod) {
   var fo = GLOBAL_API["mod_" + mod + "_ouvert_"];
   if (typeof fo === "function") { var ouvert = true; try { ouvert = fo(u) !== false; } catch (e) { ouvert = false; } if (!ouvert) return false; }
   if (u.role === "kevin") return true;
-  var d = (droitsApi_()[u.prenom] || {})[mod];
+  var d = propreApi_(propreApi_(droitsApi_(), u.prenom), mod);
   if (d === true || d === false) return d;
   var f = GLOBAL_API["mod_" + mod + "_roles_"];
   var roles = (typeof f === "function") ? f() : ROLES_DEFAUT_API;
@@ -868,6 +870,8 @@ function photoApi_(u, photo, module, nom) {
   var mois = Utilities.formatDate(new Date(), tzApi_(), "yyyy-MM");
   return dossierPhotosApi_(String(module || "appli") + " " + mois).createFile(Utilities.newBlob(bytes, type, fichier)).getId();
 }
+/* chiffre d'une photo : un nombre reste un nombre, un texte reste un texte ; une liste ou un objet n'entre jamais tel quel dans la case */
+function chiffrePhotoApi_(v) { return v === null || v === undefined ? "" : typeof v === "object" ? texteCourtApi_(JSON.stringify(v), 200) : v; }
 function photosEnregistrerApi_(u, p) {
   var mod = String(p.module || "appli").replace(/[^a-z0-9_]/g, "").slice(0, 40);
   /* p.photoModule = true : la photo est gardée par le module lui-même (son action la range dans Drive) ;
@@ -876,7 +880,7 @@ function photosEnregistrerApi_(u, p) {
   var id = String(p._id || Utilities.getUuid()).slice(0, 40);
   var fichier = p.photo ? photoApi_(u, p.photo, mod, p.cle) : (p.photoModule ? "(photo gardée par le module)" : "");
   ongletApi_(API_PHOTOS, PHOTOS_ENTETES).appendRow([id, new Date(), u.prenom, mod, texteCourtApi_(p.cle, 60), texteCourtApi_(p.ref, 60), fichier,
-    texteCourtApi_(p.raison, 200), texteCourtApi_(p.exemple, 120), p.chiffreLu === null || p.chiffreLu === undefined ? "" : p.chiffreLu, p.chiffreRetenu === null || p.chiffreRetenu === undefined ? "" : p.chiffreRetenu].map(caseApi_));
+    texteCourtApi_(p.raison, 200), texteCourtApi_(p.exemple, 120), chiffrePhotoApi_(p.chiffreLu), chiffrePhotoApi_(p.chiffreRetenu)].map(caseApi_));
   return { id: id, fichier: fichier };
 }
 function photosListeApi_(u, p) {
