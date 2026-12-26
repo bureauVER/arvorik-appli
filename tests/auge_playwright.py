@@ -109,11 +109,16 @@ def main():
             note('Tu peux repousser' in t.texte(), 'il en reste beaucoup, ça ne chauffe pas : « Tu peux repousser »')
             note(not any(d['action'].startswith('assistant.') for d in t.appels), 'aucun appel à Claude'); boutons(p, 'après l\'envoi')
 
+            # « Refaire » touché par erreur
+            c0 = lisse(p.inner_text('.ag-consigne')); p.click('[data-a=refaire]'); boutons(p, 'question « Refaire »')
+            note("Refaire l'auge de ce matin ? Oui Non" in t.texte() and lisse(p.inner_text('.ag-consigne')) == c0, '« Refaire » pose la question, la consigne reste à l\'écran')
+            p.click('[data-a=refaire-non]'); note(lisse(p.inner_text('.ag-consigne')) == c0 and p.locator('[data-a=refaire]').count() == 1 and len(lignes()) == 1, '« Non » : la consigne est toujours là, rien d\'effacé')
+
             # 2. à l'écran : toutes les combinaisons ; « repousser » jamais quand ça chauffe
             mauvais, vus = [], 0
             for reste in ('vide', 'peu', 'beaucoup'):
                 for ch in ('oui', 'non'):
-                    p.click('[data-a=refaire]'); t.dire(reste, ch); p.click('[data-a=envoyer]'); p.wait_for_selector('.ag-consigne'); x = lisse(p.inner_text('.ag-consigne')); vus += 1
+                    p.click('[data-a=refaire]'); p.click('[data-a=refaire-oui]'); t.dire(reste, ch); p.click('[data-a=envoyer]'); p.wait_for_selector('.ag-consigne'); x = lisse(p.inner_text('.ag-consigne')); vus += 1
                     if ch == 'oui' and (re.search('repouss', x, re.I) or not re.search('Jette tout.*lame orange', x, re.I)): mauvais.append((reste, ch, x))
                     if ch == 'non' and ('Tu peux repousser' in x) != (reste == 'beaucoup'): mauvais.append((reste, ch, x))
                     if (reste, ch) == ('peu', 'oui'): t.capture('2-ca-chauffe.png')
@@ -169,7 +174,7 @@ def main():
             # 6. Kevin
             k = Tel(KEVIN); q = k.ouvrir(); q.wait_for_selector('[data-auge]')
             q.wait_for_function("document.querySelector('[data-auge]').querySelectorAll('.ag-img img').length === 4")
-            x = lisse(q.inner_text('[data-auge]')); note('Tom' in x and 'Un peu' in x and 'Ça chauffe' in x and 'estimé' in x and re.search(r'à \d+ h \d\d', x) and 'Côté fosse, entrée' in x, 'Kevin voit : qui, l\'heure, le reste (estimé), « ça chauffe », les 4 photos et leurs noms')
+            x = lisse(q.inner_text('[data-auge]')); note('Tom' in x and 'Un peu' in x and 'Ça chauffe' in x and 'estimé' in x and re.search(r'à \d+ h \d\d', x) and 'Couloir nord, fond (ouest)' in x, 'Kevin voit : qui, l\'heure, le reste (estimé), « ça chauffe », les 4 photos et leurs noms')
             boutons(q, 'vue de Kevin'); k.capture('3-vue-kevin.png')
             q.click('[data-a=actualiser]'); q.wait_for_selector('[data-a=actualiser]:not([disabled])')
             q.click('[data-vu]'); q.wait_for_selector('[data-auge] .ag-note.vert'); note(bool(lignes()[-1]['vu_par_kevin']), 'Kevin touche « Vu » : noté dans la base')
@@ -177,8 +182,12 @@ def main():
             p.close(); p = t.ouvrir(); p.wait_for_function("/Vu par Kevin à/.test(document.querySelector('.mod-auge').innerText)"); note(True, 'le salarié voit « Vu par Kevin à … »')
             js(api, 'ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "refus.auge_reperes", "Nord ; Sud ; Est", "", "refus")')
             p.close(); p = t.ouvrir(); p.wait_for_function("ARVORIK.socle.reglage('refus.auge_reperes', []).includes('Nord')"); p.wait_for_function("/Nord/.test(document.querySelector('.mod-auge').innerText)")
-            note(re.search('Nord.*Sud.*Est.*Côté fosse, entrée', t.texte()) is not None, 'noms des repères changés dans les réglages, sans toucher au code ; un nom manquant garde celui d\'origine')
-            t.c.close(); k.c.close()
+            note(re.search('Nord.*Sud.*Est.*Couloir nord, fond \(ouest\)', t.texte()) is not None, 'noms des repères changés dans les réglages, sans toucher au code ; un nom manquant garde celui d\'origine')
+            t.c.close()
+            # Kevin fait l'auge lui-même : sa tuile est « Fait » dès l'envoi, sans « Vu »
+            q.click('[data-o=saisie]'); q.click('[data-q=reste][data-v=vide]'); q.click('[data-q=chauffe][data-v=non]'); q.click('[data-a=envoyer]'); q.wait_for_selector('.ag-note[data-etat=parti]')
+            tu = q.evaluate("(async()=>ARVORIK.modules.auge.tuile(ARVORIK.socle.ctx('auge')))()"); note(tu['etat'] == 'ok' and not lignes()[-1]['vu_par_kevin'], f'Kevin a fait l\'auge : tâche faite dès l\'envoi, sans « Vu » ({tu["sous"]})')
+            attendu = len(lignes()); k.c.close()
 
             # 7. serveur vieux, puis mis à jour
             t = Tel(TOM, vieux); p = t.ouvrir()
