@@ -105,7 +105,7 @@ def parcours(M):
     note(l.ch()['seq'] == 5 and not l.de('lire'), 'cas A, 5 photos : gardées toutes seules, le 2e lecteur n\'est pas appelé')
     s.claude(b[5]); l.photo(b[5], 50); note(l.pesees(6) and l.ch()['lignes'][5]['cas'] == 'B', 'cas B : pas sûr, le 2e lecteur du serveur lit pareil : gardé')
     d = l.de('lire')[0]; r = s.lire('/etat'); note({x for x in d if x[0] != '_'} == {'action', 'photo', 'cle'} and (d['photo']['largeur'], d['photo']['hauteur']) == (1200, 900) and r['recus'][0] == d['photo']['base64'], f"la photo part seule, réduite à 1 200 px de large ({d['photo']['largeur']} × {d['photo']['hauteur']}), et arrive chez Claude")
-    note(l.de('pesee')[5]['photo']['largeur'] == 1600 and not re.search(r'inventé|\b%d\b' % b[5], r['consignes'][0]), 'la photo gardée avec la pesée reste entière ; Claude ne reçoit ni l\'aliment ni le poids prévu')
+    l.attendre(lambda: len(l.de('pesee')) >= 6); note(l.de('pesee')[5]['photo']['largeur'] == 1600 and not re.search(r'inventé|\b%d\b' % b[5], r['consignes'][0]), 'la photo gardée avec la pesée reste entière ; Claude ne reçoit ni l\'aliment ni le poids prévu')
     s.claude(b[6] + 200); l.photo(b[6], 50); expect(l.p.locator('#mg-lu')).to_contain_text("Je n'arrive pas à lire. Reprends la photo."); note(l.ch()['seq'] == 6 and str(b[6]) not in l.txt('#mg-lu').replace(' ', ''), 'cas B, pas d\'accord : aucun chiffre, aucun poids gardé')
     lus = b[:]; lus[1] += 20; s.claude(*lus); l.photo(b[6]); note(l.pesees(7), 'photo reprise, bien lue : gardée'); l.p.wait_for_selector('#mg-melok')
     n = l.p.evaluate('window.__t'); note(n == 9, f'Léa : {n} touchers = « Commencer » + 1 par aliment + 1 photo reprise')
