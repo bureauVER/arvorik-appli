@@ -78,9 +78,9 @@ async function verifierAuto(ctx, redessiner) {
   if (!J) return;
   const l = J.taches.filter(t => t.auto && !t.fait && t.module && !AUTO_ESSAYE[J.date + t.id] && ctx.voit(t.module));
   for (const t of l) {
-    AUTO_ESSAYE[J.date + t.id] = true;
     const tu = await ctx.tuileModule(t.module);
-    if (!tu || tu.etat !== 'ok') continue;
+    if (!tu || tu.etat !== 'ok' || AUTO_ESSAYE[J.date + t.id]) continue;
+    AUTO_ESSAYE[J.date + t.id] = true;      // v0.6.8 : essayée seulement quand c'est fait (sinon, faite après l'ouverture, elle ne se cochait pas)
     try {
       if (J.attente) { J = await faitAttente(ctx, t.id, true); redessiner(); continue; }
       const r = await ctx.api('journee.fait', {tache: t.id, auto: 'écran ' + (tu.titre || t.module) + (tu.sous ? ' : ' + tu.sous : ''), _ecriture: true});
@@ -184,7 +184,7 @@ function brancher(el, ctx, redessiner) {
    Même règle que Journee.gs : tâches des postes du planning (un poste sans titulaire → tâches de l'équipe),
    tâches récurrentes du jour, consignes à part. */
 const POSTES_DEFAUT = {
-  refus: {titre: 'Refus', taches: [{id: 'refus', titre: 'Refus de tous les lots', sous: 'avant de charger la mélangeuse', module: 'refus', auto: true}]},
+  refus: {titre: 'Refus', taches: [{id: 'auge6h', titre: 'Auge 6 h', sous: '4 photos, ce qu\'il reste, et si ça chauffe', module: 'auge', auto: true}, {id: 'refus', titre: 'Refus de tous les lots', sous: 'avant de charger la mélangeuse', module: 'refus', auto: true}]},
   melangeuse: {titre: 'Mélangeuse', taches: [{id: 'melangeuse', titre: 'Chargements de la mélangeuse', sous: 'plan du jour, pesées', module: 'melangeuse', auto: true}]},
   vaches: {titre: 'Vaches', taches: [{id: 'vaches_revoir', titre: 'Vaches à revoir', sous: 'liste du matin et soins à suivre', module: 'sante'}]},
   veaux: {titre: 'Veaux', taches: [{id: 'veaux_matin', titre: 'Buvées des veaux, matin', module: 'veaux'}, {id: 'veaux_soir', titre: 'Buvées des veaux, soir', module: 'veaux'}]}
@@ -249,7 +249,7 @@ async function faitAttente(ctx, id, fait) {
 /* ======================= moteur de démo (partagé avec consignes et équipe) ======================= */
 const DEMO_ROLES = {refus: ['Kevin'], melangeuse: ['Matteo'], vaches: ['Xavier', 'Elise'], veaux: ['Kerian']};
 const DEMO_POSTES = {
-  refus: {titre: 'Refus', taches: [{id: 'refus', titre: 'Refus de tous les lots', sous: 'avant de charger la mélangeuse', module: 'refus', auto: true}]},
+  refus: {titre: 'Refus', taches: [{id: 'auge6h', titre: 'Auge 6 h', sous: '4 photos, ce qu\'il reste, et si ça chauffe', module: 'auge', auto: true}, {id: 'refus', titre: 'Refus de tous les lots', sous: 'avant de charger la mélangeuse', module: 'refus', auto: true}]},
   melangeuse: {titre: 'Mélangeuse', taches: [{id: 'melangeuse', titre: 'Chargements de la mélangeuse', sous: 'plan du jour, pesées', module: 'melangeuse', auto: true}]},
   vaches: {titre: 'Vaches', taches: [{id: 'vaches_revoir', titre: 'Vaches à revoir', sous: 'liste du matin et soins à suivre', module: 'sante'}]},
   veaux: {titre: 'Veaux', taches: [{id: 'veaux_matin', titre: 'Buvées des veaux, matin', module: 'veaux', avant: '09:00'}, {id: 'veaux_soir', titre: 'Buvées des veaux, soir', module: 'veaux'}]}

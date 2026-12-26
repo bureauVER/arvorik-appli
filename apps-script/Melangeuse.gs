@@ -1937,7 +1937,7 @@ function mel_vlStockMaintenant_(obs, distribs, C, nowMs) {
     var s = (o.jetes ? 0 : o.resteMin / 60) * C, t = o.t;
     distribs.forEach(function (x) { if (x.t > o.t && x.t <= nowMs) { s = Math.max(0, s - C * (x.t - t) / 36e5) + x.kg; t = x.t; } });
     s = Math.max(0, s - C * (nowMs - t) / 36e5);
-    return { kg: s, source: "refus du " + o.date.slice(8, 10) + "/" + o.date.slice(5, 7) + " à " + o.heure + (o.jetes ? " (refus jetés)" : ""), refus: o };
+    return { kg: s, source: "refus du " + o.date.slice(8, 10) + "/" + o.date.slice(5, 7) + " à " + o.heure + (o.jetes ? " (refus jetés)" : "") + (o.estime ? " (estimé à 6 h)" : ""), refus: o, estime: !!o.estime };
   }
   /* pas de refus récent : on part de l'auge vide juste avant la 1re distribution des 30 dernières heures (sinon la dernière) */
   var last = null; distribs.forEach(function (x) { if (x.t <= nowMs) last = x; });
@@ -2037,7 +2037,8 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   var C = cv * v * (1 + marge), C0 = cv * v0 * (1 + marge0);   // C0 : sans les chiffres donnés à la main (ration à l'auge en kg, la même pour le téléphone)
 
   /* ce qui reste à l'auge maintenant ; ce qui est déjà chargé aujourd'hui */
-  var stock = mel_vlStockMaintenant_(obs, distribs, C0, nowMs);
+  var auge6 = typeof refus_augeObservation_ === "function" ? refus_augeObservation_(tz) : [];   // v0.6.8 : auge 6 h, estimée (vide si un vrai refus est noté) ; jamais dans l'appétit
+  var stock = mel_vlStockMaintenant_(obs.concat(auge6), distribs, C0, nowMs);
   var faits = mel_vlFaitsJour_(f, tz, auj, base);
   faits.forEach(function (x) { if (x.pasFini && x.source === "appli") stock.kg += x.total; });   // chargement sans « fini » : compté à l'auge
   var prepa = mel_vlPrepa_(f, tz, auj, base);
