@@ -13,7 +13,7 @@
 .ag-ligne{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.15fr);gap:8px;align-items:center}
 .ag-ligne span{display:flex;flex-direction:column;line-height:1.2}.ag-ligne small{font-size:13px}
 .ag .ag-ligne .ag-opt{min-height:50px;padding:4px;font-size:15px}
-.ag-relire{border:3px solid #8A6700}
+.ag .ag-relire{border:3px solid #8A6700}
 .ag .ag-onglets button{min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--card);font-weight:700}
 .ag .ag-onglets button[aria-selected=true]{background:var(--ink);border-color:var(--ink);color:var(--card)}
 .ag-case{display:flex;flex-direction:column;gap:6px}
