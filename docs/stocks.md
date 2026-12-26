@@ -10,6 +10,15 @@
 - Action `stocks.inventaire` : `{inventaire, lignes: [{id, valeur, unite, hauteur, entame, recompte, source, mots, photo}], fini, comptes, pas_comptes}` → l'état + `ecarts`, `prevenus`, `sans_poids`, `inventaire`.
   Une ligne fausse = tout l'envoi refusé. `stocks.releve` et `stocks.couloir` restent pour les anciens téléphones.
 - Colonnes en plus, à droite : `Stocks_releves` (`entame, source, mots, inventaire`), `Stocks_releves_couloirs` (`source, mots, inventaire`). La date est celle du geste.
+- **Un comptage vaut pour son HEURE** (2e passe, 26/12/2026). Le même jour, seul ce qui est entré ou sorti APRÈS cette heure change le stock.
+  - Heure d'une mélangeuse : celle de la pesée de l'aliment, sinon la fin du chargement (onglet `Chargements`, lu seulement), ou l'heure de l'ancienne feuille. Heure d'un camion : celle du bon photographié le jour même.
+  - Mélangeuse ou camion d'aujourd'hui déjà noté SANS heure : l'écran demande « La mélangeuse d'aujourd'hui est déjà partie ? » / « Le camion d'aujourd'hui est déjà vidé ? », Oui ou Non, une fois par jour,
+    seulement pour les aliments concernés. Sinon aucune question. « Oui » : déjà dans le nombre compté. « Non » : compté le lendemain. Pas de réponse (ancien téléphone) : ce qui était déjà noté est dans le nombre compté.
+  - Noté APRÈS le comptage et sans heure : pris comme arrivé après, et l'écran le dit pour un camion (« À recompter »). Camion qui ne rentrerait pas dans le silo : pris comme déjà vidé.
+  - Gros écart seulement si c'est loin dans tous les cas possibles (heures pas sûres, mélangeuse commencée et pas finie).
+  - La réponse est gardée au bout de la colonne `mots` : `[jour mélangeuse=oui camion=non sorti=500 livré=5000 envoi=…]`. Aucune colonne de plus. Champ de l'envoi : `lignes[].avant {melangeuse, camion}` (oui / non).
+- **Inventaire oublié** : rien touché depuis plus de 3 jours = on repart à neuf, l'écran dit ce qui était tapé et pas enregistré. Un nombre coché un autre jour se recompte (« Recompté aujourd'hui »).
+- **Même envoi reçu deux fois** (`envoi=` dans `mots`) : une seule ligne, même après l'oubli du serveur (6 h).
 - Corrigé : photos de jauge, front et bon vraiment rangées dans Drive ; `chiffre_lu` = un nombre ou rien. Tests : `inv1_aliments_*`, `inv1_ensemble_playwright.py`.
 
 ## Nouveau en v0.5 (demande de Kevin du 06/12, 19 h 30)
@@ -46,7 +55,7 @@ Quantités seulement : aucun prix, aucun montant, ni dans le code, ni dans la ba
   dernier relevé + livraisons depuis le relevé − consommations de la mélangeuse depuis le relevé.
   - Livraisons : fichier le plus récent « Livraisons d'aliments (quantités) » déposé chaque soir par Claude Arvorik dans le dossier 04 (lecture seule).
   - Consommations : onglet `Consommations_jour` de la base (écrit par le module mélangeuse).
-  - Convention : le relevé se fait le matin, avant la mélangeuse. Les livraisons et la consommation du jour du relevé comptent après le relevé.
+  - Le jour du relevé, seul ce qui suit l'heure du relevé compte (voir « Un comptage vaut pour son HEURE », plus haut).
   - Sans relevé, pas de stock calculé : l'écran le dit (« Pas encore de relevé »).
 - **Jours restants** = stock ÷ consommation moyenne des 7 derniers jours connus.
 - **« Commander avant le… »** = date de rupture − délai de livraison du silo − 3 jours de marge.
