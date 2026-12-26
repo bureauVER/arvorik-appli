@@ -36,11 +36,19 @@ Le PC écrit `etat_maj.json` {`id`, `statut`, `quand`, `message`} à côté de `
 
 ## 4. Règles d'alerte
 - « À examiner » : 2 signes, ou 1 signe grave. Sinon « à surveiller » : aucune question imposée.
-- Une cause expliquée (note, règle, apprentissage, soin) n'enlève que son motif. Un signe grave reste (sauf cellules et quartier d'une mammite déjà soignée).
+- Une cause expliquée (note, règle, apprentissage, soin) n'enlève que son motif. Un signe grave reste (sauf cellules et quartier d'une mammite en cours de soin).
+- « Mammite » + « Conductivité » ensemble : jamais effacé par un soin. Après une note, la hausse de conductivité et une nouvelle alerte de quartier comptent toujours.
+- « En traitement » : pendant le soin et jusqu'à 3 jours après sa fin (réglage, à valider). Après, les signes comptent et la carte dit « soin fini le JJ/MM (rechute possible) ».
+- Signe grave aussi : ingestion sous 50 % (de sa normale, ou des fraîches saines) ; fraîche : rumination sous 50 % de sa moyenne depuis le vêlage (réglages, à valider).
+- Vache sans normale : comparée à sa moyenne des 4 jours d'avant.
+- Vache qui apprend le robot : son lait est comparé à ses 4 derniers jours (fraîche : depuis le vêlage) ; le retard n'explique pas sa baisse.
+- Plus de 24 h sans traite (réglage, à valider) : « à examiner », jamais repliée, même après une note.
+- Une vache vue avec une note qui a un signe grave reste dans la liste (réforme : inchangé).
+- Retard inconnu au moment d'une note « cause expliquée » qui parle du robot : « pas venue au robot » ne la fait pas revenir.
 - Vache en soin encore listée : elle revient « à examiner » si 2 mesures parmi lait, rumination, ingestion baissent de 20 %.
-- Cellules au-dessus d'un million sans autre signe : « prélever et attendre ».
+- Cellules au-dessus d'un million sans autre signe : « prélever et attendre ». Sans chiffre dans `v6`, on lit `valeurs.S007`. Au-dessus de 30 000, le chiffre est en unités : divisé par 1 000.
 - Apprentissage fini : 3 jours de suite avec 2 traites hors des heures de pousse.
-- Liste trop vieille ou export manquant : plus de question imposée, plus de message.
+- Liste trop vieille, export manquant ou export « ok : false » : plus de question imposée, plus de message.
 
 ## 5. Réglages
 Les défauts sont dans le code (`SIGNES_REGLAGES`, `PRELEV_REGLAGES`, `RETOURS_REGLAGES`, `MAJ_REGLAGES`). Ceux marqués « proposition à valider par Kevin » ne sont pas décidés.
