@@ -8,6 +8,9 @@
      refus.fait         → « C'est fait » sur la consigne (et grattage si la consigne le demandait)
      refus.grattage     → auge grattée (onglet Grattage)
      refus.photo        → une photo des refus (Kevin seulement)
+     refus.auge6h       → v0.6.8 : l'auge des vaches laitières vers 6 h (vide / un peu / beaucoup, ça chauffe ?), sans les photos
+     refus.auge_photo   → v0.6.8 : une des 4 photos de l'auge 6 h (une par une, après la saisie)
+     refus.auge_vue     → v0.6.8 : Kevin a vu l'auge de ce matin (docs/auge.md)
      refus.ajuster      → v0.5.9 : ± heures sur les mélangeuses VL du jour (tableau de décision)
    Onglets écrits dans la base : « Refus », « Grattage ». L'ancien onglet « Refus » de la v0.2 (kg par lot)
    est renommé « Refus v0.2 (kg) » au premier passage : rien n'est effacé.
@@ -35,6 +38,7 @@ function mod_refus_jour_(u, p) {
   if (typeof mel_chauffeurInfo_ === "function") {
     try { var ch = mel_chauffeurInfo_(); res.chauffeur = ch.prenom; res.chauffeurSource = ch.source; res.roles = ch.roles || {}; res.rolesSource = ch.rolesSource || ""; } catch (e) {}
   }
+  res.auges = refus_augesDuJour_(tz, refus_voitPhotos_(u));   // v0.6.8
   var duJour = refus_duJour_(tz, refus_estKevin_(u)), gr = refus_derniersGrattages_(tz);
   for (var code in REFUS_LOTS) res.lots[code] = { dernier: duJour[code] || null, grattage: gr[code] || null };
   if (p && p.avecVL) res.vl = refus_vl_();
@@ -111,13 +115,110 @@ function mod_refus_grattage_(u, p) {
 
 /* Une photo des refus, pour Kevin (et pour qui a le droit « refus_photos », coché par Kevin). */
 function mod_refus_photo_(u, p) {
-  if (!refus_estKevin_(u) && (u.droits || []).indexOf("refus_photos") < 0) throw new Error("Photos réservées à Kevin.");
+  if (!refus_voitPhotos_(u)) throw new Error("Photos réservées à Kevin.");
   var f = DriveApp.getFileById(String(p.id || ""));
   var dossier = refus_dossier_(), dedans = false, par = f.getParents();
   while (par.hasNext()) if (par.next().getId() === dossier.getId()) dedans = true;
   if (!dedans) throw new Error("Cette photo n'est pas une photo des refus.");
   var b = f.getBlob();
   return { base64: Utilities.base64Encode(b.getBytes()), type: b.getContentType() };
+}
+
+/* =====================================================================
+   v0.6.8 : AUGE 6 H (vaches laitières). Une ligne de l'onglet « Refus » par passage, code_lot = AUGE_6H (pas un lot de REFUS_LOTS) :
+   c'est une ESTIMATION à l'œil, donc ni l'appétit mesuré, ni les chiffres de Kevin, ni « refus notés » ne la comptent.
+   6 colonnes ajoutées à la fin ; seules des cases vides sont remplies après coup (photos, « vu »).
+   ===================================================================== */
+var AUGE_CODE = "AUGE_6H";
+var AUGE_ENTETES = REFUS_ENTETES.concat(["photo_3", "photo_4", "source", "vu_par_kevin", "reste_auge", "photos_notes"]);
+var AUGE_RESTES = { vide: 0, peu: 60, beaucoup: 180 };   // minutes de ration, estimées (« un peu » = 1 h, « beaucoup » = 3 h)
+var AUGE_COL_PHOTO = { "1": "photo_fond", "2": "photo_entree", "3": "photo_3", "4": "photo_4" };
+
+function auge_id_(p) {
+  var id = String(p.id || "");
+  if (!/^[A-Za-z0-9_-]{6,60}$/.test(id)) throw new Error("Saisie de l'auge sans numéro.");
+  return id;
+}
+/* heure du geste (saisie gardée sur le téléphone et envoyée plus tard) : même règle que la mélangeuse */
+function auge_quand_(p, m) { return typeof mel_quandGeste_ === "function" ? mel_quandGeste_(p, m) : m; }
+/* la ligne d'un passage : {numéro de ligne, entêtes, valeurs} ; créée si elle n'existe pas (une photo peut arriver la première) */
+function auge_ligne_(u, p, id) {
+  var sh = refus_onglet_(), n = refus_trouverLigne_(sh, "id", id), neuve = n < 0;
+  if (neuve) {
+    var tz = refus_tz_(), m = new Date(), q = auge_quand_(p, m);
+    refus_ajouter_(sh, AUGE_ENTETES, { horodatage: m, date: "'" + Utilities.formatDate(q, tz, "yyyy-MM-dd"), heure: "'" + Utilities.formatDate(q, tz, "HH:mm"),
+      prenom: u.prenom, id: id, code_lot: AUGE_CODE, lot: "Vaches laitières (auge 6 h)", source: "auge6h" });
+    n = refus_trouverLigne_(sh, "id", id);
+  }
+  var ent = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0], v = sh.getRange(n, 1, 1, ent.length).getValues()[0];
+  if (String(v[ent.indexOf("code_lot")]) !== AUGE_CODE) throw new Error("Ce numéro est celui d'un autre refus.");
+  return { neuve: neuve, lire: function (e) { var i = ent.indexOf(e); return i < 0 ? "" : v[i]; },
+    ecrire: function (e, x) { var i = ent.indexOf(e); sh.getRange(n, i + 1).setValue(caseApi_(x)); v[i] = x; } };
+}
+
+function mod_refus_auge6h_(u, p) {
+  var id = auge_id_(p), reste = String(p.reste || ""), ch = String(p.chauffe || "");
+  if (!Object.prototype.hasOwnProperty.call(AUGE_RESTES, reste)) throw new Error("Dis ce qu'il reste : vide, un peu ou beaucoup.");
+  if (["oui", "non"].indexOf(ch) < 0) throw new Error("Réponds : ça chauffe ?");
+  var l = auge_ligne_(u, p, id);
+  if (String(l.lire("reste_auge")) === "") {   // déjà remplie : renvoi de la file, on ne touche à rien
+    if (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(p.heure || ""))) l.ecrire("heure", "'" + p.heure);
+    l.ecrire("reste_min", AUGE_RESTES[reste]);
+    l.ecrire("chauffe", ch);
+    l.ecrire("consigne", String(p.consigne || "").slice(0, 200));
+    l.ecrire("reste_auge", reste);             // en dernier : c'est elle qui dit « saisie complète »
+    refus_journal_(u, "auge 6 h", reste + (ch === "oui" ? ", ça chauffe" : ", ne chauffe pas") + " – " + String(p.consigne || "").slice(0, 200));
+  }
+  return mod_refus_jour_(u, {});
+}
+
+function mod_refus_auge_photo_(u, p) {
+  var id = auge_id_(p), cote = String(p.cote || "");
+  if (!Object.prototype.hasOwnProperty.call(AUGE_COL_PHOTO, cote)) throw new Error("Repère de photo inconnu.");
+  if (!p.photo || !p.photo.base64) throw new Error("Photo vide.");
+  var l = auge_ligne_(u, p, id), col = AUGE_COL_PHOTO[cote];
+  if (!l.lire(col)) {
+    var nom = Utilities.formatDate(auge_quand_(p, new Date()), refus_tz_(), "yyyy-MM-dd_HHmm") + "_" + AUGE_CODE + "_" + u.prenom + "_" + cote;
+    l.ecrire(col, refus_photo_(p.photo, nom));
+    var notes = auge_notes_(l.lire("photos_notes"));
+    notes[cote] = { repere: String(p.repere || "").slice(0, 40), prise_a: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(p.prise_a || "")) ? String(p.prise_a) : "", galerie: p.galerie === true };
+    l.ecrire("photos_notes", JSON.stringify(notes));
+  }
+  return { recu: true, id: id, cote: cote };
+}
+function auge_notes_(v) { try { var o = JSON.parse(String(v || "{}")); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
+
+function mod_refus_auge_vue_(u, p) {
+  if (!refus_estKevin_(u)) throw new Error("Réservé à Kevin.");
+  var id = auge_id_(p);
+  if (refus_trouverLigne_(refus_onglet_(), "id", id) < 0) throw new Error("Cette auge n'est pas dans la base.");
+  var l = auge_ligne_(u, p, id), tz = refus_tz_();
+  if (!l.lire("vu_par_kevin")) l.ecrire("vu_par_kevin", "'" + Utilities.formatDate(new Date(), tz, "HH:mm"));
+  return { vu_a: refus_heureStr_(l.lire("vu_par_kevin"), tz) };
+}
+
+/* Les passages « auge 6 h » d'aujourd'hui, dans l'ordre des heures (pas d'arrivée : une saisie gardée sans réseau peut arriver après une plus récente). Numéros Drive des photos : seulement pour qui a le droit de les voir. */
+function refus_augesDuJour_(tz, avecPhotos) {
+  var auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+  return refus_lignes_(REFUS_ONGLET, 400).filter(function (o) { return String(o.code_lot) === AUGE_CODE && refus_dateStr_(o.date, tz) === auj; }).map(function (o) {
+    var notes = auge_notes_(o.photos_notes), photos = [];
+    for (var c in AUGE_COL_PHOTO) if (o[AUGE_COL_PHOTO[c]]) {
+      var n = notes[c] || {}, x = { cote: c, repere: String(n.repere || ""), prise_a: String(n.prise_a || ""), galerie: n.galerie === true };
+      if (avecPhotos) x.id = String(o[AUGE_COL_PHOTO[c]]);
+      photos.push(x);
+    }
+    return { id: String(o.id), prenom: String(o.prenom), heure: refus_heureStr_(o.heure, tz), reste: String(o.reste_auge || ""), resteMin: o.reste_min === "" ? "" : Number(o.reste_min), estime: true,
+      chauffe: String(o.chauffe || ""), consigne: String(o.consigne || ""), photos: photos, vu_a: refus_heureStr_(o.vu_par_kevin, tz) };
+  }).sort(function (a, b) { return a.heure < b.heure ? -1 : a.heure > b.heure ? 1 : 0; });
+}
+/* Pour le planning des mélangeuses : l'auge d'aujourd'hui comme une observation de refus, marquée « estime ».
+   [] si rien n'est noté, ou si un vrai refus des vaches laitières est noté aujourd'hui (il compte plus). Jamais pour mesurer l'appétit. */
+function refus_augeObservation_(tz) {
+  if (refus_duJour_(tz, false).VL_BREHAND) return [];
+  var l = refus_augesDuJour_(tz, false).filter(function (a) { return a.reste && /^\d{2}:\d{2}$/.test(a.heure); }), a = l[l.length - 1];
+  if (!a) return [];
+  var auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
+  return [{ date: auj, heure: a.heure, t: Date.parse(auj + "T" + a.heure + ":00"), resteMin: a.resteMin, jetes: a.chauffe === "oui", estime: true }];
 }
 
 /* ---------- lecture pour l'écran et pour la mélangeuse ---------- */
@@ -188,6 +289,11 @@ function refus_reglage_(cle, defaut) {
   if (typeof reglageApi_ === "function") { try { var r = reglageApi_(cle, defaut); if (r !== undefined && r !== null && r !== "") return r; } catch (e) {} }
   return defaut;
 }
+/* v0.6.8 : u.droits est un objet {écran: true} (Api.gs) ; lu comme une liste, il donnait une erreur technique au lieu de « réservé à Kevin » */
+function refus_voitPhotos_(u) {
+  var d = (u && u.droits) || {};
+  return refus_estKevin_(u) || (typeof d.indexOf === "function" ? d.indexOf("refus_photos") >= 0 : Object.prototype.hasOwnProperty.call(d, "refus_photos") && d.refus_photos === true);
+}
 function refus_estKevin_(u) { return u && (u.role === "kevin" || u.role === "admin"); }
 
 function refus_onglet_() {
@@ -212,8 +318,15 @@ function refus_lignes_(nom, n) {
 }
 
 function refus_ajouter_(sh, entetes, o) {
-  var ent = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), entetes.length)).getValues()[0];
-  entetes.forEach(function (e) { if (ent.indexOf(e) < 0) { ent.push(e); sh.getRange(1, ent.length).setValue(e).setFontWeight("bold"); } });
+  var large = sh.getLastColumn(), ent = large > 0 ? sh.getRange(1, 1, 1, large).getValues()[0] : [];
+  var manque = entetes.filter(function (e) { return ent.indexOf(e) < 0; });
+  if (manque.length) {
+    /* v0.6.8 : la feuille est agrandie AVANT d'écrire un en-tête au-delà de sa dernière colonne (comme mel_ajouter_) */
+    var max = typeof sh.getMaxColumns === "function" ? sh.getMaxColumns() : 0;
+    if (max && max < large + manque.length) sh.insertColumnsAfter(max, large + manque.length - max);
+    sh.getRange(1, large + 1, 1, manque.length).setValues([manque]).setFontWeight("bold");
+    ent = ent.concat(manque);
+  }
   sh.appendRow(ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }).map(caseApi_));
 }
 
