@@ -51,7 +51,7 @@ var LECTURE_RAISONS = {
   entame: "Il y en a un entamé : dis ce qu'il en reste.", taille: "Le poids d'un sac se met dans Réglages : vérifie.", plus_de: "J'ai compris « il n'y en a plus » : vérifie.",
   pas_stock: "Est-ce bien ce qui RESTE ? Vérifie. (Un poids de la mélangeuse se prend en photo.)", mots_en_plus: "Des mots pas compris : relis bien.", fraction: "Une part de plus (quart, tiers) : vérifie le nombre.",
   deux_lectures: "Deux nombres possibles. Touche le bon.",
-  double: "Compté deux fois : garde une seule ligne.", bizarre: "Phrase bizarre : relis bien."
+  double: "Compté deux fois : garde une seule ligne.", voisin: "Le morceau d'à côté n'est pas compris : le nombre est peut-être le sien. Vérifie.", bizarre: "Phrase bizarre : relis bien."
 };
 
 /* droits par défaut : comme les stocks (vérifiés aussi dans chaque action) */
@@ -629,7 +629,21 @@ function lectureVerifier_(texte, C, L) {
     else if (S.some(function (x) { return !x.faible && !LECTURE_SANS_SENS[x.t]; })) reste.push(brut(i, j));
     i = j - 1;
   }
-  out = out.sort(function (a, b) { return a.i - b.i; }).map(function (y) { return y.x; });
+  out = out.sort(function (a, b) { return a.i - b.i; });
+  /* un nombre sans aliment, ou un aliment sans nombre, collé à une ligne verte : le texte a pu être mal découpé, le nombre est peut-être celui du voisin */
+  var bornes = out.map(function (y, n) { var l = lignes.filter(function (z) { return z.i === y.i; })[0], j = l ? l.j : y.i + 1; if (!l) while (j < T.length && pris[j] === undefined && !T[j].sep) j++; return { i: y.i, j: j, coupe: T.slice(y.i + 1, j).some(function (x) { return x.sep; }) }; });
+  var orphelin = out.map(function (y, n) {
+    var M = T.slice(bornes[n].i, bornes[n].j), nb = M.some(function (x) { return x.chiffre || LECTURE_NB[x.t] !== undefined || !!LECTURE_UNITES[x.t]; });
+    return y.x.etat === "pas_compris" ? nb || y.x.code === "deux_aliments" : y.x.code === "nombre" && !nb;
+  });
+  out.forEach(function (y, n) {
+    if (y.x.etat !== "ok") return;
+    [n - 1, n + 1].forEach(function (m) {
+      if (!out[m] || !orphelin[m] || !(bornes[n].coupe || bornes[m].coupe || !T[Math.max(bornes[n].i, bornes[m].i)].sep)) return;
+      y.x.etat = "a_verifier"; y.x.coche = false; y.x.code = "voisin"; y.x.raison = LECTURE_RAISONS.voisin;
+    });
+  });
+  out = out.map(function (y) { return y.x; });
   /* 5. le même aliment deux fois : aucune des deux lignes n'est cochée */
   out.forEach(function (x) {
     if (!x.id || out.filter(function (y) { return y.id === x.id; }).length < 2 || x.etat === "a_completer") return;

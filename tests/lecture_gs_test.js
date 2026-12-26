@@ -118,6 +118,10 @@ for (const [theme, liste] of Object.entries(jamaisVert)) for (const t of liste) 
 r = dire("soja trois tonnes, orge deux tonnes, demain il faut commander du kaolin", [S('soja trois tonnes', 'silo8', '3', 't'), S('orge deux tonnes', 'silo_prepa', '2', 't')]); ok(r.lignes.every(x => !x.coche), 'un mot de mouvement ailleurs dans le texte : tout est à relire');
 r = dire('soja quatre mille cinq kilos', [S('soja quatre mille cinq kilos', 'silo8', '4005', 'kg')]); ok(r.lignes[0].etat === 'a_completer' && r.lignes[0].code === 'deux_lectures' && r.lignes[0].nombre === null && r.lignes[0].unite === 'kg' && J(r.lignes[0].lectures) === '[4005,4500]', '« quatre mille cinq » : les deux lectures ' + J(r.lignes[0]));
 for (const [t, n0, u, e] of [['soja trois tonnes et quart', 3.25, 't', null], ['soja trois tonnes trois quarts', 3.75, 't', null], ['soja deux tonnes un quart', 2.25, 't', null], ['ZeoBooster trois sacs et quart', 3, 'sacs', 0.25]]) { r = dire(t, [S(t, /soja/.test(t) ? 'silo8' : 'silo9v2', String(n0 + (e || 0)), u)]); ok(r.lignes[0].etat === 'a_verifier' && r.lignes[0].nombre === n0 && r.lignes[0].entame === e, '« ' + t + ' » : bien lu, à confirmer ' + vue(r.lignes[0])); }
+/* texte mal découpé par Claude : le morceau orphelin d'à côté rend la ligne orange */
+for (const [t, ...l] of [['quatre tonnes de soja deux tonnes de kaolin', S('quatre tonnes', 'inconnu', '4', 't'), S('de soja deux tonnes', 'silo8', '2', 't'), S('de kaolin', 'kaolin', '', '')], ["kaolin deux tonnes, orge quatre tonnes, cartalim une tonne", S('kaolin deux tonnes, orge', 'inconnu', '2', 't'), S('quatre tonnes, cartalim', 'silo_genisses', '4', 't'), S('une tonne', 'inconnu', '1', 't')]]) {
+  r = dire(t, l); ok(r.lignes.every(x => !x.coche), 'mal découpé « ' + t + ' » → ' + J(r.lignes.map(vue)));
+}
 console.log(essais + ' essais « jamais vert »');
 
 /* ---------- 3. mélangeuse : refusé sans appel ---------- */
