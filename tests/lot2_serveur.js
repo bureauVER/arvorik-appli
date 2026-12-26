@@ -7,7 +7,7 @@
 'use strict';
 process.env.TZ = 'Europe/Paris';
 const http = require('http'), fs = require('fs'), vm = require('vm'), cp = require('child_process'), F = require('./faux_google');
-const COMMIT = process.argv[2] || '', FICH = ['Api.gs', 'Assistant.gs', 'Refus.gs', 'Melangeuse.gs', 'Commande.gs', 'Lecteur.gs'];
+const COMMIT = process.argv[2] || '', FICH = ['Api.gs', 'Assistant.gs', 'Refus.gs', 'Melangeuse.gs', 'Commande.gs', 'Lecteur.gs', 'Prepa.gs'];
 const g = F.creer({colonnes: 26}), G = g.G; let decalage = new Date(process.env.LOT2_DEBUT || '2026-12-22T08:10:00').getTime() - Date.now();
 const V = vm.runInContext('Date', G), D = function (...a) { return a.length ? new V(...a) : new V(Date.now() + decalage); };
 D.prototype = V.prototype; D.now = () => Date.now() + decalage; D.parse = V.parse; D.UTC = V.UTC; G.Date = D;
@@ -35,6 +35,8 @@ const ligne = o => { const r = new Array(11).fill(''); Object.keys(o).forEach(k 
 const o = require('./alim_feuille_fictive')(), ration = ms => [['Ration de base'], ['Aliment']].concat(R.map(a => { const m = (ms || {})[a[0]] || a[2]; return ligne({0: a[1], 1: m / 100, 6: a[3], 7: a[3] * 100 / m, 10: a[0]}); }), [['TOTAL']]);
 o.Ration_100 = ration(); o['Réglage vache'][0][1] = Number(process.env.LOT2_VACHES) || 150; o.Prepa = [['x'], ['Jours couverts', 2], ['Total vaches', process.env.LOT2_RATION ? 0 : 8]];
 const ss = G.SpreadsheetApp.create('Feuille de test'); g.props.MEL_SHEET_ID = ss.getId();
+/* v0.6.8 : le nombre de vaches du box 3 ne vient plus de la feuille : il est rempli ici, le même (8, ou 0 avec la ration de référence) */
+if (g.executer('typeof prepa_pourPlan_') === 'function') g.executer(`ongletApi_(PREPA_ONGLET, PREPA_ENTETES).appendRow([new Date(), new Date(), "Kevin", "3", ${process.env.LOT2_RATION ? 0 : 8}, "", "", ""])`);
 Object.keys(o).forEach(n => { const sh = ss.insertSheet(n); o[n].forEach(l => sh.d.push(l.map(v => v && v.__d ? String(v.__d).slice(11, 16) : v))); });
 const E = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Content-Type': 'application/json; charset=utf-8'};
 const srv = http.createServer((q, r) => {
