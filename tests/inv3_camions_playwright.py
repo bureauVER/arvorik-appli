@@ -22,7 +22,7 @@ def main():
     reseau = {'ok': True}; err = []; img = CAP / 'photo_test.png'; img.write_bytes(png_chiffres())
     with sync_playwright() as p:
         nav = p.chromium.launch(); ctx = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
-        ctx.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body=config)); ctx.route(api + '/exec', lambda r: r.continue_() if reseau['ok'] else r.abort())
+        ctx.route('**/cdn.jsdelivr.net/**', lambda r: r.abort()); ctx.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body=config)); ctx.route(api + '/exec', lambda r: r.continue_() if reseau['ok'] else r.abort())
         pg = ctx.new_page(); pg.on('pageerror', lambda e: err.append(str(e))); pg.on('console', lambda m: err.append(m.text) if m.type == 'error' and 'ERR_FAILED' not in m.text else None)
         S = lambda i: pg.locator(f'.stk-silo[data-id="{i}"]'); T = lambda i: S(i).inner_text().replace('\u202f', ' ').replace('\xa0', ' ')
         onglet = lambda o: pg.click(f'.stk-onglets [data-o="{o}"]')
@@ -37,10 +37,9 @@ def main():
             # inventaire normal, sans camion : rien de plus à toucher
             onglet('inventaire'); pg.wait_for_selector('.stk-inv'); L = pg.locator('.stk-inv[data-id="kaolin"]'); L.locator('[data-f="v"]').fill('7000'); L.locator('.stk-coche').click(); pg.wait_for_selector('.stk-inv[data-id="kaolin"][data-etat="parti"]'); note(pg.locator('.stk-inv-jour button').count() == 0 and pg.locator('.stk-camion').count() == 0, 'compter sans camion : un nombre, un toucher, aucune question')
             # le bon : la question se pose en photographiant
-            onglet('bons'); pg.click('.stk-nouveau'); pg.wait_for_selector('.stk-photo button')
-            with pg.expect_file_chooser() as fc: pg.locator('.stk-photo button').first.click()
-            fc.value.set_files(str(img)); pg.wait_for_selector('.stk-prod', timeout=30000)
-            if not pg.locator('.stk-prod').is_visible(): pg.locator('.stk-photo button:visible').last.click()
+            onglet('bons'); pg.click('.stk-nouveau'); pg.wait_for_selector('.pe-prendre')
+            with pg.expect_file_chooser() as fc: pg.click('.pe-prendre')
+            fc.value.set_files(str(img)); pg.wait_for_selector('.pe-suite:not([disabled])', timeout=30000); pg.click('.pe-suite'); pg.wait_for_selector('.stk-prod')
             pg.select_option('.stk-prod', 'robots'); note(pg.locator('[data-rc]').count() == 0, 'bon d\'un aliment jamais compté : pas de question')
             pg.select_option('.stk-prod', 'kaolin'); note('quand tu as compté ?' in pg.inner_text('.stk-bon-camion'), 'bon : la question, avec « tu as compté »')
             j = pg.input_value('.stk-date'); pg.fill('.stk-date', '2020-01-01'); note(pg.locator('[data-rc]').count() == 0, 'bon daté d\'avant le comptage : pas de question'); pg.fill('.stk-date', j)
