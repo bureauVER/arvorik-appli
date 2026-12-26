@@ -52,6 +52,7 @@ def main():
             pg.click('.stk-aller-inv'); pg.wait_for_selector('.stk-inv')
             note(pg.locator('.stk-inv [data-f="v"]').evaluate_all('l => l.every(x => x.value === "")') and pg.locator('.stk-coche[aria-pressed="true"]').count() == 0, 'rien n\'est rempli ni coché d\'avance')
 
+            note(pg.locator('.stk-inv-jour button').count() == 0, 'cas normal, mélangeuse du jour pas notée : aucune question')
             # --- sans réseau
             reseau['ok'] = False
             compter('silo4', '12'); attendre('silo4', 'garde')
@@ -105,6 +106,27 @@ def main():
             note(etat('foin_rgi') == 'garde' and pg.evaluate("ARVORIK.socle.ctx('stocks').saisiesGardees().then(l => l.filter(x => !x.refus).length)") == 1, 'serveur pas à jour : la ligne attend sur le téléphone')
             reseau['vieux'] = False; pg.reload(); pg.wait_for_selector('.stk-inv'); attendre('foin_rgi', 'parti')
             note(any(x[3] == 'foin_rgi' for x in table('Stocks_releves')), 'serveur mis à jour : elle part toute seule')
+            # --- un autre jour : le même nombre est un nouveau comptage ; oublié plus de 3 jours : on repart à neuf
+            recule = lambda j: pg.evaluate("""j => { for (const k of Object.keys(localStorage)) if (k.startsWith('arvorik_stocks_inv_')) { const b = JSON.parse(localStorage.getItem(k)), d = new Date(Date.now() - j * 864e5), iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+                b.debut -= j * 864e5; b.quand = Date.now() - j * 864e5; if (b.jour) b.jour.date = iso; Object.values(b.lignes).forEach(l => { if (l.env) l.env.jour = iso; }); localStorage.setItem(k, JSON.stringify(b)); } }""", j)
+            def rouvrir(): pg.reload(); pg.wait_for_selector('.stk-onglets [data-o="inventaire"]'); pg.click('.stk-onglets [data-o="inventaire"]'); pg.wait_for_selector('.stk-inv')
+            recule(1); rouvrir(); n0 = len(table('Stocks_releves'))
+            note(etat('foin_rgi') == 'ancien' and pg.locator('.stk-inv-jour button').count() == 0, 'le lendemain : la ligne dit son jour, toujours aucune question')
+            L('foin_rgi').locator('[data-f="v"]').fill('7'); L('foin_rgi').locator('.stk-coche').click(); attendre('foin_rgi', 'parti')
+            note(len(table('Stocks_releves')) == n0 + 1, 'le lendemain, même nombre retapé : une nouvelle ligne part')
+            L('kaolin').locator('[data-f="v"]').fill('3'); recule(4); rouvrir()
+            t = pg.inner_text('#v-module'); note(L('foin_rgi').locator('[data-f="v"]').input_value() == '' and '0 compté' in t and 'à recompter : Kaolin' in t, '« J\'ai fini » oublié 4 jours : à neuf, et ce qui n\'était pas coché est dit')
+            compter('foin_rgi', '7', 'bottes'); attendre('foin_rgi', 'parti'); note(len(table('Stocks_releves')) == n0 + 2, 'même nombre après 4 jours : une nouvelle ligne part')
+            # --- mélangeuse d'aujourd'hui notée SANS son heure (500 kg de Dual Soy) : une question, seulement pour cet aliment
+            execu('(function(){var t=stocksAuj_(stocksTz_());ongletApi_("Consommations_jour",["date","code_ferme","kg_brut_charge"]).appendRow([t,"A027",500]);return 1})()')
+            rouvrir(); pg.wait_for_selector('.stk-inv-jour button'); q = pg.inner_text('.stk-inv-jour')
+            note('déjà partie ?' in q and pg.locator('.stk-inv-jour button').count() == 2, 'mélangeuse sans heure : UNE question, deux gros boutons')
+            note(pg.locator('.stk-inv-jour button').evaluate_all('l => l.every(b => b.offsetHeight >= 44)') and pg.evaluate('document.documentElement.scrollWidth <= 390'), 'boutons de 44 px au moins, pas de défilement de côté')
+            compter('kaolin', '3'); attendre('kaolin', 'parti'); note(True, 'un aliment pas concerné part sans réponse')
+            compter('silo8', '8000', 'kg'); note(etat('silo8') == 'a_cocher' and "Réponds d'abord" in L('silo8').inner_text(), 'aliment concerné : la question d\'abord'); pg.screenshot(path=str(CAP / 'inv1_question.png'))
+            pg.click('.stk-inv-jour [data-m="oui"]'); L('silo8').locator('.stk-coche').click(); pg.wait_for_timeout(600)
+            if etat('silo8') != 'parti': L('silo8').locator('.stk-inv-info button').first.click()
+            attendre('silo8', 'parti'); note('mélangeuse=oui' in table('Stocks_releves')[-1][table('Stocks_releves')[0].index('mots')], 'la réponse part avec le comptage')
             pg.click('.stk-onglets [data-o="stocks"]'); note('7 bottes' in pg.inner_text('#v-module') and '8 000 kg' in pg.inner_text('#v-module').replace('\u202f', ' ').replace('\xa0', ' '), 'écran Stocks : 7 bottes, 8 000 kg')
             note(not err, 'aucune erreur console' + (' : ' + ' | '.join(err[:4]) if err else ''))
         finally:

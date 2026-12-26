@@ -33,6 +33,8 @@ with sync_playwright() as pw:
     assert p.locator('[data-o="reglages"]').count() == 0, "un salarié voit les réglages"
     capture(p, "1_inventaire_salarie")
     L = lambda i: p.locator(f'.stk-inv[data-id="{i}"]')
+    # cas normal (mélangeuse du jour pas notée, comptage du matin) : aucune question
+    assert p.locator(".stk-inv-jour").inner_text().strip() == "" and p.locator(".stk-inv-jour button").count() == 0, "question posée dans le cas normal"
     # gros écart : « Recompte » d'abord, rien n'est envoyé ; puis la correction passe (la démo attend environ 7 750 kg)
     L("silo8").locator('[data-f="v"]').fill("3000")
     L("silo8").locator(".stk-coche").click()
