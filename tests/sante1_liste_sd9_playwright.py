@@ -39,7 +39,12 @@ def main():
     SANTE = ('sante.signales', 'sante.a_revoir')
     c, p, m, t, vert = ouvrir('chauffeur', liste([vache('8801')], f'{jour()}T05:32:00'), role='chauffeur')
     tt, _ = T.tuile(p)
-    T.note('pas chargés' not in t and 'pas chargés' not in tt and '8801' in t and not [a for a in m['appels'] if a.get('action') in SANTE], f'chauffeur : pas d\'alerte « pas chargés » (tuile « {tt} »)'); c.close()
+    T.note('pas chargés' not in t and 'pas chargés' not in tt and '8801' in t and not [a for a in m['appels'] if a.get('action') in SANTE], f'chauffeur : pas d\'alerte « pas chargés » (tuile « {tt} »)')
+    T.rouvrir(p); ACTES = "[...document.querySelectorAll('#v-module [data-act]')].map(x => x.dataset.act)"
+    T.note(p.evaluate(ACTES) == ['note', 'autre'] and 'appelle Xavier ou Kevin' in t, f'chauffeur : aucun bouton qui répond « pas accès », qui appeler est écrit {p.evaluate(ACTES)}')
+    T.note(p.evaluate("[...document.querySelectorAll('#v-module [data-act]')].every(x => x.getBoundingClientRect().height >= 44)"), 'chauffeur : boutons de 44 px au moins'); c.close()
+    c, p, m, t, vert = ouvrir('salarié', liste([vache('8801')], f'{jour()}T05:32:00'))
+    T.note(p.evaluate(ACTES) == ['signaler', 'diag', 'note', 'autre'], f'salarié : les boutons ne changent pas {p.evaluate(ACTES)}'); c.close()
     refus = lambda d: {'ok': False, 'erreur': "Tu n'as pas accès à cet écran. Demande à Kevin."}
     c, p, m, t, vert = ouvrir('refus de droit du serveur', liste([], f'{jour()}T05:32:00'), reponses={a: refus for a in SANTE})
     T.note('pas chargés' not in t, 'le serveur répond « pas accès » : pas d\'alerte non plus'); c.close()

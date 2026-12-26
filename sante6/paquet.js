@@ -257,7 +257,7 @@
     else {
       var reste = (c.lignes || []).some(function (l) { return l && !S6.C.ligneIncomplete(l, c); });
       r.consignes = [];
-var non = /interdit|jamais|ne (pas|plus) /i;
+      var non = /interdit|jamais|ne (pas|plus) /i;
       r.interdits = !reste ? '' : r.interdits.replace(/;|\n|\.\s/g, '$&\u0001').split('\u0001').map(function (x) {
         var debut = x.replace(/\s*[:(][\s\S]*$/, '');                             // ce qui suit « ( » ou « : » n'est jamais gardé, chiffré ou non
         return non.test(debut) ? debut : non.test(x) ? x.replace(/\s*\([\s\S]*$/, '') : '';

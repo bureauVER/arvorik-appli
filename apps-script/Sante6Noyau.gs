@@ -6,12 +6,12 @@
    Pour le mettre à jour après un changement de sante6/*.js : node outils/sante6_noyau_gs.js, puis recopier ce fichier dans
    l'éditeur Apps Script (fichier « Sante6Noyau »).
    Sources :
-     sante6/contrat.js  sha256 9ae564410538ea8f
+     sante6/contrat.js  sha256 dd7a3ccffe56e63c
      sante6/moteur.js  sha256 bcabff4e4ff12e33
      sante6/horizon.js  sha256 46a38a74dac85c84
      sante6/doses.js  sha256 aefe8805847e5992
      sante6/controles.js  sha256 24221f34d117bd2b
-     sante6/paquet.js  sha256 76fe82f2d47f1a21
+     sante6/paquet.js  sha256 aab312721461b41b
    ===================================================================== */
 /* ======================= sante6/contrat.js (recopié tel quel) ======================= */
 /* Arvorik v0.6.0 – santé v6 – CONTRAT : constantes et petits outils communs à tous les fichiers de la santé v6.
@@ -216,9 +216,10 @@
      Décision de Kevin du 20/12 : jamais la veine par un salarié. */
   /* texte d'une voie, prêt à comparer : sans accents, sans majuscules, sans signes invisibles */
   function voieNorm(v) { return String(v === null || v === undefined ? '' : v).normalize('NFKD').replace(/[\u0300-\u036f\u00ad\u200b-\u200f\u2060\ufeff]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
-  /* la veine, quelle que soit l'écriture : « IV », « I.V. », « i. v. lente », « IVL », « intra-veineuse », « jugulaire », « perfusion »… */
+  /* la veine, quelle que soit l'écriture : « IV », « I.V. », « i. v. lente », « IVL », « intra-veineuse », « jugulaire », « perfusion »…
+     Au moindre doute c'est la veine : « I–V », « I·V », « IVR », « IV x2 », « intra-V », « intravasculaire », « goutte à goutte », « cathéter », « caudale »… */
   C.estVeine = function (v) {
-    return /(^|[^a-z0-9])i[\s.\-_\/]*v([\s.\-_]*(l|d|lente?|directe?|stricte?))?(?![a-z0-9])|vein|jugulaire|(^|[^a-z])perf(?![a-z])|perfus/.test(voieNorm(v));
+    return /(^|[^a-z0-9])i[^a-z0-9]{0,3}v([^a-z0-9]{0,3}[a-z])?\d*(?![a-z0-9])|(^|[^a-z0-9])i[^a-z0-9]{0,3}v[^a-z0-9]|intra[^a-z0-9]*v(as|$|[^a-z])|vein|venou|jugul|(^|[^a-z])jug(?![a-z])|(^|[^a-z])perf(?![a-z])|perfus|goutte[^a-z0-9]*a[^a-z0-9]*goutte|cathet|caudal/.test(voieNorm(v));
   };
   /* voies connues → leur code (clés de C.VOIES) ; seulement les écritures de l'outil du paquet et les mots de l'écran. Le reste → null */
   var VOIES_ECRITES = {im: 'IM', 'dans le muscle': 'IM', sc: 'SC', 'sous la peau': 'SC', iv: 'IV', intramammaire: 'intramammaire', orale: 'orale', 'par la bouche': 'orale', bolus: 'bolus',
@@ -243,6 +244,7 @@
     if (!toutes.length) return liste && !liste.length ? {toutes: [], ouvertes: []} : null;
     /* le texte dit la veine, les voies non : on ne sait pas laquelle est juste */
     if (texte && C.estVeine(texte) && !toutes.some(C.estVeine)) return {toutes: toutes, ouvertes: []};
+    toutes = toutes.filter(function (v, i) { return toutes.indexOf(v) === i; });
     return {toutes: toutes, ouvertes: (liste ? liste.filter(function (v) { return toutes.indexOf(v) >= 0; }) : toutes).filter(C.voiePermise)};
   };
   /* pour un salarié, une carte dont le statut n'est ni « complet » ni « appel_seul » est incomplète EN ENTIER, même si aucune de ses lignes
@@ -2796,7 +2798,7 @@
     else {
       var reste = (c.lignes || []).some(function (l) { return l && !S6.C.ligneIncomplete(l, c); });
       r.consignes = [];
-var non = /interdit|jamais|ne (pas|plus) /i;
+      var non = /interdit|jamais|ne (pas|plus) /i;
       r.interdits = !reste ? '' : r.interdits.replace(/;|\n|\.\s/g, '$&\u0001').split('\u0001').map(function (x) {
         var debut = x.replace(/\s*[:(][\s\S]*$/, '');                             // ce qui suit « ( » ou « : » n'est jamais gardé, chiffré ou non
         return non.test(debut) ? debut : non.test(x) ? x.replace(/\s*\([\s\S]*$/, '') : '';

@@ -223,6 +223,8 @@ A.integres.vaches_voir = {
     el.innerHTML = '<h2>Bovins à consulter</h2><p class="mut">Chargement…</p>';
     let B; try { B = await bovins(ctx, force); } catch (e) { el.innerHTML = `<h2>Bovins à consulter</h2><div class="alert w">${esc(e.message || e)}</div>`; return; }
     const S = B.S || {};
+    /* santé fermée pour cette personne (un chauffeur) : aucun bouton qui répondrait « pas accès » ; qui appeler, et la note, qui marche */
+    const peutSante = !ctx.voit || ctx.voit('sante');
     const carte = (b, i, liste) => {
       const p = b.prediag, info = [b.cat, b.nom, b.lactation ? b.lactation + 'e lactation' : '', b.dim !== undefined && b.dim !== null && b.cat === 'vache' ? 'vêlée il y a ' + b.dim + ' j' : '', b.robot ? 'robot ' + b.robot : ''].filter(Boolean).join(' · ');
       const rp = B.v6 && b.type !== 'veau' && !b.revoir && b.type !== 'controle' && S6E() ? S6E().reprise(ctx, b.numero) : null;
@@ -232,7 +234,9 @@ A.integres.vaches_voir = {
       const tObl = trois && !!a.temperatures_obligatoires, dObl = !!a.diagnostic_obligatoire, court = B.v6 && b.type === 'horizon' && a.ligne;
       const urgent = b.rang <= 1 || dObl;
       const labDiag = rp ? 'Reprendre le diagnostic' : dObl ? 'Diagnostic obligatoire' : B.v6 ? 'Diagnostic' : 'Faire le diagnostic';
-      const boutons = tObl
+      const boutons = !peutSante
+        ? `<p class="bv-appel"><b>${urgent || tObl ? 'Appelle Xavier ou Kevin maintenant.' : 'Diagnostic : appelle Xavier ou Kevin.'}</b></p>${trois ? `<div class="btns deux"><button type="button" class="btn" data-act="note" data-l="${liste}" data-i="${i}">Note ou vocal</button><button type="button" class="btn" data-act="autre" data-l="${liste}" data-i="${i}">Autre</button></div>` : ''}`
+        : tObl
         ? `<div class="btns bv3 un"><button type="button" class="btn bad" data-act="temps" data-l="${liste}" data-i="${i}">Températures puis diagnostic</button></div>`
         : trois ? `${b.revoir ? `<div class="btns deux"><button type="button" class="btn ${urgent ? 'bad' : 'pri'}" data-act="court" data-l="${liste}" data-i="${i}">Contrôle court</button><button type="button" class="btn" data-act="diag" data-l="${liste}" data-i="${i}">Diagnostic complet</button></div>` : ''}
           <div class="btns bv3${b.revoir ? ' deux' : ''}">${b.revoir ? '' : `<button type="button" class="btn ${urgent ? 'bad' : 'pri'}" data-act="diag" data-l="${liste}" data-i="${i}">${labDiag}</button>`}<button type="button" class="btn" data-act="note" data-l="${liste}" data-i="${i}">Note ou vocal</button><button type="button" class="btn" data-act="autre" data-l="${liste}" data-i="${i}">Autre</button></div>
@@ -261,7 +265,7 @@ A.integres.vaches_voir = {
       <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir.' : toutVu(B) ? 'Rien à voir pour l\'instant.' : ''}</p>
       ${B.pasCharges.map(x => `<div class="alert w"><b>${esc(x)} : pas chargés</b></div>`).join('')}
       ${S.probleme ? `<div class="alert w"><b>Le mot du PC :</b> ${esc(S.probleme)}</div>` : ''}
-      ${B.v6 ? '<div id="bv6-haut"></div>\n      ' : ''}<div class="btns"><button type="button" class="btn" data-act="signaler">+ Signaler un bovin</button></div>
+      ${B.v6 ? '<div id="bv6-haut"></div>\n      ' : ''}${peutSante ? '<div class="btns"><button type="button" class="btn" data-act="signaler">+ Signaler un bovin</button></div>' : '<p class="bv-appel">Un autre bovin ne va pas bien ? Appelle Xavier ou Kevin.</p>'}
       <div id="bv-sig"></div>
       ${B.consulter.map((b, i) => carte(b, i, 'c')).join('') || phraseVide(B)}
       ${blocVues(B.vues || [], ctx)}
