@@ -101,7 +101,7 @@ def cas_d(T):
 def gestes(T):
     t = T(); p = t.p; t.commencer(); t.l2 = 285; t.prendre(3218); t.attendre_lu('Reprends la photo'); t.l2 = 'muet'; t.prendre(3218); t.attendre_lu('Je vérifie'); t.choisir(PLEMY); t.attendre(lambda: t.pesees())
     note(t.pesees()[0]['ordre'] == PLEMY + 1 and t.pesees()[0]['cas'] == 'A' and 'Maïs Plémy' in t.garde(), '4. mauvais aliment : on touche le bon, le chiffre colle au prévu, gardé')
-    t.prendre(500); t.attendre_lu('Je vérifie'); t.prendre(360); t.attendre_garde('Foin broyé'); note(t.pesees()[-1]['net'] == 360, '4. photo reprise pendant la vérification : la nouvelle compte')
+    t.prendre(500); t.attendre_lu('Je vérifie'); t.prendre(360); t.attendre_garde('Foin broyé'); t.attendre(lambda: len(t.pesees()) == 2); note([d['net'] for d in t.pesees()] == [3218, 360], '4. photo reprise pendant la vérification : la nouvelle compte')
     t.prendre(235); t.attendre_lu('Je vérifie'); p.click('#mg-stop'); p.click('#mg-rallume'); note(t.lu() == 'Je vérifie…' and len([x for x in t.de('melangeuse.lire') if x['photo']]) == len(t.lentes) + 1, '4. Stop pendant la vérification : elle continue, pas redemandée')
     p.wait_for_timeout(300); t.l2 = 235; t.ouvrir(2); p.wait_for_selector('#mg-compris'); note(t.pesees()[-1]['net'] == 235, '4. page rechargée pendant la vérification : redemandée, gardée')
     n = len(t.pesees()); p.click('#mg-compris'); t.prendre(255); t.attendre_lu('255'); note('Il manque' in t.texte('#mg-manque') and len(t.pesees()) == n, '4. il en manque beaucoup : « Je complète / Je continue », rien gardé avant'); note(not t.err, f'4. aucune erreur {t.err[:2]}')
