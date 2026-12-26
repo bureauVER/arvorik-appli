@@ -189,12 +189,12 @@ function kpiEcrireTable_(lu, jours) {
   if (toutes) {
     var lignes = [ent].concat(dates.map(function (d) { return kpiLigne_(d, jours[d], maj); }));
     if (sh.getLastRow() > lignes.length) sh.getRange(lignes.length + 1, 1, sh.getLastRow() - lignes.length, Math.max(sh.getLastColumn(), ent.length)).clearContent();
-    sh.getRange(1, 1, lignes.length, ent.length).setValues(lignes);
+    sh.getRange(1, 1, lignes.length, ent.length).setValues(casesApi_(lignes));
     sh.getRange(1, 1, 1, ent.length).setFontWeight("bold");
     /* v0.5.9 : colonnes de travail de la ration affichées comme des nombres (elles s'affichaient comme des dates) */
     try { ent.forEach(function (e, i) { if (/^_mix_|^_robot_/.test(String(e)) && sh.getRange(2, i + 1, Math.max(1, lignes.length - 1), 1).setNumberFormat) sh.getRange(2, i + 1, Math.max(1, lignes.length - 1), 1).setNumberFormat("0.00"); }); } catch (e) {}
   } else {
-    changes.forEach(function (d) { sh.getRange(lu.rang[d], 1, 1, ent.length).setValues([kpiLigne_(d, jours[d], maj)]); });
+    changes.forEach(function (d) { sh.getRange(lu.rang[d], 1, 1, ent.length).setValues(casesApi_([kpiLigne_(d, jours[d], maj)])); });
   }
   return changes.length;
 }
@@ -224,7 +224,7 @@ function kpiEcrireMois_(M) {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(KPI_ONGLET_MOIS);
   if (!sh) { sh = ss.insertSheet(KPI_ONGLET_MOIS); sh.setFrozenRows(1); }
   if (sh.getLastRow() > 0) sh.getRange(1, 1, sh.getLastRow(), Math.max(sh.getLastColumn(), ent.length)).clearContent();
-  sh.getRange(1, 1, lignes.length, ent.length).setValues(lignes);
+  sh.getRange(1, 1, lignes.length, ent.length).setValues(casesApi_(lignes));
   sh.getRange(1, 1, 1, ent.length).setFontWeight("bold");
   return mois.length;
 }
@@ -785,7 +785,7 @@ function kpiListeProfil_(profil) {
   if (!r && profil === "vaches") r = String(reglageApi_("kpi.salaries", "") || "").trim();
   if (!r) return KPI_PROFILS_DEFAUT[profil].slice();
   if (r === "aucun") return [];
-  var ok = {}; kpiTousIds_().forEach(function (x) { ok[x] = true; });
+  var ok = Object.create(null); kpiTousIds_().forEach(function (x) { ok[x] = true; });
   return r.split(/\s*[;,]\s*/).filter(function (x) { return ok[x]; });
 }
 function kpiSalaries_() { return kpiListeProfil_("vaches"); }                    // compatibilité v0.5.4
@@ -916,7 +916,7 @@ function mod_kpi_regler_(u, p) {
     });
     reglageEcrireApi_("kpi.seuils", S);
   }
-  var ok = {}; kpiTousIds_().forEach(function (x) { ok[x] = true; });
+  var ok = Object.create(null); kpiTousIds_().forEach(function (x) { ok[x] = true; });
   var liste = function (l) { l = (l || []).map(String).filter(function (x) { return ok[x]; }); return l.length ? l.join(" ; ") : "aucun"; };
   if (p.salaries !== undefined) { reglageEcrireApi_("kpi.salaries", liste(p.salaries)); if (!p.profils) reglageEcrireApi_("kpi.profil_vaches", liste(p.salaries)); }
   if (p.profils && typeof p.profils === "object") {
@@ -924,7 +924,7 @@ function mod_kpi_regler_(u, p) {
   }
   /* v0.5.5 : profils de chaque salarié {prénom: ["vaches", "melangeuse", "robots"]} */
   if (p.personnes && typeof p.personnes === "object") {
-    var connus = {}; (typeof personnesApi_ === "function" ? personnesApi_(true) : []).forEach(function (x) { connus[x.prenom.toLowerCase()] = x.prenom; });
+    var connus = Object.create(null); (typeof personnesApi_ === "function" ? personnesApi_(true) : []).forEach(function (x) { connus[x.prenom.toLowerCase()] = x.prenom; });
     var P = kpiPersonnesProfils_();
     Object.keys(p.personnes).forEach(function (n) {
       var vrai = connus[String(n).toLowerCase()]; if (!vrai) throw new Error("Personne inconnue : " + n);
@@ -1066,7 +1066,7 @@ function kpiDetailsEcrire_(details) {
       if (idx[cle] !== undefined) lignes[idx[cle]] = ["'" + mo, id, j, maj]; else { idx[cle] = lignes.length; lignes.push(["'" + mo, id, j, maj]); }
     });
   });
-  if (lignes.length) sh.getRange(2, 1, lignes.length, 4).setValues(lignes);
+  if (lignes.length) sh.getRange(2, 1, lignes.length, 4).setValues(casesApi_(lignes));
 }
 function kpiDetailMois_(id) {
   var cle = id === "metrites_pct" ? "metrites" : id === "non_delivrances_pct" ? "non_delivrances" : id;

@@ -89,7 +89,7 @@ function mod_veaux_naissance_(u, p) {
     vivant ? veauxNombre_(p.colostrumL, 0, 8, "Colostrum") : "", String(p.colostrumHeure || ""), String(p.colostrumFacon || ""),
     veauxPhoto_(photos.boucle, base + "_boucle"), veauxPhoto_(photos.pesee, base + "_bascule"), veauxPhoto_(photos.brix, base + "_brix"),
     lus.join(" | "), String(p.remarque || "").slice(0, 500)];
-  ongletApi_(VEAUX_NAISSANCES, VEAUX_ENT_NAISSANCES).appendRow(ligne);
+  ongletApi_(VEAUX_NAISSANCES, VEAUX_ENT_NAISSANCES).appendRow(ligne.map(caseApi_));
   if (vivant) veauxFicheDepuisNaissance_(u, p, date);                      // v0.5 : la fiche du veau (à placer dans une niche)
   if (typeof journalApi_ === "function") journalApi_(u, "naissance", "mère " + mere + " · " + p.sexe + (ligne[9] !== "" ? " · " + ligne[9] + " kg" : "") + (ligne[10] !== "" ? " · Brix " + ligne[10] + " %" : ""));
   return mod_veaux_liste_(u, {});
@@ -103,7 +103,7 @@ function mod_veaux_buvee_(u, p) {
   var date = veauxDateOk_(p.date) && p.date < auj && veauxEcart_(p.date, auj) <= 7 ? p.date : auj;
   /* « ; » entre les n° : « 5210,5214 » serait lu par Sheets comme un nombre à virgule */
   ongletApi_(VEAUX_BUVEES, VEAUX_ENT_BUVEES).appendRow([new Date(), date, p.moment, u.prenom, p.tous, String(p.pasBu || "").replace(/\s*[,;]\s*/g, " ; ").slice(0, 300),
-    veauxPhoto_(p.photo, date + "_buvee_" + p.moment), String(p.remarque || "").slice(0, 500)]);
+    veauxPhoto_(p.photo, date + "_buvee_" + p.moment), String(p.remarque || "").slice(0, 500)].map(caseApi_));
   if (typeof journalApi_ === "function") journalApi_(u, "buvée", p.moment + " · tous : " + p.tous + (p.pasBu ? " · pas bu : " + p.pasBu : ""));
   return mod_veaux_liste_(u, {});
 }
@@ -332,7 +332,7 @@ function veauxLaitImporter() {
         Math.round((j.tank1 + j.tank2 + j.m4use + j.egout + j.autre) * 10) / 10, j.n, i.unite || "", j.complet ? "oui" : "non", i.inconnues || "", i.fichier || "", i.importe || ""];
     });
     if (O.sh.getLastRow() > 1) O.sh.getRange(2, 1, O.sh.getLastRow() - 1, VEAUX_LAIT_ENTETES.length).clearContent();
-    if (lignes.length) { O.sh.getRange(2, 1, lignes.length, VEAUX_LAIT_ENTETES.length).setNumberFormat("@").setValues(lignes); }
+    if (lignes.length) { O.sh.getRange(2, 1, lignes.length, VEAUX_LAIT_ENTETES.length).setNumberFormat("@").setValues(casesApi_(lignes)); }
   });
   var msg = "Lait des veaux : " + bilan.fichiers + " fichier(s) lu(s), " + bilan.ajoutes + " jour(s) ajouté(s), " + bilan.remplaces + " remplacé(s), " +
     bilan.gardes + " gardé(s)" + (bilan.erreurs.length ? " ; ERREURS : " + bilan.erreurs.join(" | ") : "");
@@ -456,11 +456,11 @@ function veauxFicheEcrire_(o) {
   if (o._ligne) row = sh.getRange(o._ligne, 1, 1, h.length).getValues()[0];
   else { row = h.map(function () { return ""; }); o._ligne = sh.getLastRow() + 1; }
   VEAUX_COLS.forEach(function (c) { var k = h.indexOf(c[1]); if (k >= 0 && o[c[0]] !== undefined) row[k] = String(o[c[0]] === null ? "" : o[c[0]]); });
-  sh.getRange(o._ligne, 1, 1, h.length).setNumberFormat("@").setValues([row]);
+  sh.getRange(o._ligne, 1, 1, h.length).setNumberFormat("@").setValues(casesApi_([row]));
 }
 function veauxHisto_(u, v, evenement, detail, photo, photoPar, photoLe, id) {
   ongletApi_(VEAUX_HISTO, VEAUX_ENT_HISTO).appendRow([new Date(), veauxAujourdhui_(), u.prenom, String(v.numero || ""), String(v.emplacement || ""),
-    evenement, veauxTexte_(detail, 1000), photo || "", photoPar || "", photoLe || "", String(id || "")]);
+    evenement, veauxTexte_(detail, 1000), photo || "", photoPar || "", photoLe || "", String(id || "")].map(caseApi_));
 }
 function veauxTrouver_(liste, numero) {
   var n = String(numero || "").trim();
@@ -734,7 +734,7 @@ function mod_veaux_allee_ecrire_(u, p) {
   var ancienne = veauxAlleeLire_();
   var sh = ongletApi_(VEAUX_ALLEE, VEAUX_ENT_ALLEE);
   if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 4).clearContent();
-  sh.getRange(2, 1, allee.length, 4).setNumberFormat("@").setValues(allee.map(function (x) { return [String(x.ordre), x.type, x.nom, x.remarque]; }));
+  sh.getRange(2, 1, allee.length, 4).setNumberFormat("@").setValues(casesApi_(allee.map(function (x) { return [String(x.ordre), x.type, x.nom, x.remarque]; })));
   if (typeof journalApi_ === "function") journalApi_(u, "allée des veaux", "avant : " + ancienne.map(function (x) { return x.type + ":" + x.nom; }).join(" | ").slice(0, 900));
   return { allee: allee };
 }
@@ -790,7 +790,7 @@ function veauxImporterNiches_(remplacer) {
       if (sh && sh.getLastRow() > 1) { sh.copyTo(ss).setName(sh.getName() + " (avant import " + tag + ")"); sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).clearContent(); rapport.push("Copie gardée : « " + sh.getName() + " (avant import " + tag + ") »."); }
     });
     var A = ongletApi_(VEAUX_ALLEE, VEAUX_ENT_ALLEE);
-    if (L.allee.length) A.getRange(2, 1, L.allee.length, 4).setNumberFormat("@").setValues(L.allee.map(function (x, i) { return [String(i + 1), x.type, x.nom, x.remarque || ""]; }));
+    if (L.allee.length) A.getRange(2, 1, L.allee.length, 4).setNumberFormat("@").setValues(casesApi_(L.allee.map(function (x, i) { return [String(i + 1), x.type, x.nom, x.remarque || ""]; })));
     L.veaux.forEach(function (v) {
       var notes = v._notes; delete v._notes; delete v._ligneExcel;
       v.statut = "présent"; veauxTouche_(u, v); veauxFicheEcrire_(v);

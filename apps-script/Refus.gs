@@ -214,7 +214,7 @@ function refus_lignes_(nom, n) {
 function refus_ajouter_(sh, entetes, o) {
   var ent = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), entetes.length)).getValues()[0];
   entetes.forEach(function (e) { if (ent.indexOf(e) < 0) { ent.push(e); sh.getRange(1, ent.length).setValue(e).setFontWeight("bold"); } });
-  sh.appendRow(ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }));
+  sh.appendRow(ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }).map(caseApi_));
 }
 
 function refus_trouverLigne_(sh, entete, valeur) {

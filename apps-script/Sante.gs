@@ -297,7 +297,7 @@ function mod_sante_passage_(u, p) {
     photos.filter(function (x) { return x.chiffre_lu; }).map(function (x) { return x.cle + " : " + x.chiffre_lu + (x.confirme ? " (vérifié)" : " (pas vérifié)"); }).join(" ; "),
     santeTexte_(p.consigne, 3000), santeTexte_(p.traitement, 500), santeTexte_(p.message, 30), santeTexte_(p.base_version, 40),
     santeTexte_(JSON.stringify({ reponses: rep, photos: photos }), 20000)];
-  ongletApi_(SANTE_ONGLET_PASSAGES, SANTE_ENTETES_PASSAGES).appendRow(ligne);
+  ongletApi_(SANTE_ONGLET_PASSAGES, SANTE_ENTETES_PASSAGES).appendRow(ligne.map(caseApi_));
   journalApi_(u, "santé", p.animal + " : " + p.signe_noms + " → " + p.niveau + (p.message ? " (message " + p.message + ")" : ""));
   return { enregistre: true, id: p.id };
 }
@@ -313,7 +313,7 @@ function mod_sante_photo_(u, p) {
     String(p.cle || "photo").replace(/[^\w-]/g, "") + "_" + String(p.id || "").replace(/[^\w-]/g, "") + (type === "image/png" ? ".png" : ".jpg");
   var f = santeDossierPhotos_().createFile(Utilities.newBlob(Utilities.base64Decode(b64), type, nom));
   santeOnglet_(SANTE_ONGLET_PHOTOS, SANTE_ENTETES_PHOTOS)
-    .appendRow([now, santeTexte_(p.id, 40), u.prenom, santeTexte_(p.animal, 20), santeTexte_(p.cle, 30), santeTexte_(p.exemple, 60), nom, santeUrl_(f), f.getId()]);
+    .appendRow([now, santeTexte_(p.id, 40), u.prenom, santeTexte_(p.animal, 20), santeTexte_(p.cle, 30), santeTexte_(p.exemple, 60), nom, santeUrl_(f), f.getId()].map(caseApi_));
   if (p.proposer) santeProposer_(u, { id_soin: p.id, etape: p.cle, animal: p.animal, categorie: p.proposer, fichier: f.getId() });
   return { enregistre: true, fichier: nom };
 }
@@ -332,7 +332,7 @@ function mod_sante_suivi_(u, p) {
   var tz = santeTz_();
   ongletApi_(SANTE_ONGLET_SUIVI, ["Horodatage", "Heure (téléphone)", "Prénom", "Id passage", "Animal", "Événement"])
     .appendRow([new Date(), p.heure_locale ? Utilities.formatDate(new Date(p.heure_locale), tz, "dd/MM/yyyy HH:mm") : "", u.prenom,
-      santeTexte_(p.id, 40), santeTexte_(p.animal, 20), santeTexte_(p.evenement, 120)]);
+      santeTexte_(p.id, 40), santeTexte_(p.animal, 20), santeTexte_(p.evenement, 120)].map(caseApi_));
   return { enregistre: true };
 }
 
@@ -608,11 +608,11 @@ function santeCleProtocole_(s) { return s.fiche ? String(s.fiche) : "Sans fiche 
 function santeEfficacite_(soins, controles, opts) {
   opts = opts || {};
   var N = Number(opts.rechute_jours) || 30, du = opts.du || "0000-00-00", au = opts.au || "9999-99-99";
-  var parSoin = {};
+  var parSoin = Object.create(null);
   (controles || []).forEach(function (c) { (parSoin[c.soin] = parSoin[c.soin] || []).push(c); });
   var tous = (soins || []).slice().sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
   var periode = tous.filter(function (s) { return s.date >= du && s.date <= au; });
-  var groupes = {}, ordre = [];
+  var groupes = Object.create(null), ordre = [];
   var ajouter = function (cle, titre, detail, s) {
     var g = groupes[cle];
     if (!g) { g = groupes[cle] = { protocole: cle.split("¦")[0], titre: titre, detail: detail, cas: 0, controles: 0, mieux: 0, pareil: 0, pire: 0, rechutes: 0, sans_controle: 0 }; ordre.push(cle); }
@@ -706,8 +706,8 @@ function santeSoinLigne_(o) {
 }
 function santeSoinEcrire_(o) {
   var sh = santeOnglet_(SANTE_ONGLET_SOINS, SANTE_ENTETES_SOINS), l = santeSoinLigne_(o);
-  if (o._ligne) sh.getRange(o._ligne, 1, 1, l.length).setValues([l]);
-  else sh.appendRow(l);
+  if (o._ligne) sh.getRange(o._ligne, 1, 1, l.length).setValues(casesApi_([l]));
+  else sh.appendRow(l.map(caseApi_));
 }
 function santeSoinTrouver_(id) { var l = santeSoinsLire_(4000); for (var i = l.length - 1; i >= 0; i--) if (l[i].id === String(id)) return l[i]; return null; }
 function santeControlesLire_(max) {
@@ -773,7 +773,7 @@ function mod_sante_signaler_(u, p) {
   var id = "SG" + new Date().getTime().toString(36), maintenant = new Date(), tz = santeTz_();
   santeOnglet_(SANTE_ONGLET_SIGNALES, SANTE_ENTETES_SIGNALES).appendRow([id, maintenant, "'" + Utilities.formatDate(maintenant, tz, "yyyy-MM-dd"),
     "'" + String(p.heure || Utilities.formatDate(maintenant, tz, "HH:mm")).slice(0, 5), u.prenom, "'" + animal, cat,
-    (Array.isArray(p.motifs) ? p.motifs : []).map(String).join(",").slice(0, 120), String(p.motifs_txt || "").slice(0, 200), String(p.remarque || "").slice(0, 200), "", "", ""]);
+    (Array.isArray(p.motifs) ? p.motifs : []).map(String).join(",").slice(0, 120), String(p.motifs_txt || "").slice(0, 200), String(p.remarque || "").slice(0, 200), "", "", ""].map(caseApi_));
   if (p._id) marquerFaitApi_(p._id);
   journalApi_(u, "santé", "bovin signalé : " + animal + (p.motifs_txt ? " (" + String(p.motifs_txt).slice(0, 80) + ")" : ""));
   return { enregistre: true, id: id };
@@ -797,7 +797,7 @@ function mod_sante_signale_vu_(u, p) {
   if (!sh || !id || sh.getLastRow() < 2) return { enregistre: false };
   var ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
   for (var i = ids.length - 1; i >= 0; i--) if (String(ids[i][0]) === id) {
-    sh.getRange(i + 2, 11, 1, 3).setValues([[u.prenom, new Date(), String(p.resultat || "").slice(0, 120)]]);
+    sh.getRange(i + 2, 11, 1, 3).setValues(casesApi_([[u.prenom, new Date(), String(p.resultat || "").slice(0, 120)]]));
     return { enregistre: true };
   }
   return { enregistre: false };
@@ -830,7 +830,7 @@ function mod_sante_revisite_(u, p) {
   santeOnglet_(SANTE_ONGLET_REVISITES, SANTE_ENTETES_REVISITES).appendRow([id, maintenant, "'" + santeAujourdhui_(), santeTexte_(p.passage, 10), u.prenom, "'" + animal,
     (Array.isArray(p.raisons) ? p.raisons : []).map(function (x) { return String(x).slice(0, 140); }).join(" ; ").slice(0, 600),
     (Array.isArray(p.faits) ? p.faits : []).map(function (x) { return String(x).slice(0, 100); }).join(" ; ").slice(0, 400),
-    on(p.marche), t, on(p.mange), res, nec, pq, p.dicte ? "oui" : ""]);
+    on(p.marche), t, on(p.mange), res, nec, pq, p.dicte ? "oui" : ""].map(caseApi_));
   if (p._id) marquerFaitApi_(p._id);
   journalApi_(u, "santé", "contrôle court " + animal + (res ? " : " + (res === "ok" ? "ça va" : "à creuser") : "") + " ; nécessaire : " + nec);
   return { enregistre: true, id: id };
@@ -886,7 +886,7 @@ function mod_sante_controle_(u, p) {
   }
   var id = santeTexte_(p.id || p._id || Utilities.getUuid(), 40), auj = santeAujourdhui_();
   santeOnglet_(SANTE_ONGLET_CONTROLES, SANTE_ENTETES_CONTROLES).appendRow([new Date(), id, s.id, "'" + s.animal, j, prevu ? "'" + prevu : "", "'" + auj, etat, u.prenom,
-    idPhoto, santeTexte_(p.raison, 120), santeTexte_(p.remarque, 500), p.proposer ? santeTexte_(p.proposer, 60) : ""]);
+    idPhoto, santeTexte_(p.raison, 120), santeTexte_(p.remarque, 500), p.proposer ? santeTexte_(p.proposer, 60) : ""].map(caseApi_));
   var derniers = (s.controles || []).map(function (c) { return c.j; }), dernierJ = derniers.length ? Math.max.apply(null, derniers) : j;
   if (etat === "pire") s.statut = "pire";
   else if (etat === "mieux" && j >= dernierJ) s.statut = "guéri";
@@ -983,9 +983,9 @@ function santeHorizonImporter_() {
   var nouvelles = lignes.filter(function (l) { return !deja[l.ref]; });
   if (nouvelles.length) {
     var now = new Date();
-    sh.getRange(sh.getLastRow() + 1, 1, nouvelles.length, SANTE_ENTETES_HORIZON.length).setValues(nouvelles.map(function (l) {
+    sh.getRange(sh.getLastRow() + 1, 1, nouvelles.length, SANTE_ENTETES_HORIZON.length).setValues(casesApi_(nouvelles.map(function (l) {
       return [l.ref, "'" + l.date, l.heure, "'" + l.animal, l.maladie, l.produit, l.dose, l.delai_lait, l.fichier, now];
-    }));
+    })));
   }
   /* « couvert » : l'export du jour J (fait vers 5 h) contient les saisies jusqu'à la veille au moins */
   return { fichiers: infos, lues: lignes.length, nouvelles: nouvelles.length, couvert: couvert ? santeAjouterJours_(couvert, -1) : "" };
@@ -1062,7 +1062,7 @@ function santeRapportMensuel_(mois, par) {
   if (!lignes.length) lignes = [["'" + mois, version, now, par, "", "Aucun soin noté ce mois-ci", "", 0, 0, 0, "", 0, 0, 0, 0, ""]];
   var csv = santeRapportCsv_(eff, mois, version), nom = mois + " – Rapport santé pour le vétérinaire – v" + version + ".csv";
   var f = santeDossierRapports_().createFile(Utilities.newBlob(csv, "text/csv", nom));   // le fichier d'abord : pas de demi-rapport
-  sh.getRange(sh.getLastRow() + 1, 1, lignes.length, SANTE_ENTETES_RAPPORT.length).setValues(lignes);
+  sh.getRange(sh.getLastRow() + 1, 1, lignes.length, SANTE_ENTETES_RAPPORT.length).setValues(casesApi_(lignes));
   return { mois: mois, rapport_version: version, fichier: nom, lien: santeUrl_(f), efficacite: eff, csv: csv };   // « version » est pris par l'API
 }
 function mod_sante_rapport_(u, p) {
@@ -1118,7 +1118,7 @@ function mod_sante_photos_animal_(u, p) {
 function santeProposer_(u, o) {
   var id = "P" + Utilities.getUuid().slice(0, 8).toUpperCase();
   santeOnglet_(SANTE_ONGLET_PROPOSITIONS, SANTE_ENTETES_PROPOSITIONS).appendRow([id, new Date(), u.prenom, "'" + santeTexte_(o.animal, 20), santeTexte_(o.id_soin, 40),
-    santeTexte_(o.etape, 40), santeTexte_(o.categorie, 60).replace(/[^a-z0-9_]/g, ""), santeTexte_(o.fichier, 80), "proposée", "", "", santeTexte_(o.remarque, 300)]);
+    santeTexte_(o.etape, 40), santeTexte_(o.categorie, 60).replace(/[^a-z0-9_]/g, ""), santeTexte_(o.fichier, 80), "proposée", "", "", santeTexte_(o.remarque, 300)].map(caseApi_));
   return id;
 }
 function mod_sante_proposer_(u, p) {
@@ -1165,9 +1165,9 @@ function mod_sante_proposition_decider_(u, p) {
         "source": "Photo de la ferme (" + t[i][2] + "), validée par " + u.prenom + " le " + quand, "actif": "oui", "licence": "photo de la ferme (usage interne)",
         "valeur": "", "legende": santeTexte_(p.legende || t[i][11], 200), "type": "photo de la ferme", "bloque accord editeur": "non" };
       tete.forEach(function (h) { ligne.push(val[h] !== undefined ? val[h] : ""); });
-      im.appendRow(ligne);
+      im.appendRow(ligne.map(caseApi_));
     }
-    sh.getRange(i + 2, 7, 1, 6).setValues([[cat, t[i][7] || "", oui ? "validée" : "refusée", u.prenom, quand, santeTexte_(p.remarque || t[i][11], 300)]]);
+    sh.getRange(i + 2, 7, 1, 6).setValues(casesApi_([[cat, t[i][7] || "", oui ? "validée" : "refusée", u.prenom, quand, santeTexte_(p.remarque || t[i][11], 300)]]));
     return { enregistre: true, statut: oui ? "validée" : "refusée" };
   }
   throw new Error("Proposition introuvable.");

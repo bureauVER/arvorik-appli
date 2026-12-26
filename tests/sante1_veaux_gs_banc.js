@@ -25,6 +25,7 @@ exports.creer = function (o) {
     ongletApi_: (n, ent) => { if (!onglets[n]) { onglets[n] = onglet(); onglets[n].cells.push(ent.slice()); } return onglets[n]; },
     reglageApi_: (k, d) => reglages[k] || d, kevinSeulApi_: () => {}, journalApi_: () => {}, reproAttendus_: () => []};
   vm.createContext(ctx);
+  vm.runInContext(require('./cases_api'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Veaux.gs'), 'utf8'), ctx);
   return {onglets, heure: h => { etat.maintenant = new Date(h); }, appel: (f, u, p) => JSON.parse(JSON.stringify(ctx['mod_veaux_' + f + '_'](u, p || {})))};
 };

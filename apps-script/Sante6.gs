@@ -531,8 +531,8 @@ function sante6SoinEcrire_(s) {
     s.poids_kg === null || s.poids_kg === undefined ? "" : s.poids_kg, s.poids_source || "", s.statut || "en cours",
     sante6FinCellule_(fin.lait), sante6FinCellule_(fin.viande), s.definitifs ? "oui" : "non", s.paquet || "", s.hors_reseau ? "oui" : "non",
     sante6Txt_(s.ecarts, 2000), sante6JsonCellule_(s.P || {}), sante6JsonCellule_(s.S || {}), sante6JsonCellule_(s.adm || [])];
-  if (s._ligne) sh.getRange(s._ligne, 1, 1, l.length).setValues([l]);
-  else { sh.appendRow(l); s._ligne = sh.getLastRow(); }
+  if (s._ligne) sh.getRange(s._ligne, 1, 1, l.length).setValues(casesApi_([l]));
+  else { sh.appendRow(l.map(caseApi_)); s._ligne = sh.getLastRow(); }
   delete SANTE6_MEMO.soins;
   sante6CacheEtatOublier_();
 }
@@ -570,7 +570,7 @@ function sante6SoinV05Trouver_(id) {
    ce jour-là (quand_approx) : la fenêtre de 24 h des règles d'association dure alors le plus longtemps possible (prudence). */
 function sante6EnCours_(numero, maintenant, saufSoin, soins6) {
   var prod = {}; try { prod = sante6Produits_(); } catch (e) { prod = {}; }
-  var t = (sante6Date_(maintenant) || new Date()).getTime(), depuis = t - SANTE6_JOURS_EN_COURS * 864e5, out = [], ids6 = {};
+  var t = (sante6Date_(maintenant) || new Date()).getTime(), depuis = t - SANTE6_JOURS_EN_COURS * 864e5, out = [], ids6 = Object.create(null);
   var classes = function (id) { return id && prod[id] ? (prod[id].classes || []).slice() : []; };
   var tard = function (jour, heure) { var h = /^\d{2}:\d{2}$/.test(heure || "") ? heure : "23:59"; return sante6DateLocale_(jour, h); };
   var tous6 = soins6 || sante6SoinsLire_(1500);
@@ -648,7 +648,7 @@ function mod_sante_v6_animal_(u, p) {
   var n = sante6Numero_(p && p.numero);
   if (!n) throw new Error("Numéro de l'animal ?");
   var a = sante6Animal_(n, p.categorie), trouve = !!a.trouve; delete a.trouve;
-  var soins6 = sante6SoinsLire_(1500), maint = new Date(), depuis = maint.getTime() - 60 * 864e5, ids6 = {};
+  var soins6 = sante6SoinsLire_(1500), maint = new Date(), depuis = maint.getTime() - 60 * 864e5, ids6 = Object.create(null);
   soins6.forEach(function (s) { ids6[s.id] = true; });
   var siens = soins6.filter(function (s) { var c = sante6Date_(s.cree_le); return sante6MemeAnimal_(s.animal, n) && (!c || c.getTime() >= depuis); });
   sante6SoinsJson_(siens);
@@ -691,7 +691,7 @@ function mod_sante_v6_trace_(u, p) {
   var fin = p.fin && p.fin.type ? p.fin.type : (s.fin && s.fin.type ? s.fin.type : "");
   sante6Onglet_(SANTE6_ONGLETS.TRACES, SANTE6_ENT_TRACES).appendRow([new Date(), id, u.prenom, num ? "'" + num : "", sante6Txt_((s.animal && s.animal.categorie) || "", 20),
     sante6Txt_(s.mode || "A", 4), sante6Txt_(s.statut || "en_cours", 20), sante6Txt_((s.pile || []).join(" › "), 500), sante6Txt_(s.case, 40), sante6Txt_(fin, 20),
-    sante6Txt_((s.cartes || []).join(" ; "), 200), etapes.length, sante6Txt_(s.paquet, 80), sante6JsonCellule_(etapes), sante6JsonCellule_(s.mesures || {})]);
+    sante6Txt_((s.cartes || []).join(" ; "), 200), etapes.length, sante6Txt_(s.paquet, 80), sante6JsonCellule_(etapes), sante6JsonCellule_(s.mesures || {})].map(caseApi_));
   if (s.statut === "fini" || s.statut === "abandonne") sante6Journal_(u, "santé v6", "diagnostic " + (num || s.case) + " : " + (s.statut === "fini" ? "fini" : "abandonné") +
     ((s.cartes || []).length ? " → " + s.cartes.join(", ") : "") + (robot ? " · " + robot + " case(s) " + SANTE6_ROBOT : ""));
   return { enregistre: true, robot: robot };
@@ -1163,7 +1163,7 @@ function mod_sante_v6_administration_(u, p) {
     sante6Onglet_(SANTE6_ONGLETS.REGISTRE, SANTE6_ENT_REGISTRE).appendRow([maint, "'" + sante6Jour_(faitLe), "'" + sante6Heure_(faitLe), "'" + s.animal, s.categorie, s.carte,
       sante6Txt_(s.P.carte_nom, 120), l.produit || "", sante6Txt_(l.produit_nom || (prod && prod.nom) || "", 120), q === null ? "" : q, unite, voie, quartiers.join(", "),
       sante6OrdonnanceTexte_(prod, s.carte), sante6FinTexte_(s.P.fin.lait), sante6FinTexte_(s.P.fin.viande), u.prenom, saisi ? "oui" : "non", a.marque ? "oui" : "non", s.id, n,
-      sante6Txt_([a.remarque].concat(alertes).concat(stock.sorti ? [] : ["stock : " + (stock.raison || "à vérifier")]).filter(String).join(" ; "), 500)]);
+      sante6Txt_([a.remarque].concat(alertes).concat(stock.sorti ? [] : ["stock : " + (stock.raison || "à vérifier")]).filter(String).join(" ; "), 500)].map(caseApi_));
   } catch (e2) {
     s.adm.pop(); s.P.fin = sante6Fins_(s, maint); s.definitifs = false; if (s.statut === "fini") s.statut = "en cours";
     sante6SoinEcrire_(s);

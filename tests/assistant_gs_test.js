@@ -99,7 +99,7 @@ ok(r.ok && /feuille illisible/.test(r.stocks.refuse) && r.planning.roles, 'stock
 r = g.appel(L, 'assistant.noter', {phrase: '=SOMME(A1:A9) bla', intention: 'inconnu'});
 ok(r.ok && r.note, 'phrase notée');
 const sh = g.feuilles['Assistant phrases'];
-ok(sh && sh.d.length === 2 && sh.d[1][1] === 'Léa' && sh.d[1][3] === "'=SOMME(A1:A9) bla", 'onglet « Assistant phrases », pas de formule');
+ok(sh && sh.d.length === 2 && sh.d[1][1] === 'Léa' && sh.d[1][3].replace(/\u2060/, '') === "'=SOMME(A1:A9) bla", 'onglet « Assistant phrases », pas de formule');
 g.appel(L, 'assistant.noter', {phrase: 'combien de jours de soja', intention: 'stock'});
 r = g.appel(L, 'assistant.phrases', {});
 ok(!r.ok && /Kevin/.test(r.erreur), 'liste des phrases : Kevin seulement');

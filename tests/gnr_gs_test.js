@@ -39,6 +39,7 @@ function monde(props, reponsePk) {
     reglageApi_: (cle, d) => (('R:' + cle) in props ? props['R:' + cle] : d)
   };
   vm.createContext(ctx);
+  vm.runInContext(require('./cases_api'), ctx);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Gnr.gs'), 'utf8'), ctx);
   return {ctx, sheets, messages, appels, run: (code) => vm.runInContext(code, ctx)};
 }
