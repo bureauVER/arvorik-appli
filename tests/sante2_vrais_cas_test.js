@@ -187,6 +187,21 @@ if (cq) {
     const g = servirListe(L2);
     cq.f2.vaches.forEach(n => ok(() => { const a = g.a(n); return a.bloc === 'a_examiner' && !a.diagnostic_obligatoire; }, 'CQ F2 : ' + n + ' : à examiner, sans diagnostic obligatoire'));
   });
+  if (cq.g1 && notes) bloc('CQ G1 : 6465, vraie note, vraie liste du 22/12 avec le lait mis bas, règle NON validée', () => {
+    const n = cq.g1.vache, r = notes.values.find(x => x[2] === n && x[4] === 'note');
+    for (const base of cq.g1.listes_note) {
+      const L0 = listeReelle(base), L1 = listeReelle(cq.g1.liste);
+      if (!L0 || !L1) continue;
+      const g = servirListe(L0);
+      g.G.santeAttentionNote_({prenom: 'Kevin', role: 'kevin'}, {animal: n, motif: 'note', texte: r[6], source: 'vocal'}, {statut: 'compris', note_id: r[10], categorie: r[8], texte_propre: r[7], actions: []});
+      const L = JSON.parse(JSON.stringify(L1)), v = L.vaches.find(x => String(x.numero) === n);
+      g.liste(L.vaches, L); g.heure(String(L.genere_le).slice(0, 19));
+      ok(() => { const a = g.a(n); return !a || (a.etat !== 'aggrave' && !a.diagnostic_obligatoire); }, 'CQ G1 : note du ' + base + ', vraie liste telle quelle : aucune question');
+      v.mesures.dernieres_24h.lait = cq.g1.lait; if (v.valeurs) v.valeurs.S057 = cq.g1.lait;
+      g.liste(L.vaches, L);
+      ok(() => { const a = g.a(n); return !!a && a.bloc === 'a_examiner' && a.diagnostic_obligatoire && a.signes.some(s => s.code === 'lait_50'); }, 'CQ G1 : note du ' + base + ', lait effondré : à examiner');
+    }
+  });
   cq.e11.forEach(c => {
     const x = listeReelle(c.liste);
     if (x) bloc('CQ E11 : alerte cellules, chiffre dans valeurs.S007', () => {

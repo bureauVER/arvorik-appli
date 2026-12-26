@@ -416,7 +416,7 @@ const REGLAGES = {
   'sante.signes.aggrave_fraiche_pct': R(50, 'Signe grave et retour (fraîche) : rumination ou ingestion sous ce % de sa moyenne', 1),
   'sante.signes.apres_soin_j': R(3, 'Vache « en traitement » : jours après la fin du soin', 1),
   'sante.signes.sans_traite_h': R(24, 'Heures sans traite au-delà desquelles la vache n\'est jamais repliée', 1),
-  'sante.signes.soin_sans_fin_j': R(7, 'Soin sans date de fin : compté fini après ce nombre de jours', 1),
+  'sante.signes.soin_sans_fin_j': R(7, 'Soin sans date de fin (appli ou PC) : compté fini après ce nombre de jours', 1),
   'sante.signes.note_robot_j': R(21, 'Note « elle apprend le robot » sans règle : valable ce nombre de jours', 1),
   'sante.signes.mieux_pct': R(5, 'Mammite en soin qui va mieux : hausse d\'au moins ce % sur 4 jours', 1),
   'sante.signes.groupes_pousses': R('Traites matin/soir ; Traite bloqué', 'Groupes du robot où le retard est normal', 1),

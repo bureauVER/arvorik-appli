@@ -67,7 +67,8 @@ bloc('E3 : un soin fini n\'explique plus rien après 3 jours', () => {
   g = un(o('2026-12-18T18:00'));
   ok(() => g.a('9801').bloc === 'a_examiner', 'E3 : fini il y a 4 jours : plus « en traitement »');
   g = un(o(''));
-  ok(() => g.a('9801').bloc === 'en_traitement', 'E3 : soin sans date de fin : en cours, comme avant');
+  /* 3e tour (G4) : un soin sans date de fin vaut 7 jours, puis 3 ; commencé il y a 17 jours, il n'explique plus rien */
+  ok(() => g.a('9801').bloc === 'a_examiner' && /fin non notée/.test(g.a('9801').ligne), 'E3 : soin sans date de fin commencé il y a 17 jours : les signes comptent');
   g = un(o('2026-12-09T18:00'));
   g.G.santeSignesSoins_ = () => ({'9801': [{debut: '2026-12-05', maladie: 'Mammite', fin: ''}]});
   ok(() => g.a('9801').bloc === 'a_examiner', 'E3 : le même soin noté dans l\'appli sans fin ne prolonge pas le soin fini d\'après Horizon');
