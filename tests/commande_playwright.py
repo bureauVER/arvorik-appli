@@ -108,10 +108,12 @@ class Tel:
               'semaine': [{'date': str(x), 'jour': jj[x.weekday()], 'nb': 1 + i % 2, 'heure': '10:00', 'heure2': '17:00' if i % 2 else '', 'mels': [9000], 'compte': i < 7} for i, x in enumerate(js)]}
         if self.neuf:   # comme apps-script/Commande.gs (cmd_rendre_)
             J = self.vlj; R = lambda k, sinon: {'heure': J.get(k, sinon), 'donnee': k in J}
-            vl['reperes'] = {'hier': R('debutVeille', '10:15'), 'augeVide': dict(R('augeVide', '09:00'), joursPlus=0), 'aujourdhui': R('mel1', '10:00'), 'demain': R('demain', '10:00')}
+            vl['reperes'] = {'hier': R('debutVeille', '10:15'), 'augeVide': dict(R('augeVide', '09:00'), joursPlus=0), 'aujourdhui': R('mel1', '10:00'), 'demain': R('demain', '10:00'),
+                             'nb': {'valeur': 1, 'choisi': 'nb' in self.vlj, 'portee': 'toujours' if self.vlj.get('nb') else '', 'toujours': self.vlj.get('nb')}}
             vl['heures']['mel1'] = J.get('mel1', '10:00'); m0 = {c: (self.ms or {}).get(c, m) for c, _, m, _ in self.ration}; pl = [{'cle': c, 'code': c, 'baisse': n, 'ms': ms[c], 'msNormale': m0[c]} for c, n in self.pluie.items() if n]
             if pl: vl['pluie'] = pl
             if self.cmd: vl['commande'] = dict({k: self.cmd.get(k) for k in ('id', 'date', 'depart', 'lignes', 'total', 'prepaKg', 'equilibre')}, heure='07:00', par='Kevin', tournee='VL', attend=False); vl['commandes'] = [vl['commande']]
+        elif 'nb' in self.vlj: vl['nbChoisi'] = True   # serveur 0.6.6 : il garde le nombre, pour aujourd'hui seulement
         return {'ok': True, 'date': str(AUJ), 'heure': datetime.datetime.now().strftime('%H:%M'), 'tournees': tours, 'faits': {}, 'validation': {'etat': 'auto'}, 'refus': {}, 'bouses': {}, 'chauffeur': 'Léa', 'personnes': [], 'ms': {'fourrages': [], 'faites': {}}, 'ration': [], 'vl': vl}
 
     # --- les gestes
@@ -147,7 +149,7 @@ def accueil(T):
     t.t('ouvrir', 'vide'); t.forme('écran 9, une heure ouverte'); p.fill('#cmd-h', '07:40'); p.dispatch_event('#cmd-h', 'change'); t.t('ok', 'vide'); p.wait_for_timeout(300); note(t.envois('vljour')[-1].get('augeVide') == '07:40' and 'Auge vide à 7 h 40' in t.txt(), 'auge vide : augeVide 07:40')
     t.t('ouvrir', 'hier'); t.t('moins', 'hier'); p.wait_for_timeout(3000); note(t.envois('vljour')[-1].get('debutVeille') == '10:00', "sans toucher OK : l'heure part quand même")
     t.t('ouvrir', 'dem'); t.t('plus', 'dem'); t.t('partir'); p.wait_for_timeout(300); note(t.envois('vljour')[-1].get('demain') == '10:15', "autre bouton touché avant OK : l'heure part aussi"); t.t('accueil')
-    t.t('nb', 2); p.wait_for_timeout(300); d = t.envois('vljour')[-1]; note(d.get('nb') == 2 and d.get('portee') == 'toujours' and 'Tous les jours' in t.txt('[data-nbtxt]'), '2 distributions : tous les jours, dit à l\'écran'); note(not t.err, f'aucune erreur {t.err[:2]}')
+    t.t('nb', 2); p.wait_for_timeout(300); d = t.envois('vljour')[-1]; note(d.get('nb') == 2 and d.get('portee') == 'toujours' and ('Tous les jours' if t.neuf else "Aujourd'hui seulement : le serveur n'est pas à jour") in t.txt('[data-nbtxt]'), f"2 distributions : tous les jours, dit à l'écran ({t.txt('[data-nbtxt]')})"); note(not t.err, f'aucune erreur {t.err[:2]}')
 
 
 def pleine(T):
