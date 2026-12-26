@@ -123,10 +123,22 @@ def declarer(T):
     with p.expect_file_chooser() as fc: p.click('#mg-declphoto')
     fc.value.set_files({'name': 'b.png', 'mimeType': 'image/png', 'buffer': Q.png_chiffres()}); expect(p.locator('#mg-declimg')).to_be_visible(); note(p.is_disabled('#mg-declok'), '6. photo seule : pas assez')
     p.fill('#mg-decltxt', 'le foin et l\'orge sont dedans'); p.wait_for_timeout(300); t.ouvrir(4); expect(p.locator('#mg-declimg')).to_be_visible(); note(p.input_value('#mg-decltxt').startswith('le foin'), '6. page rechargée : photo et texte encore là'); t.image('6_declarer.png')
-    p.click('#mg-declok'); t.attendre(lambda: t.de('photos.enregistrer')); d = t.de('photos.enregistrer')[0]; p.wait_for_selector('#mg-declare'); p.wait_for_timeout(300); t.image('6_declare.png')
+    note(p.is_disabled('#mg-declok') and p.locator('[data-decal]').count() == 7 and '358 kg' in t.texte(f'[data-decal="{FOIN}"]'), '6. il faut toucher les aliments déjà dedans ; leurs kilos prévus sont affichés')
+    p.click(f'[data-decal="{FOIN}"]'); p.click(f'[data-decal="{ORGE}"]'); p.click('#mg-declok'); t.attendre(lambda: t.de('photos.enregistrer') and len(t.pesees()) == 2); d = t.de('photos.enregistrer')[0]; p.wait_for_selector('#mg-declare'); p.wait_for_timeout(300); t.image('6_declare.png')
     note(bool(d['photo']['base64']) and d['raison'].startswith('déclaré, à voir par Kevin : le foin') and d['module'] == 'melangeuse', '6. photo et explication envoyées')
-    note('déclaré, à voir par Kevin' in t.texte('#mg-declare') and 'Les kilos ne sont pas comptés' in t.texte('#mg-declare') and 'Parti' in t.texte('#mg-declare') and not t.pesees(), f"6. {t.texte('#mg-declare')!r}")
-    note(len(t.de('messages.envoyer')) == 1 and t.cur() == FOIN and not t.err, f'6. Kevin a un message ; aucun aliment marqué chargé {t.err[:2]}')
+    note('déclaré, à voir par Kevin' in t.texte('#mg-declare') and 'Foin broyé 358 kg, Orge-farine 164 kg' in t.texte('#mg-declare') and 'Parti' in t.texte('#mg-declare'), f"6. {t.texte('#mg-declare')!r}")
+    note([(x['ordre'], x['net'], x['marque'], x['photo'], x['horsTolerance']) for x in t.pesees()] == [(1, 358, 'déclaré', None, False), (2, 164, 'déclaré', None, False)] and t.pesees()[0]['raison'].startswith('déclaré : le foin'), '6. une ligne par aliment, au poids prévu, « déclaré »')
+    note(t.cur() == MIN and '✔ 358' in t.pese(FOIN) and 'déclaré' in t.pese(FOIN) and t.cibles()[MIN:] == [k for _, k in NOMS][MIN:], '6. aliment suivant prêt ; les autres kilos ne bougent pas')
+    m = t.de('messages.envoyer'); note(len(m) == 1 and 'kilos prévus : Foin broyé 358 kg, Orge-farine 164 kg' in m[0]['texte'], '6. Kevin a un message, un seul, avec les kilos')
+    t.corriger(FOIN, 350); note(t.pese(FOIN).startswith('✔ 350') and 'tapé' in t.pese(FOIN), '6. « Corriger » marche dessus'); t.annuler(ORGE); note(t.de('melangeuse.corriger')[-1]['annule'] is True and t.cur() == ORGE, '6. « Annuler » aussi')
+    t.peser(235, ORGE); p.wait_for_selector('#mg-compris'); note('10 500' in t.texte('#mg-action'), '6. un trop ensuite : la règle des 10 500 kg compte les kilos déclarés'); note(not t.err, f'6. aucune erreur {t.err[:2]}')
+    # sans réseau, puis tout déclaré : la mélangeuse n'est jamais dite « pesée »
+    t = T(); p = t.p; t.commencer(); p.wait_for_timeout(200); t.ctx.set_offline(True); p.click('#mg-declarer')
+    with p.expect_file_chooser() as fc: p.click('#mg-declphoto')
+    fc.value.set_files({'name': 'b.png', 'mimeType': 'image/png', 'buffer': Q.png_chiffres()}); p.fill('#mg-decltxt', 'tout est dedans')
+    for i in range(7): p.click(f'[data-decal="{i}"]')
+    p.click('#mg-declok'); p.wait_for_selector('#mg-melok'); note(len([x for x in t.file() if x['action'] == 'melangeuse.pesee']) == 7 and not t.pesees(), '6. sans réseau : 7 lignes gardées sur le téléphone'); t.ctx.set_offline(False); note(t.attendre(lambda: len(t.pesees()) == 7, 8000), '6. réseau revenu : parties, une fois')
+    p.click('#mg-melok'); p.click('[data-auge=vide]'); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv'); t.attendre(lambda: t.de('melangeuse.fin')); note(t.de('melangeuse.fin')[0]['origine'] == 'déclarée' and 'Mélangeuse DÉCLARÉE' in t.texte('#mg-action'), '6. tout déclaré : « déclarée », jamais « pesée »'); note(not t.err, f'6. aucune erreur {t.err[:2]}')
 
 
 def reglages_(T):

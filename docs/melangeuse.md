@@ -25,15 +25,16 @@
 - `melangeuse.pesee` et `melangeuse.corriger` portent 3 champs de plus : `confiance`, `cas` (A à D), `luTel` (lu par le téléphone, même pas montré).
   Un serveur qui ne les connaît pas les ignore.
 - **Réglages** : `melangeuse.garde_auto` (`non` = « C'est bon » revient), `melangeuse.lecteur2` (`non` = ni 2e lecture, ni contrôle).
-- **« J'ai déjà chargé des aliments sans photo »**, première partie : une photo et un texte (ou un vocal, relu avant d'envoyer) partent à Kevin par
-  `photos.enregistrer` (`cle` = `declare_<tournée>`, `ref` = id du chargement) et par un message. L'écran dit « déclaré, à voir par Kevin ». **Aucun kilo n'est
-  compté** et aucun aliment n'est marqué chargé : reste à décider.
+- **« J'ai déjà chargé des aliments sans photo »** (Kevin, 26/12) : une photo, un texte (ou un vocal, relu avant d'envoyer), et on touche les aliments déjà
+  dedans. L'appli compte les **kilos prévus**, une ligne par aliment (`melangeuse.pesee`, `marque` = « déclaré », `raison` = le texte), comme si l'aliment avait
+  été pesé au poids prévu : mêmes règles des 10 000 / 10 500 kg, « Corriger » et « Annuler » jusqu'à « Terminé ». La photo part par `photos.enregistrer`
+  (`cle` = `declare_<tournée>`, `ref` = id du chargement), Kevin a un seul message. Tout déclaré : la mélangeuse est « déclarée », jamais « pesée ».
 - Tests : `node tests/lecture_v066_test.js`, `node tests/lecture7_test.js`, `python3 tests/lecture_v066_playwright.py`, banc `tests/banc_photos/banc.py`.
 
 ### Prises pour les autres fichiers (contrat ; sans eux, rien ne change à l'écran)
 | Prise | Forme | Effet |
 |---|---|---|
-| `A.commande` | `{rendre(el, ctx, plan), visible(ctx)?}` | onglet « Mélangeuse », en premier (`data-o="commande"`). Sans `visible` : Kevin seulement. `rendre` est rappelé à chaque dessin de l'onglet ; `el` est un bloc neuf et vide à chaque fois |
+| `A.commande` | `{rendre(el, ctx, plan), visible(ctx)?}` | onglet « Mélangeuse », en premier (`data-o="commande"`) ; Kevin arrive dessus, sauf s'il charge lui-même ou si le serveur n'est pas à jour. Sans `visible` : Kevin seulement. `rendre` est rappelé à chaque dessin de l'onglet ; `el` est un bloc neuf et vide à chaque fois |
 | `A.prepaBox` | `{rendre(el, ctx, plan)}` | bloc sur la page « Avant la mélangeuse », sous la prépa |
 | `A.melPont.demarrer(t, facteur, note)` | → `true` / `false` | ouvre « Je charge » avec la tournée `t`. `false` : chargement déjà en cours, ou écran de la mélangeuse pas ouvert |
 | `A.melPont.poserPlan(P)` | → plan affiché | remplace le plan par la réponse du serveur, avec les mélangeuses finies sur ce téléphone. Ne redessine pas |
@@ -42,6 +43,14 @@
 
 `A` = `window.ARVORIK`. Les prises sont lues au moment de dessiner : l'ordre des fichiers dans `index.html` ne compte pas. Une prise qui lève une erreur affiche
 « Cette partie ne s'ouvre pas » et ne casse pas le reste. Dans une réponse d'action de démo, ne pas oublier le plan (`A.modules.melangeuse.demoBase.plan()`).
+
+## v0.6.7 – la carte « Ta mélangeuse est prête » ne trompe plus
+- **« Commencer » redemande le plan** (`_frais`), 5 s au plus. Pareil (même mélangeuse, mêmes aliments, total à 1 % près) : ça démarre, avec les kilos du plan
+  neuf. Changé : la page s'ouvre et le dit, rien ne démarre. Pas de réponse : départ sur le plan gardé, « Plan de 7 h 10, pas à jour » ; si la réponse arrive
+  après, différente, avant la première photo : retour à la page.
+- **2e mélangeuse** (`VL2`…) : « Ta 2e mélangeuse : prévue à 18 h 00 », « Voir », jamais de départ en un toucher avant l'heure.
+- **Déjà commencée** : `prete.commencee = {id, par, heure}` (pesées d'aujourd'hui, pas finie, dernière de moins de 45 min) : « Léa a commencé cette mélangeuse
+  à 7 h 12. », sur la carte et sur la page. Sur le téléphone qui charge : pas de carte.
 
 ## v0.6.6 – « Ta mélangeuse est prête » et « La semaine »
 - `melangeuse.plan` rend aussi `prete` : `{pour, tournee, sure, cause}` ou `null` : la prochaine mélangeuse des vaches laitières pas faite, pour le

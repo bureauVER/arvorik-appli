@@ -175,6 +175,8 @@ function mod_melangeuse_semaine_(u, p) {
     (parJour[d] = parJour[d] || []).push({ tournee: String(o.tournee || ""), etiquette: e, par: String(o.chauffeur || ""),
       heure: mel_heureStr_(o.debut_distribution, tz) || mel_heureStr_(o.fin_distribution, tz) || mel_heureStr_(o.heure, tz),
       total: Math.round(total), tapes: e === "pesée" ? al.filter(mel_tape_).length : 0 });
+    var nd = al.filter(function (x) { return String(x.type) !== "annulation" && Number(x.pese_net_kg) > 0 && String(x.marque) === "déclaré"; }).length;
+    if (e === "pesée" && nd) parJour[d][parJour[d].length - 1].declares = nd;   // v0.6.7 : aliments déclarés dans une mélangeuse pesée
     compte.total++; compte[cles[e] || "autre"]++;
   });
   var jours = [];
@@ -199,7 +201,7 @@ function mel_etiquette_(fin, aliments) {
 function mel_tape_(o) {
   if (String(o.type) === "annulation" || !(Number(o.pese_net_kg) > 0)) return false;
   var m = mel_marque_({ marque: o.marque, exemple: o.exemple_choisi });
-  if (m) return m !== "lu";
+  if (m) return m !== "lu" && m !== "déclaré";
   return o.saisi_kg !== "" && o.saisi_kg !== undefined && (o.lu_photo_kg === "" || o.lu_photo_kg === undefined || String(o.corrige) === "oui");
 }
 /* Les lignes d'un onglet depuis une date : on lit la fin de l'onglet, de plus en plus loin, jusqu'à 20 lignes de suite plus vieilles que « du ». */
@@ -245,10 +247,10 @@ function mel_quandGeste_(p, m) {
   var c = Number(p && p._cree), e = Number(p && p._envoi), age = (e > 0 ? e : m.getTime()) - c;
   return c > 0 && age >= 0 && age < 30 * 864e5 ? new Date(m.getTime() - age) : m;
 }
-/* « lu », « tapé » ou « tapé, sans photo ». Téléphone resté en 0.6.3 : tirée de « exemple » (« poids lu »…). */
+/* « lu », « tapé », « tapé, sans photo », ou « déclaré » (v0.6.7 : déjà dedans, pas pesé avec l'appli : kilos prévus, comptés). Téléphone resté en 0.6.3 : tirée de « exemple » (« poids lu »…). */
 function mel_marque_(p) {
   var l = [p.marque, p.exemple];
-  for (var i = 0; i < l.length; i++) { var x = String(l[i] || "").replace(/^poids /, ""); if (["lu", "tapé", "tapé, sans photo"].indexOf(x) >= 0) return x; }
+  for (var i = 0; i < l.length; i++) { var x = String(l[i] || "").replace(/^poids /, ""); if (["lu", "tapé", "tapé, sans photo", "déclaré"].indexOf(x) >= 0) return x; }
   return "";
 }
 function mel_vide_(x) { return x === undefined || x === null || x === ""; }

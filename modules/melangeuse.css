@@ -249,6 +249,8 @@ body.mg-plein .mg-onglets{display:none}
 .mg-heure{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;gap:8px;align-items:center;text-align:center;font-size:24px}
 .mg-heure .mg-btn{min-height:56px;font-size:26px}
 .mg-etiq{font-size:22px;font-weight:800}
+/* v0.6.7 – aliments déclarés */
+.mg .mg-decal{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;margin-top:8px;text-align:left}
 /* v0.6.6 – le poids gardé tout seul (en gros, avec « Corriger »), le désaccord après coup, « déjà chargé sans photo » */
 .mg-garde{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#E3F1E8;border:2px solid #1E6B45;border-radius:14px;padding:8px 12px;color:#154D32}
 .mg-garde>div{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}

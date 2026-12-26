@@ -87,6 +87,14 @@ egal([essai([t1], {}, 'Léa', R, {etat: 'refusee'}), essai([t1], {}, 'Léa', R, 
 
 egal([['auto', null], ['attente', null], ['attente', R], ['auto', R]].map(([etat, r]) => { const y = essai([t1], {}, 'Léa', r, {etat}); return [y.sure, y.cause]; }), [[false, 'refus'], [false, 'refus'], [false, 'validation'], [true, null]], 'cause : refus d\'abord, puis validation');
 
+/* v0.6.7 : aliments déclarés ; mélangeuse déjà commencée ailleurs */
+{ const s = base(), A = '2026-12-24', e = o => s.G.__p = JSON.stringify(o), c = () => { e({pour: 'Tom', tournee: 'VL', sure: true, cause: null}); return JSON.parse(JSON.stringify(s.executer('mel_enCours_(JSON.parse(__p), "Europe/Paris", "' + A + '")'))).commencee || null; };
+  egal(c(), null, 'aucune pesée : rien'); ajouter(s, al('C1', 1, A, {heure: '06:40', marque: 'déclaré'})); ajouter(s, al('C1', 2, A, {heure: '06:50', marque: 'tapé'})); ajouter(s, al('C0', 1, '2026-12-23', {heure: '06:55'})); ajouter(s, al('CP', 1, A, {heure: '06:58', tournee: 'PREMIX'}));
+  egal(c(), {id: 'C1', par: 'Léa', heure: '06:40'}, 'commencée par Léa : qui, et l\'heure de la 1re pesée (hier et prémix : pas comptés)');
+  T.v += 40 * 60000; egal(c(), null, 'plus rien depuis 45 min : abandonnée'); T.v -= 40 * 60000;
+  ajouter(s, fin('C1', A, 'VL')); egal(c(), null, 'finie : rien'); ajouter(s, al('C2', 1, A, {heure: '06:59'})); ajouter(s, al('C2', 1, A, {type: 'annulation', id_chargement: 'C2#1#1', pese_net_kg: 0, heure: '07:00'})); egal(c(), null, 'seule pesée annulée : rien');
+  const x = s.appel(K, 'melangeuse.semaine', {du: A, au: A}).jours[0].chargements[0]; egal([x.etiquette, x.tapes, x.declares], ['pesée', 1, 1], '« déclaré » : compté à part, ni pesé ni tapé'); }
+
 /* ---------- 5. pret(ctx) sur le téléphone ---------- */
 /* rep : le plan gardé sur le téléphone puis celui du serveur ([gardé, serveur]), ou un seul pour les deux ; l'horloge avance à chaque attente finie */
 async function tel(rep, prenom, prep, enLigne = true, lent = 0) {
@@ -109,6 +117,11 @@ async function tel(rep, prenom, prep, enLigne = true, lent = 0) {
   egal(x.r && x.r.aliments.map(a => [a.nom, a.kg]), NP.tournees[0].lignes.map(l => [l.aliment, Math.round(l.cible)]), 'les aliments et les kilos du plan, sans cumul');
   egal(x.r && x.r.total, Math.round(NP.tournees[0].lignes.reduce((a, l) => a + l.cible, 0)), 'le total');
   x.r.ouvrir(); ok(x.allers[0][0] === 'melangeuse' && x.allers[0][1].page === 'charger' && x.allers[0][1].direct === true && x.allers[0][1].tournee === NP.prete.tournee && x.allers[0][1].t > 0, 'ouvrir() : ce chargement');
+  const V2 = h => ({...NP, tournees: [{...NP.tournees[0], id: 'VL1', faitAilleurs: {}}, {...NP.tournees[0], id: 'VL2', heure: h}], prete: {...NP.prete, tournee: 'VL2'}});
+  x = await tel(V2('18:00'), 'Léa'); x.r.ouvrir(); egal([x.r.deuxieme, x.r.prevue, x.r.direct, x.allers[0][1].direct], [true, '18 h 00', false, false], '2e mélangeuse plus tard : son heure, pas de départ en un toucher');
+  x = await tel(V2(''), 'Léa'); egal([x.r.prevue, x.r.direct], ['', false], '2e mélangeuse sans heure : pas de départ non plus'); x = await tel(V2('06:55'), 'Léa'); egal(x.r.direct, true, '2e mélangeuse, heure passée : départ possible');
+  const VC = {...NP, prete: {...NP.prete, commencee: {id: 'CX', par: 'Tom', heure: '06:40'}}}; x = await tel(VC, 'Léa'); egal([x.r.commencee, x.r.direct], ['Tom a commencé cette mélangeuse à 6 h 40.', false], 'commencée par un autre : dit, pas de départ');
+  x = await tel({...VC, prete: {...VC.prete, commencee: {id: 'CX', par: 'Léa', heure: '06:40'}}}, 'Léa'); egal(x.r.commencee, 'Tu as commencé cette mélangeuse à 6 h 40.', 'son autre téléphone');
   ok((await tel(NP, 'lea ')).r !== null, 'prénom sans accent ni majuscule : reconnu');
   ok((await tel(NP, 'Tom')).r === null, 'autre salarié : rien');
   ok((await tel({...NP, date: '2026-12-23'}, 'Léa')).r === null, 'plan d\'hier : rien');

@@ -28,7 +28,7 @@ Kevin écrit. Un responsable lit (heures, semaine, commande et ses kilos). Un sa
 | C'est fait sans l'appli | `melangeuse.declarer {id, date, heure, tournee, lignes, total, auge, chauffe, prepaKg, commande}` |
 | Il a plu | `melangeuse.pluie {code, baisse, date}` ; toucher encore = 0, retour à l'analyse |
 | Les heures | `melangeuse.vljour` : `debutVeille`, `augeVide`, `mel1` (ou `mel2` si une est faite), `demain` |
-| 1 ou 2 distributions | `melangeuse.vljour {nb, portee: 'jour'}` |
+| 1 ou 2 distributions | `melangeuse.vljour {nb, portee: 'toujours'}` : tous les jours, jusqu'à ce que Kevin change (26/12) ; « Laisser l'appli choisir » : `{nb: 'auto', portee: 'toujours'}` |
 
 `depart` : `{type: 'pleine' | 'total' | 'poids' | 'stock' | 'heures' | 'fin' | 'manque', …}`. `equilibre` : `{etat, titre, messages}` du voyant, ou `null`.
 

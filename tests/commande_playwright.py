@@ -147,7 +147,7 @@ def accueil(T):
     t.t('ouvrir', 'vide'); t.forme('écran 9, une heure ouverte'); p.fill('#cmd-h', '07:40'); p.dispatch_event('#cmd-h', 'change'); t.t('ok', 'vide'); p.wait_for_timeout(300); note(t.envois('vljour')[-1].get('augeVide') == '07:40' and 'Auge vide à 7 h 40' in t.txt(), 'auge vide : augeVide 07:40')
     t.t('ouvrir', 'hier'); t.t('moins', 'hier'); p.wait_for_timeout(3000); note(t.envois('vljour')[-1].get('debutVeille') == '10:00', "sans toucher OK : l'heure part quand même")
     t.t('ouvrir', 'dem'); t.t('plus', 'dem'); t.t('partir'); p.wait_for_timeout(300); note(t.envois('vljour')[-1].get('demain') == '10:15', "autre bouton touché avant OK : l'heure part aussi"); t.t('accueil')
-    t.t('nb', 2); p.wait_for_timeout(300); d = t.envois('vljour')[-1]; note(d.get('nb') == 2 and d.get('portee') == 'jour', "2 distributions : aujourd'hui seulement"); note(not t.err, f'aucune erreur {t.err[:2]}')
+    t.t('nb', 2); p.wait_for_timeout(300); d = t.envois('vljour')[-1]; note(d.get('nb') == 2 and d.get('portee') == 'toujours' and 'Tous les jours' in t.txt('[data-nbtxt]'), '2 distributions : tous les jours, dit à l\'écran'); note(not t.err, f'aucune erreur {t.err[:2]}')
 
 
 def pleine(T):

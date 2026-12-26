@@ -30,7 +30,7 @@ function periodeTxt(du) {
   return `Du ${a.getDate()}${m ? '' : ' ' + MOIS[a.getMonth()]} au ${b.getDate()} ${MOIS[b.getMonth()]}`;
 }
 /* « pesée, 2 poids tapés » */
-const etiquetteTxt = c => c.etiquette + (c.etiquette === 'pesée' && c.tapes > 0 ? `, ${c.tapes} poids tapé${c.tapes > 1 ? 's' : ''}` : '');
+const etiquetteTxt = c => c.etiquette + (c.etiquette === 'pesée' && c.tapes > 0 ? `, ${c.tapes} poids tapé${c.tapes > 1 ? 's' : ''}` : '') + (c.declares > 0 ? `, ${c.declares} aliment${c.declares > 1 ? 's' : ''} déclaré${c.declares > 1 ? 's' : ''}` : '');   // v0.6.7
 const liste = x => (Array.isArray(x) ? x : String(x ?? '').split(',')).map(y => String(y).trim()).filter(Boolean);
 const GROUPE = {tous: 'tout le monde', salarie: 'les salariés', chauffeur: 'les chauffeurs', nutritionniste: 'les nutritionnistes', kevin: 'Kevin'};
 /* l'API range une liste dans « donnees » */

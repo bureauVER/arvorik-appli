@@ -126,7 +126,7 @@ function prochaine() {
 /* la commande qui vaut encore : celle de ce téléphone, sinon celle que le serveur rend (vl.commande) */
 function commande() {
   const m = mem(), c = m.cmd, neuf = 'commandes' in V() || !!V().reperes;                    // serveur 0.6.7 : il rend sa commande
-  const encore = !neuf || !c || c.etat !== 'parti' || !(min(P.heure) > min(c.heure)) || (V().commande || {}).id === c.id;
+  const encore = !neuf || !c || c.etat !== 'parti' || (!(min(P.heure) > min(c.heure)) && faites() <= c.apres) || (V().commande || {}).id === c.id;   // dans la même minute : une mélangeuse de plus est faite, c'est elle
   if (encore && c && !(c.annule && /^(envoi|parti|garde|vieux)$/.test(c.annule.etat)) && !c.commencee && !c.faite && c.etat !== 'laisse' && (neuf || faites() <= c.apres)) return c;
   const s = V().commande;
   if (!s || !Array.isArray(s.lignes) || !s.lignes.length || (c && c.id === s.id)) return null;
@@ -292,7 +292,7 @@ async function envoyerHeures() {
   for (const k of l) {
     const x = m.heures[k]; x.etat = 'envoi';
     if (k === 'vide' && vieux()) { x.etat = 'vieux'; retenir(); dire('Auge vide : gardée sur ce téléphone. Le serveur n\'est pas à jour, il ne s\'en sert pas encore.', 'orange'); continue; }
-    const d = k === 'nb' ? {nb: x.v, portee: 'jour'} : {[k === 'auj' ? (faites() ? 'mel2' : 'mel1') : CHAMP[k]]: x.v};
+    const d = k === 'nb' ? {nb: x.v, portee: 'toujours'} : {[k === 'auj' ? (faites() ? 'mel2' : 'mel1') : CHAMP[k]]: x.v};
     const e = await envoyer('melangeuse.vljour', d, x);
     if (e === 'echec') { const t = x.erreur; delete m.heures[k]; dire('Pas changé : ' + t, 'rouge'); }
     else if (e === 'garde') S.msg = {t: 'Pas encore parti : gardé sur ce téléphone. La semaine se recalcule au retour du réseau.', n: 'orange'};
@@ -359,7 +359,7 @@ function piedResultat(p, mot) {
 }
 
 function accueil() {
-  const v = V(), K = kevin(CTX), c = commande(), reste = (v.melangeuses || []).filter(m => !m.fait).length, nF = faites(), nbE = mem().heures.nb, nb = nbE && nbE.etat !== 'echec' ? Number(nbE.v) : Math.max(nF + reste, 1);
+  const v = V(), K = kevin(CTX), c = commande(), reste = (v.melangeuses || []).filter(m => !m.fait).length, nF = faites(), nbE = mem().heures.nb, R = (v.reperes || {}).nb || {}, tj = nbE && nbE.etat !== 'echec' ? Number(nbE.v) || 0 : R.portee === 'toujours' ? Number(R.toujours) || 0 : 0, nb = tj || Math.max(nF + reste, 1);
   const t = prochaine(), lus = c ? c.lignes : t ? (t.lignes || []).map(l => ({cle: cleL(l), code: l.code, aliment: l.aliment, kg: l.cible, ms: l.ms})) : [];
   const temps = [['hier', 'Distribué hier à'], ['vide', 'Auge vide à'], ['auj', nF && !reste ? 'Distribué aujourd\'hui à' : nF ? 'Je redistribue à' : 'Je distribue aujourd\'hui à'], ['dem', 'Demain à']].map(([k, txt]) => {
     const h = heure(k), o = K && S.ouvert === k, fixe = !K || (k === 'auj' && nF > 0 && !reste);
@@ -374,7 +374,8 @@ function accueil() {
   return `<div class="cmd-corps">
     ${P.date && P.date !== auj() ? note('orange', 'Plan d\'un autre jour : pas de réseau. Les kilos se calculent quand même, les heures sont à revoir.') : ''}
     <div class="cmd-temps">${temps}
-      <div class="cmd-2">${[1, 2].map(n => b('nb', n + ' distribution' + (n > 1 ? 's' : ''), {v: n, on: Math.min(2, nb) === n, off: !K || n < nF})).join('')}</div></div>
+      <div class="cmd-2">${[1, 2].map(n => b('nb', n + ' distribution' + (n > 1 ? 's' : ''), {v: n, on: Math.min(2, nb) === n, off: !K})).join('')}</div>
+      <p class="cmd-pt" data-nbtxt>${!tj ? 'L\'appli choisit chaque jour.' : 'Tous les jours, jusqu\'à ce que tu changes.' + (tj > 1 ? ' Jour de Plémy : 1 seule. Si une mélangeuse suffit : deux moitiés.' : '')}</p>${tj && K ? b('nb', 'Laisser l\'appli choisir', {v: 'auto', c: 'lien'}) : ''}</div>
     ${msgHtml()}
     <div class="cmd-carte cmd-sem"><h3>La semaine</h3>${sem.length ? `<table><thead><tr><th scope="col">Jour</th><th scope="col">Mélangeuses</th><th scope="col" class="d">Heures</th></tr></thead><tbody>${sem.map(j =>
       `<tr><td><b>${esc(J[j.jour] || j.jour)} ${Number(String(j.date).slice(8, 10))}</b></td><td>${esc(j.nb)}</td><td class="d">${[j.heure, j.heure2].filter(Boolean).map(hFr).join(', ') || '—'}</td></tr>`).join('')}</tbody></table>` : '<p>Pas encore calculée.</p>'}</div>
@@ -472,7 +473,7 @@ const GESTES = {
   ok: () => { S.ouvert = ''; envoyerHeures(); redessiner(); },
   moins: k => { bouger(k, hhmm((min(heure(k).h) ?? 600) - 15)); redessiner(); },
   plus: k => { bouger(k, hhmm((min(heure(k).h) ?? 600) + 15)); redessiner(); },
-  nb: n => { mem().heures.nb = {v: Number(n), etat: 'brouillon', _id: 'H' + nid()}; retenir(); envoyerHeures(); redessiner(); },
+  nb: n => { mem().heures.nb = {v: n === 'auto' ? n : Number(n), etat: 'brouillon', _id: 'H' + nid()}; retenir(); envoyerHeures(); redessiner(); },
   plein: () => { S.confirme = true; S.msg = null; redessiner(); }, non: () => { S.confirme = false; redessiner(); },
   oui: () => { const r = ration(), p = r.ok ? D().melangeusePleine(r.ration, {plafond: pleine()}) : r; S.confirme = false; if (!p.ok) return dire(p.message, 'orange'); return commander(Object.assign(p, {de: {type: 'pleine', kg: pleine()}})); },
   partir: () => aller('partir'), manque: () => ouvrirManque(), declarer: () => { ouvrirDeclarer(); redessiner(); try { scrollTo(0, 0); } catch (e) {} },
