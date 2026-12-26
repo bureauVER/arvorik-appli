@@ -285,13 +285,12 @@
   }
 
   /* ---------- « Fait » touché trop tôt ----------
-     S6.doses.tropTot(ligne, n, faites, quand) → null (on peut noter) | {motif: 'jour'|'ecart', prevu, texte}
+     S6.doses.tropTot(ligne, n, faites, quand) → null (on peut noter) | {motif: 'jour'|'double', prevu, texte, encore}
      Même règle au téléphone et au serveur, tirée du seul plan de la carte (ligne.administrations) :
        jour  : la prise n est prévue un autre jour, plus tard (jour du calendrier) ;
-       ecart : la prise d'avant (même ligne) vient d'être notée : moins d'un tiers du temps prévu par la carte entre les deux
-               (2 prises le même jour) ; écart pas écrit → seul le double toucher est arrêté (DOUBLE_TOUCHER).
-     Une prise en retard, ou en avance de quelques heures le jour prévu, passe sans question. */
-  var DOUBLE_TOUCHER = 10 * 60000;   // 10 minutes : garde technique contre le doigt, pas un rythme de traitement
+       double : la prise d'avant (même ligne) a été notée il y a moins de 2 minutes (DOUBLE_TOUCHER).
+     Une prise en retard ou en avance le jour prévu passe sans question, même si celle d'avant, oubliée, vient d'être rattrapée. */
+  var DOUBLE_TOUCHER = 2 * 60000;   // garde technique contre le doigt, pas un rythme de traitement
   function tropTot(l, n, faites, quand) {
     var t = lireDate(quand), plan = liste(l && l.administrations); n = Number(n);
     if (!t) return null;
@@ -301,9 +300,9 @@
     var avant = null;
     lireAdmins(faites).forEach(function (a) { if (a.ligne === String(l.ligne) && Number(a.n) !== n && a.t <= t && (!avant || a.t > avant)) avant = a.t; });
     if (!avant) return null;
-    var pa = prevue(n - 1), ecart = pv && pa && pv > pa ? (pv.getTime() - pa.getTime()) / 3 : DOUBLE_TOUCHER;
-    if (t.getTime() - avant.getTime() >= ecart) return null;
-    return {motif: 'ecart', prevu: iso(pv), texte: 'Trop tôt : la prise d\'avant est notée ' + dateTexte(avant, t) + (pv && pv > t ? ', celle-ci est prévue ' + dateTexte(pv, t) : '') + '.'};
+    var encore = DOUBLE_TOUCHER - (t.getTime() - avant.getTime());   // ms avant de pouvoir noter
+    if (encore <= 0) return null;
+    return {motif: 'double', prevu: iso(pv), encore: encore, texte: 'Trop tôt : la prise d\'avant vient d\'être notée' + (pv && pv > t ? ', celle-ci est prévue ' + dateTexte(pv, t) : '. Attends 2 minutes pour noter celle-ci') + '.'};
   }
 
   /* ---------- fins de délai (prescription ou administrations notées) ---------- */

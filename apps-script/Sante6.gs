@@ -240,7 +240,7 @@ function sante6SansVoieSalarie_(vi) { return vi.iv_seule || (vi.voies.length > 0
 
 /* =====================================================================
    PAQUET : un fichier JSON dans Drive (propriété SANTE6_PAQUET_FICHIER), gardé dans CacheService en morceaux.
-   Version servie = version du paquet + date de modification du fichier + rôle + empreinte des réglages dont il dépend (QK,
+   Version servie = version du paquet + date de modification du fichier + numéro du filtre (S6.paquet.FILTRE) + rôle + empreinte des réglages dont il dépend (QK,
    variantes, dose réservée visible) : un téléphone qui a déjà cette version reçoit {inchange: true} (moins de 1 ko) ; quand Kevin
    change une règle en attente, chaque téléphone reçoit le paquet refait.
    La réponse porte « paquet_version » : le champ « version » de toute réponse est celui de l'API (Api.gs l'écrase).
@@ -321,7 +321,9 @@ function sante6Paquet_() { var m = sante6PaquetMeta_(); return JSON.parse(sante6
 function sante6Role_(u) { return sante6Direction_(u) ? "direction" : "salarie"; }
 function sante6VersionServie_(m, role) {
   var R = sante6ReglagesPaquet_(m), cles = (m.cles || []).concat(["sante.v6.dose_reservee_visible"]).sort();
-  return m.version + "#" + (role === "direction" ? "d" : "s") + sante6Hash_(cles.map(function (k) { return k + "=" + String(R[k] === undefined ? "" : R[k]); }).join("|"));
+  /* numéro du filtre : quand P.filtrer change, chaque téléphone redemande le paquet et l'ancien texte filtré du cache ne sert plus */
+  var s = sante6S6_(), filtre = (s && s.paquet && s.paquet.FILTRE) || 0;
+  return m.version + "#f" + filtre + (role === "direction" ? "d" : "s") + sante6Hash_(cles.map(function (k) { return k + "=" + String(R[k] === undefined ? "" : R[k]); }).join("|"));
 }
 /* texte du paquet filtré pour un rôle (S6.paquet.filtrer, le même code que le téléphone) ; jamais le complet pour un salarié */
 function sante6PaquetRoleTexte_(m, role) {
@@ -631,9 +633,10 @@ function sante6EnCours_(numero, maintenant, saufSoin, soins6) {
 }
 
 /* SoinCourt (liste d'un animal, soins récents) */
-function sante6SoinCourt_(s) {
+function sante6SoinCourt_(s, dir) {
   sante6SoinCharger_(s);
   var presc = (s.P && s.P.prescription) || {}, fin = (s.P && s.P.fin) || {};
+  if (!dir) fin = sante6FinsSalarie_(fin, sante6Cachees_(s));
   return { id: s.id, version: "v6", cree_le: s.cree_le, prenom: s.prenom, animal: s.animal, categorie: s.categorie, carte: s.carte, nom: (s.P && s.P.carte_nom) || "",
     statut: s.statut, fin_lait: fin.lait || null, fin_viande: fin.viande || null, definitifs: s.definitifs, hors_reseau: s.hors_reseau, ecarts: !!s.ecarts,
     produits: (presc.lignes || []).filter(function (l) { return SANTE6_ACTIFS[l.etat]; }).map(function (l) { return l.produit_nom || l.produit; }),
@@ -650,7 +653,7 @@ function mod_sante_v6_animal_(u, p) {
   soins6.forEach(function (s) { ids6[s.id] = true; });
   var siens = soins6.filter(function (s) { var c = sante6Date_(s.cree_le); return sante6MemeAnimal_(s.animal, n) && (!c || c.getTime() >= depuis); });
   sante6SoinsJson_(siens);
-  var soins = siens.slice().reverse().map(sante6SoinCourt_);
+  var soins = siens.slice().reverse().map(function (s) { return sante6SoinCourt_(s, sante6Direction_(u)); });
   try {
     var j0 = sante6Jour_(new Date(depuis));
     sante6SoinsV05_(400).forEach(function (s) {
@@ -922,7 +925,7 @@ function mod_sante_v6_valider_(u, p) {
   var id = sante6Id_(p.id);
   if (!id) throw new Error("Soin sans identifiant.");
   var deja = sante6SoinTrouver_(id);
-  if (deja) return sante6ReponseValidation_(deja, true);           // validation rejouée : une seule ligne
+  if (deja) return sante6ReponseValidation_(deja, true, u);           // validation rejouée : une seule ligne
   var numero = sante6Numero_((p.animal || {}).numero || (p.prescription || {}).animal);
   if (!numero) throw new Error("Numéro de l'animal manquant.");
   var maint = new Date(), valideLe = sante6Date_(p.valide_le) || maint;
@@ -950,12 +953,14 @@ function mod_sante_v6_valider_(u, p) {
     if (SANTE6_ACTIFS[l.etat] && (sante6SansVoieSalarie_((voies || {})[l.ligne] || sante6VoieInfo_(l)) || sante6EstIV_(l.voie_choisie || l.voie)) && !bloq.some(function (b) { return b.ligne === l.ligne && b.regle === "IV"; }))
       bloq.push({ regle: "IV", ligne: l.ligne, produit: l.produit || "", message: "Pas d'injection en veine par un salarié (" + (l.produit_nom || l.produit) + ") : Kevin ou Xavier, ou le vétérinaire.", texte_regle: "", appel: "formule", levee: "direction" });
   });
+  var incompletes = ((carte && carte.lignes) || []).filter(function (l) { return l.a_completer || l.verifie_pdf !== true; }).map(function (l) { return l.id; });
   if (!carte) bloq.push({ regle: "carte", ligne: "", produit: "", message: "Carte « " + codeCarte + " » inconnue du serveur.", texte_regle: "", appel: "formule", levee: null });
   var ecarts = sante6Ecarts_(tel, srv, p.verdict || null, bloq, P, C, p.animal || null, p);
   if (bloq.length && !horsReseau) {
     /* REFUS : rien n'est écrit, l'appel n'est pas marqué « fait » par le socle (le même soin pourra être revalidé) */
     var err = new Error("Pas ce traitement. " + bloq.map(function (b) { return b.message; }).join(" ") + " " + sante6Consigne_(bloq));
-    err.donnees = { refuse: true, id: id, bloquants: bloq, ecarts: ecarts, formule_appel: sante6Formule_() };
+    err.donnees = { refuse: true, id: id, bloquants: bloq, formule_appel: sante6Formule_(),
+      ecarts: ctx.utilisateur.direction ? ecarts : sante6EcartsSalarie_(ecarts, sante6Cachees_({ P: { prescription: tel, serveur: srv, voies: voies, incompletes: incompletes } })) };
     throw err;
   }
   var controles = sante6Controles_(carte, valideLe), a = ctx.animal;
@@ -966,7 +971,7 @@ function mod_sante_v6_valider_(u, p) {
     P: { prescription: tel, serveur: srv && srv !== tel ? srv : null, options: options, carte_nom: carte ? carte.nom || "" : "", appareil: carte ? carte.appareil || "" : "",
       animal: { numero: numero, categorie: a.categorie, au_robot: a.au_robot, tarie: a.tarie, gestante: a.gestante, gestation_j: a.gestation_j, poids_kg: a.poids_kg, poids_source: a.poids_source },
       controles: controles, valide_le: sante6Iso_(valideLe), valide_par: u.prenom, fiche_valide_par: sante6Txt_(p.valide_par, 40), appel: p.appel || null, arret: null, fin: null,
-      doses_direction: carte ? sante6DosesDirection_(S, P, codeCarte, ctx, options, tel) : null, voies: voies },
+      doses_direction: carte ? sante6DosesDirection_(S, P, codeCarte, ctx, options, tel) : null, voies: voies, incompletes: incompletes },
     S: { reponses_securite: ctx.reponses_securite, reponses_telephone: p.reponses_securite || {}, etat: ctx.etat, telephone: p.verdict || null, serveur: vTel, recalcul: vSrv && vSrv !== vTel ? vSrv : null,
       bloquants: bloq, ecarts: ecarts, en_cours: ctx.en_cours.slice(0, 30) },
     adm: [] };
@@ -990,15 +995,58 @@ function mod_sante_v6_valider_(u, p) {
     } catch (e5) { /* prénom inconnu */ }
   }
   sante6Journal_(u, "santé v6", "soin " + numero + " : " + codeCarte + (horsReseau ? " (hors réseau)" : "") + (ecarts.length ? " · " + ecarts.length + " écart(s)" : "") + (bloq.length ? " · BLOCAGE serveur" : ""));
-  var r = sante6ReponseValidation_(s, false);
+  var r = sante6ReponseValidation_(s, false, u);
   r.alerte = alerte;
   return r;
 }
-function sante6ReponseValidation_(s, deja) {
+/* ligne incomplète (à compléter, ou pas vérifiée sur le PDF) : aucun chiffre pour un salarié, même si Kevin l'a validée */
+function sante6Incomplete_(l, s) {
+  return l.etat === "a_completer" || /non vérifiée/.test(String(l.raison || "")) || (((s && s.P) || {}).incompletes || []).indexOf(l.ligne) >= 0;
+}
+/* lignes dont un salarié ne doit lire ni dose, ni rythme, ni délai → {id: true} */
+function sante6Cachees_(s) {
+  var o = {}, visible = !!sante6Reglages_()["sante.v6.dose_reservee_visible"], P = s.P || {};
+  (P.incompletes || []).forEach(function (id) { o[id] = true; });
+  [P.prescription, P.serveur].forEach(function (x) { ((x && x.lignes) || []).forEach(function (l) { if (sante6Incomplete_(l, s) || (!visible && sante6Reserve_(l, s))) o[l.ligne] = true; }); });
+  return o;
+}
+/* fin d'un délai pour un salarié : la DATE reste (il doit jeter le lait), pas la durée ni la phrase de l'ordonnance d'une ligne cachée */
+function sante6FinSalarie_(f, cachees) {
+  if (!f || !cachees[f.ligne]) return f || null;
+  var o = sante6Copie_(f); o.h = null; o.cite = ""; if ("regle" in o) o.regle = "";
+  if (!o.prevue && o.type !== "interdit") o.texte = "à compléter (" + sante6Formule_() + ")";
+  return o;
+}
+function sante6FinsSalarie_(fin, cachees) { return { lait: sante6FinSalarie_((fin || {}).lait, cachees), viande: sante6FinSalarie_((fin || {}).viande, cachees) }; }
+/* fins rendues à la personne qui note, arrête ou valide */
+function sante6FinReponse_(s, u) { return !s.P.fin ? null : sante6Direction_(u) ? s.P.fin : sante6FinsSalarie_(s.P.fin, sante6Cachees_(s)); }
+/* prescription et écarts tels qu'un salarié peut les lire */
+function sante6PrescriptionSalarie_(presc, cachees) {
+  var o = sante6Copie_(presc);
+  o.lignes = (o.lignes || []).map(function (l) { return cachees[l.ligne] ? { ligne: l.ligne, produit: l.produit || null, produit_nom: l.produit_nom || "", etat: l.etat, reserve: !!l.reserve } : l; });
+  o.fin = sante6FinsSalarie_(o.fin, cachees);
+  delete o.anomalies; delete o.avertissements;
+  if (Object.keys(cachees).length) delete o.consignes;
+  return o;
+}
+function sante6EcartsSalarie_(ecarts, cachees) {
+  var reste = Object.keys(cachees).length > 0;
+  return (ecarts || []).map(function (e) {
+    if (e.ligne && cachees[e.ligne] && e.type !== "blocage") return { type: e.type, ligne: e.ligne, message: "ligne " + e.ligne + " : calcul différent au serveur. " + sante6Majuscule_(sante6Formule_()) + "." };
+    if (e.type === "delai" && reste) return { type: e.type, quoi: e.quoi, message: "délai " + e.quoi + " : différent au serveur. " + sante6Majuscule_(sante6Formule_()) + "." };
+    return e;
+  });
+}
+function sante6ReponseValidation_(s, deja, u) {
   sante6SoinCharger_(s);
   var r = { enregistre: true, id: s.id, bloquants: (s.S && s.S.bloquants) || [], ecarts: (s.S && s.S.ecarts) || [], controles: (s.P && s.P.controles) || [],
     fin: (s.P && s.P.fin) || { lait: null, viande: null }, hors_reseau: !!s.hors_reseau, reste: sante6Restantes_(s).length };
   if (s.P && s.P.serveur) r.prescription_serveur = s.P.serveur;
+  if (!sante6Direction_(u)) {
+    var cachees = sante6Cachees_(s);
+    r.ecarts = sante6EcartsSalarie_(r.ecarts, cachees); r.fin = sante6FinsSalarie_(r.fin, cachees);
+    if (r.prescription_serveur) r.prescription_serveur = sante6PrescriptionSalarie_(r.prescription_serveur, cachees);
+  }
   if (deja) r.deja = true;
   return r;
 }
@@ -1063,7 +1111,7 @@ function mod_sante_v6_administration_(u, p) {
   var aid = sante6Id_(p.id);
   if (!aid) throw new Error("Administration sans identifiant.");
   var maint = new Date(), deja = s.adm.filter(function (a) { return a.id === aid; })[0];
-  if (deja) return { enregistre: true, deja: true, id: aid, fin: s.P.fin || null, reste: sante6Restantes_(s).length, stock: deja.stock || null, definitifs: s.definitifs };
+  if (deja) return { enregistre: true, deja: true, id: aid, fin: sante6FinReponse_(s, u), reste: sante6Restantes_(s).length, stock: deja.stock || null, definitifs: s.definitifs };
   var l = (((s.P.prescription || {}).lignes) || []).filter(function (x) { return x.ligne === String(p.ligne); })[0];
   if (!l || !SANTE6_ACTIFS[l.etat]) throw new Error("Ligne « " + sante6Txt_(p.ligne, 30) + " » pas prévue dans ce soin.");
   var n = Math.round(Number(p.n)), prevues = (l.administrations || []).length || Number(l.nb) || 1;
@@ -1130,7 +1178,7 @@ function mod_sante_v6_administration_(u, p) {
     try { alerteApi_({ niveau: "rouge", pour: sante6PourDirection_(), module: "sante", id: "s6_adm_" + aid, lien: "sante?soin6=" + s.id, texte: s.animal + " : " + alertes.join(" ; ") + " (" + nomP + ", " + u.prenom + ")." }); } catch (e3) { /* rien */ }
   }
   sante6Journal_(u, "santé v6", "administration " + s.animal + " · " + nomP + " n° " + n + (reste ? "" : " · dernière") + (horsReseau ? " (hors réseau)" : ""));
-  return { enregistre: true, id: aid, fin: s.P.fin, reste: reste, definitifs: s.definitifs, stock: stock, voie: voie, alerte: alertes.length > 0, hors_reseau: horsReseau };
+  return { enregistre: true, id: aid, fin: sante6FinReponse_(s, u), reste: reste, definitifs: s.definitifs, stock: stock, voie: voie, alerte: alertes.length > 0, hors_reseau: horsReseau };
 }
 
 /* ---------- sante.v6_arreter : arrêt d'un traitement (direction, ou celui qui l'a validé) ---------- */
@@ -1140,7 +1188,7 @@ function mod_sante_v6_arreter_(u, p) {
   var s = sante6SoinTrouver_(p && p.soin);
   if (!s) throw new Error("Soin introuvable.");
   if (!sante6Direction_(u) && s.prenom !== u.prenom) throw new Error("Seuls Kevin, la direction ou " + s.prenom + " peuvent arrêter ce traitement.");
-  if (s.P.arret) return { enregistre: true, deja: true, fin: s.P.fin };
+  if (s.P.arret) return { enregistre: true, deja: true, fin: sante6FinReponse_(s, u) };
   var raison = sante6Txt_(p.raison, 300).trim();
   if (!raison) throw new Error("Dis pourquoi le traitement s'arrête.");
   var maint = new Date();
@@ -1152,7 +1200,7 @@ function mod_sante_v6_arreter_(u, p) {
   sante6SoinV05Maj_(s.id, faites ? { decision: "Traitement arrêté par " + u.prenom + " : " + raison, decide_par: u.prenom + " " + Utilities.formatDate(maint, sante6Tz_(), "dd/MM HH:mm"), delai_lait: sante6FinTexte_(s.P.fin.lait) }
     : { decision: "Traitement arrêté avant la 1re administration par " + u.prenom + " : " + raison, decide_par: u.prenom, statut: "annulé" });
   sante6Journal_(u, "santé v6", "traitement arrêté " + s.animal + " (" + s.carte + ") : " + raison);
-  return { enregistre: true, fin: s.P.fin };
+  return { enregistre: true, fin: sante6FinReponse_(s, u) };
 }
 
 /* =====================================================================
@@ -1181,24 +1229,25 @@ function sante6Etat_(u) {
     var premiere = !s.adm.some(function (a) { return !a.annule; });
     sante6Restantes_(s).forEach(function (x) {
       var d = sante6Date_(x.prevu); if (!d || d.getTime() > finJour) return;
-      var l = x.l, res = sante6Reserve_(l, s), cache = !dir && res && !visible, dl = dir && dd[l.ligne] ? dd[l.ligne] : null, vi = sante6VoieDe_(s, l);
+      var l = x.l, res = sante6Reserve_(l, s), cache = !dir && res && !visible, dl = dir && dd[l.ligne] ? dd[l.ligne] : null, vi = sante6VoieDe_(s, l), inc = !dir && sante6Incomplete_(l, s);
+      if (inc) cache = true;
       var q1 = s.adm.filter(function (a) { return !a.annule && a.ligne === l.ligne && (a.quartiers || []).length; })[0];
       out.a_faire.push({ soin: s.id, animal: s.animal, categorie: s.categorie, carte: s.carte, carte_nom: nom, nom: nom, ligne: l.ligne, produit: l.produit, produit_nom: l.produit_nom || "",
-        n: x.n, nb: (l.administrations || []).length, prevu: sante6Iso_(d), en_retard: d.getTime() < maint.getTime(),
+        n: x.n, nb: inc ? null : (l.administrations || []).length, prevu: sante6Iso_(d), en_retard: d.getTime() < maint.getTime(),
         voie: !dir && sante6EstIV_(l.voie) && !sante6SansVoieSalarie_(vi) ? vi.salarie.length === 1 ? vi.salarie[0] : "" : l.voie || "", voies: dir ? vi.voies : vi.salarie,
-        rythme_texte: l.rythme_texte || "",
-        dose_texte: cache ? "réservé à " + (l.qui_texte || "Kevin ou Xavier") : (dl && dl.dose_texte) || l.dose_texte || "",
+        rythme_texte: inc ? "" : l.rythme_texte || "",
+        dose_texte: inc ? "Carte incomplète : pas de dose. Appelle Xavier ou le vétérinaire." : cache ? "réservé à " + (l.qui_texte || "Kevin ou Xavier") : (dl && dl.dose_texte) || l.dose_texte || "",
         quantite: cache ? null : (dl ? dl.quantite : l.quantite === undefined ? null : l.quantite), unite: (dl && dl.unite) || l.unite || "",
         points_texte: cache ? "" : (((dl && dl.points) || l.points || {}).texte || ""), quartiers: q1 ? q1.quartiers : null,
         reserve: res, qui_texte: l.qui_texte || "", premiere: premiere, au_robot: sante6AuRobot_(s.P.animal) });
     });
     [["lait", "lait_jete", fl, s.fin_lait], ["viande", "viande", fv, s.fin_viande]].forEach(function (k) {
-      var f = fin[k[0]];
+      var f = dir ? fin[k[0]] : sante6FinSalarie_(fin[k[0]], sante6Cachees_(s));
       if (!f || !futur(k[2], k[3])) return;
       out[k[1]].push({ animal: s.animal, soin: s.id, carte: s.carte, nom: nom, fin: f.type === "interdit" ? "jamais" : f.type === "a_completer" ? "a_completer" : f.prevue, texte: sante6FinTexte_(f),
         fin_texte: f.texte || sante6FinTexte_(f), type: f.type || "", definitif: s.definitifs, cite: f.cite || "" });
     });
-    if (cree && cree.getTime() >= recent) out.recents.push(sante6SoinCourt_(s));
+    if (cree && cree.getTime() >= recent) out.recents.push(sante6SoinCourt_(s, dir));
   });
   var parFin = function (a, b) { return String(a.fin).localeCompare(String(b.fin)); };
   out.a_faire.sort(function (a, b) { return String(a.prevu).localeCompare(String(b.prevu)); });

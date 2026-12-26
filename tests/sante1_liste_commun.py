@@ -52,7 +52,7 @@ class Test:
             elif a == 'jour': r = {'ok': True, 'utilisateur': profil['utilisateur'], 'taches': [], 'alertes': [], 'reglage': {}, 'sante': monde['sante']}
             else:
                 f = monde['reponses'].get(a, {}); r = dict({'ok': True}, **(f(d) if callable(f) else f))
-            r['version'] = '0.6.4'
+            r['version'] = '0.6.5'
             route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(r))
 
         c = self.nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')

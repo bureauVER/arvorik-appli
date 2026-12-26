@@ -11,7 +11,7 @@ PIEGE = """() => {
   const d = ARVORIK.modules.sante.demo, avant = d['sante.base'];
   const f = () => { const r = avant(); r.base.signes.forEach(s => {
       s.a_savoir = (s.a_savoir || []).concat('Inventé : 999 mL le matin', 'Repère sans chiffre gardé');
-      s.chemins.forEach(c => { c.consigne = (c.consigne || []).concat('Inventé : donner 999 mL', 'Inventé : un bolus en veine', 'Inventé : le lait part à part 999 jours', 'Inventé : piquer 2 fois par jour', 'Inventé : prendre Produit C (démo)', 'Température 2 fois par jour, gardée');
+      s.chemins.forEach(c => { c.consigne = (c.consigne || []).concat('Inventé : donner 999 mL', 'Inventé : un bolus en veine', 'Inventé : le lait part à part 999 jours', 'Inventé : piquer 2 fois par jour', 'Inventé : prendre Produit C (démo)', 'Température 2 fois par jour');
         c.soins = ['SS01', 'SS04', 'SS13']; }); });
     r.base.soins_simples.SS04.dose = '999 mL'; return r; };
   d['sante.base'] = d.base = f; }"""
@@ -40,7 +40,7 @@ with Banc('SD-3, ancienne santé sans dose') as b:
     b.verif(not m, 'consigne : ni dose, ni produit, ni rythme, ni délai' + (f' (vu : {m.group(0)})' if m else ''))
     b.verif('piquer 2 fois' not in t, 'consigne : rythme caché')
     b.verif(CONSIGNE in t, 'consigne : phrase de remplacement')
-    b.verif('Température 2 fois par jour, gardée' in t and 'Isoler au box' in t and 'Séparer le lait' in t, 'consigne : surveillance et soins sans produit gardés')
+    b.verif('Température 2 fois' not in t and 'Isoler au box' in t and 'Séparer le lait' in t, 'consigne : toute phrase chiffrée cachée, soins sans produit ni chiffre gardés')
     b.verif('Hypothèse la plus probable' in t and p.locator('[data-act="fait"]').count() == 1, 'le signalement reste (hypothèse, « C\'est fait »)')
     p.wait_for_timeout(300)
     j = p.evaluate("SANTE_JOURNAL.filter(x => /sante.passage/.test(x.t)).map(x => x.d)")

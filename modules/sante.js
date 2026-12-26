@@ -48,24 +48,132 @@ const jour = d => { const x = d || new Date(); return x.getFullYear() + '-' + St
 const nouvelId = () => 'S' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
 const estKevin = u => ['kevin', 'admin'].includes(String((u || {}).role || '').toLowerCase());
 
-/* phrase de l'ancienne base qui donne une quantité, un rythme, un délai, une voie en veine ou un produit de sa pharmacie : pas affichée.
-   Dans le doute on cache : la consigne de remplacement est toujours là. */
-const NB = "(?:\\d|\\b(?:un|une|deux|trois|quatre|cinq|six|demi|demie|quelques)\\b)";
-const RX_QUANTITE = new RegExp(NB + "\\s*(?:[aà-]\\s*\\d+\\s*)?(?:ml|cl|dl|l|cc|mg|g|kg|ui|litres?|grammes?|comprimes?|bolus|gelules?|injecteurs?|injections?|piqures?|tubes?|flacons?|seringues?|sachets?|doses?|mesures?|bouteilles?|cuilleres?|perfusions?)\\b", 'i');
-const RX_DELAI = /\bdoses?\b|posologie|\bdelais?\b|\bveines?\b|veineu|perfus|\biv\b|\b(?:lait|viande)\b[^.]*\d+\s*(?:j|jours?|h|heures?|traites?)\b|\/\s*(?:kg|jour|j)\b/i;
-const RX_RYTHME = /\bfois\b|\bx\s*\d|\d\s*x\b|par jour|toutes les \d|pendant\s+\S+\s*(?:j|jours?|h|heures?)\b/i;
-const RX_SURVEILLE = /temperature|control|surveill|revoir|regarde|traire/i;   // « température 2 fois par jour » : une surveillance, pas un traitement
-function donneDose(base, texte) {
-  const t = sansAccent(texte);
-  if (RX_QUANTITE.test(t) || RX_DELAI.test(t) || (RX_RYTHME.test(t) && !RX_SURVEILLE.test(t))) return true;
-  return nommeProduit(base, texte);
+/* MASQUE:DEBUT – ce bloc est le MÊME dans apps-script/Sante.gs et modules/sante.js (tests/sante1_veaux_f6_gs_test.js casse s'ils diffèrent).
+   L'ancienne base santé n'a jamais été validée : ses doses, rythmes, délais et produits ne partent plus au téléphone.
+   Règle d'une phrase libre : un nombre (en chiffres ou en lettres), une unité, un mot de rythme, de durée, de délai ou de piqûre, ou un
+   produit de sa pharmacie → la phrase entière est retirée. Mieux vaut retirer trop. */
+var MASQUE_MOTS = new RegExp("\\b(?:" + [
+  "une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente|quarante|cinquante|soixante|cents?|mille|millions?|" +
+  "zero|septante|octante|nonante|milliards?|demie?s?|moities?|tiers|quarts?|doubles?|doubler|triples?|tripler|quintuples?|(?:diz|douz|quinz|vingt|trent|quarant|cinquant|soixant|cent)aines?|" +
+  "premiere?s?|seconde?s?|\\w+iemes?|quelques|plusieurs",
+  "[mcd]l|cc|mg|kg|ui|litres?|(?:milli|centi|deci)litres?|(?:milli|micro|kilo)?grammes?|kilos?|unites?|comprimes?|cachets?|pilules?|bolus|gelules?|capsules?|" +
+  "injecteurs?|seringues?|tubes?|flacons?|ampoules?|sachets?|bouteilles?|pots?|cuilleres?|cuillerees?|gouttes?|bouffees?|poches?|verres?|volumes?|pressions?|mcg|implants?|oblets?|sprays?|pulveris\\w*|mesures?|dos(?:e|es|age|ages|er)|posologies?",
+  "fois|jours?|journees?|quotidien\\w*|heures?|semaines?|mois|matins?|soirs?|midi|nuits?|pendant|durant|durees?|duree|renouvel\\w*|repet\\w*|refaire|chaque|toute?s les|tous les|" +
+  "(?:sur)?(?:len)?demain|minutes?|ans?|annees?|mensuel\\w*|hebdomadaire\\w*|journalier\\w*|recommencer|prolonger|poursuivre|redonner|" +
+  "traites?|laits?|laitieres?|viandes?|abattoirs?|abattages?|abattre|delais?|attentes?|attendre",
+  "veines?|\\w*veineu\\w*|perfus\\w*|i ?v|i ?m|s ?c|inject\\w*|piq\\w*|sous cutan\\w*|intramuscul\\w*"
+].join("|") + ")\\b");
+/* tournures sans danger, enlevées avant le contrôle */
+var MASQUE_NEUTRES = /\bdans l heure\b|\bbilan du jour\b|\baujourd hui\b|\bpremiers? jets?\b/g;
+/* questions dont l'aide est le mode d'emploi d'un examen (étapes photo) : une durée ou une goutte de réactif y reste permise */
+var MASQUE_EXAMENS = ["TEMP", "TEMPV", "BHB", "CMT", "BOUSE", "SG09_GRAVE", "SV01_SANG", "SV01_OEIL", "SG13_ASPECT", "MAMELLE", "SG08_GRADE", "SG08_MASTI", "SG18_GROS",
+  "BOITE", "SG05_APPUI", "SG05_PIED", "DEBOUT", "SG21_ASPECT", "SG17_TYPE", "SV03_CHAUD", "SG24_QUOI", "PHOTO"];
+var MASQUE_SOIN = /\b(?:dos(?:e|es|age|er)|posologies?|delais?|laits? \w+ \d|viandes?|abattoirs?|renouvel\w*|donn\w*|administr\w*|bolus|drench\w*|veines?|\w*veineu\w*|perfus\w*|i ?v|i ?m|s ?c|inject\w*|piq\w*)\b/;
+function masqueNorm_(texte) { return String(texte === undefined || texte === null ? "" : texte).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+function masqueMots_(texte) { return masqueNorm_(texte).replace(/[^a-z0-9]+/g, " ").trim(); }
+/* noms à reconnaître : nom entier (4 lettres ou plus) et, s'il en a 5, son premier mot */
+function masqueNoms_(b) {
+  var o = {}, l = [];
+  var ajoute = function (x) { var n = masqueMots_(x && typeof x === "object" ? x.nom || x.produit : x), m = n.split(" ")[0]; if (n.length > 3) o[n] = 1; if (m.length > 4 && m !== "produit") o[m] = 1; };
+  for (var k in (b && b.pharmacie) || {}) ajoute(b.pharmacie[k]);
+  [].concat((b && b.stock_ferme) || []).forEach(ajoute);
+  for (var n in o) l.push(n);
+  return l;
 }
-function nommeProduit(base, texte) {
-  const n = norm(sansAccent(texte));
-  return Object.values((base && base.pharmacie) || {}).some(x => { const k = norm(x && x.nom); return k.length > 3 && n.includes(k); });
+function masqueProduit_(noms, texte) { var t = " " + masqueMots_(texte) + " "; return noms.some(function (n) { return t.indexOf(" " + n + " ") >= 0; }); }
+function masqueChiffree_(noms, texte) {
+  var t = masqueMots_(texte);
+  if (t === "separer le lait") return false;                              // protection, sans chiffre : elle reste
+  t = t.replace(MASQUE_NEUTRES, " ");
+  return /[0-9%\u00b5\u03bc\u00bc-\u00be\u00b2\u00b3\u00b9\u2150-\u218f\u2460-\u24ff]/.test(masqueNorm_(texte)) || MASQUE_MOTS.test(t) || masqueProduit_(noms, texte);
 }
-/* aide sous une question : pour une mesure ou un test, le mode d'emploi (quantité de réactif, durée) reste ; jamais un produit, une dose, un délai ou la veine */
-const aideMontree = (base, q, mesure) => !q.aide || !MASQUER_ANCIENNES_DOSES || !(mesure ? RX_DELAI.test(sansAccent(q.aide)) || nommeProduit(base, q.aide) : donneDose(base, q.aide)) ? q.aide || '' : '';
+/* jours de contrôle lus dans une phrase de recontrôle (« dans 2 jours », « demain ») ; duree = durée de traitement comptée */
+function masqueJours_(texte, duree) {
+  var x = masqueNorm_(texte), j = {}, m, i, l = [];
+  if ((m = x.match(/pendant (\d+) jours?/))) for (i = 1; i <= Math.min(+m[1], 10); i++) j[i] = 1;
+  var re = /(\d+)(?:\s*(?:a|ou)\s*\d+)?\s*jours?( apres la fin du traitement)?/g;
+  while ((m = re.exec(x))) { if (x.slice(Math.max(0, m.index - 9), m.index).indexOf("pendant") >= 0) continue; j[+m[1] + (m[2] ? (Number(duree) || 0) : 0)] = 1; }
+  if (/semaine/.test(x)) j[7] = 1;
+  if (/chaque jour/.test(x) && !/pendant/.test(x)) j[1] = j[2] = j[3] = 1;
+  if (/demain|\d+\s*h\b|heure|traite|repas|matin|soir|passage|24 h|tout de suite/.test(x)) j[1] = 1;
+  for (var k in j) if (+k > 0 && +k <= 60) l.push(+k);
+  return l.sort(function (a, b) { return a - b; });
+}
+/* la base servie : seulement les champs connus ; rien d'autre ne passe. consigne = phrase qui remplace un traitement */
+function masqueBase_(b, consigne, duree) {
+  if (!b || b.masque) return b;
+  var noms = masqueNoms_(b), libre = function (x) { return typeof x === "string" && !masqueChiffree_(noms, x) ? x : ""; };
+  var lignes = function (l) { return [].concat(l || []).map(libre).filter(function (x) { return x !== ""; }); };
+  var titre = function (x, secours) { return masqueProduit_(noms, x) || /\b(?:dos(?:e|es|age)|delais?|veines?)\b|\d\s*(?:ml|mg|cc|ui|l)\b/.test(masqueNorm_(x)) ? secours : x; };
+  var prendre = function (o, cles) { var r = {}; cles.forEach(function (k) { if (o && o[k] !== undefined) r[k] = o[k]; }); return r; };
+  var question = function (q) {
+    var r = prendre(q, ["cle", "commune", "texte", "type", "options", "unite", "auto", "materiel", "info", "si", "actif_si", "valeur_si_inactif", "obligatoire"]);
+    if (r.texte !== undefined) r.texte = titre(r.texte, r.texte ? "Question " + (r.cle || "") : r.texte);
+    var examen = q.type === "nombre" || !!q.materiel || MASQUE_EXAMENS.indexOf(q.cle) >= 0;
+    if (q.aide) r.aide = examen ? (MASQUE_SOIN.test(masqueMots_(q.aide)) || masqueProduit_(noms, q.aide) ? "" : q.aide) : libre(q.aide);
+    return r;
+  };
+  var recursif = function (o) {                                           // réglages de la ferme : jamais une phrase de soin
+    if (Array.isArray(o)) return o.map(recursif);
+    if (o && typeof o === "object") { var r = {}; for (var k in o) r[k] = recursif(o[k]); return r; }
+    return typeof o === "string" ? titre(o, "") : o;
+  };
+  var niveaux = {}, communes = {}, soins = {}, k;
+  for (k in b.niveaux || {}) {
+    niveaux[k] = prendre(b.niveaux[k], ["nom", "message_auto"]);
+    ["appel", "texte", "recontrole"].forEach(function (c) { niveaux[k][c] = libre(b.niveaux[k][c]); });
+  }
+  for (k in b.questions_communes || {}) communes[k] = question(b.questions_communes[k]);
+  for (k in b.soins_simples || {}) {
+    var s = b.soins_simples[k], reserve = Array.isArray(s.autorises) || !!s.autorises_reglage, cache = !!(s.produit || s.dose || masqueChiffree_(noms, s.nom));
+    soins[k] = prendre(s, ["autorises", "autorises_reglage"]);
+    soins[k].nom = cache && (!reserve || masqueChiffree_(noms, s.nom)) ? consigne : s.nom;
+    soins[k].texte = libre(s.texte); soins[k].statut = libre(s.statut); if (s.reserve) soins[k].reserve = libre(s.reserve);
+    if (cache) soins[k].masque = true;
+  }
+  var fiche = function (p) {
+    var r = prendre(p, ["id", "type", "population", "statut", "suivi_jours"]);
+    r.titre = titre(p.titre, "Fiche " + p.id); r.validation = prendre(p.validation, ["statut", "par", "date"]); r.masque = true;
+    r.sections = [{ titre: "Traitement", lignes: [consigne] }];
+    return r;
+  };
+  var chemin = function (c) {
+    var r = prendre(c, ["id", "si", "niveau", "renvoi", "pathologies", "soins", "suivi_jours"]), t = c.traitement, avant = [].concat(c.consigne || []);
+    r.quand = titre(c.quand, ""); r.appel = libre(c.appel); r.recontrole = libre(c.recontrole); r.consigne = lignes(avant);
+    if (r.consigne.length < avant.length) r.consigne.push(consigne);
+    if (t) { r.traitement = prendre(t, ["type", "ref", "etapes", "mode"]); r.traitement.texte = t.type === "protocole_valide" ? consigne : libre(t.texte) || (t.texte ? consigne : ""); }
+    if (c.variantes) r.variantes = c.variantes.map(function (v) { var x = prendre(v, ["id", "statut", "active", "a_valider_par"]); x.titre = libre(v.titre); x.consigne = lignes(v.consigne); return x; });
+    /* la phrase part, les jours de contrôle restent : « mieux, pareil, pire » est toujours rappelé aux mêmes dates */
+    if (!(c.suivi_jours && c.suivi_jours.length)) {
+      var j = masqueJours_(c.recontrole, duree); if (!j.length && c.niveau !== "vert") j = masqueJours_(((b.niveaux || {})[c.niveau] || {}).recontrole, duree);
+      if (j.length) { r.suivi_jours = j; r.suivi_lu = true; }
+    }
+    return r;
+  };
+  return { masque: true, meta: b.meta, niveaux: niveaux, questions_communes: communes, soins_simples: soins,
+    boutons: (b.boutons || []).map(function (x) { return prendre(x, ["id", "titre", "signes", "veau", "ajout"]); }),
+    signes: (b.signes || []).map(function (x) { var r = prendre(x, ["id", "nom", "population"]); r.a_savoir = lignes(x.a_savoir); r.questions = (x.questions || []).map(question); r.chemins = (x.chemins || []).map(chemin); return r; }),
+    protocoles_valides: (b.protocoles_valides || []).map(fiche), protocoles_pr: (b.protocoles_pr || []).map(fiche),
+    pharmacie: {}, pathologies: b.pathologies, reglages: recursif(b.reglages || {}), stock_ferme: [] };
+}
+/* MASQUE:FIN */
+const donneDose = (base, texte) => masqueChiffree_(masqueNoms_(base), texte);
+const aideMontree = (base, q, mesure) => !q.aide || !MASQUER_ANCIENNES_DOSES || !(mesure ? MASQUE_SOIN.test(masqueMots_(q.aide)) || masqueProduit_(masqueNoms_(base), q.aide) : donneDose(base, q.aide)) ? q.aide || '' : '';
+/* la base telle qu'on la garde et l'affiche : vidée ici aussi, si le serveur n'est pas encore à jour */
+const baseMasquee = (base, consigne, duree) => MASQUER_ANCIENNES_DOSES ? masqueBase_(base, consigne, duree) : base;
+/* F6 : l'ancienne base déjà gardée sur ce téléphone est vidée de ses doses et produits, tout de suite et même sans réseau (copie du module, et dernière
+   réponse gardée par le socle) ; version vide : la prochaine lecture reprend celle du serveur */
+function purgerAncienneBase(consigne, duree) {
+  if (!MASQUER_ANCIENNES_DOSES) return;
+  try {
+    const c = LS.lire(CLE_BASE);
+    if (c && c.base && !c.base.masque) { localStorage.removeItem(CLE_BASE); LS.ecrire(CLE_BASE, {version: '', recu: c.recu, base: baseMasquee(c.base, consigne, duree)}); }
+  } catch (e) { try { localStorage.removeItem(CLE_BASE); } catch (x) { /* mémoire bloquée */ } }
+  try {
+    const l = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('arvorik_c1_sante.base|') && !/"masque":true/.test(localStorage.getItem(k) || '')) l.push(k); }
+    l.forEach(k => localStorage.removeItem(k));
+  } catch (e) { /* mémoire bloquée */ }
+}
 /* lignes à afficher : toutes si l'interrupteur est à false, sinon sans celles qui donnent une dose */
 const sansDose = (base, lignes) => (lignes || []).filter(x => !MASQUER_ANCIENNES_DOSES || !donneDose(base, x));
 
@@ -259,7 +367,7 @@ function joursDuTexte(t, dureeTraitement) {
 function joursSuivi(fiche, chemin, niveau, opts) {
   const o = opts || {}, propres = l => [...new Set((l || []).map(Number).filter(n => n > 0 && n <= 60))].sort((a, b) => a - b);
   if (fiche && Array.isArray(fiche.suivi_jours) && fiche.suivi_jours.length) return {jours: propres(fiche.suivi_jours), source: 'fiche'};
-  if (chemin && Array.isArray(chemin.suivi_jours) && chemin.suivi_jours.length) return {jours: propres(chemin.suivi_jours), source: 'chemin'};
+  if (chemin && Array.isArray(chemin.suivi_jours) && chemin.suivi_jours.length) return {jours: propres(chemin.suivi_jours), source: chemin.suivi_lu ? 'texte' : 'chemin'};
   const t = joursDuTexte(chemin && chemin.recontrole, o.duree);
   if (t.length) return {jours: t, source: 'texte'};
   if (niveau === 'vert') return {jours: [], source: 'aucun'};
@@ -524,8 +632,11 @@ ARV.modules.sante = {
 
   demo: {},
   _moteur: {cond, evaluer, preparer, produitsEtape, choixValide, pharmaParNom, signesDuBouton, IMAGES, ETAPES, PRIX, deBase, etapesDe, questionActive, questionVisible, autorise, imagesPermises, imageBloquee,
-    GRAVITE_PROPOSEE, graviteDe, donneDose, problemesTries, joursDuTexte, joursSuivi, estValideur: (ctx, u) => estValideur(ctx, u)}
+    GRAVITE_PROPOSEE, graviteDe, donneDose, baseMasquee, purgerAncienneBase, problemesTries, joursDuTexte, joursSuivi, estValideur: (ctx, u) => estValideur(ctx, u)}
 };
+
+/* F6 : dès l'ouverture de l'appli, avant tout écran */
+purgerAncienneBase(consigneTraitementTexte(ARV.modules.sante.reglages['sante.valideurs'].defaut), 3);
 
 /* bloc demo : réponses de l'API en mode démo (clés « sante.xxx » et « xxx ») */
 const DEMO = {
@@ -690,11 +801,13 @@ function vue(el, ctx) {
 
   /* ---------- chargement : base (cache local + API) ---------- */
   async function charger() {
+    const duree = Number(reg(ctx, 'sante.suivi.duree_traitement_j', 3)) || 0;
+    purgerAncienneBase(CONSIGNE_TRAITEMENT, duree);
     const c = ctx.demo ? null : LS.lire(CLE_BASE);
     if (c && c.base) base = preparer(c.base);
     try {
       const r = await api('base', {version: c ? c.version : ''});
-      if (r && r.base) { base = preparer(r.base); if (!ctx.demo) LS.ecrire(CLE_BASE, {version: r.version || '', recu: Date.now(), base: r.base}); }
+      if (r && r.base) { const b = baseMasquee(r.base, CONSIGNE_TRAITEMENT, duree); if (!ctx.demo) LS.ecrire(CLE_BASE, {version: r.version || '', recu: Date.now(), base: b}); base = preparer(b); purgerAncienneBase(CONSIGNE_TRAITEMENT, duree); }
     } catch (e) {
       if (!base) erreurBase = e.message || String(e);
       else avertBase = 'Pas de réseau : base santé gardée sur le téléphone' + (c && c.recu ? ' (reçue le ' + new Date(c.recu).toLocaleDateString('fr-FR') + ')' : '') + '.';
@@ -1246,7 +1359,7 @@ function vue(el, ctx) {
         <button type="button" class="sante-fait" data-act="fait">${S.fait ? "C'est fait : suite (Horizon, contrôles)" : "C'est fait"}</button></div>
       ${kevin && vAttente.length ? `<div class="sante-kevin">Kevin seulement – pas en service : ${vAttente.map(v => `<div><b>${esc(sansDose(base, [v.titre])[0] || 'Variante')}</b> (${esc(v.statut || 'en attente')}${v.a_valider_par ? ', à valider par ' + esc(v.a_valider_par) : ''})${sansDose(base, v.consigne).map(c => `<br>• ${esc(c)}`).join('')}</div>`).join('')}</div>` : ''}
       ${blocTraitement(ch)}
-      <div class="card"><h3>Recontrôle</h3><p>${esc(recontroleMontre((ch && ch.recontrole) || Nf.recontrole || N.recontrole || ''))}</p></div>
+      <div class="card"><h3>Recontrôle</h3><p>${esc(recontroleMontre(ch, nmax, (ch && ch.recontrole) || Nf.recontrole || N.recontrole || ''))}</p></div>
       ${nmax !== 'rouge' && nmax !== 'orange' ? blocAppel(nmax, false) : ''}
       ${aSavoir.length ? `<div class="sante-alerte"><b>À savoir :</b>${aSavoir.map(x => `<div>• ${esc(x)}</div>`).join('')}</div>` : ''}
       <div class="sante-note">Antibiotiques et anti-inflammatoires : seulement selon le protocole validé par le vétérinaire.${MASQUER_ANCIENNES_DOSES ? '' : " La dose est celle de la fiche validée ou de l'étiquette, jamais une autre."}</div>
@@ -1285,23 +1398,27 @@ function vue(el, ctx) {
     return `<p class="sante-masque"><b>${esc(CONSIGNE_TRAITEMENT)}</b></p>${v6Ouverte() ? '<button type="button" class="btn p" data-act="diag6">Ouvrir Diagnostic</button>' : ''}`;
   }
   function versDiag6(numero, cat) { ctx.aller('sante', {diag6: {numero: String(numero || ''), cat: norm(cat) === 'genisse' ? 'genisse' : cat || 'vache', source: 'signale'}}); }
-  /* le recontrôle garde son rythme de surveillance (« matin et soir pendant 3 jours ») ; caché seulement s'il donne une quantité ou un délai */
-  const recontroleMontre = x => MASQUER_ANCIENNES_DOSES && (RX_QUANTITE.test(sansAccent(x)) || RX_DELAI.test(sansAccent(x))) ? 'Demande à ' + (valideursNoms(ctx)[0] || 'Kevin') + ' quand la revoir.' : x;
+  /* recontrôle : la phrase de l'ancienne base si elle n'a pas de chiffre, sinon les jours de contrôle prévus */
+  function recontroleMontre(ch, nmax, texte) {
+    if (!MASQUER_ANCIENNES_DOSES || (texte && !donneDose(base, texte))) return texte;
+    const j = suiviPrevu(ch, nmax).controles;
+    return (j.length ? 'Contrôle « mieux, pareil, pire » prévu : ' + j.map(c => dateCourte(c.date)).join(', ') + '. ' : '') + 'Avant, demande à ' + (valideursNoms(ctx)[0] || 'Kevin') + ' quand la revoir.';
+  }
   /* soins simples : ceux qui ont un produit ou une dose ne sont pas montrés, sauf un soin réservé (drench) pour garder son « Pas toi » ;
      les autres (isoler, séparer le lait…) restent, sans texte chiffré */
   function soinsMontres(ch) {
     const l = (ch.soins || []).map(id => Object.assign({id}, base.soins_simples[id] || {nom: id}));
-    return MASQUER_ANCIENNES_DOSES ? l.filter(x => !donneDose(base, x.nom) && ((!x.produit && !x.dose) || autorise(ctx, base, x, u).reserve)).map(x => Object.assign({}, x, {produit: '', texte: sansDose(base, [x.texte || ''])[0] || ''})) : l;
+    return MASQUER_ANCIENNES_DOSES ? l.filter(x => !donneDose(base, x.nom) && x.nom !== CONSIGNE_TRAITEMENT && ((!x.produit && !x.dose && !x.masque) || autorise(ctx, base, x, u).reserve)).map(x => Object.assign({}, x, {produit: '', texte: sansDose(base, [x.texte || ''])[0] || ''})) : l;
   }
   function consigneMontree(ch) {
     const l = ch.consigne || [], m = sansDose(base, l);
-    return m.length < l.length || soinsMontres(ch).length < (ch.soins || []).length ? m.concat(CONSIGNE_TRAITEMENT) : m;
+    return !m.includes(CONSIGNE_TRAITEMENT) && (m.length < l.length || soinsMontres(ch).length < (ch.soins || []).length) ? m.concat(CONSIGNE_TRAITEMENT) : m;
   }
   function blocTraitement(ch) {
     if (!ch) return '';
     const t = ch.traitement || {};
     const titre = '<h3>Traitement</h3>';
-    if (MASQUER_ANCIENNES_DOSES) return `<div class="card sante-trait">${titre}${t.type !== 'protocole_valide' ? sansDose(base, [t.texte || "Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."]).map(x => `<p>${esc(x)}</p>`).join('') : ''}${consigneTraitement()}</div>`;
+    if (MASQUER_ANCIENNES_DOSES) return `<div class="card sante-trait">${titre}${t.type !== 'protocole_valide' ? sansDose(base, [t.texte || "Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."]).filter(x => x !== CONSIGNE_TRAITEMENT).map(x => `<p>${esc(x)}</p>`).join('') : ''}${consigneTraitement()}</div>`;
     if (t.type !== 'protocole_valide') return `<div class="card sante-trait">${titre}<p>${esc(t.texte || "Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin.")}</p></div>`;
     const fiche = base._fiches[t.ref];
     if (!fiche) return `<div class="card sante-trait">${titre}<p>${esc(t.texte)}</p><div class="alert w">Fiche ${esc(t.ref)} pas sur le téléphone : appelle Kevin avant de traiter.</div></div>`;
