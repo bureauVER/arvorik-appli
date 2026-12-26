@@ -143,6 +143,7 @@ else {
   /* ---------- 6. la vraie ration du 22/12, 14 vaches (fichier HORS dépôt : ARVORIK_RATION_REF ; clé ms_2312 = matières sèches de la mélangeuse du 22/12) ---------- */
   if (!process.env.ARVORIK_RATION_REF) console.log('SAUTÉ : 6. vraie ration (donner ARVORIK_RATION_REF, hors dépôt)');
   else {
+    neuf(); compte(14, 0);
     const R = JSON.parse(fs.readFileSync(process.env.ARVORIK_RATION_REF, 'utf8')), L6 = R.lignes.map(([cle, nom, ms, kgMS]) => ({cle, aliment: nom, ms: R.ms_2312[cle] || ms, kgMS}));
     /* 2e calcul, aliment par aliment : 14 vaches × 10 kg × 2 jours = 280 kg de MS, partagés comme dans la ration, chacun divisé par sa matière sèche */
     const totMS = L6.reduce((a, l) => a + l.kgMS, 0), att = L6.reduce((a, l) => a + 280 * l.kgMS / totMS / (l.ms / 100), 0), base = L6.map(l => ({aliment: l.aliment, ms: l.ms, kgBrut: l.kgMS * 100 / l.ms}));
