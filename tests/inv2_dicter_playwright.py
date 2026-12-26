@@ -59,7 +59,8 @@ def main():
             pg.goto(base + 'index.html?cle=LEATESTANCIENLIEN01#m/stocks'); pg.wait_for_selector('.stk-onglets'); pg.wait_for_selector('.stk-silo, .stk-inv')
             pg.click('.stk-onglets [data-o="inventaire"]'); pg.wait_for_selector('#stkDit')
             note(appels() == 0 and not any(d.get('action') == 'lecture.texte' for d in envois), 'écran ouvert : aucun appel à Claude')
-            note(pg.evaluate("document.querySelector('.stk-inv').getBoundingClientRect().top < innerHeight"), 'la liste à la main se voit encore sans défiler')
+            bas = pg.evaluate("[document.querySelector('.stk-inv [data-f=v]').getBoundingClientRect().bottom, document.querySelector('nav').getBoundingClientRect().top]")
+            note(bas[0] <= bas[1], f'la première case à la main est entière à l\'écran, au-dessus de la barre du bas, sans défiler {bas}')
             cap('01_case_vide')
             pg.click('.stk-dit-voir'); pg.wait_for_selector('.stk-dit-msg'); note("Dis ou écris d'abord" in pg.inner_text('.stk-dit') and appels() == 0, 'case vide : dit, aucun appel')
 
@@ -72,7 +73,8 @@ def main():
             note(pg.inner_text('.stk-dit-enr') == 'Enregistrer 3 lignes', 'le bouton dit combien de lignes partent')
             note(len(releves()) == 1 and not releves('Stocks_releves_couloirs') and not any(d.get('action') == 'stocks.inventaire' for d in envois), 'rien dans le stock tant que la personne n\'a pas touché « Enregistrer »')
             note(large() and not petits(), f'390 px : rien ne dépasse, tout fait 44 px au moins {petits()}')
-            cap('02_compris', True)
+            haut = pg.evaluate("[document.querySelector('.stk-dit h3').getBoundingClientRect().top, document.querySelector('header').getBoundingClientRect().bottom]"); note(haut[0] >= haut[1], f'« Voilà ce que j\'ai compris » se lit, pas caché par l\'en-tête {haut}')
+            cap('02_compris'); pg.set_viewport_size({'width': 390, 'height': 1900}); cap('02_compris_entier'); pg.set_viewport_size({'width': 390, 'height': 844})
             # corriger, décocher, confirmer
             X('soja').locator('[data-d="v"]').fill('4'); note(X('soja').get_attribute('data-etat') == 'pret' and L('silo8').locator('[data-f="v"]').input_value() == '', 'nombre corrigé : la ligne reste cochée, la liste à la main n\'a pas bougé')
             X('ZeoBooster').locator('.stk-dl-ok').click(); note(pg.inner_text('.stk-dit-enr') == 'Enregistrer 2 lignes' and X('ZeoBooster').get_attribute('data-etat') == 'cote', 'décochée : ne part pas')

@@ -88,3 +88,5 @@
 .stocks .stk-dl-e{margin-top:8px}.stocks .stk-dl-info:not(:empty){margin-top:8px}
 .stocks .stk-inv-liste,.stocks .stk-dit{overflow-anchor:none}
 .stocks .alert[hidden]{display:none}
+.stocks .stk-dit{scroll-margin-top:72px}
+.stocks .stk-inv-intro{padding-top:10px;padding-bottom:10px}.stocks .stk-inv-intro p{margin:4px 0}

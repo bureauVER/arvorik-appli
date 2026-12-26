@@ -7,6 +7,15 @@
 - Réponses : onglet `Stocks_camions` (nouveau, on ajoute, la dernière compte), action `stocks.camion {id, cle, reponse: oui | non, comptage}` ; ou `dejaCompte {reponse, comptage}` dans `stocks.bon`.
 - Réglage « Date écrite dans le fichier des livraisons » (`fichier_date`) : `inconnue` (défaut : on demande) ou `camion` (Kevin a vérifié : un camion daté un autre jour que le comptage n'est plus demandé).
 - Tests : `inv3_camions_gs_test.js`, `inv3_camions_playwright.py`.
+## « Dis ou écris » (V2, 26/12/2026) – jamais essayé avec le vrai Claude
+- En haut de l'inventaire, une grande case (dictée du clavier, ou tapé). « Voir ce que j'ai compris » envoie `lecture.texte {quoi: "aliments", texte}` (`Lecture.gs`) : une lecture, sans `_ecriture`, jamais dans la file.
+- La réponse devient une liste : **vert** = cochée ; **orange** = à confirmer d'un toucher (repris, à peu près, deux silos du même numéro, unité pas dite, déjà compté, loin du dernier inventaire) ; **rouge** = pas compris, rien de proposé.
+  « Loin du dernier inventaire » se calcule sur le téléphone (`stocksEcartInventaire_`) ; le chiffre attendu n'est pas montré. Une unité qui ne va pas avec l'aliment choisi efface le nombre.
+- « Enregistrer N lignes » remplit la liste à la main et passe par le même chemin (`stocks.inventaire`, une ligne par envoi) : `source` = `dit` (`tapé` si le nombre a été corrigé), `mots` = les mots entendus.
+- Rien ne se perd : texte et liste relue sont dans le brouillon du téléphone (`dit`). Pas de réseau, ou pas de réponse en 15 s : le texte reste, on coche à la main ; une réponse en retard est ignorée. Dicté un autre jour : redevient un texte à vérifier.
+  « J'ai fini » dit ce qui est dicté et pas enregistré.
+- Réglages : `lecture.active` (non = écran de la V1), `lecture.plafond_dollars` (20), `lecture.modele`, `lecture.mots`. Coût : « Cette appli », carte « Assistant (Claude) » (Kevin et Xavier) ; le total du mois contient déjà les dictées.
+- Tests : `lecture_gs_test.js`, `inv2_dicter_playwright.py` (faux Claude).
 
 ## Inventaire à la main (V1 « Rien de faux », 25/12/2026)
 - L'onglet **« Inventaire »** remplace « Relevé du mercredi » (les anciens liens `releve` y mènent). Tous les aliments en une liste ; une ligne cochée part tout de suite par la

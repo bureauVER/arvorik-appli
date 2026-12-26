@@ -906,7 +906,7 @@ function rendre(el, ctx) {
     if (deja && deja.dataset.ids === ids && deja.dataset.inv === B.id) { majInventaire(); return; }   // déjà à l'écran : on ne touche pas à ce que la personne tape
     const nomDe = id => (objets.find(x => x.id === id) || {}).nom || id;
     const jour0 = isoLocal(new Date(B.debut)), vieux = Object.keys(B.lignes).length && jour0 !== isoLocal();
-    c.innerHTML = `<div class="card"><p><b>Compte, tape le nombre, coche.</b> Chaque ligne cochée est gardée tout de suite. Ce que tu ne comptes pas garde son ancien chiffre.</p>
+    c.innerHTML = `<div class="card stk-inv-intro"><p><b>Compte, tape le nombre, coche.</b> Chaque ligne cochée est gardée tout de suite. Ce que tu ne comptes pas garde son ancien chiffre.</p>
         ${vieux ? `<div class="alert w">Inventaire commencé ${esc(dateFr(jour0))}. Ce qui est coché garde son jour. Tu peux recompter aujourd'hui.</div>` : ''}
         ${ferme ? `<div class="alert i">L'inventaire du ${esc(dateFr(ferme.jour))} n'était pas fini. Ce qui était coché est gardé. On repart à neuf.${ferme.tapes.length ? ' Pas enregistré, à recompter : ' + esc(ferme.tapes.map(nomDe).join(', ')) + '.' : ''}</div>` : ''}
         <p class="stk-inv-avance" aria-live="polite"></p>${Object.keys(B.lignes).length ? '<button type="button" class="btn stk-inv-zero">Recommencer à zéro</button>' : ''}</div>
@@ -1053,7 +1053,7 @@ function rendre(el, ctx) {
           ${d.reste ? `<div class="alert i">Pas utilisé : « ${esc(d.reste)} ».</div>` : ''}
           <div class="stk-dit-res" aria-live="polite"></div><button type="button" class="btn p stk-dit-enr"></button><button type="button" class="btn stk-dit-redire">Redire</button></div>`
         : `<div class="card"><label for="stkDit">Dis ou écris</label><textarea id="stkDit" class="champ" rows="3" autocomplete="off" placeholder="maïs silo 4 douze mètres, soja trois tonnes, ZeoBooster quatre sacs">${esc(d.texte)}</textarea>
-          <p class="mut stk-petit">Pour parler, touche le micro de ton clavier. Mets une virgule entre deux aliments.</p>
+          <p class="mut stk-petit">Micro du clavier pour parler. Une virgule entre deux.</p>
           <div class="stk-dit-res" aria-live="polite">${m}</div><button type="button" class="btn p stk-dit-voir"${att ? ' disabled' : ''}>${att ? 'Je lis… Tu peux compter à la main.' : 'Voir ce que j\'ai compris'}</button></div>`;
     }
     /* la carte grandit au-dessus de la liste : si la personne est dans la liste (elle tape, ou la carte n'est plus à l'écran), rien ne bouge sous son doigt */
