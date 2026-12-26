@@ -32,7 +32,7 @@
      besoin d'adresse mail. socle.urgents : qui a lu les messages urgents, qui n'a pas l'appli (Kevin et responsables).
    - v0.6.6 : toute écriture d'un texte reçu dans une feuille passe par caseApi_ / casesApi_ (tous les fichiers .gs) : un texte reste un texte.
    ===================================================================== */
-var API_VERSION = "0.6.7";
+var API_VERSION = "0.6.8";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";

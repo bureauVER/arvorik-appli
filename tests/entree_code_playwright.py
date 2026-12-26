@@ -54,7 +54,7 @@ def main():
             def ouvrir(chemin='', a=api, base=neuf, mel=None, attendre=True, **k):
                 ctx = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', **k)
                 mods = '["journee+css", "melangeuse"]' if mel is not None else '["journee+css"]'
-                ctx.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body='self.ARVORIK_CONFIG = {apiUrl: "%s/exec", version: "0.6.7", modules: %s, tesseract: "", kevinApiUrl: ""};' % (a, mods)))
+                ctx.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body='self.ARVORIK_CONFIG = {apiUrl: "%s/exec", version: "0.6.8", modules: %s, tesseract: "", kevinApiUrl: ""};' % (a, mods)))
                 if mel is not None: ctx.route('**/modules/melangeuse.js', lambda r: r.fulfill(content_type='application/javascript', body=FAUX_MEL % mel))
                 page = ctx.new_page()
                 page.on('console', lambda m: fautes.append(m.text) if m.type == 'error' and 'ERR_INTERNET_DISCONNECTED' not in m.text else None)
