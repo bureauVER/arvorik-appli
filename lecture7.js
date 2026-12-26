@@ -1,10 +1,11 @@
 /* Arvorik v0.5.12 : lecture de l'écran de la balance de la mélangeuse (afficheur LCD à 7 segments) sur une photo.
    Tout se fait dans le téléphone, sans réseau. Remplace, pour la mélangeuse, la lecture générique (Tesseract) qui
    se trompait presque toujours (elle lisait toute la photo comme du texte).
-   lireAfficheur7(image, {pas, attendu}) → {nombre, texte, confiance (0-99), lcd, chiffres, essais}
+   lireAfficheur7(image, {pas, fine}) → {nombre, texte, confiance (0-99), negatif, virgule, lcd, chiffres, essais}
      image   : {width, height, data RGBA}, réduite à ≈ 210 000 pixels (voir lireAfficheur7.reduire) ;
      pas     : pas de la balance en kg (5 : le chiffre des unités est 0 ou 5 ; 1 : pas de contrôle) ;
-     attendu : la cible de l'ingrédient (une lecture proche compte un peu plus ; jamais imposée).
+     fine    : la même photo, pas réduite (facultatif) : l'écran trouvé y est relu de près (étape 6).
+   v0.6.6 : le lecteur ne connaît PLUS le poids prévu (il s'en servait pour voter). On compare après, dans la mélangeuse.
    Étapes :
    1. on cherche l'écran : zone claire et pas jaune, à peu près rectangulaire, avec des « trous » (les chiffres),
       ou bien le grand trou plus sombre d'un boîtier clair (écran gris en plein jour) ; plusieurs seuils sont essayés ;
@@ -13,7 +14,9 @@
    3. on remet la ligne de chiffres à plat (rotation), on garde la bande la plus haute (pas « Farm Scale » ni les boutons),
       puis on redresse l'italique ;
    4. grille à pas fixe en partant de la droite (les chiffres sont calés à droite), lecture des 7 segments ;
-   5. vote entre tous les essais ; une lecture incomplète (« 35 » pour « 395 ») soutient la lecture complète. */
+   5. vote entre tous les essais ; une lecture incomplète (« 35 » pour « 395 ») soutient la lecture complète ;
+   6. v0.6.6 : l'écran est relu de près sur la photo entière. Un signe moins, un point ou une virgule : « pas lu » (Kevin : jamais sur
+      sa balance). De près, un autre chiffre : confiance basse, un 2e lecteur devra le confirmer. */
 (function (root) {
   'use strict';
   // ordre des segments : a b c d e f g
@@ -106,9 +109,9 @@
   }
 
   /* lit la ligne de chiffres dans le masque D (w×h) */
-  function lireChiffres(D, w, h, pas) {
+  function lireChiffres(D, w, h, pas, grain, E) {
     const C = composantes(D, w, h);
-    const petit = Math.max(2, 0.05 * h);
+    const petit = Math.max(2, (grain || 0.05) * h);
     const garde = C.st.filter(s => s.a >= 3 && ((s.y1 - s.y0 + 1) >= petit || (s.x1 - s.x0 + 1) >= petit));
     if (!garde.length) return null;
     const ids = new Set(garde.map(s => s.id)), xs = [], ys = [];
@@ -221,12 +224,59 @@
     }
     res.forEach(r => { if (r.segs) r.segs = r.segs.map(v => Math.round(v * 100) / 100); });
     if (!res.length) return null;
-    return { chiffres: res, pente, pencher, HH };
+    // place vue à gauche du 1er chiffre, à mi-hauteur (en hauteurs de chiffre) : l'écran peut être coupé là où serait un signe moins
+    const xg = xl + minX - 1; let x5 = xg;
+    while (x5 >= 0 && E[Math.round(ymid + pente * (x5 - cx)) * w + Math.round(x5)]) x5--;
+    return Object.assign({ chiffres: res, pente, pencher, HH, place: Math.round((xg - x5) / HH * 100) / 100 }, signes(R2, RW, RH, T, HH, xl, xr, cellules));
+  }
+
+  /* v0.6.6 : un trait court à mi-hauteur juste à gauche du nombre (signe moins) ; un petit pâté en bas, entre deux chiffres (point, virgule) */
+  function signes(R2, RW, RH, T, HH, xl, xr, cellules) {
+    const o = { moins: false, point: false };
+    composantes(R2, RW, RH).st.forEach(s => {
+      const w = (s.x1 - s.x0 + 1) / HH, h = (s.y1 - s.y0 + 1) / HH, cy = ((s.y0 + s.y1) / 2 - T) / HH;
+      if (s.x1 < xl && xl - s.x1 < 0.75 * HH && w >= 0.16 && w <= 0.60 && h >= 0.05 && h <= 0.30 && w > 1.1 * h && s.a > 0.55 * w * h * HH * HH && cy > 0.32 && cy < 0.68) o.moins = true;
+    });
+    // le point touche souvent les chiffres : on regarde la fente entre deux chiffres, vide en haut, bouchée tout en bas
+    const encre = (x, ya, yb) => { let on = 0, tot = 0; for (let y = Math.round(T + ya * HH); y < Math.round(T + yb * HH); y++) { tot++; if (y >= 0 && y < RH && x >= 0 && x < RW) on += R2[y * RW + x]; } return tot ? on / tot : 0; };
+    const fentes = cellules.slice(1).map(c => {
+      let max = 0;
+      for (let y = 0.86; y <= 0.99; y += 0.02) for (let x = Math.round(c.x0 - 1 - 0.05 * HH), avant = 0; x <= c.x0 - 1 + 0.05 * HH; x++) {
+        const v = encre(x, 0.10, 0.80) < 0.03 ? encre(x, y, y + 0.06) : 0;
+        max = Math.max(max, Math.min(avant, v)); avant = v;                 // deux colonnes voisines, sinon c'est un coin de chiffre
+      }
+      return max;
+    });
+    o.point = fentes.some(v => v >= 0.85);
+    return o;
+  }
+
+  /* seuil, nettoyage et lecture d'un écran : E = masque de l'écran, rouge(x, y) = canal rouge du pixel ; null si rien de lu */
+  function lireEcran(E, w, h, rouge, pas, grain) {
+    const vals = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (E[y * w + x]) vals.push(rouge(x, y));
+    if (vals.length < 50) return null;
+    const o = otsu(vals);
+    if (o.sep < 25) return null;   // pas de contraste : pas de chiffres
+    const D = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k2 = y * w + x; if (E[k2] && rouge(x, y) <= o.t) D[k2] = 1; }
+    // on enlève les longs traits du bord de l'écran (ombre du pare-soleil, cadre)
+    const CC = composantes(D, w, h), nb = new Float64Array(CC.st.length + 1);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k2 = y * w + x; if (D[k2] && (x <= 1 || y <= 1 || x >= w - 2 || y >= h - 2 || !E[k2 - 1] || !E[k2 + 1] || !E[k2 - w] || !E[k2 + w])) nb[CC.lab[k2]]++; }
+    const enlever = new Set();
+    CC.st.forEach(s => {
+      const cw = s.x1 - s.x0 + 1, ch = s.y1 - s.y0 + 1;
+      if (nb[s.id] && (cw > 0.55 * w || ch > 0.75 * h)) enlever.add(s.id);          // trait du bord
+      else if (cw > 0.6 * w) enlever.add(s.id);                                          // long trait horizontal
+      else if (cw > 0.3 * w && ch > 0.3 * h && s.a < 0.06 * cw * ch) enlever.add(s.id);  // contour (cadre de l'écran)
+    });
+    for (let k2 = 0; k2 < D.length; k2++) if (D[k2] && enlever.has(CC.lab[k2])) D[k2] = 0;
+    return lireChiffres(D, w, h, pas, grain, E);
   }
 
   function lireAfficheur(img, opts) {
     opts = opts || {};
-    const pas = opts.pas == null ? 5 : opts.pas, attendu = Number(opts.attendu) || 0;
+    const pas = opts.pas == null ? 5 : opts.pas;
     const W = img.width, H = img.height, d = img.data, N = W * H;
     const Y = new Uint8Array(N), R = new Uint8Array(N), OK = new Uint8Array(N);
     for (let p = 0, i = 0; p < N; p++, i += 4) {
@@ -280,29 +330,11 @@
     cands.sort((a, b) => b.score - a.score);
     const essais = [];
     for (const k of cands.slice(0, 24)) {
-      const f = enveloppe(k.Mloc, k.w, k.h), vals = [];
-      let E = eroder(eroder(f.F, f.w, f.h), f.w, f.h);
-      for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) if (E[y * f.w + x]) vals.push(R[(y + k.y0) * W + x + k.x0]);
-      if (vals.length < 50) continue;
-      const o = otsu(vals);
-      if (o.sep < 25) continue;   // pas de contraste : pas de chiffres
-      const D = new Uint8Array(f.w * f.h);
-      for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) { const k2 = y * f.w + x; if (E[k2] && R[(y + k.y0) * W + x + k.x0] <= o.t) D[k2] = 1; }
-      // on enlève les longs traits du bord de l'écran (ombre du pare-soleil, cadre)
-      const CC = composantes(D, f.w, f.h), nb = new Float64Array(CC.st.length + 1);
-      for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) { const k2 = y * f.w + x; if (D[k2] && (x <= 1 || y <= 1 || x >= f.w - 2 || y >= f.h - 2 || !E[k2 - 1] || !E[k2 + 1] || !E[k2 - f.w] || !E[k2 + f.w])) nb[CC.lab[k2]]++; }
-      const enlever = new Set();
-      CC.st.forEach(s => {
-        const cw = s.x1 - s.x0 + 1, ch = s.y1 - s.y0 + 1;
-        if (nb[s.id] && (cw > 0.55 * f.w || ch > 0.75 * f.h)) enlever.add(s.id);          // trait du bord
-        else if (cw > 0.6 * f.w) enlever.add(s.id);                                          // long trait horizontal
-        else if (cw > 0.3 * f.w && ch > 0.3 * f.h && s.a < 0.06 * cw * ch) enlever.add(s.id);  // contour (cadre de l'écran)
-      });
-      for (let k2 = 0; k2 < D.length; k2++) if (D[k2] && enlever.has(CC.lab[k2])) D[k2] = 0;
-      const r = lireChiffres(D, f.w, f.h, pas);
+      const f = enveloppe(k.Mloc, k.w, k.h), E = eroder(eroder(f.F, f.w, f.h), f.w, f.h);
+      const r = lireEcran(E, f.w, f.h, (x, y) => R[(y + k.y0) * W + x + k.x0], pas);
       if (!r) continue;
       const texte = r.chiffres.map(x => x.c).join(''), dist = r.chiffres.reduce((s, x) => s + (x.dist || 0), 0);
-      essais.push({ texte, dist, n: r.chiffres.length, lcd: { x0: k.x0, y0: k.y0, x1: k.x0 + k.w - 1, y1: k.y0 + k.h - 1 }, chiffres: r.chiffres, pente: r.pente, pencher: r.pencher, src: k.src, HH: r.HH, hLcd: f.h });
+      essais.push({ texte, dist, n: r.chiffres.length, lcd: { x0: k.x0, y0: k.y0, x1: k.x0 + k.w - 1, y1: k.y0 + k.h - 1 }, chiffres: r.chiffres, pente: r.pente, pencher: r.pencher, src: k.src, HH: r.HH, hLcd: f.h, moins: r.moins, point: r.point, place: r.place, aire: E.reduce((a, v) => a + v, 0), E });
     }
     if (!essais.length) return { nombre: null, texte: '', confiance: 0, essais };
     const votes = {};
@@ -314,7 +346,6 @@
       let p = e.dist === 0 ? 1 : (e.dist === 1 ? 0.35 : 0);
       if (e.n === 1) p *= 0.4; else if (e.n === 2) p *= 0.7;
       if (e.chiffres.some(c => c.force)) p *= 0.7;
-      if (attendu > 0 && Math.abs(v - attendu) <= 0.4 * attendu) p *= 1.3;
       if (!p) return;
       const o = votes[e.texte] || (votes[e.texte] = { p: 0, n: 0, e });
       o.p += p; o.n++; if (e.dist < o.e.dist) o.e = e;
@@ -331,7 +362,26 @@
     const second = rival ? rival.total : 0;
     // confiance : force du vote et écart avec la lecture concurrente
     let conf = 100 * (1 - Math.exp(-1.1 * best.total)) * (best.total / (best.total + second));
-    return { nombre: Number(best.e.texte), texte: best.e.texte, confiance: Math.round(Math.max(0, Math.min(99, conf))), lcd: best.e.lcd, chiffres: best.e.chiffres, essais };
+    conf = Math.round(Math.max(0, Math.min(99, conf)));
+    /* de près : l'essai gagnant, et l'essai du même nombre qui voit le plus d'écran (le gagnant peut avoir le bord gauche coupé, avec le signe) */
+    const grand = essais.filter(e => e.texte === best.e.texte).reduce((a, e) => e.aire > a.aire ? e : a, best.e);
+    const pres = (opts.fine ? [...new Set([best.e, grand])].map(e => dePres(opts.fine, W, e, pas)) : [best.e]).filter(Boolean);
+    const negatif = pres.some(x => x.moins), virgule = pres.some(x => x.point);
+    const out = { nombre: Number(best.e.texte), texte: best.e.texte, confiance: conf, negatif, virgule, lcd: best.e.lcd, chiffres: best.e.chiffres, essais, pres };
+    /* de près, un autre nombre : confiance basse. Bord gauche de l'écran collé au nombre : un signe ou un chiffre peut manquer : pas lu */
+    if (opts.fine && pres.length && !pres.some(x => x.texte === out.texte)) out.confiance = Math.min(conf, 60);
+    out.coupe = !!opts.fine && pres.length > 0 && pres.every(x => x.place < 0.5);
+    if (negatif || virgule || out.coupe) { out.nombre = null; out.confiance = 0; }
+    return out;
+  }
+
+  /* étape 6 : le même écran, sur la photo entière (le masque de l'écran est agrandi) */
+  function dePres(fine, W, e, pas) {
+    const k = fine.width / W, w = Math.floor((e.lcd.x1 - e.lcd.x0 + 1) * k), h = Math.floor((e.lcd.y1 - e.lcd.y0 + 1) * k), w0 = e.lcd.x1 - e.lcd.x0 + 1;
+    const fx = Math.round(e.lcd.x0 * k), fy = Math.round(e.lcd.y0 * k), E = new Uint8Array(w * h), d = fine.data;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) E[y * w + x] = y + fy < fine.height && x + fx < fine.width && e.E[Math.floor(y / k) * w0 + Math.floor(x / k)] ? 1 : 0;
+    const r = lireEcran(E, w, h, (x, y) => d[((y + fy) * fine.width + x + fx) * 4], pas, 0.015);
+    return r && { texte: r.chiffres.map(c => c.c).join(''), dist: r.chiffres.reduce((s, c) => s + (c.dist || 0), 0), moins: r.moins, point: r.point, place: r.place };
   }
 
   /* réduction « boîte » (moyenne des pixels) : à garder, une réduction simple du navigateur crénèle les segments fins */
