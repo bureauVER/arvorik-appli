@@ -211,7 +211,7 @@
      Pour un salarié, le statut de la carte vaut pour TOUTES ses lignes, marquées ou non (S6.C.ligneIncomplete).
      P.incomplete(carte, direction) → '' ou la phrase à montrer À LA PLACE du texte brut de la carte (qui mélange toutes les lignes :
      on ne peut pas en garder une partie). Les lignes complètes de la carte gardent leur dose calculée. */
-  P.FILTRE = 3;   // à augmenter à CHAQUE changement de P.filtrer : il entre dans la version servie, tous les téléphones redemandent le paquet
+  P.FILTRE = 4;   // à augmenter à CHAQUE changement de P.filtrer : il entre dans la version servie, tous les téléphones redemandent le paquet
   P.incomplete = function (carte, direction) {
     var ls = (carte && carte.lignes) || [], inc = ls.filter(function (l) { return l && (direction ? l.a_completer : S6.C.ligneIncomplete(l, carte)); });
     if (!inc.length && !(carte && (carte.statut === 'a_completer' || (!direction && S6.C.carteIncomplete(carte))))) return '';

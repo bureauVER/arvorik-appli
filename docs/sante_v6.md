@@ -419,6 +419,14 @@ plus haut, « règles des fraîches » sans chiffre.
       (« interdit… », « jamais… », « ne pas… »), coupées à « ( » ou « : ». Ligne incomplète : ni condition écrite (`condition.si` reste), ni voie.
     - Les effets d'une règle en attente (QK) sur une ligne masquée ou une carte incomplète ne partent plus au téléphone.
     - Serveur : une ligne incomplète envoyée ouverte par un vieux téléphone est refusée (hors réseau : gardée, avec alerte).
+  - **26/12, après le 3e contrôle** : complet = **écrit et vérifiable** ; tout le reste est incomplet (test : `tests/sante1_v6_e1e6_test.js`).
+    - Statut de carte absent, nul ou vide = carte incomplète.
+    - `S6.C.trous(ligne)` : produit, dose, voie ou délai vide, absent, illisible ou « à compléter » = ligne incomplète pour un salarié, même pas marquée.
+      « À compléter » dans le texte de la carte : levé seulement si une décision de Kevin est écrite sur la ligne (`decision_kevin`).
+    - Voies, **liste fermée de ce qui est permis** : à côté d'un code (« IM »), le texte de la voie ne peut que redire une voie du code. Autre voie
+      ou mot inconnu (« 1V », « E.V. », « dans le sang ») : ligne fermée, « appelle Xavier ou Kevin ».
+    - **Exception écrite (direction, 26/12)** : une phrase qui INTERDIT ou RÉSERVE la veine (« jamais en veine », « en veine : Kevin ou Xavier », « le
+      vétérinaire seulement ») n'est pas une proposition : elle reste affichée au salarié (ex. : carte M-02A). `S6.C.proposeVeine` fait la différence.
   - `S6.paquet.FILTRE` entre dans la version servie : **à augmenter à chaque changement du filtre**, les téléphones redemandent le paquet.
 - **SD-14, « Fait » touché deux fois** : `S6.doses.tropTot`, même règle au téléphone et au serveur : une prise d'un autre jour, ou un
   2e toucher moins de 2 minutes après la prise d'avant, n'est pas noté (« Trop tôt : … »). Une prise oubliée se rattrape.
@@ -426,6 +434,8 @@ plus haut, « règles des fraîches » sans chiffre.
   pause** (chiffres des robots pas renouvelés). Fait nouveau : un animal de plus ou différent, une fiche de plus, un taux ou un total qui monte.
   Rouge = ligne et URGENT ; orange = ligne. Une rouge éteinte est oubliée : si elle revient, elle reparle. Rien de nouveau : rappel URGENT au
   3e jour de données nouvelles ; en pause, une ligne orange par jour pour Kevin, à partir de midi. L'écran dit « mêmes chiffres que le JJ/MM ».
+  **Un seul message URGENT par relevé** (Kevin, 26/12) : il cite chaque alerte à dire, les vaches nouvelles d'abord (`s6tTextesUrgent_`, 490 signes au
+  plus). S'il manque de place : « +4 autres » sur les vaches déjà dites, puis sur les nouvelles ; un 2e message seulement si les titres ne tiennent pas.
   Réglages en tête du fichier : `S6T_URGENT_RAPPEL_JOURS`, `S6T_PAUSE_LIGNE_DES`. Mémoire : propriété `S6T_ROUGES`.
 - **Anciens écrans ouverts depuis la v6** (« Contrôles à revoir », « Photos ») : `params.v05` = 1, ou `'serveur'` si la v6 n'est pas encore
   sur le serveur. Dans le premier cas, « Ouvrir Diagnostic » et « Refaire un passage » mènent au Diagnostic v6.

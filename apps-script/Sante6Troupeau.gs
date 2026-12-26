@@ -19,7 +19,8 @@
      place : une ligne orange par jour « Pas de nouvelles données des robots depuis le JJ/MM… » (Kevin, sans message URGENT).
    - On ne répète pas la MÊME alerte sur les MÊMES faits ; tout fait nouveau parle, même en pause. Fait nouveau = un animal de plus
      ou un autre animal ; sans liste d'animaux : la moindre hausse. Une rouge éteinte est oubliée tout de suite. Rouge inchangée :
-     rappel après S6T_URGENT_RAPPEL_JOURS jours de données nouvelles (alerteApi_ : message aux responsables et à Kevin).
+     rappel après S6T_URGENT_RAPPEL_JOURS jours de données nouvelles. UN message URGENT par relevé, qui cite chaque alerte à dire
+     avec ses vaches (Kevin, 26/12 ; alerteApi_ : responsables et Kevin).
    - Actions : troupeau.etat (v6 ouverte) | troupeau.suivi (écriture : fiche suivie) | troupeau.alertes (Ma journée).
    Onglet (créé au premier usage) : Sante6_troupeau (Horodatage | Jour | Passage | Id alerte | Déclencheur | Fiche | Niveau |
    Valeur | Détail | Suivi par | Suivi le | Id diagnostic) : une ligne par alerte et par jour, mise à jour sur place.
@@ -851,7 +852,7 @@ function s6tFaits_(etat, M) {
     if (connus.charAt(0) === "#" || cle.charAt(0) === "#") { if (connus !== cle) plus = connus.charAt(0) === "#" ? ["liste changée"] : a.qui.filter(function (q) { return (";" + connus + ";").indexOf(";" + q + ";") < 0; }); }
     else plus = a.qui.filter(function (q) { return (";" + connus + ";").indexOf(";" + q + ";") < 0; });
     var pire = h !== null && f.v !== null && f.v !== undefined && (h - f.v) * a.sens > 1e-9;
-    if (plus.length || pire) { a.neuf = plus.length ? "du nouveau : " + s6tQuelques_(plus) + ". " : "ça s'aggrave. "; f.j = ""; f.v = h; delete M.envois[id]; }
+    if (plus.length || pire) { a.plus = plus.filter(function (q) { return a.qui.indexOf(q) >= 0; }); a.neuf = plus.length ? "du nouveau : " + s6tQuelques_(plus) + ". " : "ça s'aggrave. "; f.j = ""; f.v = h; delete M.envois[id]; }
     else if (f.v === null || f.v === undefined || (a.niveau !== "rouge" && !etat.pause)) f.v = h;
     if (!etat.panne) f.a = cle;
     else if (plus.length && f.a.charAt(0) !== "#") f.a = s6tListeCle_((f.a ? f.a.split(";") : []).concat(plus));
@@ -916,26 +917,56 @@ function s6tSuivis_(jour) {
   s6tLignesOnglet_().forEach(function (l) { if (l.jour === jour && l.suiviPar) o[l.id] = { par: l.suiviPar, a: l.suiviLe instanceof Date ? s6tHm_(l.suiviLe) : String(l.suiviLe || "").slice(11, 16) || String(l.suiviLe || ""), diagnostic: l.diag }; });
   return o;
 }
-/* alertes rouges : UN message URGENT par fait (alerteApi_ : responsables et Kevin). Il part : la première fois ; à chaque fait nouveau
-   (s6tFaits_ efface alors l'envoi) ; ou, si rien ne change, après S6T_URGENT_RAPPEL_JOURS jours de données nouvelles. */
+/* alertes rouges : UN SEUL message URGENT par relevé (Kevin, 26/12), qui cite CHAQUE alerte à dire, avec ses vaches (alerteApi_ : responsables
+   et Kevin). Une alerte est à dire : la première fois ; à chaque fait nouveau (s6tFaits_ efface alors l'envoi) ; ou, si rien ne change,
+   après S6T_URGENT_RAPPEL_JOURS jours de données nouvelles. Rien n'est noté « dit » si le message n'est pas parti. Rend le nombre de messages. */
 function s6tRouges_(etat, M) {
   if (typeof alerteApi_ !== "function") return 0;
-  var n = 0;
+  var dire = [], n = 0;
   etat.alertes.forEach(function (a) {
     if (a.niveau !== "rouge") return;
     var id = a.declencheur, v = M.envois[id];
     if (v && !etat.pause && v.d !== etat.jour) { v.n = (v.n || 0) + 1; v.d = etat.jour; }
-    if (!v || v.n >= S6T_URGENT_RAPPEL_JOURS) {
-      try {
-        /* 2e envoi du même jour : autre id, sinon alerteApi_ le prend pour un doublon */
-        alerteApi_({ niveau: "rouge", pour: "responsables ; kevin", module: "troupeau", id: a.id + (M.ids.indexOf(id) >= 0 ? "|" + etat.calcule_le.slice(11) : ""), lien: "troupeau?alerte=" + encodeURIComponent(a.id),
-          texte: "Santé du troupeau : " + (a.neuf || "") + a.titre + " (" + String(a.detail || "").slice(0, 160) + ") → suivre la fiche " + a.fiche + "." });
-        M.envois[id] = { j: etat.jour, n: 0, d: etat.jour }; M.faits[id].v = s6tNum_(a.hausse); n++;
-      } catch (e) { return; /* réessayé au prochain calcul */ }
-    }
-    if (M.ids.indexOf(id) < 0) M.ids.push(id);
+    if (!v || v.n >= S6T_URGENT_RAPPEL_JOURS) dire.push(a); else if (M.ids.indexOf(id) < 0) M.ids.push(id);
+  });
+  s6tTextesUrgent_(dire).forEach(function (m) {
+    var a = m.alertes[0], seule = m.alertes.length === 1, deja = M.ids.indexOf(a.declencheur) >= 0;
+    try {
+      /* 2e envoi du même jour : autre id, sinon alerteApi_ le prend pour un doublon */
+      alerteApi_({ niveau: "rouge", pour: "responsables ; kevin", module: "troupeau", id: a.id + (deja || !seule ? "|" + etat.calcule_le.slice(11) : ""),
+        lien: seule ? "troupeau?alerte=" + encodeURIComponent(a.id) : "troupeau", texte: m.texte });
+    } catch (e) { return; /* réessayé au prochain calcul */ }
+    m.alertes.forEach(function (x) {
+      var id = x.declencheur; M.envois[id] = { j: etat.jour, n: 0, d: etat.jour }; M.faits[id].v = s6tNum_(x.hausse); if (M.ids.indexOf(id) < 0) M.ids.push(id);
+    });
+    n++;
   });
   return n;
+}
+var S6T_URGENT_MAX = 490;                 // alerteApi_ coupe à 500 caractères : au-delà, une alerte serait tue
+/* → [{texte, alertes}] : un seul message ; les vaches déjà dites raccourcissent d'abord (« +4 autres »), puis les
+   nouvelles, avant qu'un titre ne manque. Un 2e message
+   seulement si tous les titres ne tiennent pas (une douzaine d'alertes neuves au même relevé) : mieux vaut 2 messages qu'une alerte tue. */
+function s6tTextesUrgent_(l) {
+  if (!l.length) return [];
+  var tete = l.length === 1 ? "Santé du troupeau : " : "Santé du troupeau, " + l.length + " alertes : ", t = "", max = [[99, 99], [99, 12], [99, 6], [99, 3], [99, 0], [12, 0], [8, 0], [6, 0], [4, 0], [3, 0], [2, 0], [1, 0], [0, 0]];
+  for (var i = 0; i < max.length; i++) {
+    t = tete + l.map(function (a, k) { return (l.length > 1 ? (k + 1) + ") " : "") + s6tTexteAlerte_(a, max[i][0], max[i][1], l.length === 1); }).join(" ; ") + ".";
+    if (t.length <= S6T_URGENT_MAX) return [{ texte: t, alertes: l }];
+  }
+  if (l.length === 1) return [{ texte: t.slice(0, S6T_URGENT_MAX), alertes: l }];
+  var m = Math.ceil(l.length / 2);
+  return s6tTextesUrgent_(l.slice(0, m)).concat(s6tTextesUrgent_(l.slice(m)));
+}
+/* une alerte dans le message : ce qui est nouveau d'abord, puis toutes ses vaches ; sans liste d'animaux : le constat */
+function s6tTexteAlerte_(a, maxN, maxD, seule) {
+  var plus = a.plus || [], reste = a.qui.filter(function (q) { return plus.indexOf(q) < 0; });
+  var liste = function (x, n) { return x.slice(0, n).join(", ") + (x.length > n ? (n ? " " : "") + "+" + (x.length - n) + (n ? " autres" : "") : ""); };
+  var debut = plus.length ? "du nouveau : " + liste(plus, maxN) + ". " : a.neuf || "";
+  var qui = plus.length ? (reste.length && maxD ? "déjà dit : " + liste(reste, maxD) : "") : liste(reste, maxN);
+  var fait = a.qui.length ? (seule ? String(a.detail || "").replace(/\s*\([^()]*\)\s*$/, "").slice(0, 120) + (qui ? " : " : "") : "") + qui
+    : String(a.detail || "").slice(0, maxD > 6 ? 160 : maxD ? 80 : maxN > 6 ? 60 : maxN ? 40 : 0);
+  return debut + a.titre + (fait ? " (" + fait + ")" : "") + (seule ? " → suivre la fiche " : " → ") + a.fiche;
 }
 function s6tGarder_(etat) { try { CacheService.getScriptCache().put(S6T_CACHE, JSON.stringify(etat), 21600); } catch (e) { /* trop gros : refait à la demande */ } }
 function s6tGarde_() { try { var s = CacheService.getScriptCache().get(S6T_CACHE); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
