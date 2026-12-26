@@ -838,7 +838,7 @@ function stocksEtat_(u, opt) {
   E.effectifs = PV.effectifs ? {date: PV.effectifs.date, source: PV.effectifs.source, fichier: PV.effectifs.fichier} : null;
   if (L.erreur) E.alertes.push({id: "fichier-" + auj, niveau: "info", type: "livraison", texte: L.erreur});
   PV.erreurs.forEach(function (t, i) { E.alertes.push({id: "prevision-" + i + "-" + auj, niveau: "info", type: "prevision", texte: t}); });
-  var noms = {};
+  var noms = Object.create(null);
   (R.silos || []).forEach(function (s) { (s.codes || []).forEach(function (c) { noms[c] = s.nom; }); });
   var de7 = stocksJour_(auj, -7);
   E.livraisonsRecentes = L.lignes.filter(function (l) { return l.date >= de7 && l.date <= auj && noms[l.code]; })
@@ -979,7 +979,7 @@ function stocksTable_(nom) {
 /* Jours dont l'heure des pesées sert au calcul : pour chaque aliment, les 2 derniers jours comptés (et les 2 derniers comptés avec des kilos), plus les jours « refs ».
    → liste de jours. Un comptage vieux de plusieurs mois garde donc toujours l'heure de sa mélangeuse. */
 function stocksJoursComptes_(R, releves, couloirs, refs) {
-  var out = {}, par = {}, S = {};
+  var out = Object.create(null), par = Object.create(null), S = Object.create(null);   // clés venues de la base : sans propriétés héritées (« constructor »)
   refs = refs.filter(Boolean); refs.forEach(function (d) { out[d] = true; });
   (R.silos || []).forEach(function (s) { S[s.id] = s; });
   var noter = function (cle, d) { if ((par[cle] = par[cle] || []).indexOf(d) < 0) par[cle].push(d); };
@@ -997,7 +997,7 @@ function stocksConsommations_(tz, jours) {
   var j = function (n) { for (var i = 0; i < n.length; i++) if (h.indexOf(n[i]) >= 0) return h.indexOf(n[i]); return -1; };
   var cD = j(["date"]), cC = j(["code_ferme", "code"]), cK = j(["kg_brut", "kg_brut_distribue", "kg_distribue", "kg", "quantite_kg", "kg_brut_charge"]);
   if (cD < 0 || cC < 0 || cK < 0) return [];
-  var out = [], ids = {}, cI = j(["id_chargement"]), cM = j(["date_maj"]), HC = cI >= 0 ? stocksHeuresChargements_(tz, jours || stocksJoursComptes_(stocksReglages_(), stocksLireReleves_(tz), stocksLireCouloirs_(tz), [stocksAuj_(tz)])) : {};
+  var out = [], ids = Object.create(null), cI = j(["id_chargement"]), cM = j(["date_maj"]), HC = cI >= 0 ? stocksHeuresChargements_(tz, jours || stocksJoursComptes_(stocksReglages_(), stocksLireReleves_(tz), stocksLireCouloirs_(tz), [stocksAuj_(tz)])) : Object.create(null);
   T.v.forEach(function (r) {
     var d = stocksIso_(r[cD], tz), k = stocksNum_(r[cK]), c = String(r[cC] || "").trim().toUpperCase();
     if (cI >= 0 && r[cI]) ids[String(r[cI])] = true;
@@ -1014,7 +1014,7 @@ function stocksConsommations_(tz, jours) {
      sauf celles déjà recopiées dans Consommations_jour (même clé) ; « FOIN » = foin broyé (réglage aliments.alias) */
   if (typeof mel_lireFeuille_ === "function") {
     try {
-      var f = mel_lireFeuille_(), noms = {}, A = typeof mel_alias_ === "function" ? mel_alias_() : {}, nn = typeof mel_norm_ === "function" ? mel_norm_ : function (x) { return String(x || "").toLowerCase().trim(); };
+      var f = mel_lireFeuille_(), noms = Object.create(null), A = typeof mel_alias_ === "function" ? mel_alias_() : {}, nn = typeof mel_norm_ === "function" ? mel_norm_ : function (x) { return String(x || "").toLowerCase().trim(); };
       var vl = typeof mel_appliquerRemplacements_ === "function" ? mel_appliquerRemplacements_(f.ration100 || []) : (f.ration100 || []);
       vl.forEach(function (a) { if (a.code) { noms[nn(a.aliment)] = a.code; if (a.alimentFeuille) noms[nn(a.alimentFeuille)] = a.code; } });
       ((f.premix || {}).compo || []).concat((f.premix || {}).additifs || [], (f.plemy || {}).lignes || []).forEach(function (a) { if (a.code && !noms[nn(a.aliment)]) noms[nn(a.aliment)] = a.code; });
@@ -1031,7 +1031,7 @@ function stocksConsommations_(tz, jours) {
    Lu : la colonne des dates, puis seulement les lignes des jours demandés et du lendemain (chargement qui passe minuit), colonnes utiles seulement.
    → {id_chargement: {date, codes: {A027: "2026-12-26 08:12"}, kg: {A027: 500}, fin: "08:40"}} */
 function stocksHeuresChargements_(tz, jours) {
-  var sh = SpreadsheetApp.getActive().getSheetByName("Chargements"), out = {};
+  var sh = SpreadsheetApp.getActive().getSheetByName("Chargements"), out = Object.create(null);
   if (!sh || sh.getLastRow() < 2) return out;
   var n = sh.getLastRow() - 1, h = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(stocksCle_), i = function (x) { return h.indexOf(x) - c0; }, c0 = 0;
   if (i("id_chargement") < 0 || i("type") < 0 || i("date") < 0) return out;
@@ -1050,7 +1050,7 @@ function stocksHeuresChargements_(tz, jours) {
     blocs[m - 1][1] = blocs[m][1]; blocs.splice(m, 1);
   }
   blocs.forEach(function (l) { sh.getRange(l[0] + 2, c0 + 1, l[1] - l[0] + 1, nc).getValues().forEach(function (r) {
-    var id = String(r[i("id_chargement")] || "").split("#")[0], t = String(r[i("type")]), x = id && (out[id] || (out[id] = {date: "", codes: {}, kg: {}, fin: ""})), jour = stocksIso_(r[i("date")], tz);
+    var id = String(r[i("id_chargement")] || "").split("#")[0], t = String(r[i("type")]), x = id && (out[id] || (out[id] = {date: "", codes: Object.create(null), kg: Object.create(null), fin: ""})), jour = stocksIso_(r[i("date")], tz);
     if (!x) return;
     x.date = jour || x.date;
     if (t === "fin") {
