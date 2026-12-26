@@ -40,3 +40,4 @@ Kevin écrit. Un responsable lit (heures, semaine, commande et ses kilos). Un sa
 5. La baisse du maïs : le calcul du téléphone en tient compte tout de suite, une seule fois, même si le serveur l'a déjà appliquée.
 6. Gardé sur le téléphone, pour aujourd'hui et pour cette personne : `localStorage.arvorik_commande_v1`.
 7. Une mélangeuse déclarée ne s'annule pas depuis l'écran : le serveur n'a pas d'action pour ça.
+- v0.6.8 : la part de la prépa mise dans une commande est celle qu'il faut maintenant (`vl.prepa`), pas celle de la commande déjà posée : refaite après un nouveau comptage du box 3, elle est juste.
