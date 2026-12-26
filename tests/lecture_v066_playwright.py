@@ -60,7 +60,7 @@ def cas_a(T):
     p.click('#mg-corpoids'); p.fill('#mg-cor', '350'); p.click('#mg-corok'); t.attendre(lambda: t.de('melangeuse.corriger'))
     note(t.de('melangeuse.corriger')[0]['net'] == 350 and t.pese(FOIN).startswith('✔ 350') and t.garde() == '', '1. gardé tout seul, puis corrigé : 350')
     # trop chargé : écran 6, avec « Corriger » sans perdre l'écran
-    t.l2 = 235; t.prendre(235); p.wait_for_selector('#mg-compris'); p.click('#mg-garde button'); p.click('#mg-corretour'); note(p.is_visible('#mg-compris'), '1. trop chargé : « Corriger » puis « Retour » : l\'écran « avant, après » est encore là')
+    t.l2 = 235; t.prendre(235); p.wait_for_selector('#mg-bon'); p.wait_for_timeout(400); note(len(t.pesees()) == 1 and not t.de('messages.envoyer') and 'Corriger' in t.texte('.mg-gros'), '1. trop haut, bien lu : montré, rien gardé ni recalculé, aucun message avant « C\'est bon »'); p.click('#mg-bon'); p.wait_for_selector('#mg-compris'); p.click('#mg-garde button'); p.click('#mg-corretour'); note(p.is_visible('#mg-compris'), '1. trop chargé : « Corriger » puis « Retour » : l\'écran « avant, après » est encore là')
     # appli cachée pendant la lecture : rien n'est gardé sans être vu
     t = T(); p = t.p; t.commencer(); p.evaluate("window.__raf = window.requestAnimationFrame; window.__attente = []; window.requestAnimationFrame = f => { window.__attente.push(f); return 1; }; 0")
     t.prendre(360); t.attendre_lu("J'ai lu 360 kg"); p.wait_for_timeout(500); n = len(t.pesees())
@@ -69,7 +69,7 @@ def cas_a(T):
 
 
 def cas_b(T):
-    t = T(); p = t.p; t.commencer(); t.peser(360); p.evaluate(ESPION); t.l2 = 235; t.prendre(235); p.wait_for_selector('#mg-compris')
+    t = T(); p = t.p; t.commencer(); t.peser(360); p.evaluate(ESPION); t.l2 = 235; t.prendre(235); p.click('#mg-bon'); p.wait_for_selector('#mg-compris')
     d = t.de('melangeuse.lire'); v = p.evaluate('window.__vus')
     note(len(d) == 1 and {k for k in d[0] if k[0] != '_'} == {'action', 'photo', 'cle'} and set(d[0]['photo']) == {'base64', 'type', 'largeur', 'hauteur'}, f"2. au 2e lecteur : la photo seule, jamais le poids prévu ({sorted(d[0])})")
     note('Je vérifie…' in v and '235' not in ' '.join(v[:v.index('Je vérifie…') + 1]), f'2. pendant la vérification, aucun chiffre ({v})')
@@ -103,7 +103,7 @@ def gestes(T):
     note(t.pesees()[0]['ordre'] == PLEMY + 1 and t.pesees()[0]['cas'] == 'A' and 'Maïs Plémy' in t.garde(), '4. mauvais aliment : on touche le bon, le chiffre colle au prévu, gardé')
     t.prendre(500); t.attendre_lu('Je vérifie'); t.prendre(360); t.attendre_garde('Foin broyé'); t.attendre(lambda: len(t.pesees()) == 2); note([d['net'] for d in t.pesees()] == [3218, 360], '4. photo reprise pendant la vérification : la nouvelle compte')
     t.prendre(235); t.attendre_lu('Je vérifie'); p.click('#mg-stop'); p.click('#mg-rallume'); note(t.lu() == 'Je vérifie…' and len([x for x in t.de('melangeuse.lire') if x['photo']]) == len(t.lentes) + 1, '4. Stop pendant la vérification : elle continue, pas redemandée')
-    p.wait_for_timeout(300); t.l2 = 235; t.ouvrir(2); p.wait_for_selector('#mg-compris'); note(t.pesees()[-1]['net'] == 235, '4. page rechargée pendant la vérification : redemandée, gardée')
+    p.wait_for_timeout(300); t.l2 = 235; t.ouvrir(2); p.wait_for_selector('#mg-bon'); note(t.pesees()[-1]['net'] == 360, '4. page rechargée, hors tolérance : montré, pas gardé seul'); p.click('#mg-bon'); p.wait_for_selector('#mg-compris'); note(t.pesees()[-1]['net'] == 235, '4. page rechargée pendant la vérification : redemandée, gardée')
     n = len(t.pesees()); p.click('#mg-compris'); t.prendre(255); t.attendre_lu('255'); note('Il manque' in t.texte('#mg-manque') and len(t.pesees()) == n, '4. il en manque beaucoup : « Je complète / Je continue », rien gardé avant'); note(not t.err, f'4. aucune erreur {t.err[:2]}')
 
 

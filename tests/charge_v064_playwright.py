@@ -85,7 +85,7 @@ def touchers(T):
 
 
 def trop(T):
-    t = T(); p = t.p; t.commencer(); t.peser(360); t.retenir.add('messages.envoyer'); t.lire(235); t.photo(); p.wait_for_selector('#mg-compris')
+    t = T(); p = t.p; t.commencer(); t.peser(360); t.retenir.add('messages.envoyer'); t.lire(235); t.photo(); p.click('#mg-bon'); p.wait_for_selector('#mg-compris')
     note('envoi en cours' in t.texte('#mg-msgk'), f"3. message en route : pas dit « parti » ({t.texte('#mg-msgk')!r})"); t.lacher(); expect(p.locator('#mg-msgk')).to_have_text('Message à Kevin : parti.')
     l = [lisse(x) for x in p.locator('.mg-t6 tbody tr').all_inner_texts()]; txt = t.texte('#mg-action'); t.image('6_trop.png')
     note(l == ['Minéral 315 329 kg', 'Herbe silo 2 2 948 3 081 kg', 'Dual Soy 670 700 kg', 'Maïs Plémy 3 218 3 363 kg', 'Maïs silo 4 2 327 2 432 kg'], f'3. avant → après : {l}')
@@ -124,7 +124,7 @@ def tolere_apres_plafond(T):
     note('Pas de nouveau message' in t.texte('#mg-msgk') and len(t.de('messages.envoyer')) == 1, f"11. {t.texte('#mg-msgk')!r}"); p.click('#mg-compris')
     # vrai « Appelle Kevin » après un premier message : un deuxième message, une seule fois, avec son propre état
     t = T(); p = t.p; t.commencer(); [t.peser(*x) for x in A]; expect(p.locator('#mg-msgk')).to_have_text('Message à Kevin : parti.'); p.click('#mg-compris')
-    t.retenir.add('messages.envoyer'); t.lire(4200); t.choisir(PLEMY); t.photo(); p.wait_for_selector('#mg-compris'); txt = t.texte('#mg-action'); t.image('11_appelle.png')
+    t.retenir.add('messages.envoyer'); t.lire(4200); t.choisir(PLEMY); t.photo(); p.click('#mg-bon'); p.wait_for_selector('#mg-compris'); txt = t.texte('#mg-action'); t.image('11_appelle.png')
     note('Appelle Kevin.' in txt and 'Le reste revient au plan de départ' in txt and 'plus que 10 500 kg' in txt, f'11. trop qui ne tient pas : {txt[:200]!r}')
     note('parti.' not in t.texte('#mg-msgk'), f"11. deuxième message en route : pas dit « parti » ({t.texte('#mg-msgk')!r})"); t.lacher(); expect(p.locator('#mg-msgk')).to_have_text('Message à Kevin : parti.')
     m = t.de('messages.envoyer'); note(len(m) == 2 and 'attend ta réponse' in m[1]['texte'] and 'attend ta réponse' not in m[0]['texte'], '11. deux messages : l\'équilibre, puis « Appelle Kevin »')
