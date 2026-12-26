@@ -99,7 +99,7 @@ def vide_puis_six(T):
     p.fill('[data-n="3"]', '6'); note(t.kg() == [f'{VL(6)} kg', '24 kg', '19,2 kg'] and 'pas encore enregistré' in t.b3(), f'1. 6 vaches tapées : {t.kg()} tout de suite'); note(p.evaluate("document.activeElement.dataset.n") == '3', '1. le clavier reste ouvert')
     p.click('[data-ppb=garder][data-box="3"]'); p.wait_for_selector('.ppb-n.vert'); expect(p.locator('[data-carte="3"]')).not_to_contain_text('pas rempli')
     e = t.ecritures(); note(len(e) == 1 and e[0]['box'] == '3' and e[0]['vaches'] == 6 and 'zeo' not in e[0] and e[0]['_ecriture'], '1. un seul envoi : box 3, 6 vaches')
-    note(f'vu le {JJ(0)} · Kevin' in t.b3() and 'Pour 2 jours' in t.b3() and 'poids d\'un sac : à remplir' in t.b3() and 'Pas compté' in t.txt('[data-carte="2"]'), '1. vu aujourd\'hui, pour 2 jours, poids du sac « à remplir »')
+    note(f'vu le {JJ(0)} · Kevin' in t.b3() and 'Pour 2 jours' in t.b3() and 'poids d\'un sac : pas connu' in t.b3() and 'Pas compté' in t.txt('[data-carte="2"]'), '1. vu aujourd\'hui, pour 2 jours, poids du sac « pas connu »')
     note('distribution aux vaches : ajoute la paille et le ZeoBooster dans la mélangeuse, mélange, puis distribue au box 3' in t.b3(), '1. quand et où les mettre')
     if PRISE:
         note(abs(int(re.sub(r'\D', '', t.txt('#av-go'))) - 6000 - VL(6)) <= 2, f"1. la page « Avant » suit : {t.txt('#av-go')}")
