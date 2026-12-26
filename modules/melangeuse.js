@@ -1716,6 +1716,8 @@ function dessinerPesee(zone, t, ch, cibles, s) {
       if (E.auto === ph) E.auto = null;
       const C = E.ch && E.ch.sais;
       if (E.zone !== zone || !document.body.contains(zone)) { if (E.zone && E.peindre) E.peindre(); return; }   // écran refait entre-temps
+      if (document.hidden) { garderSeul(ph); return; }
+      if (!zone.getClientRects().length) return;                              // le chauffeur est sur un autre écran : rien n'est gardé, le chiffre l'attend
       if (C && C === S && S.ph === ph && S.etat === 'lu' && S.auto && !S.tape && !S.manque && !E.enEnvoi) valider();
     }));
   };

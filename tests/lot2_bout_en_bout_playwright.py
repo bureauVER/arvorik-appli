@@ -236,7 +236,7 @@ class Monde:
     def fermer(self): [t.ctx.close() for t in self.ts]; [s.proc.terminate() for s in self.ss]
 
 
-def main():
+def main(parties=None):
     srv = serveur(); d = tempfile.mkdtemp(); tarfile.open(fileobj=io.BytesIO(subprocess.run(['git', 'archive', AVANT], cwd=ICI.parent, capture_output=True, check=True).stdout)).extractall(d, filter='data')
 
     class Vieux(Calme):
@@ -244,7 +244,7 @@ def main():
     s2 = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Vieux); threading.Thread(target=s2.serve_forever, daemon=True).start(); choix = [x for x in os.environ.get('SEULEMENT', '').split(',') if x]
     with sync_playwright() as pw:
         nav = pw.chromium.launch(executable_path=os.environ.get('CHROME') or None)
-        for f in (parcours, ecran, declare, carte, reference, versions, touchers):
+        for f in parties or (parcours, ecran, declare, carte, reference, versions, touchers):
             if choix and f.__name__ not in choix: continue
             print('---', f.__name__, flush=True); M = Monde(nav, f'http://127.0.0.1:{srv.server_address[1]}/', f'http://127.0.0.1:{s2.server_address[1]}/', d)
             try: f(M)
@@ -253,7 +253,7 @@ def main():
                 for i, t in enumerate(M.ts): t.p.screenshot(path=str(CAPT / f'echec_{f.__name__}_{i}.png'), full_page=True); print('      ', i, t.p.url, t.err[:3])
             M.fermer()
         nav.close()
-    srv.shutdown(); s2.shutdown(); print(f'lot2_bout_en_bout_playwright : {len(ok)} OK, {len(ko)} échec(s) · captures dans {CAPT}'); sys.exit(1 if ko else 0)
+    srv.shutdown(); s2.shutdown(); print(f'{pathlib.Path(sys.argv[0]).stem} : {len(ok)} OK, {len(ko)} échec(s) · captures dans {CAPT}'); sys.exit(1 if ko else 0)
 
 
 if __name__ == '__main__': main()
