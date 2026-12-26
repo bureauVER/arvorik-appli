@@ -168,6 +168,25 @@ if (cq) {
     ok(() => !L5.vaches.find(v => String(v.numero) === cq.e5.vache).normale, 'CQ E5 : la liste n\'a pas de normale pour elle');
     ok(() => a().bloc === 'a_examiner' && a().signes.some(s => s.code === 'lait') && a().signes.some(s => s.code === 'ingestion'), 'CQ E5 : lait et ingestion contre les 4 jours : à examiner');
   });
+  const F0 = cq.f1 && listeReelle(cq.f1.liste_note), F1 = cq.f1 && listeReelle(cq.f1.liste);
+  if (F0 && F1 && notes) bloc('CQ F1 : la vraie note replacée la veille, la vraie liste avec « Temps d\'absence »', () => {
+    const n = cq.f1.vache, r = notes.values.find(x => x[2] === n && x[4] === 'note');
+    const g = servirListe(F0);
+    g.G.santeAttentionNote_({prenom: 'Kevin', role: 'kevin'}, {animal: n, motif: 'note', texte: r[6], source: 'vocal'}, {statut: 'compris', note_id: r[10], categorie: r[8], texte_propre: r[7], actions: []});
+    g.liste(F1.vaches, F1); g.heure(String(F1.genere_le).slice(0, 19));
+    ok(() => (F1.vaches.find(v => String(v.numero) === n).criteres || []).some(x => /Temps d.absence/.test(x)), 'CQ F1 : la vraie liste porte le critère « Temps d\'absence »');
+    ok(() => { const a = g.a(n); return !a || (a.etat !== 'aggrave' && !a.diagnostic_obligatoire && !a.temperatures_obligatoires); }, 'CQ F1 : pas de « s\'aggrave », aucune question');
+  });
+  const Ll = cq.lait && listeReelle(cq.lait.liste);
+  if (Ll) bloc('CQ 9478 : deux chiffres de lait sur la vraie liste', () => {
+    const g = servirListe(Ll), a = () => g.a(cq.lait.vache);
+    ok(() => a().bloc === 'a_examiner' && a().signes.some(s => s.code === 'lait') && a().signes.some(s => s.code === 'quartier'), 'CQ 9478 : lait et quartier : à examiner');
+  });
+  const L2 = cq.f2 && listeReelle(cq.f2.liste);
+  if (L2) bloc('CQ F2 : mammites en soin qui vont mieux, vraie liste', () => {
+    const g = servirListe(L2);
+    cq.f2.vaches.forEach(n => ok(() => { const a = g.a(n); return a.bloc === 'a_examiner' && !a.diagnostic_obligatoire; }, 'CQ F2 : ' + n + ' : à examiner, sans diagnostic obligatoire'));
+  });
   cq.e11.forEach(c => {
     const x = listeReelle(c.liste);
     if (x) bloc('CQ E11 : alerte cellules, chiffre dans valeurs.S007', () => {

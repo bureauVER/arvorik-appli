@@ -428,7 +428,8 @@ function santeApi_() {
         pourquoi: (v.pourquoi || []).slice(0, 6), reproduction: (v.reproduction || {}).etat || "",
         /* v0.5.3 : pour le premier diagnostic de Claude et le tri des contrôles (« Bovins à consulter ») */
         categorie: v.categorie || "", suspicions: santeSuspicionsApi_(v.suspicions), mesures: santeMesuresApi_(v.mesures), normale: santeNormaleApi_(v.normale),
-        traitement: t.maladie || t.debut ? { maladie: String(t.maladie || "").slice(0, 80), debut: String(t.debut || "").slice(0, 16), fin: String(t.fin || "").slice(0, 16) } : null,
+        traitement: t.maladie || t.debut ? { maladie: String(t.maladie || "").slice(0, 80), debut: String(t.debut || "").slice(0, 16), fin: String(t.fin || "").slice(0, 16),
+          quartiers: (Array.isArray(t.quartiers) ? t.quartiers : []).slice(0, 4).map(function (x) { return String(x).slice(0, 4); }) } : null,
         courbes: String(v.courbes_depuis_traitement || "").slice(0, 20),
         /* v0.5.5 : passages santé de 13 h et 17 h : vache vue ce matin qui va moins bien → contrôle court */
         vueMatin: !!v.vue_matin, revoir: santeRevoirApi_(v.revoir),

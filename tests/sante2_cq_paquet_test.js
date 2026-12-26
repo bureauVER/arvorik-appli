@@ -13,6 +13,8 @@ else {
   const m4 = P.cartes['M-04'], qk = m4.bandeaux.find(b => b.id === 'QK-07').texte;
   ok(/^À confirmer par Kevin/.test(qk), 'E20 : M-04 garde « À confirmer par Kevin »');
   ok(!/décision du 25/.test(qk) && !/Xavier décident|décidée par Kevin ou Xavier/.test(J(m4)), 'E20 : M-04 ne prête à Kevin aucune décision qu\'il n\'a pas prise');
+  const q7 = P.reglages.find(r => r.id === 'QK-07'), txt = q7.texte_en_vigueur + ' ' + q7.lies[0].options[0].libelle;
+  ok(/à confirmer par Kevin/.test(q7.texte_en_vigueur) && !/décision de Kevin, Y4-a/.test(txt), 'E20 : le réglage QK-07 n\'attribue pas la décision à Kevin : « à confirmer par Kevin »');
   if (!O0) t.sauter('comparaison des lignes de M-04 (ARVORIK_V6_ORIGINE absent)');
   else {
     const sans = l => { const x = Object.assign({}, l); delete x.condition; delete x.decision_kevin; return J(x); };

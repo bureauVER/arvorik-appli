@@ -162,10 +162,10 @@ function retoucher(origine) {
 
   const reg = id => { const r = P.reglages.find(x => x.id === id); if (!r) throw new Error('réglage absent ' + id); return r; };
   const q7 = reg('QK-07');
-  changer(q7, 'texte_en_vigueur', 'Mastigram+ puis traitement si positif', 'prélèvement, puis traitement si le laboratoire trouve un germe');
+  changer(q7, 'texte_en_vigueur', 'Mastigram+ puis traitement si positif (décision de Kevin, Y4-a) : inchangé.', 'prélèvement, puis traitement si le laboratoire trouve un germe (à confirmer par Kevin).');
   const li = q7.lies[0];
   changer(li, 'valeur', 'mastigram', 'labo'); changer(li.options[0], 'code', 'mastigram', 'labo');
-  changer(li.options[0], 'libelle', 'Mastigram+, puis', 'prélèvement, puis'); changer(li.options[0], 'libelle', 'si positif', 'si germe trouvé');
+  changer(li.options[0], 'libelle', 'Mastigram+, puis', 'prélèvement, puis'); changer(li.options[0], 'libelle', 'si positif', 'si germe trouvé (à confirmer par Kevin)');
   note('reglages/6/', C4 + ' : texte du réglage QK-07 (a)');
   const q9 = reg('QK-09');
   q9.titre = 'Mammite de grade 1 ou 2 : attendre un résultat avant de traiter ?';

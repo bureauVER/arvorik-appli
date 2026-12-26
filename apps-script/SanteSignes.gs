@@ -31,6 +31,9 @@ var SIGNES_REGLAGES = [
   { cle: "sante.signes.aggrave_fraiche_pct", defaut: 50, titre: "Signe grave, et retour après note, fraîche : rumination (ou ingestion, sans le % des fraîches) sous ce % de sa moyenne depuis le vêlage (proposition à valider par Kevin)" },
   { cle: "sante.signes.apres_soin_j", defaut: 3, titre: "Vache « en traitement » jusqu'à ce nombre de jours après la fin du soin (proposition à valider par Kevin)" },
   { cle: "sante.signes.sans_traite_h", defaut: 24, titre: "Au-delà de ce nombre d'heures sans traite : jamais replié ni « à surveiller » (proposition à valider par Kevin)" },
+  { cle: "sante.signes.soin_sans_fin_j", defaut: 7, titre: "Soin noté dans l'appli sans date de fin : il est compté fini ce nombre de jours après son début (proposition à valider par Kevin)" },
+  { cle: "sante.signes.note_robot_j", defaut: 21, titre: "Note « elle apprend le robot » sans règle de groupe : elle vaut ce nombre de jours (proposition à valider par Kevin)" },
+  { cle: "sante.signes.mieux_pct", defaut: 5, titre: "Mammite en soin qui va mieux : lait, rumination ou ingestion en hausse d'au moins ce % sur les 4 jours d'avant, aucun en baisse du double (proposition à valider par Kevin)" },
   { cle: "sante.signes.groupes_pousses", defaut: "Traites matin/soir ; Traite bloqué", titre: "Groupes du robot où un retard est normal (proposition à valider par Kevin)" },
   { cle: "sante.signes.apprentissage_signaler_j", defaut: 30, titre: "Apprentissage : le signaler après ce nombre de jours (proposition à valider par Kevin)" },
   { cle: "sante.signes.prelevement_j", defaut: 30, titre: "Cellules : ne pas redemander de prélever pendant ce nombre de jours (proposition à valider par Kevin)" },
@@ -102,9 +105,11 @@ function santeSignesRecopier_(out, L) {
         criteres: x.criteres || [], pourquoi: (x.pourquoi || []).slice(0, 6), reproduction: (x.reproduction || {}).etat || "", categorie: x.categorie || "", suspicions: [],
         mesures: typeof santeMesuresApi_ === "function" ? santeMesuresApi_(x.mesures) : x.mesures || null,
         normale: typeof santeNormaleApi_ === "function" ? santeNormaleApi_(x.normale) : x.normale || null,
-        traitement: t.maladie || t.debut ? { maladie: String(t.maladie || "").slice(0, 80), debut: String(t.debut || "").slice(0, 16), fin: String(t.fin || "").slice(0, 16) } : null,
+        traitement: t.maladie || t.debut ? { maladie: String(t.maladie || "").slice(0, 80), debut: String(t.debut || "").slice(0, 16), fin: String(t.fin || "").slice(0, 16),
+          quartiers: (Array.isArray(t.quartiers) ? t.quartiers : []).slice(0, 4) } : null,
         courbes: "", vueMatin: false, revoir: null, v6: typeof santeV6Api_ === "function" ? santeV6Api_(x.v6) : null };
       ajouter(v, x);
+      santeAttentionLaitPrudent_(v, x);
       try { v.attention = santeAttentionCalcul_(v, x, R, out.genere); } catch (e) { v.attention = null; }
       return v;
     });
@@ -187,6 +192,8 @@ function santeSignesCalculer_(v, a, o) {
     var sr = depuis("rumination"), si = ing === null || ing === undefined ? depuis("ingestion") : null;
     if (sr !== null && sr < R.aggrave_fraiche_pct) aj("rumination_50", "rumination effondrée (" + Math.round(sr) + " % de sa moyenne depuis le vêlage)", true);
     if (si !== null && si < R.aggrave_fraiche_pct) aj("ingestion_50", "ingestion effondrée (" + Math.round(si) + " % de sa moyenne depuis le vêlage)", true);
+    /* 0 d'ingestion ET 0 de rumination : grave sans comparaison, même sans le % du PC ni historique */
+    if (nb(d.ingestion) === 0 && nb(d.rumination) === 0 && !out.some(function (s) { return s.code === "ingestion_50"; })) aj("ingestion_50", "ingestion et rumination à 0", true);
     if (o.apprend) { rl = { n: moy4("lait"), de: "sa moyenne depuis le vêlage" }; pl = inconnu ? null : santeSignesPct_(nb(d.lait), rl.n); explL = false; aLait(); }
     if (t !== null && t >= R.fraiche_temp_lait_c) aj("temp_lait_fraiche", "T° du lait " + santeAttentionFr_(t) + " °C");
     if (/^(oui|true|vrai|1)$/i.test(String(R.fraiche_inactivite)) && a1(/inactivite aigue/)) aj("inactivite_fraiche", "inactivité aiguë");
@@ -242,7 +249,7 @@ function santeSignesSoins_() {
     if (typeof santeSoinsLire_ === "function") santeSoinsLire_(600).forEach(function (o) {
       if (/annul|arrêté|arrete/i.test(String(o.statut || "")) || !(o.produit_donne || o.v6)) return;
       var k = santeAttentionCle_(o.animal);
-      (out[k] = out[k] || []).push({ debut: santeSignesJour_(o.date), maladie: String(o.probleme_nom || o.probleme || "").slice(0, 80), fin: santeSignesJour_(o.fin) });
+      (out[k] = out[k] || []).push({ debut: santeSignesJour_(o.date), maladie: String(o.probleme_nom || o.probleme || "").slice(0, 80), fin: santeSignesJour_(o.fin), appli: true });
     });
   } catch (e) { /* pas de soins lus */ }
   try { c.put("sante_signes_soins", JSON.stringify(out), 120); } catch (e) { /* rien */ }
@@ -257,14 +264,23 @@ function santeSignesTraitement_(v, soins, R, jour) {
     var m = santeAttentionBas_(t.maladie), e = santeSignesEcart_(santeSignesJour_(t.debut), jour);
     return !SIGNES_PAS_UN_SOIN.test(m) && e !== null && e >= -1 && e <= R.traitee_j;
   });
-  var passe = function (t) { var f = santeSignesJour_(t.fin); return !!f && jour > santeSignesPlus_(f, Number(R.apres_soin_j)); };
-  var finis = l.filter(passe).map(function (t) { return santeSignesJour_(t.fin); }).sort(), fini = finis[finis.length - 1] || "";
+  var apres = function (f) { return !!f && jour > santeSignesPlus_(f, Number(R.apres_soin_j)); };
+  /* un soin noté dans l'appli sans date de fin est compté fini quelques jours après son début (fin « supposée », jamais écrite) */
+  var supposee = function (t) { return t.appli && !santeSignesJour_(t.fin) ? santeSignesPlus_(santeSignesJour_(t.debut), Number(R.soin_sans_fin_j)) : ""; };
+  var passe = function (t) { return apres(santeSignesJour_(t.fin) || supposee(t)); };
+  var finis = l.filter(function (t) { return apres(santeSignesJour_(t.fin)); }).map(function (t) { return santeSignesJour_(t.fin); }).sort(), fini = finis[finis.length - 1] || "";
+  var sansFin = l.filter(function (t) { return !santeSignesJour_(t.fin) && passe(t); }).map(function (t) { return santeSignesJour_(t.debut); }).sort();
   /* un soin noté dans l'appli sans date de fin, commencé avant la fin connue, est le même soin : il est fini aussi */
   l = l.filter(function (t) { return !passe(t) && (!!santeSignesJour_(t.fin) || !fini || santeSignesJour_(t.debut) > fini); });
-  if (!l.length) return fini ? { fini: fini } : null;
+  if (!l.length) {
+    var dernier = sansFin[sansFin.length - 1] || "";
+    return dernier && dernier > fini ? { fini: "", sans_fin: dernier } : fini ? { fini: fini } : null;
+  }
   var mam = l.filter(function (t) { return /mammite/.test(santeAttentionBas_(t.maladie)); });
   var x = (mam.length ? mam : l)[0];
-  return { maladie: x.maladie || "", debut: santeSignesJour_(x.debut), mammite: mam.length > 0 };
+  var quartiers = [];
+  mam.forEach(function (t) { (Array.isArray(t.quartiers) ? t.quartiers : []).forEach(function (k) { quartiers.push(String(k).toUpperCase()); }); });
+  return { maladie: x.maladie || "", debut: santeSignesJour_(x.debut), mammite: mam.length > 0, quartiers: quartiers };
 }
 
 /* ---------- 6. ce qui est expliqué (A1) puis les signes marqués ---------- */
@@ -282,7 +298,7 @@ function santeSignesExpliquer_(v, a, o) {
   });
   var h = a.retard_h === undefined ? null : a.retard_h;
   if (h !== null && h >= RA.retard_robot_h && !appr) poser("lait", "retard", "la chute de lait vient du retard au robot");
-  var soin = santeSignesTraitement_(v, o.soins, R, jour), tr = soin && !soin.fini ? soin : null;
+  var soin = santeSignesTraitement_(v, o.soins, R, jour), tr = soin && !soin.fini && !soin.sans_fin ? soin : null;
   /* « Mammite » + « Conductivité » ensemble : jamais neutralisé (le PC n'écrit pas quel quartier est soigné) */
   if (tr && tr.mammite) ["quartier", "cellules", "cellules_1m"].forEach(function (m) { poser(m, "traitement", "mammite en traitement"); });
   var signes = santeSignesCalculer_(v, a, { R: R, RA: RA, couchee: o.couchee, genere: o.genere, apprend: !!appr, sansHeures: santeSignesHeuresCachees_(o.perime) });
@@ -291,7 +307,7 @@ function santeSignesExpliquer_(v, a, o) {
     /* un signe grave n'est neutralisé que par le traitement d'une mammite (ses cellules, son quartier) */
     if (e && (!s.grave || e.par === "traitement")) s.neutralise = e;
   });
-  return { signes: signes, motifs: motifs, apprend: appr, traitement: tr, soin_fini: !tr && soin ? soin.fini : "", jour: jour };
+  return { signes: signes, motifs: motifs, apprend: appr, traitement: tr, soin_fini: !tr && soin ? soin.fini : "", soin_sans_fin: !tr && soin ? soin.sans_fin || "" : "", jour: jour };
 }
 /* graves qui comptent (« cellules » seules = prélever, pas une carte grave) */
 function santeSignesGraves_(expl) { return expl.signes.filter(function (s) { return s.grave && !s.neutralise; }); }
@@ -337,6 +353,39 @@ function santeSignesBaisses_(v, expl, R, genere) {
 }
 
 /* ---------- 8. bloc, niveau, ligne (contrat 2.2) ---------- */
+/* quartiers que le robot signale : voyants, « Mammite AvG », « Conductivité ArD », « Couleur … » */
+function santeSignesQuartiersAlerte_(v) {
+  var q = (v.v6 && v.v6.quartiers) || {}, vu = {};
+  Object.keys(ATTENTION_QUARTIERS).forEach(function (k) { var a = q[k] && q[k].alerte; if (a === true || (typeof a === "string" && a !== "" && !/^(non|faux|false|0)$/i.test(a))) vu[k] = 1; });
+  (v.criteres || []).concat((v.v6 && v.v6.alertes_robot) || []).map(santeAttentionBas_).forEach(function (x) {
+    if (!/mammite|conductivit|couleur|^alerte a[vr]/.test(x)) return;
+    var m = /\b(avg|avd|arg|ard)\b/.exec(x); vu[m ? m[1].toUpperCase() : "?"] = 1;
+  });
+  return Object.keys(vu);
+}
+/* mammite en soin qui va mieux et garde ses deux alertes : à regarder, sans diagnostic obligatoire. Dans le doute : non.
+   Il faut tout : le quartier soigné connu et seul signalé ; aucun autre signe grave ; ni T° du lait ; au moins 2 mesures
+   comparables, une en hausse, aucune en baisse nette ; après une note, conductivité du quartier soigné pas en hausse. */
+function santeSignesVaMieux_(v, a, o) {
+  var tr = o.expl.traitement, R = o.R;
+  if (!tr || !tr.mammite || !tr.quartiers.length || o.signale) return false;
+  var graves = santeSignesGraves_(o.expl);
+  if (graves.length !== 1 || graves[0].code !== "mammite_conductivite") return false;
+  if (o.expl.signes.some(function (s) { return /^temp_lait/.test(s.code) && !s.neutralise; })) return false;
+  if (santeSignesQuartiersAlerte_(v).some(function (k) { return tr.quartiers.indexOf(k) < 0; })) return false;
+  var snap = (o.st.derniere && o.st.derniere.snap) || {}, c0 = snap.conductivite || {}, q = (v.v6 && v.v6.quartiers) || {};
+  if (tr.quartiers.some(function (k) { var c = santeAttentionNb_(q[k] && q[k].conductivite), x = santeAttentionNb_(c0[k]); return c !== null && x > 0 && c > x; })) return false;
+  var d = ((v.mesures || {}).dernieres_24h) || {}, pas = Number(R.mieux_pct) || 5, n = 0, hausse = false, baisse = false;
+  ["lait", "rumination", "ingestion"].forEach(function (k) {
+    if (k === "lait" && santeSignesLaitInconnu_(a)) return;
+    var m = santeSignesMoyenne_(santeSignesSerie_(v, k, o.genere).slice(-4)), c = santeAttentionNb_(d[k]);
+    if (!(m > 0) || c === null) return;
+    var e = santeAttentionArrondi_((c - m) / m * 100); n++;
+    if (e >= pas) hausse = true;
+    if (e <= -2 * pas) baisse = true;
+  });
+  return n >= 2 && hausse && !baisse;
+}
 /* appelé par santeAttentionPour_ après l'état de la note. o = {st, expl, R, perime, preleve, direction, genere} */
 function santeSignesAppliquer_(v, a, o) {
   var st = o.st, expl = o.expl, R = o.R, perime = o.perime, cache = santeSignesHeuresCachees_(perime);
@@ -361,6 +410,9 @@ function santeSignesAppliquer_(v, a, o) {
   var avantLongue = bloc;
   if (longue) bloc = "a_examiner";
   a.sans_traite_long = longue;
+  var mieux = !longue && !perime.oui && !st.diagnostic_obligatoire && (st.etat === "liste" || st.etat === "vue") && santeSignesVaMieux_(v, a, o);
+  if (mieux) { a.gravite = "legere"; a.grave_si = []; a.temperatures_obligatoires = false; a.diagnostic_obligatoire = false; a.note_possible = true; }
+  a.va_mieux = mieux;
 
   a.signes = expl.signes;
   a.nb_signes = simples.length;
@@ -417,7 +469,9 @@ function santeSignesAppliquer_(v, a, o) {
     if (bloc === "a_surveiller" && a.fraiche && a.fraiche.retard_h && !explique) ligne += " · la ramener et la regarder";
     if (longue) ligne += " · " + sansTraite + " (plus de " + R.sans_traite_h + " h) : la ramener";
   }
+  if (mieux) ligne += " · va mieux, soin en cours";
   if (expl.soin_fini) ligne += " · soin fini le " + santeSignesJjMm_(expl.soin_fini) + " (rechute possible)";
+  if (expl.soin_sans_fin) ligne += " · soin du " + santeSignesJjMm_(expl.soin_sans_fin) + ", fin non notée (rechute possible)";
   if (/ne (pas|plus) inseminer/.test(santeAttentionBas_(v.reproduction))) ligne += " · réforme déjà décidée";
   a.ligne = ligne;
   if (cache) a.retard_h = null;
