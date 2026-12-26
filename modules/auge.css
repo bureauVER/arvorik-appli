@@ -1,0 +1,43 @@
+/* Module Auge 6 h (écran 13) : gros boutons, fort contraste. Jaune = ce que la personne a choisi. */
+.ag{display:flex;flex-direction:column;gap:12px;font-size:17px}
+.ag h2,.ag h3,.ag p{margin:0}
+.ag button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;min-height:44px}
+.ag button:disabled{cursor:default}
+.ag button:focus-visible{outline:3px solid var(--info);outline-offset:2px}
+.ag-fichier{position:fixed;left:-9999px;width:1px;height:1px;opacity:0}
+.ag-tete{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ag-onglets,.ag-2,.ag-cases{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ag-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.ag .ag-onglets button{min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--card);font-weight:700}
+.ag .ag-onglets button[aria-selected=true]{background:var(--ink);border-color:var(--ink);color:var(--card)}
+.ag-case{display:flex;flex-direction:column;gap:6px}
+.ag .ag-prendre{flex:1;min-height:108px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px;border:2px solid #9AA3AB;border-radius:14px;background:var(--card);line-height:1.2}
+.ag-prendre svg{color:#1E6B45}
+.ag-case.ok .ag-prendre{border-color:#1E6B45;background:#E5F3E6;color:#154D32}
+.ag-prendre img{width:100%;height:56px;object-fit:cover;border-radius:8px}
+.ag-prendre b{font-size:16px}.ag-prendre small{font-size:14px;font-weight:600}
+.ag-vieille{font-size:14px;font-weight:700;background:#FFE3C4;color:#6B2E05;border-radius:6px;padding:2px 6px}
+.ag .ag-galerie,.ag .ag-petit{border:1px solid #9AA3AB;border-radius:10px;background:transparent;font-size:15px;font-weight:600;padding:4px 12px}
+.ag-carte{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.ag .ag-opt{min-height:60px;padding:6px;border:2px solid #9AA3AB;border-radius:14px;background:var(--card);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.2}
+.ag-opt small{font-size:13px}
+.ag .ag-opt[aria-pressed=true]{background:#FFF1B0;border-color:#8A6700;color:#1D2125}
+.ag .ag-opt[data-v=oui]{border-color:#C8102E;color:var(--actink)}
+.ag .ag-opt[data-v=oui][aria-pressed=true]{background:#C8102E;color:#fff}
+.ag .ag-envoyer{min-height:64px;border:0;border-radius:14px;background:#1E6B45;color:#fff;font-size:20px;font-weight:800}
+.ag .ag-envoyer:disabled{background:#DDE1E5;color:#4A535B}
+.ag-envoyer small{font-size:15px;font-weight:600}
+.ag-aide{text-align:center;font-weight:600}
+.ag .ag-lien{border:0;background:none;text-decoration:underline;font-weight:600}
+.ag-consigne{border-radius:16px;padding:16px;color:#fff;background:#1E6B45}
+.ag-consigne.orange{background:#A34A07}.ag-consigne.rouge{background:#C8102E}
+.ag-ct{font-size:28px;line-height:1.15;font-weight:800;margin-bottom:6px}
+.ag-note{border-radius:12px;padding:12px 14px;background:#DDE1E5;color:#2B3238}
+.ag-note.vert{background:#D9EFDC;color:#154D32}.ag-note.orange{background:#FFE3C4;color:#6B2E05}.ag-note.rouge{background:#FDE8EB;color:#8E0B20}.ag-note.bleu{background:#D8E7F8;color:#123A66}
+.ag-qui{font-size:20px}
+.ag-etats{display:flex;flex-wrap:wrap;gap:8px}
+.ag-et{padding:6px 14px;border-radius:999px;font-weight:700;background:#FFF1B0;color:#1D2125}
+.ag-et.vert{background:#D9EFDC;color:#154D32}.ag-et.rouge{background:#C8102E;color:#fff}
+.ag-fig{margin:0;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.ag-img{display:grid;place-items:center;min-height:110px;border-radius:10px;background:var(--soft);color:var(--mut);overflow:hidden}
+.ag-img img{display:block;width:100%;height:auto}
