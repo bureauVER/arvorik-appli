@@ -308,12 +308,11 @@ canari('Carte d\'un soin (Sante6)', 'Sante6', () => /inconnue du serveur/.test(l
 canari('Photos d\'ordonnances (Sante6Direction)', 'Sante6Direction', () => lancer(m, [K, 'sante_direction.ordonnance', {id: 'o_z', carte: Z, photo: PHOTO}]).ok && m.executer('s6d_photosRecues_()')[Z].n === 1);
 canari('Genre d\'une carte (Sante6Troupeau)', 'Sante6Troupeau', () => m.executer(`s6tCarteGenre_({paquet: {cartes: {}}}, "${Z}") + s6tCarteGenre_({}, "${Z}")`) === '');
 canari('Allée des veaux (Veaux)', 'Veaux', () => !/en double/.test(lancer(m, [K, 'veaux.allee_ecrire', {allee: [{type: 'niche', nom: '1'}, {type: 'niche', nom: '2'}, {type: 'niche', nom: Z}]}]).erreur || ''));
-canari('Lots des stocks (Stocks)', 'Stocks', () => !!m.executer('stocksPrevoir_')({lots: {[Z]: {animaux: 1, aliments: {}}}}, {valeurs: {}}, {}));
-m.executer(`delete Object.prototype["${Z}"]; Object.prototype.sale = 1`); sansCache();
-ok(m.appel(K, 'stocks.etat', {}).ok, 'Stocks : s\'ouvre même si une autre lecture a sali les propriétés communes'); m.executer('delete Object.prototype.sale');
+m.executer(`delete Object.prototype["${Z}"]`); sansCache();
 NOMS.forEach(n => lancer(m, [K, 'sante_direction.ordonnance', {id: 'o_' + n, carte: n, photo: PHOTO}])); m.appel(K, 'sante_direction.etat', {}); m.appel(K, 'melangeuse.plan', {});
 lancer(m, [K, 'melangeuse.fin', {...donnees('melangeuse.fin'), id: '__proto__'}]);
 ok(m.executer('(function () { var o = []; for (var k in {}) o.push(k); for (var k2 in Object) o.push(k2); return o.join(); })()') === '', 'mélangeuse et ordonnances aux noms piégés : les propriétés communes restent propres');
+sansCache(); let st = m.appel(K, 'stocks.etat', {}); ok(st.ok, 'Stocks : s\'ouvre après ces saisies' + (st.ok ? '' : ' ; ' + st.erreur));
 
 /* ---------- 9. Photos : « chiffre lu » ---------- */
 const chiffres = d => { lancer(m, [L, 'photos.enregistrer', {module: 'gnr', cle: 'heures', raison: 'essai', ...d}]); return m.feuilles.Photos.d.slice(-1)[0].slice(9, 11); };

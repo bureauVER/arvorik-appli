@@ -112,7 +112,7 @@ function stocksFusionner_(R) {
   var rc = {}; for (k in STOCKS_DEFAUTS.recoltes) rc[k] = STOCKS_DEFAUTS.recoltes[k];
   for (k in (R.recoltes || {})) if (R.recoltes[k]) rc[k] = R.recoltes[k];
   out.recoltes = rc;
-  var el = Object.create(null); Object.keys(STOCKS_DEFAUTS.effectifs_lots).forEach(function (lot) { el[lot] = STOCKS_DEFAUTS.effectifs_lots[lot].slice(); });
+  var el = {}; for (k in STOCKS_DEFAUTS.effectifs_lots) el[k] = STOCKS_DEFAUTS.effectifs_lots[k].slice();
   for (k in (R.effectifs_lots || {})) if (Array.isArray(R.effectifs_lots[k])) el[k] = R.effectifs_lots[k].filter(function (x) { return x; });
   out.effectifs_lots = el;
   return out;
