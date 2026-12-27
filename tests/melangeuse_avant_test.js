@@ -214,7 +214,8 @@ F['Historique rations'] = hr; F['Historique'] = [['HISTORIQUE'], ['Date', 'Lot',
 MEL = fauxClasseur(F, true); BASE = fauxClasseur({}, false);
 [[avant, 120, '05:00'], [hier, 120, '05:00'], [auj, 180, '06:30']].forEach(([d, m, h], i) => run(`mel_ajouter_(REFUS_ONGLET, REFUS_ENTETES, {horodatage: new Date(), date: "'${d}", heure: "'${h}", prenom: "Paul", id: "RS${i}", code_lot: "VL_BREHAND", lot: "VL", kg_restant: 400, reste_min: ${m}, heure_fin: "'09:30", chauffe: "non", cas: 3, consigne: "ok", type_message: "pas_avant"})`));
 
-/* 1. aucun réglage : 10 000 kg au plus, 10 500 après une erreur */
+run('ecrireReglageApi_(U.kevin, "melangeuse.prepa_mode", "vl", "", "melangeuse")');   // ce test vérifie la part prépa prise sur la mélangeuse des vaches (sans réglage : prépa arrêtée, voir prepa_mode_gs_test)
+/* 1. aucun autre réglage : 10 000 kg au plus, 10 500 après une erreur */
 let P = run('mod_melangeuse_plan_(U.lea, {})'), V = P.vl;
 vrai(V && !V.erreur && V.mode === 'semaine', 'planning de la semaine : ' + JSON.stringify(V && V.erreur));
 egal(V.cap, 10000, 'base : 10 000 kg au plus par mélangeuse'); egal(V.capMax, 10500, 'base : 10 500 après une erreur');

@@ -1853,8 +1853,17 @@ function mel_vlPrepa_(f, tz, auj, base) {
   mel_lignes_(MEL_CONSO, 1500).forEach(function (o) { var d = mel_dateStr_(o.date, tz); if (String(o.code_lot) === "PREPA" && d && d <= auj && d > der) { der = d; derJ = Number(o.jours_couverts) > 0 ? Number(o.jours_couverts) : J; } });
   var prochaine = der ? mel_isoPlus_(der, derJ) : auj;
   if (prochaine < auj) prochaine = auj;
-  return { vaches: n, source: src || "inconnu", kgMsVache: kgMs, kgBrutVache: Math.round(kgBrutVache * 10) / 10, kgBrutVacheExact: kgBrutVache, jours: J, kg: n > 0 ? Math.round(n * kgBrutVache * J) : 0,
+  var o = { vaches: n, source: src || "inconnu", kgMsVache: kgMs, kgBrutVache: Math.round(kgBrutVache * 10) / 10, kgBrutVacheExact: kgBrutVache, jours: J, kg: n > 0 ? Math.round(n * kgBrutVache * J) : 0,
            derniere: der, prochaine: prochaine, donneeAujourdhui: der === auj };
+  /* prépa arrêtée ou nourrie avec la ration de Maguelo : aucune part sur la mélangeuse des vaches, quel que soit le nombre lu ou tapé */
+  var mode = mel_prepaMode_();
+  if (mode !== "vl") { o.mode = mode; o.vaches = 0; o.kg = 0; o.prochaine = ""; o.source = mode === "maguelo" ? "ration de Maguelo" : "prépa arrêtée"; }
+  return o;
+}
+/* Réglage « melangeuse.prepa_mode » : vl = part prise sur la mélangeuse des vaches ; maguelo ; arret. Absent, vide ou inconnu = arret (Kevin, 26/12). */
+function mel_prepaMode_() {
+  var m = String(mel_reglage_("melangeuse.prepa_mode", "") || "").trim().toLowerCase();
+  return m === "vl" || m === "maguelo" ? m : "arret";
 }
 
 /* Vaches à la traite : Horizon (export de moins de 3 jours), sinon la feuille. */
@@ -1916,7 +1925,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   faits.forEach(function (x) { if (x.pasFini && x.source === "appli") stock.kg += x.total; });   // chargement sans « fini » : compté à l'auge
   var prepa = mel_vlPrepa_(f, tz, auj, base);
   var pvMain = P.prepa_vaches === undefined || P.prepa_vaches === "" ? null : mel_num_(P.prepa_vaches);   // v0.6.1 : vaches en prépa données à la main
-  if (pvMain !== null && pvMain >= 0) { prepa.vachesSource = prepa.source; prepa.vaches = pvMain; prepa.source = "donné dans l'appli"; prepa.kg = Math.round(pvMain * prepa.kgBrutVacheExact * prepa.jours); }
+  if (!prepa.mode && pvMain !== null && pvMain >= 0) { prepa.vachesSource = prepa.source; prepa.vaches = pvMain; prepa.source = "donné dans l'appli"; prepa.kg = Math.round(pvMain * prepa.kgBrutVacheExact * prepa.jours); }
 
   /* jours du planning */
   var joursPremix = mel_liste_(mel_reglage_("melangeuse.jours_premix", ""), "1,3,5").map(Number);

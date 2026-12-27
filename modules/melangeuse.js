@@ -676,6 +676,8 @@ function semaineVL(V) {
     <div class="vs${large ? ' large' : ''}">${tete.map((h, i) => `<div class="vt-h${i ? ' d' : ''}">${esc0(h)}</div>`).join('')}${lignes}</div>
     <div class="mg-mut">« Reste » = ration encore à l'auge juste avant la distribution. P = jour de Plémy et du prémix génisses (une seule mélangeuse VL).</div></div>`;
 }
+/* prépa arrêtée ou à la ration de Maguelo : le serveur donne « mode » ; sans « mode » (part sur la mélangeuse des vaches, ou ancien serveur) : rien ne change */
+const prepaArretTxt = pr => !pr || !pr.mode ? '' : pr.mode === 'maguelo' ? 'Prépa : ration de Maguelo, rien sur la mélangeuse des vaches' : 'Prépa arrêtée : rien sur la mélangeuse des vaches';
 function carteVLSemaine(P, t) {
   const V = P.vl, ap = V.appetit || {}, st = V.stock || {}, pr = V.prepa || {}, h = V.heures || {};
   if (E.ajustDate !== V.date || E.ajust === undefined) { E.ajust = Number(V.ajustH) || 0; E.ajustDate = V.date; }
@@ -683,7 +685,7 @@ function carteVLSemaine(P, t) {
   return `<div class="mg-carte mg-vl"><div class="mg-q">Ration VL d'aujourd'hui : ${kg(V.total)} kg${V.nb > 1 ? ' · ' + V.nb + ' mélangeuses' : ' · 1 mélangeuse'}</div>
     ${V.refus ? `<div class="mg-note ok">Refus notés par ${esc0(V.refus.prenom)} à ${hFr(V.refus.heure)}${V.refus.chauffe === 'oui' || V.refus.paille === 'oui' ? ' (refus jetés)' : ''} : il reste de la ration <b>${jusquaTxt(st.jusqua, st.joursPlus)}</b>. Planning recalculé.</div>`
       : `<div class="mg-note w"><b>Refus VL pas encore notés ce matin</b> : planning provisoire (${esc0(st.source || '')}). Ration à l'auge estimée ${jusquaTxt(st.jusqua, st.joursPlus)}.</div>`}
-    <div class="mg-kv">${mels}</div>
+    <div class="mg-kv">${mels}</div>${pr.mode ? `<div class="mg-mut" data-prepa-mode>${prepaArretTxt(pr)}</div>` : ''}
     ${blocDeuxieme(V)}
     ${tableauVL(V, E.ajust, {aide: 'Le changement part avec « Préparer la mélangeuse » ; le reste de la semaine se recalcule.'})}
     ${semaineVL(V)}
@@ -694,7 +696,7 @@ function carteVLSemaine(P, t) {
       <span>Appétit</span><b>${esc0(ap.source || '')}</b>
       <span>Consommation avec ${n1v((V.marge || 0) * 100)} % de refus</span><b>${kg(V.C)} kg/h</b>
       <span>À l'auge maintenant</span><b>${kg(st.kg)} kg = ${n1f(st.heures)} h</b>
-      <span>Prépa vêlage</span><b>${pr.vaches ? `${pr.vaches} vaches (${esc0(pr.source)}) × ${n1f(pr.kgBrutVache)} kg brut × ${pr.jours} j = ${kg(pr.kg)} kg, prochaine part le ${dateFr(pr.prochaine)}` : 'nombre de vaches inconnu'}</b>
+      <span>Prépa vêlage</span><b>${pr.mode ? esc0(pr.source) : pr.vaches ? `${pr.vaches} vaches (${esc0(pr.source)}) × ${n1f(pr.kgBrutVache)} kg brut × ${pr.jours} j = ${kg(pr.kg)} kg, prochaine part le ${dateFr(pr.prochaine)}` : 'nombre de vaches inconnu'}</b>
       <span>Ration de base</span><b>${n1v(V.baseTotal)} kg brut/VL (Ration_100)</b>
       </div>
       <div class="mg-mut">Le moins de mélangeuses possible sur 7 jours (au plus ${kg(V.cap)} kg chacune ; jusqu'à ${kg(V.capMax)} kg seulement après une erreur de chargement), puis le moins de vieille ration à l'auge. Lundi, mercredi, vendredi : une seule mélangeuse VL. Heures de distribution entre 9 h 30 et 11 h 30. 2e mélangeuse : à la suite le matin ou le soir (Kevin choisit).</div></details>
@@ -925,7 +927,7 @@ function dessinerAvant(c) {
           <input id="av-fin" class="mg-champ av-in" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="La ration tiendra jusqu'à (heure)">
           <button class="av-b" type="button" data-pas="fin" data-sens="1" aria-label="Jusqu'à : plus">+</button></div></div>
       ${champAv('marge', '')}
-      ${champAv('prepa', '<span id="av-ph"></span>')}
+      ${(V.prepa || {}).mode ? `<div class="mg-mut" data-prepa-mode>${prepaArretTxt(V.prepa)}</div>` : champAv('prepa', '<span id="av-ph"></span>')}
     </div>
     <div class="av-res" id="av-res" aria-live="polite"></div>
     ${msAlerteHtml((E.plan || {}).ms_alerte, kevin(CTX), true)}

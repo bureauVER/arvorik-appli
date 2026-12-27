@@ -30,7 +30,7 @@ function base(version, colonnes) {
   g.props.API_CLES = JSON.stringify({[L]: {prenom: 'Léa', role: 'chauffeur', actif: true}});
   g.personnes([{prenom: 'Léa', role: 'chauffeur'}]);
   const kev = '{prenom: "Kevin", role: "kevin"}';
-  g.executer(`ecrireReglageApi_(${kev}, "acces.semaine_test", "non", "", "acces"); ecrireReglageApi_(${kev}, "melangeuse.vl_max_ajuste_kg", "10500", "", "melangeuse")`);
+  g.executer(`ecrireReglageApi_(${kev}, "acces.semaine_test", "non", "", "acces"); ecrireReglageApi_(${kev}, "melangeuse.vl_max_ajuste_kg", "10500", "", "melangeuse"); ecrireReglageApi_(${kev}, "melangeuse.prepa_mode", "vl", "", "melangeuse")`);   // prepa_mode vl = comportement d'avant, comparé à l'ancien serveur
   /* feuille en service inventée */
   const ss = g.G.SpreadsheetApp.create('Feuille de test'); g.props.MEL_SHEET_ID = ss.getId();
   const o = require('./alim_feuille_fictive')();

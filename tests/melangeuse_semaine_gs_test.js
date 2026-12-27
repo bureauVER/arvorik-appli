@@ -115,6 +115,7 @@ const kgJour = Object.keys(compo).reduce((s, a) => s + Math.round(5600 * compo[a
 /* refus VL : avant-hier 5 h, hier 5 h, aujourd'hui 5 h (2 h, 2 h, 3 h de ration qui restent) */
 [[avant, 120], [hier, 120], [auj, 180]].forEach(([d, m], i) => run(`mel_ajouter_(REFUS_ONGLET, REFUS_ENTETES, {horodatage: new Date(), date: "'${d}", heure: "'05:00", prenom: "Paul", id: "RS${i}", code_lot: "VL_BREHAND", lot: "VL", kg_restant: 400, reste_min: ${m}, heure_fin: "'0${5 + m / 60}:00", chauffe: "non", cas: 3, consigne: "ok", type_message: "pas_avant"})`));
 run('ecrireReglageApi_(U.kevin, "melangeuse.vl_max_kg", "5000", "", "melangeuse")');
+run('ecrireReglageApi_(U.kevin, "melangeuse.prepa_mode", "vl", "", "melangeuse")');   // ce test vérifie la part prépa prise sur la mélangeuse des vaches (sans réglage : prépa arrêtée, voir prepa_mode_gs_test)
 run('ecrireReglageApi_(U.kevin, "melangeuse.vl_max_ajuste_kg", "5500", "", "melangeuse")');
 
 let P = run('mod_melangeuse_plan_(U.lea, {})');
