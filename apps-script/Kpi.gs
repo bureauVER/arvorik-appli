@@ -74,8 +74,8 @@ var KPI_DEFS = [
   { id: "temps_mort_max_s", bloc: "alertes", titre: "Temps mort au pire quartier", groupe: "Robots", unite: "s", dec: 0, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "traites", aide: "Robot et quartier où la pose du gobelet prend le plus de temps : le même quartier qui traîne = gobelet, bras ou caméra à vérifier." },
   { id: "alertes_robots", bloc: "alertes", titre: "Alertes des robots", groupe: "Robots", unite: "", dec: 0, sens: "haut", mode: "jour", seuil: { type: "abs", orange: 1, rouge: 3 }, source: "releve", aide: "Rappels d'Horizon sur les robots (manchons, brosses, silos…), relevés par le passage santé." },
 
-  { id: "ms_vache", bloc: "ration", titre: "MS / vache", groupe: "Alimentation", unite: "kg", dec: 1, sens: "deux", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Tout le mélange distribué sur 7 jours (mélangeuse : appli et ancienne feuille) ÷ (vaches × 7 jours), + concentré du robot. Touche la tuile : le détail jour par jour." },
-  { id: "efficacite", bloc: "ration", titre: "Efficacité", groupe: "Alimentation", unite: "kg lait / kg MS", dec: 2, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Lait produit par vache ÷ MS ingérée par vache." },
+  { id: "ms_vache", bloc: "ration", titre: "MS distribuée / vache", groupe: "Alimentation", unite: "kg", dec: 1, sens: "deux", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Mélange distribué sur 7 jours ÷ vaches de ces jours, + concentré du robot. Les refus ne sont pas retirés." },
+  { id: "efficacite", bloc: "ration", titre: "Efficacité", groupe: "Alimentation", unite: "kg lait / kg MS", dec: 2, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Lait corrigé à 7 % (kg) ÷ MS distribuée. Pas affichée s'il manque le robot, la MG ou la MP." },
   { id: "conc_total_vache", bloc: "ration", titre: "Concentré / vache", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)." },
   { id: "conc_total_100", bloc: "ration", titre: "Concentré / 100 L", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Concentré total (mélange + robot) ÷ lait produit × 100." },
   { id: "conc_100", bloc: "alertes", titre: "Concentré pour 100 kg de lait", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites", aide: "Concentré mangé au robot ÷ lait trait × 100." },
@@ -126,7 +126,7 @@ var KPI_PROFILS_NOMS = Object.assign(Object.create(null), { vaches: "Vaches", me
    salarié = vaches. Décision de Kevin du 07/12 : Alexis = mélangeuse + robots. */
 var KPI_PROFILS_PERSONNES_DEFAUT = { Alexis: ["melangeuse", "robots"] };
 var KPI_SALARIES_DEFAUT = ["lait_l", "vaches", "lait_vache", "egout_l", "veaux_l", "traites_vache", "refus_vache", "refus_vl", "ration_8h", "alertes_rouges"];
-var KPI_CACHES = ["_csv_lait_kg", "_csv_vaches", "_mix_ms_vache", "_mix_conc_vache", "_mix_ms_pct", "_mix_animaux", "_robot_def"];   // colonnes de travail
+var KPI_CACHES = ["_csv_lait_kg", "_csv_vaches", "_mix_ms_vache", "_mix_conc_vache", "_mix_ms_pct", "_mix_animaux", "_robot_def", "_ration_trous"];   // colonnes de travail
 var KPI_BRUTS = ["livre_kg"];                         // champs acceptés dans « KPI – données » mais pas montrés
 
 function mod_kpi_roles_() { return ["salarie", "chauffeur", "kevin"]; }
@@ -149,6 +149,12 @@ function kpiNombre_(v) {
   var n = Number(String(v).replace(",", ".").replace(/\s/g, ""));
   return isNaN(n) ? null : n;
 }
+/* une case de nombre restée au format date est relue comme une date : on lui rend son numéro (jours depuis le 30/12/1899) */
+function kpiNombreCase_(v) {
+  if (!(v instanceof Date)) return kpiNombre_(v);
+  var m = /^(\d+)-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)/.exec(Utilities.formatDate(v, tzApi_(), "yyyy-MM-dd HH:mm:ss"));
+  return m ? kpiArrondi_((Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) - Date.UTC(1899, 11, 30)) / 86400000, 4) : null;
+}
 function kpiArrondi_(v, n) { if (v === null || v === undefined || !isFinite(v)) return null; var f = Math.pow(10, n === undefined ? 3 : n); return Math.round(v * f) / f; }
 function kpiDensite_() { var d = Number(reglageApi_("kpi.densite", 1.03)); return d > 0.9 && d < 1.2 ? d : 1.03; }
 function kpiDef_(id) { return KPI_DEFS.filter(function (d) { return d.id === id; })[0] || null; }
@@ -166,7 +172,7 @@ function kpiLireTable_() {
   for (var i = 1; i < t.length; i++) {
     var d = kpiJourCellule_(t[i][0]); if (!d) continue;
     var j = { statut: cS >= 0 ? String(t[i][cS] || "") : "", v: {} };
-    ent.forEach(function (e, k) { if (k > 1 && e !== "Mis à jour") { var n = kpiNombre_(t[i][k]); if (n !== null) j.v[e] = n; } });
+    ent.forEach(function (e, k) { if (k > 1 && e !== "Mis à jour") { var n = kpiNombreCase_(t[i][k]); if (n !== null) j.v[e] = n; } });
     out.jours[d] = j; out.rang[d] = i + 1; out.sig[d] = kpiSignature_(j);
   }
   return out;
@@ -178,6 +184,21 @@ function kpiSignature_(j) {
 function kpiLigne_(d, j, maj) {
   return ["'" + d, j.statut || ""].concat(kpiColonnes_().map(function (c) { var v = j.v[c]; return v === undefined || v === null ? "" : kpiArrondi_(v, 4); }), [maj]);
 }
+/* toutes les colonnes en nombre, sauf Date, Statut et « Mis à jour » en texte : à poser AVANT d'écrire */
+function kpiFormats_(sh, ligne, nb, ent) {
+  var poser = function (col, large, f) { var r = sh.getRange(ligne, col, nb, large); if (r.setNumberFormat) r.setNumberFormat(f); };
+  try {
+    poser(1, ent.length, "0.00");
+    poser(1, 2, "@");
+    poser(ent.length, 1, "@");
+  } catch (e) { console.warn("KPI : format non posé : " + ((e && e.message) || e)); }
+}
+/* la feuille est agrandie avant d'écrire au-delà de sa dernière colonne ou de sa dernière ligne */
+function kpiAgrandir_(sh, lignes, colonnes) {
+  var c = typeof sh.getMaxColumns === "function" ? sh.getMaxColumns() : 0, l = typeof sh.getMaxRows === "function" ? sh.getMaxRows() : 0;
+  if (c && c < colonnes) sh.insertColumnsAfter(c, colonnes - c);
+  if (l && l < lignes && typeof sh.insertRowsAfter === "function") sh.insertRowsAfter(l, lignes - l);
+}
 /* écrit seulement ce qui a changé (ou tout, si les colonnes ont changé ou s'il y a beaucoup de jours nouveaux) */
 function kpiEcrireTable_(lu, jours) {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(KPI_ONGLET), ent = kpiEntetes_(), maj = quandApi_(new Date());
@@ -188,13 +209,13 @@ function kpiEcrireTable_(lu, jours) {
   if (!sh) { sh = ss.insertSheet(KPI_ONGLET); sh.setFrozenRows(1); }
   if (toutes) {
     var lignes = [ent].concat(dates.map(function (d) { return kpiLigne_(d, jours[d], maj); }));
+    kpiAgrandir_(sh, lignes.length, ent.length);
     if (sh.getLastRow() > lignes.length) sh.getRange(lignes.length + 1, 1, sh.getLastRow() - lignes.length, Math.max(sh.getLastColumn(), ent.length)).clearContent();
+    if (lignes.length > 1) kpiFormats_(sh, 2, lignes.length - 1, ent);
     sh.getRange(1, 1, lignes.length, ent.length).setValues(casesApi_(lignes));
     sh.getRange(1, 1, 1, ent.length).setFontWeight("bold");
-    /* v0.5.9 : colonnes de travail de la ration affichées comme des nombres (elles s'affichaient comme des dates) */
-    try { ent.forEach(function (e, i) { if (/^_mix_|^_robot_/.test(String(e)) && sh.getRange(2, i + 1, Math.max(1, lignes.length - 1), 1).setNumberFormat) sh.getRange(2, i + 1, Math.max(1, lignes.length - 1), 1).setNumberFormat("0.00"); }); } catch (e) {}
   } else {
-    changes.forEach(function (d) { sh.getRange(lu.rang[d], 1, 1, ent.length).setValues(casesApi_([kpiLigne_(d, jours[d], maj)])); });
+    changes.forEach(function (d) { kpiFormats_(sh, lu.rang[d], 1, ent); sh.getRange(lu.rang[d], 1, 1, ent.length).setValues(casesApi_([kpiLigne_(d, jours[d], maj)])); });
   }
   return changes.length;
 }
@@ -469,9 +490,22 @@ function kpiSaisies_(n, maintenant) {
 /* ---------- 4 bis. ration des vaches laitières (mélangeuse) : par jour, par vache du lot ----------
    Nouvelle appli : onglet « Consommations_jour » (lot VL_BREHAND : kg brut, % MS, animaux).
    Ancienne mélangeuse (jusqu'à la bascule) : onglet « Historique rations » (lot « Vaches laitieres », kg chargés),
-   % MS d'après « Ration_100 » et « Analyse MS ». Fourrages reconnus par leur nom ; tout le reste (concentrés, minéraux,
-   additifs) compte dans le concentré total ; l'eau est ignorée. */
-function kpiFourrage_(nom) { return /ma[iï]s|herbe|paille|foin|ensil|enrubann|luzerne|ray.?grass|d[ée]rob|pulpe|betterave|m[ée]teil|m[ée]tha|fourrage|ma[iï]s/i.test(String(nom || "")); }
+   % MS d'après « Ration_100 » et « Analyse MS ». La catégorie vient du référentiel des aliments (Aliments.gs) ; s'il ne
+   sait pas, d'après le nom. Tout ce qui n'est pas fourrage (concentrés, minéraux, additifs) compte dans le concentré
+   total ; l'eau est ignorée. */
+function kpiFourrageNom_(nom) { return /ma[iï]s|herbe|paille|foin|ensil|enrubann|luzerne|ray.?grass|d[ée]rob|pulpe|betterave|m[ée]teil|m[ée]tha|fourrage|ma[iï]s/i.test(String(nom || "")); }
+/* → {cat: "fourrage" | "concentre" | "mineral" | "additif" | "eau", classe: false si seul le nom a parlé}
+   memo (facultatif) : le référentiel n'est demandé qu'une fois par aliment et par calcul */
+function kpiCategorie_(nom, code, memo) {
+  var c = String(code || "").trim().toUpperCase(), cle = c + "|" + String(nom || "");
+  if (memo && memo[cle]) return memo[cle];
+  var cat = typeof aliments_categorie_ === "function" ? aliments_categorie_(c, nom) : "";
+  if (!cat && c === "A016") cat = "concentre";                        // orge + farine de maïs : jamais un fourrage
+  var r = cat ? { cat: cat, classe: true } : { cat: kpiFourrageNom_(nom) ? "fourrage" : "concentre", classe: false };
+  if (memo) memo[cle] = r;
+  return r;
+}
+function kpiFourrage_(nom, code) { return kpiCategorie_(nom, code).cat === "fourrage"; }
 function kpiEau_(nom) { return /^\s*eau\b/i.test(String(nom || "")); }
 function kpiCle_(x) { return typeof veauxLaitNorm_ === "function" ? veauxLaitNorm_(x) : String(x || "").toLowerCase().trim(); }
 /* « Ration_100 » et « Analyse MS » → {nom normalisé: % MS}, et le concentré robot de la ration (kg brut/vache) */
@@ -488,7 +522,7 @@ function kpiObjetsDe_(ss, nom, n) {
   return sh.getRange(sh.getLastRow() - k + 1, 1, k, ent.length).getValues().map(function (r) { var o = {}; ent.forEach(function (e, i) { o[String(e)] = r[i]; }); return o; });   // lecture seule
 }
 function kpiRationMs_() {
-  var ms = {}, robot = null, ss = kpiMelSs_() || SpreadsheetApp.getActive(), baseMs = 0, baseConc = 0;
+  var ms = {}, robot = null, ss = kpiMelSs_() || SpreadsheetApp.getActive(), baseMs = 0, baseConc = 0, memo = {};
   var lire = function (nom, colNom, colMs, debut) {
     var sh = ss.getSheetByName(nom); if (!sh || sh.getLastRow() < debut) return;
     sh.getRange(debut, 1, sh.getLastRow() - debut + 1, Math.max(colMs, 8)).getValues().forEach(function (r) {
@@ -502,7 +536,8 @@ function kpiRationMs_() {
         var kms = kpiNombre_(r[6]), kb = kpiNombre_(r[7]);
         if (!(kms > 0) && kb > 0 && v > 0) kms = kb * v / 100;         // kg MS absents : kg brut × % MS
         if (kms > 0 && kms < 40) baseMs += kms;
-        if (kb > 0 && kb < 60 && !kpiFourrage_(n)) baseConc += kb;
+        var cat = kpiCategorie_(n, "", memo).cat;
+        if (kb > 0 && kb < 60 && cat !== "fourrage" && cat !== "eau") baseConc += kb;
       }
     });
   };
@@ -510,17 +545,31 @@ function kpiRationMs_() {
   lire("Ration_100", 1, 2, 5);
   return { ms: ms, robot: robot, baseMs: baseMs || null, baseConc: baseConc || null };
 }
-/* → {iso: {_mix_ms_vache, _mix_conc_vache, _mix_ms_pct, _mix_animaux, _robot_def}} */
-function kpiRationJours_() {
-  var R = kpiRationMs_(), J = {}, nouveaux = {};
-  var ajouter = function (d, aliment, kgJour, msPct, animaux) {
+/* → {iso: {_mix_ms_vache, _mix_conc_vache, _mix_ms_pct, _mix_animaux, _robot_def}}
+   Un chargement de N jours est réparti sur N jours (pas au-delà d'aujourd'hui).
+   pasClasses (facultatif) : rempli avec {nom d'aliment: dernier jour} pour ceux que le référentiel ne connaît pas. */
+function kpiRationJours_(pasClasses) {
+  var R = kpiRationMs_(), J = {}, nouveaux = {}, memo = {}, auj = kpiIso_(new Date());
+  var ajouter = function (d, aliment, code, kgJour, msPct, animaux) {
     if (!d || !kgJour || isNaN(kgJour) || kpiEau_(aliment)) return;
+    var C = kpiCategorie_(aliment, code, memo), fourrage = C.cat === "fourrage";
+    if (C.cat === "eau") return;
+    if (pasClasses && !C.classe && !(pasClasses[aliment] >= d)) pasClasses[aliment] = d;
     var j = J[d] = J[d] || { ms: 0, brut: 0, conc: 0, animaux: 0, sansMs: 0 };
     var m = msPct > 0 ? msPct : R.ms[kpiCle_(aliment)];
-    if (!(m > 0)) m = kpiFourrage_(aliment) ? null : 88;               // concentré sans % MS connu : 88 %
+    if (!(m > 0)) m = fourrage ? null : 88;                            // concentré sans % MS connu : 88 %
     if (m) { j.ms += kgJour * m / 100; j.brut += kgJour; } else j.sansMs += kgJour;
-    if (!kpiFourrage_(aliment)) j.conc += kgJour;
+    if (!fourrage) j.conc += kgJour;
     if (animaux > j.animaux) j.animaux = animaux;
+  };
+  /* kgJour = kg d'un jour entier ; N = jours couverts (le dernier jour peut n'être qu'une partie) */
+  var repartir = function (d, aliment, code, kgJour, N, msPct, animaux) {
+    N = N > 0 ? Math.min(N, 31) : 1;
+    for (var i = 0; i < N; i++) {
+      var di = i ? kpiDecale_(d, i) : d;
+      if (i && di > auj) break;
+      ajouter(di, aliment, code, kgJour * Math.min(1, N - i), msPct, animaux);
+    }
   };
   /* v0.5.9 : une mélangeuse de l'ancienne feuille recopiée dans Consommations_jour (même clé) n'est comptée qu'une fois ;
      le code provisoire VL_FEUILLE compte comme les VL ; « FOIN » de l'ancienne feuille = foin broyé (réglage aliments.alias) */
@@ -529,7 +578,7 @@ function kpiRationJours_() {
     var lot = String(o.code_lot); if (lot !== "VL_BREHAND" && lot !== "VL_FEUILLE") return;
     var d = kpiJourCellule_(o.date); if (!d) return; nouveaux[d] = true;
     if (o.id_chargement) ids[String(o.id_chargement)] = true;
-    ajouter(d, o.aliment, kpiNombre_(o.kg_brut_jour), kpiNombre_(o.ms_pct), kpiNombre_(o.animaux) || 0);
+    repartir(d, o.aliment, o.code_ferme, kpiNombre_(o.kg_brut_jour), kpiNombre_(o.jours_couverts), kpiNombre_(o.ms_pct), kpiNombre_(o.animaux) || 0);
   });
   /* v0.5.6b : « Historique rations » de la feuille EN SERVICE (la base n'en a qu'une copie du 06/12) ; un même jour peut avoir
      une mélangeuse dans l'appli et une dans la feuille : on additionne */
@@ -539,7 +588,7 @@ function kpiRationJours_() {
     if (o["Cle"] && ids[String(o["Cle"])]) return;   // déjà compté par Consommations_jour (double comptage corrigé, v0.5.9)
     var d = kpiJourCellule_(o["Date"]); if (!d) return;
     var jc = kpiNombre_(o["Jours couverts"]) || 1, kg = kpiNombre_(o["Charge ou sorti (kg)"]), al = alias[String(o["Aliment ou etape"] || "").toLowerCase().trim()];
-    ajouter(d, al && al.aliment ? al.aliment : o["Aliment ou etape"], kg ? kg / jc : 0, al && al.ms ? al.ms : null, kpiNombre_(o["Animaux"]) || 0);
+    repartir(d, al && al.aliment ? al.aliment : o["Aliment ou etape"], al && (al.code || al.code_ferme), kg ? kg / jc : 0, jc, al && al.ms ? al.ms : null, kpiNombre_(o["Animaux"]) || 0);
   });
   var out = {};
   Object.keys(J).forEach(function (d) {
@@ -608,28 +657,32 @@ function kpiDerives_(jours) {
     if (v.l7_prod && v.vaches > 0) v.l7_vache = v.l7_prod / v.vaches;   // v0.5.9
     if (v.livre_l && v.tb && v.tp) v.l7_livre = v.livre_l * (v.tb + v.tp) / 70;
   });
-  /* ration : MS ingérée, concentré total, efficacité (refus du matin du lendemain = reste de la ration du jour) */
-  /* v0.5.6b (Kevin, 07/12 : « 18,4 kg, il manque des données ») : une mélangeuse couvre rarement pile une journée (2 jours,
-     2 mélangeuses, distribution à 7 h puis à 14 h…) : MS = tout le mélange distribué sur 7 jours ÷ (vaches × 7 jours) + robot.
-     Calculé seulement pour un jour où il y a eu une distribution (la fenêtre finit à la ration qui couvre jusqu'au lendemain). */
+  /* ration : MS distribuée, concentré total, efficacité (les refus ne sont pas retirés) */
+  /* v0.5.6b (Kevin, 07/12) : une mélangeuse couvre rarement pile une journée : moyenne sur les 7 derniers jours.
+     Jours comptés = ceux qui ont du distribué ; diviseur = vaches du lot de ces jours (vaches-jours). Moins de 3 : rien.
+     Concentré du robot : le réel (export des traites) pour CHAQUE jour compté, sinon rien. Jamais de valeur théorique.
+     Efficacité : lait à 7 % (kg) des mêmes jours ÷ MS ; MG ou MP absente un jour : pas d'efficacité.
+     Calculé seulement pour un jour où il y a eu une distribution. */
   var dens = kpiDensite_();
   dates.forEach(function (d) {
-    var v = jours[d].v; delete v.ms_vache; delete v.conc_total_vache; delete v.conc_total_100; delete v.efficacite;
+    var v = jours[d].v; delete v.ms_vache; delete v.conc_total_vache; delete v.conc_total_100; delete v.efficacite; delete v._ration_trous;
     if (!v._mix_ms_vache || !v._mix_animaux) return;
-    var msT = 0, concT = 0, nDist = 0, vT = 0, nV = 0, rT = 0, nR = 0, lT = 0, nL = 0;
+    var msT = 0, concT = 0, vj = 0, n = 0, robotKg = 0, laitKg = 0, l7Kg = 0, robotOk = true, laitOk = true, l7Ok = true;
     for (var k = 0; k < 7; k++) {
-      var w = jours[kpiDecale_(d, -k)]; w = w && w.v; if (!w) continue;
-      if (w._mix_ms_vache && w._mix_animaux) { msT += w._mix_ms_vache * w._mix_animaux; concT += (w._mix_conc_vache || 0) * w._mix_animaux; nDist++; }
-      var vc = w.vaches || w._csv_vaches || w._mix_animaux; if (vc) { vT += vc; nV++; }
-      var rb = w.conc_100 && w._csv_lait_kg && w._csv_vaches ? w.conc_100 / 100 * w._csv_lait_kg / w._csv_vaches : null; if (rb) { rT += rb; nR++; }
-      var lk = w.lait_l && w.vaches ? w.lait_l * dens / w.vaches : null; if (lk) { lT += lk; nL++; }
+      var w = jours[kpiDecale_(d, -k)]; w = w && w.v;
+      if (!w || !w._mix_ms_vache || !w._mix_animaux) continue;
+      n++; vj += w._mix_animaux; msT += w._mix_ms_vache * w._mix_animaux; concT += (w._mix_conc_vache || 0) * w._mix_animaux;
+      if (w.conc_100 && w._csv_lait_kg && w._csv_vaches) robotKg += w.conc_100 / 100 * w._csv_lait_kg; else robotOk = false;
+      if (w.lait_l) { laitKg += w.lait_l * dens; if (w.mg && w.mp) l7Kg += w.lait_l * dens * (w.mg + w.mp) / 7; else l7Ok = false; }
+      else { laitOk = false; l7Ok = false; }
     }
-    if (nDist < 3 || nV < 4) return;                                // pas assez de jours pour une moyenne honnête
-    var vaches = vT / nV, robot = nR ? rT / nR : (v._robot_def || 0);
-    v.ms_vache = msT / (vaches * 7) + robot * 0.88;
-    v.conc_total_vache = concT / (vaches * 7) + robot;
-    var laitKg = nL ? lT / nL : null;
-    if (laitKg && v.ms_vache > 0) { v.efficacite = laitKg / v.ms_vache; v.conc_total_100 = v.conc_total_vache / laitKg * 100; }
+    v._ration_trous = 7 - n;
+    if (n < 3 || !robotOk) return;
+    var msTotale = msT + robotKg * 0.88, concTotal = concT + robotKg;
+    v.ms_vache = msTotale / vj;
+    v.conc_total_vache = concTotal / vj;
+    if (laitOk && laitKg > 0) v.conc_total_100 = concTotal / laitKg * 100;
+    if (l7Ok && msTotale > 0) v.efficacite = l7Kg / msTotale;
   });
   /* écart par collecte : lait 7 % produit des jours [collecte précédente ; veille de cette collecte] − lait 7 % livré */
   var collectes = dates.filter(function (d) { return jours[d].v.l7_livre; });
@@ -965,8 +1018,8 @@ function kpiObjectifs_() {
   var o = {}, R = null;
   Object.keys(KPI_OBJECTIFS_DEFAUT).forEach(function (id) { o[id] = KPI_OBJECTIFS_DEFAUT[id]; });
   try { R = kpiRationMs_(); } catch (e) { R = null; }
-  if (R && R.baseMs) o.ms_vache = { v: R.baseMs + (R.robot || 0) * 0.88, source: "ration de base à 100 %" + (R.robot ? " + concentré robot" : "") };
-  if (R && R.baseConc) o.conc_total_vache = { v: R.baseConc + (R.robot || 0), source: "ration de base à 100 %" + (R.robot ? " + concentré robot" : "") };
+  if (R && R.baseMs && R.robot) o.ms_vache = { v: R.baseMs + R.robot * 0.88, source: "ration de base à 100 % + concentré robot" };
+  if (R && R.baseConc && R.robot) o.conc_total_vache = { v: R.baseConc + R.robot, source: "ration de base à 100 % + concentré robot" };
   KPI_DEFS.forEach(function (d) {
     var r = typeof reglageApi_ === "function" ? String(reglageApi_("kpi.objectif_" + d.id, "") || "") : "", n = r ? kpiNombre_(r) : null;
     if (n !== null) o[d.id] = { v: n, source: "réglé par Kevin" };
@@ -1038,9 +1091,15 @@ function kpiDetailEchecs_() {
 }
 /* ration : jour par jour, ce qui a été distribué (appli + ancienne feuille), pour voir un jour qui manque */
 function kpiDetailRation_(id) {
-  var RJ = kpiRationJours_(), R = kpiRationMs_(), auj = kpiIso_(new Date()), lignes = [], pistes = [], bas = [], hauts = [];
+  var pasClasses = {}, RJ = kpiRationJours_(pasClasses), R = kpiRationMs_(), T = kpiLireTable_().jours, auj = kpiIso_(new Date()), lignes = [], pistes = [], bas = [], hauts = [];
+  var sansMel = [], sansRobot = [], sansTaux = [];
   for (var k = 13; k >= 0; k--) {
-    var d = kpiDecale_(auj, -k), x = RJ[d];
+    var d = kpiDecale_(auj, -k), x = RJ[d], w = (T[d] && T[d].v) || {}, jm = d.slice(8, 10) + "/" + d.slice(5, 7);
+    if (k) {                                                          // aujourd'hui n'est pas fini : pas cité
+      if (!x) sansMel.push(jm);
+      if (!(w.conc_100 && w._csv_lait_kg && w._csv_vaches)) sansRobot.push(jm);
+      if (!(w.mg && w.mp)) sansTaux.push(jm);
+    }
     if (!x) { lignes.push([d.slice(8, 10) + "/" + d.slice(5, 7), "—", "—", "—", "pas de mélangeuse notée"]); continue; }
     var pct = R.baseMs ? x._mix_ms_vache / R.baseMs * 100 : null;
     lignes.push([d.slice(8, 10) + "/" + d.slice(5, 7), Math.round(x._mix_brut_vache * 10) / 10, Math.round(x._mix_ms_vache * 10) / 10, pct === null ? "—" : Math.round(pct) + " %", Math.round(x._mix_animaux) + " vaches"]);
@@ -1048,8 +1107,14 @@ function kpiDetailRation_(id) {
     if (pct !== null && pct > 125) hauts.push(d.slice(8, 10) + "/" + d.slice(5, 7) + " (" + Math.round(pct) + " %)");
   }
   if (bas.length) pistes.push("Jours bas : " + bas.join(", ") + ". Une mélangeuse n'est peut-être pas notée (vérifie l'appli et l'ancienne feuille), ou la distribution suivante est venue plus tôt.");
-  if (hauts.length) pistes.push("Jours hauts : " + hauts.join(", ") + " : la mélangeuse couvrait plus d'une journée (ou 2 mélangeuses). C'est pour ça que l'Accueil fait la moyenne sur 7 jours.");
-  if (R.baseMs) pistes.push("Objectif : " + (Math.round((R.baseMs + (R.robot || 0) * 0.88) * 10) / 10).toString().replace(".", ",") + " kg MS/vache (ration de base " + (Math.round(R.baseMs * 10) / 10).toString().replace(".", ",") + " kg MS" + (R.robot ? " + " + String(R.robot).replace(".", ",") + " kg de concentré au robot" : "") + "). Les refus ne sont pas retirés.");
+  if (hauts.length) pistes.push("Jours hauts : " + hauts.join(", ") + " : 2 mélangeuses le même jour, ou un nombre de jours mal noté.");
+  if (sansMel.length) pistes.push("Sans mélangeuse comptée : " + sansMel.join(", ") + ".");
+  if (sansRobot.length) pistes.push("Sans concentré du robot : " + sansRobot.join(", ") + ". Ces jours empêchent le calcul sur 7 jours.");
+  if (id === "efficacite" && sansTaux.length) pistes.push("Sans MG ou MP des robots : " + sansTaux.join(", ") + ".");
+  var inconnus = Object.keys(pasClasses).filter(function (a) { return pasClasses[a] >= kpiDecale_(auj, -13); }).sort();
+  if (inconnus.length) pistes.push("Aliment pas classé (fourrage ou concentré deviné par le nom) : " + inconnus.join(", ") + ".");
+  if (R.baseMs && !R.robot) pistes.push("Pas d'objectif : le concentré du robot n'est pas noté dans la ration.");
+  if (R.baseMs && R.robot) pistes.push("Objectif : " + (Math.round((R.baseMs + R.robot * 0.88) * 10) / 10).toString().replace(".", ",") + " kg MS/vache (ration de base " + (Math.round(R.baseMs * 10) / 10).toString().replace(".", ",") + " kg MS + " + String(R.robot).replace(".", ",") + " kg de concentré au robot). Les refus ne sont pas retirés.");
   return { id: id, titre: "Mélange distribué aux VL, jour par jour", source: "appli (Consommations_jour) + ancienne feuille (Historique rations)", colonnes: ["Jour", "kg brut/VL", "kg MS/VL", "% de la ration", "Vaches"], lignes: lignes, pistes: pistes };
 }
 /* santé du mois : listes écrites par le PC (onglet « KPI – détails ») */
