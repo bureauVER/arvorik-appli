@@ -47,7 +47,10 @@ const unite = def => def.id === 'ration_8h' ? '' : (def.unite || '');
 
 /* tuiles de la ration : sans valeur récente (il manque le robot ou une mélangeuse), ni vieux chiffre ni 0 */
 const TUILES_RATION = ['ms_vache', 'efficacite', 'conc_total_vache', 'conc_total_100'];
+const PAS_AFFICHE_LAIT = 'Pas affiché : il manque le robot, une mélangeuse, ou le lait et ses taux. Touche pour voir.';
 const PAS_AFFICHE = 'Pas affiché : il manque le robot ou une mélangeuse. Touche pour voir.';
+
+const pasAffiche = t => /^(efficacite|conc_total_100)$/.test(t.id) ? PAS_AFFICHE_LAIT : PAS_AFFICHE;
 
 /* ---------- calcul d'une tuile (fonction pure) ----------
    D = réponse de kpi.tuiles : {aujourdhui, jours: {iso: {s, v}}, il24h: {heure, v}} */
@@ -182,9 +185,9 @@ function tuileHtml(ctx, t) {
     lignes = `${t.l2 ? `<span class="kt-l">${esc(t.l2)} : <b>${esc(valTexte(d, t.v2))}</b></span>` : ''}
       <span class="kt-l">${esc(quand || 'hier')} · ${court} : <b>${moy || '–'}</b>${esc(ec)}</span>`;
   }
-  return `<button type="button" class="kt kt-${t.niveau}${t.mois ? ' kt-mois' : ''}" data-kpi="${esc(d.id)}" aria-label="${esc(d.titre)} : ${t.masque ? esc(PAS_AFFICHE) : `${esc(t.l1)} ${esc(valTexte(d, t.valeur))} ${u}`}${NIVEAU[t.niveau] ? ', ' + NIVEAU[t.niveau] : ''}">
+  return `<button type="button" class="kt kt-${t.niveau}${t.mois ? ' kt-mois' : ''}" data-kpi="${esc(d.id)}" aria-label="${esc(d.titre)} : ${t.masque ? esc(pasAffiche(t)) : `${esc(t.l1)} ${esc(valTexte(d, t.valeur))} ${u}`}${NIVEAU[t.niveau] ? ', ' + NIVEAU[t.niveau] : ''}">
     <span class="kt-t">${esc(d.titre)}${!t.mois && u ? ` <span class="kt-u">(${u})</span>` : ''}</span>
-    ${t.masque ? `<span class="kt-vide">${esc(PAS_AFFICHE)}</span>` : t.valeur === null
+    ${t.masque ? `<span class="kt-vide">${esc(pasAffiche(t))}</span>` : t.valeur === null
       ? `<span class="kt-vide">${d.id === 'ration_8h' ? 'pas encore (avant 8 h)' : t.mois ? 'pas de donnée pour ' + esc(t.l1) : 'pas encore de données'}</span>`
       : `${t.mois || t.estime ? `<span class="kt-l1">${t.mois ? esc(t.l1) : ''}${t.estime ? ' <span class="etiq">estimé</span>' : ''}${t.trous ? ` ${t.trous} jour${t.trous > 1 ? 's' : ''} sans mélangeuse` : ''}</span>` : ''}
          <span class="kt-v"><b>${esc(valTexte(d, t.valeur))}</b>${u && t.mois ? `<small>${u}</small>` : ''}${fl}</span>${t.mois && t.nb !== null && t.nb !== undefined ? `<span class="kt-l">${esc(String(nb(t.nb, 0)))} ${esc(d.nbTitre || 'cas')}</span>` : ''}`}
