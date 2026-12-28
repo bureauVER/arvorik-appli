@@ -137,7 +137,12 @@ async function rendre(el, ctx) {
   ANCIEN_OUVERT = !!ANCIEN && ['jour', 'propositions', 'nouvelle'].includes(p);
   if (['ration', 'ms', 'aliments'].includes(p)) ONGLET = p; else if (!ctx.redessin) ONGLET = 'ration';
   dessiner();
-  await charger(ctx);
+  try { await charger(ctx); }
+  catch (e) {
+    /* serveur pas encore à jour : l'ancien écran continue de marcher */
+    if (ANCIEN && ctx.actionAbsente && ctx.actionAbsente(e)) return ANCIEN.rendre(el, ctx);
+    throw e;
+  }
   dessiner();
 }
 function dessiner() {
