@@ -107,10 +107,11 @@ partie('les 4 unités, 1 ou 2 couloirs (150 vaches, 50 kg bruts)', () => {
   mauvais.forEach(([nom, m]) => { const r = g.ecrire(T, 'auge.evenement', { ...evt('jete', 'sud', 1, 'kg'), ...m }); ok(!r.ok && g.rangs().length === avant, nom + ' : refusé, aucune ligne', r.erreur || g.rangs().length); });
   const r = g.ecrire(NU, 'auge.evenement', evt('jete', 'sud', 1, 'kg'));
   ok(!r.ok && g.rangs().length === avant, 'un nutritionniste ne saisit pas', r.erreur);
+  /* avant le renvoi : un renvoi n'écrit rien, il n'a rien à raconter au journal */
+  const j = g.journal().filter(l => l[2] === 'auge.evenement' && !/REFUS|pas refait/.test(l[3]));
+  ok(j.length === avant && j.every(l => /→/.test(String(l[3]))), 'chaque écriture est au journal : « avant → après »', [j.length, avant, j.slice(0, 2).map(l => l[3])]);
   const r2 = g.ecrire(T, 'auge.evenement', { ...d, _id: 'renvoi', valeur: 9 });
   ok(r2.ok && g.rangs().filter(l => sans(l.id) === d.id).length === 1 && g.rangs().length === avant, 'même id une 2e fois : une seule ligne', r2.erreur || g.rangs().length);
-  const j = g.journal().filter(l => l[2] === 'auge.evenement' && !/REFUS|pas refait/.test(l[3]));
-  ok(j.length > 0 && j.every(l => String(l[3]).trim() !== ''), 'chaque écriture est au journal, avec un détail', j.slice(0, 2));
 });
 
 partie('200 vaches', () => {
