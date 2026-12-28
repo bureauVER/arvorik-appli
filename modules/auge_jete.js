@@ -195,6 +195,7 @@ function evenements() {
   const srv = ETAT && Array.isArray(ETAT.evenements) ? ETAT.evenements : [], ids = new Set(srv.map(e => e.id));
   const limite = iso(new Date(Date.now() - JOURS * 864e5));
   return srv.filter(e => !e.annule_le).concat(lireTel().l.filter(e => !ids.has(e.id) && !e.annulee))
+    .reverse()                                                   // à la même minute, la dernière notée en premier
     .filter(e => String(e.date).slice(0, 10) >= limite)
     .sort((a, b) => (String(b.date).slice(0, 10) + String(b.heure || '')).localeCompare(String(a.date).slice(0, 10) + String(a.heure || '')));
 }
