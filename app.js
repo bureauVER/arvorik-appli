@@ -276,7 +276,7 @@ const LECTURES_GARDEES = new Set(['jour', 'socle.messages', 'kpi.tuiles', 'kpi.s
   'veaux.veau', 'stocks.etat', 'pharmacie.etat', 'pharmacie.alertes', 'pharmacie.consommation', 'repro.donnees', 'gnr.donnees', 'gnr.listes',
   'gnr.controle', 'rapports.liste', 'equipe.jour', 'equipe.a_valider', 'equipe.alertes', 'consignes.liste', 'consignes.alertes',
   /* v0.6.0 : santé v6 (affichage immédiat des soins à continuer, de la santé du troupeau et de la partie direction) */
-  'sante.v6_en_cours', 'troupeau.etat', 'sante_direction.etat']);
+  'sante.v6_en_cours', 'troupeau.etat', 'sante_direction.etat', 'auge.etat']);
 /* chiffres sensibles (marges, coûts, prix) : sur le téléphone de Kevin seulement (choix de Kevin du 12/12/2026) */
 const LECTURES_KEVIN = /^(kevin|ration|stocks)\./;
 const FRAIS_MS = 20000;              // une réponse de moins de 20 s n'est pas redemandée
@@ -454,7 +454,7 @@ async function envoyerFile() {
 }
 /* « Pesée : maïs · 777 kg » (le module peut décrire sa saisie : decrireSaisie(action, donnees)) */
 function libelleSaisie(it) {
-  const n = String(it.action || '').split('.')[0], m = MODS[n];
+  const n = String(it.action || '').split('.')[0], m = MODS[n] || A.modules[n];
   try { const t = m && typeof m.decrireSaisie === 'function' && m.decrireSaisie(it.action, it.donnees || {}); if (t) return String(t); } catch (e) {}
   return m && m.titre ? m.titre + ' (' + it.action.split('.').slice(1).join('.') + ')' : String(it.action || 'Saisie');
 }

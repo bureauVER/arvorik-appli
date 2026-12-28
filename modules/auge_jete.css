@@ -1,0 +1,38 @@
+/* Module « Refus jetés » : le cas normal tient sur un écran de téléphone. Boutons de 52 px. Jaune = ce qui est choisi. */
+.aj,.aj-saisie,.aj-liste{display:flex;flex-direction:column;gap:8px}
+.aj{font-size:17px}
+.aj h2,.aj h3,.aj p,.aj ul{margin:0}
+.aj ul{list-style:none;padding:0}
+.aj button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;min-height:52px}
+.aj button:disabled{cursor:default}
+.aj button:focus-visible,.aj input:focus-visible{outline:3px solid var(--info);outline-offset:2px}
+.aj-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.aj-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.aj-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.aj .aj-b{border:2px solid #9AA3AB;border-radius:12px;background:var(--card);font-weight:700;line-height:1.15;padding:4px 6px}
+.aj .aj-b[aria-pressed=true]{background:#FFF1B0;border-color:#8A6700;color:#1D2125}
+.aj .aj-fort{background:var(--ink);border-color:var(--ink);color:var(--card)}
+.aj-qte{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;gap:10px}
+.aj .aj-pm{font-size:28px}
+.aj input{width:100%;min-height:52px;border:2px solid #9AA3AB;border-radius:12px;background:var(--card);color:var(--ink);padding:6px 10px}
+.aj-qte input{text-align:center;font-size:26px;font-weight:800}
+.aj-poids{min-height:24px;text-align:center;font-weight:700;line-height:1.3}
+.aj .aj-jeter{min-height:64px;border:0;border-radius:14px;background:#1E6B45;color:#fff;font-size:22px;font-weight:800}
+.aj .aj-jeter:disabled{background:#DDE1E5;color:#4A535B}
+.aj-aide{min-height:20px;text-align:center;font-size:15px;color:var(--mut)}
+.aj-fait{border-radius:12px;padding:10px 12px;background:var(--okbg);color:var(--ink);font-weight:700}
+.aj-note{border-radius:12px;padding:10px 12px;background:var(--warnbg);color:var(--warnink)}
+.aj .aj-date{border:2px solid var(--warn);text-align:left;font-weight:700;color:var(--warnink)}
+.aj-petits{display:flex;flex-wrap:wrap;gap:8px}
+.aj .aj-petits button{flex:1 1 140px;border:1px solid #9AA3AB;border-radius:10px;background:transparent;font-size:14px;font-weight:600;padding:4px 8px;line-height:1.2}
+.aj-carte{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.aj-carte label{display:flex;flex-direction:column;gap:4px;font-size:15px;font-weight:600}
+.aj-reste{display:grid;grid-template-columns:56px minmax(0,1fr);gap:8px;align-items:center}
+.aj-poids-l li{font-size:15px}
+.aj-liste{margin-top:8px}
+.aj-ligne{display:flex;gap:8px;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:8px}
+.aj-ligne div{display:flex;flex-direction:column;line-height:1.3}
+.aj-ligne b{font-size:15px}.aj-ligne span{font-size:16px}.aj-ligne small{font-size:13px;color:var(--mut)}
+.aj-ligne .aj-annuler{flex:none;font-size:14px}
+.aj-ligne .aj-oui{flex:none;gap:6px}
+.aj-oui .aj-b{font-size:14px}
