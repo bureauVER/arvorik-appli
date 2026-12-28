@@ -49,14 +49,15 @@ function mem() {
 }
 function garder() { mem(); if (!moi()) return; try { localStorage.setItem(MEM.cle, JSON.stringify(MEM.v)); } catch (e) {} }
 
-const neuf = () => ({id: numero(), jour: auj(), date: '', autre: false, heure: '', jete: {nord: {valeur: '', unite: 'godet'}, sud: {valeur: '', unite: 'godet'}}, resteH: {nord: null, sud: null}, pk: null});
-const commence = b => !!(b.heure || b.date || b.pk || COULOIRS.some(([c]) => b.jete[c].valeur !== '' || b.resteH[c] !== null));
+/* un autre jour que le lundi, Kevin note d'abord le lundi passé : jamais un nettoyage rangé au mardi sans le vouloir */
+const neuf = () => ({id: numero(), jour: auj(), date: estLundi(auj()) || !estKevin() ? '' : lundiDe(auj()), autre: !estLundi(auj()) && estKevin(), heure: '', jete: {nord: {valeur: '', unite: 'godet'}, sud: {valeur: '', unite: 'godet'}}, resteH: {nord: null, sud: null}, pk: null});
+const commence = b => !!(b.heure || b.pk || COULOIRS.some(([c]) => b.jete[c].valeur !== '' || b.resteH[c] !== null));
 function brouillon() {
   const m = mem();
+  if (m.br && m.br.jour !== auj() && !commence(m.br)) m.br = null;
   if (m.br && m.br.jour !== auj() && !m.br.date) {
     /* commencé un autre jour et jamais enregistré : Kevin peut le garder à sa date ; les autres ne notent pas le passé */
-    if (!commence(m.br)) m.br = null;
-    else if (estKevin() && estLundi(m.br.jour)) { m.br.date = m.br.jour; m.br.autre = true; }
+    if (estKevin() && estLundi(m.br.jour)) { m.br.date = m.br.jour; m.br.autre = true; }
     else { avis = `Ce que tu avais commencé le ${jjmm(m.br.jour)} n'a pas été enregistré (${resume(m.br)}). Demande à Kevin de le noter.`; m.br = null; }
   }
   if (!m.br) m.br = neuf();
@@ -192,6 +193,7 @@ function manque(b) {
     if (!estLundi(b.date) || b.date >= auj()) return 'Choisis un lundi passé.';
     if (!b.heure) return 'Donne l\'heure du nettoyage.';
   }
+  else if (b.heure > maintenant()) return 'Cette heure n\'est pas encore passée.';
   for (const [c, nom] of COULOIRS) {
     const v = nombre(b.jete[c].valeur);
     if (b.jete[c].valeur === '') return `Jeté au ${nom.toLowerCase()} : une quantité, ou « Rien ».`;
@@ -227,6 +229,7 @@ function htmlForm(b) {
   }).join('');
   const m = manque(b);
   return `<div class="al-carte">
+      ${b.autre || estLundi(auj()) ? '' : `<p class="al-faux">Aujourd'hui, ce n'est pas lundi : ce sera noté au ${jjmm(date)}.</p>`}
       ${b.autre ? `<label class="al-champ">Quel lundi ?<input type="date" data-date max="${plusJours(auj(), -1)}" value="${esc(b.date)}"></label>` : ''}
       <label class="al-champ">Heure du nettoyage<input type="time" data-heure value="${esc(b.heure || (b.autre ? '' : maintenant()))}"></label>
       ${peutDater() ? `<button type="button" class="al-lien" data-a="${b.autre ? 'aujourdhui' : 'autre'}">${b.autre ? 'Revenir à aujourd\'hui' : 'Une autre date'}</button>` : ''}
@@ -245,7 +248,7 @@ function dessiner() {
     <button type="button" class="al-gros" data-a="repondre" ${pretKr(k) ? '' : 'disabled'}>Enregistrer ce reste</button>${mem().kr.statut === 'refuse' ? `<p class="al-faux">${esc(mem().kr.erreur)}</p>` : ''}</div>` : '';
   EL.innerHTML = `<h2>Nettoyage du lundi</h2>
     ${erreurLecture ? `<div class="al-note orange">${esc(erreurLecture)}</div>` : ''}${avis ? `<div class="al-note orange" role="status">${esc(avis)}</div>` : ''}
-    ${question}${f ? htmlFait(f, date) + (peutDater() && !b.autre ? '<button type="button" class="al-lien" data-a="autre">Une autre date</button>' : '') + (b.autre ? '<button type="button" class="al-lien" data-a="aujourdhui">Revenir à aujourd\'hui</button>' : '') : htmlForm(b)}`;
+    ${question}${f ? htmlFait(f, date) + (peutDater() ? '<button type="button" class="al-lien" data-a="autre">Une autre date</button>' : '') + (b.autre ? '<button type="button" class="al-lien" data-a="aujourdhui">Revenir à aujourd\'hui</button>' : '') : htmlForm(b)}`;
   EL.onclick = clic; EL.oninput = saisie; EL.onchange = change;
 }
 const pretKr = k => !occupe && k.resteH.nord !== null && k.resteH.sud !== null && (estime(k.resteH) === null ? !(k.pk && k.pk.texte && confirme(k) === null) : confirme(k) !== null);
