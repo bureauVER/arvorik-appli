@@ -351,6 +351,7 @@ partie('un seul espace de noms', () => {
 });
 
 partie('tests/auge_gs_test.js avec Auge.gs chargé en plus', () => {
+  if (!la('tests/auge_gs_test.js')) return console.log('      (sans objet : pas d\'« Auge 6 h » dans cette version)');   // 0.6.4
   const code = 'const F = require(' + JSON.stringify(path.join(__dirname, 'faux_google')) + '), c = F.creer;'
     + 'F.creer = o => { const g = c(o), ch = g.charger; g.charger = function (l) { return ch.call(this, l.concat("apps-script/Auge.gs")); }; return g; };'
     + 'require(' + JSON.stringify(path.join(__dirname, 'auge_gs_test.js')) + ');';
