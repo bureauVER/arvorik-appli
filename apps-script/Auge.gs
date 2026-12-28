@@ -34,6 +34,7 @@ function mod_auge_etat_(u, p) {
     tauxHeure: { kg: t.kg === "" ? "" : augev_arrondi_(t.kg), vaches: t.vaches, source: t.source },
     lundi: { date: lundi, fait: b.source === "nettoyage", demanderReste: b.demanderReste, borne: { t: b.t, source: b.source } },
     droits: { passe: augev_estKevin_(u) },
+    rev: augev_lignes_(AUGEV_ONGLET).reduce(function (n, o) { return n + (augev_annulee_(o) ? 2 : 1); }, 0),   // monte à chaque ligne ou annulation : le téléphone sait si sa lecture est vieille
     effetPlan: false
   };
 }

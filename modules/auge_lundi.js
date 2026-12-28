@@ -108,7 +108,7 @@ const aPreciser = b => confirme(b) === null || COULOIRS.some(([c]) => kgJete(b.j
 /* ---------- lecture ---------- */
 async function charger(ctx, frais) {
   brancher();
-  try { JOUR = await ctx.api('auge.etat', frais ? {jours: 14, _frais: Date.now()} : {jours: 14}); erreurLecture = ''; }
+  try { JOUR = await ctx.api('auge.etat', frais ? {jours: 35, _frais: Date.now()} : {jours: 35}); erreurLecture = ''; accorder(); }
   catch (e) { erreurLecture = ctx.actionAbsente && ctx.actionAbsente(e) ? 'Le serveur n\'est pas encore à jour : ta saisie reste sur le téléphone et partira toute seule après.' : e.message; }
   await suivreAttente(ctx);
 }
@@ -124,13 +124,20 @@ async function suivreAttente(ctx) {
   });
   garder();
 }
+/* ma dernière saisie et la base : vue dans la base, on retient « rev » ; absente d'une lecture plus récente, elle a été annulée : on l'oublie */
+function accorder() {
+  const m = mem(), d = m.dernier, rev = Number((JOUR || {}).rev) || 0; if (!d || !rev || d.date < plusJours(auj(), -13)) return;
+  if ((JOUR.evenements || []).some(x => x.id === d.ids[0])) d.vu = Math.max(d.vu || 0, rev);
+  else if (d.vu && rev > d.vu) m.dernier = null;
+  garder();
+}
 /* le nettoyage déjà noté à cette date : la base d'abord ; sinon mon envoi pas encore arrivé */
 function fait(date) {
   const e = ((JOUR && JOUR.evenements) || []).filter(x => x.type === 'nettoyage' && x.date === date && !x.annule_le).pop();
   const d = mem().dernier;
   if (d && d.date === date && d.statut === 'refuse') return {heure: d.heure, refuse: true, mien: d};
   if (e) return {heure: e.heure, auteur: e.auteur, mien: d && d.date === date && d.ids[0] === e.id ? d : null};
-  if (d && d.date === date && (d.statut !== 'parti' || erreurLecture || !navigator.onLine)) return {heure: d.heure, attente: d.statut !== 'parti', mien: d};
+  if (d && d.date === date) return {heure: d.heure, attente: d.statut !== 'parti', mien: d};
   return null;
 }
 const lundiEnCours = () => { const l = JOUR && JOUR.lundi; return l && l.date === lundiDe(auj()) ? l : null; };
@@ -340,9 +347,9 @@ async function repondre() {
   occupe = false; redessiner(); signaler();
 }
 function suivreFile(ev) {
-  const x = ev.detail || {}; if (!/^auge\.(nettoyage|evenement)$/.test(x.action || '') || !moi()) return;
+  const x = ev.detail || {}; if (!/^auge\.(nettoyage|evenement|annuler)$/.test(x.action || '') || !moi()) return;
+  if (x.reponse && x.reponse.lundi) { JOUR = x.reponse; erreurLecture = ''; accorder(); }
   const m = mem(), s = [m.dernier, m.kr].find(y => y && y.ids && y.ids.includes(x._id)); if (!s) return;
-  if (x.reponse && x.reponse.lundi) { JOUR = x.reponse; erreurLecture = ''; }
   if (ev.type === 'arvorik:refuse') { s.statut = 'refuse'; s.erreur = x.erreur || ''; }
   else if (ev.type === 'arvorik:abandon') { if (s === m.dernier) m.dernier = null; else delete m.kr; }
   else if (ev.type === 'arvorik:reessai') s.statut = 'attente';
