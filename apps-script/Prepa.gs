@@ -218,7 +218,7 @@ function prepa_cartes_(u) {
   };
   var b2 = carte("2"), b3 = carte("3"), e3 = E["3"], jours = e3.jours || PREPA_JOURS, recette = prepa_recetteDuBox_(e3, auj), calcul = null;
   if (M && b3.mode === "vl" && recette && b3.vaches !== null)
-    calcul = M.prepaVitalac({ vaches: b3.vaches, jours: jours, recette: recette, consoHeure: prepa_consoHeure_(auj), depuis: Utilities.formatDate(m, tz, "yyyy-MM-dd'T'HH:mm") });
+    calcul = M.prepaVitalac({ vaches: b3.vaches, jours: jours, recette: recette, consoHeure: prepa_consoHeure_(auj), depuis: auj + "T" + Utilities.formatDate(m, tz, "HH:mm") });
   b3.ration = b3.mode === "arret" ? "" : b3.mode;
   b3.zeo = { kg: recette ? recette.zeo : e3.zeo, depuis: e3.zeoDepuis, revoir: e3.zeoRevoir, par: e3.zeoPar };
   b3.jours = jours; b3.recette = recette; b3.calcul = calcul;
