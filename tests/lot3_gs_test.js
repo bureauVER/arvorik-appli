@@ -1,9 +1,11 @@
 /* v0.6.8 – AUGE 6 H + PRÉPA DU BOX 3 + COMMANDE DE KEVIN, le même matin (vrais Api, Refus, Melangeuse, Commande, Prepa, Journee.gs ; faux Google ; horloge figée).
    Règles vérifiées : jamais plus de 10 000 kg ; la part du box 3 n'est jamais rognée par l'auge sans que ce soit dit ; ce que Kevin a commandé ne bouge pas tout seul.
+   Refonte lot 1 : la prépa vient de la recette (20 / 4 / 1,5 par vache et par jour, INVENTÉE, écrite dans « Ration_reference ») et le box 3 est en mode « vl »
+   dans « Lots_modes » : 14 vaches, 2 jours = 560 kg de ration, 112 de paille, 42 de ZeoBooster.
    Données INVENTÉES. Usage : node tests/lot3_gs_test.js      TABLEAU=1 : montre les kilos      ARVORIK_RATION_REF=<fichier HORS dépôt> : la vraie ration en plus */
 'use strict';
 process.env.TZ = 'Europe/Paris';
-const vm = require('vm'), fs = require('fs'), F = require('./faux_google'), fic = require('./alim_feuille_fictive');
+const vm = require('vm'), fs = require('fs'), path = require('path'), F = require('./faux_google'), fic = require('./alim_feuille_fictive');
 let nOk = 0, nKo = 0;
 const ok = (c, m) => { if (c) nOk++; else nKo++; console.log((c ? 'OK    ' : 'ECHEC ') + m); };
 const K = 'CLEKEVIN000000000001', L = 'CLELEA00000000000001', P = 'CLEPAUL0000000000001', VD = Date, JOUR = '2026-12-22', p2 = n => String(n).padStart(2, '0');   // mardi
@@ -14,7 +16,7 @@ const INV = [['A601', 'Foin inventé', 86, 1.5], ['A602', 'Orge inventée', 87, 
 function ferme({vaches = 150, ration = INV, hier = 1.1} = {}) {
   a('05:50'); const g = F.creer({colonnes: 26}), V = vm.runInContext('Date', g.G), D = function (...z) { return z.length ? new V(...z) : new V(T0); };
   D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; g.G.Date = D;
-  g.charger(['Api', 'Refus', 'Melangeuse', 'Commande', 'Prepa', 'Journee'].map(x => 'apps-script/' + x + '.gs'));
+  g.charger(['Api', 'Refus', 'Moteur', 'Aliments', 'RationRef', 'Melangeuse', 'Commande', 'Prepa', 'Journee'].map(x => 'apps-script/' + x + '.gs').filter(f => fs.existsSync(path.join(F.RACINE, f))));
   g.props.API_CLES = JSON.stringify({[K]: {prenom: 'Kevin', role: 'kevin', actif: true}, [L]: {prenom: 'Léa', role: 'chauffeur', actif: true}, [P]: {prenom: 'Paul', role: 'salarie', actif: true}});
   g.personnes([{prenom: 'Kevin', role: 'kevin'}, {prenom: 'Léa', role: 'chauffeur'}, {prenom: 'Paul', role: 'salarie'}]);
   g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces"); ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "melangeuse.vl_heures_1", "09:30,11:00", "", "melangeuse")');   // 2 heures au lieu de 3 : même calcul, test plus rapide
@@ -23,6 +25,10 @@ function ferme({vaches = 150, ration = INV, hier = 1.1} = {}) {
   Object.keys(f).forEach(n => { const sh = ss.insertSheet(n); f[n].forEach(l => sh.d.push(l.map(v => v && v.__d ? (/^1899/.test(v.__d) ? String(v.__d).slice(11, 16) : new D(v.__d)) : v))); });
   g.dire = (cle, action, d = {}) => { const r = g.appel(cle, action, {_ecriture: true, _id: 'e' + (++nid), _cree: T0, _envoi: T0, ...d}); if (!r.ok) throw new Error(action + ' : ' + r.erreur); return r; };
   g.plan = (c = L) => g.appel(c, 'melangeuse.plan'); g.base100 = ration.reduce((s, x) => s + x[3] * 100 / x[2], 0);
+  const onglet = (nom, ent, lignes) => { const sh = g.executer('ongletApi_')(nom, ent); lignes.forEach(l => sh.appendRow(l)); };
+  onglet('Ration_reference', ['version', 'saisi_le', 'du', 'code_lot', 'ordre', 'code', 'aliment', 'type_valeur', 'valeur', 'max_brut_kg', 'compense_par', 'ou', 'role', 'motif', 'auteur'],
+    [['A908', 'Ration VL (inventée)', 20, 'ration_vl'], ['A909', 'Paille inventée', 4, 'paille'], ['A910', 'Zeo inventé', 1.5, 'zeo']].map(([code, nom, kg, role], i) => [1, new D(), '2026-12-01', 'PREPA', i + 1, code, nom, 'kg_brut_vache', kg, '', '', 'melangeuse', role, 'test', 'Kevin']));
+  onglet('Lots_modes', ['id', 'saisi_le', 'box', 'mode', 'du', 'motif', 'auteur'], [['MODE000001', new D(), 'box3', 'vl', '2026-12-01', 'test', 'Kevin'], ['MODE000002', new D(), 'box2', 'maguelo', '2026-12-01', 'test', 'Kevin']]);
   a('09:30', -1); g.fin('HIER', [{code: ration[0][0], aliment: ration[0][1], kg: Math.min(9900, Math.round(g.base100 * vaches * hier)), ms: ration[0][2]}], vaches); a('05:50');
   g.dire(K, 'melangeuse.chauffeur', {prenom: 'Léa'}); return g;
 }
@@ -40,15 +46,15 @@ const TAB = []; const noter = (quand, p) => { const v = p.vl; TAB.push([quand, v
 /* ---------- 1. le matin complet : prépa jour 1, puis l'auge « beaucoup », puis la commande de Kevin ---------- */
 function matin(o, nom) {
   TAB.length = 0; const g = ferme(o); box(g, 14); const p0 = g.plan(); noter('Avant l\'auge', p0); const due = p0.vl.prepa.kg;
-  ok(due > 0 && part(p0) === due, `${nom} : prépa jour 1, ${due} kg gardés pour 14 vaches`);
+  ok(due === 560 && part(p0) === due, `${nom} : prépa jour 1, ${due} kg gardés pour 14 vaches`);
   auge(g, 'beaucoup'); const p1 = g.plan(); noter('Auge « beaucoup »', p1);
   ok(p1.vl.stock.estime && p1.vl.stock.kg > 0 && /estimé/.test(p1.vl.stock.source), `${nom} : l'auge compte, marquée « estimé » (${p1.vl.stock.kg} kg)`);
-  ok(part(p1) === due && p1.vl.prepa.paille === 56 && p1.vl.prepa.zeo === 44.8, `${nom} : l'auge ne rogne pas la part du box 3 (${part(p1)} kg, 56 de paille, 44,8 de ZeoBooster)`);
+  ok(part(p1) === due && p1.vl.prepa.paille === 112 && p1.vl.prepa.zeo === 42, `${nom} : l'auge ne rogne pas la part du box 3 (${part(p1)} kg, 112 de paille, 42 de ZeoBooster)`);
   const reste = p => Math.round(vl(p).reduce((s, t) => s + somme(t), 0) - part(p)), sans = ferme(o); box(sans, 0); auge(sans, 'beaucoup'); const r1 = reste(p1), r0 = reste(sans.plan());
   ok(r1 >= r0 - 2 && (vl(p1).length > 1 || r1 <= r0 + 2), `${nom} : la prépa n'enlève rien aux vaches (${r1} kg avec, ${r0} sans)`);   // 2 mélangeuses : la semaine peut avancer des kilos, jamais en enlever
   const l = commander(g, 10000), p2x = g.plan(), t = vl(p2x)[0]; noter('Commande de Kevin, 10 000 kg', p2x);
   ok(vl(p2x).every(x => somme(x) <= 10000) && somme(t) === 10000 && t.commande && l.every(x => t.lignes.find(y => y.cle === x.cle).cible === x.kg), `${nom} : la commande arrive chez le chauffeur au dixième près, 10 000 kg, jamais plus`);
-  ok(t.autreLot.kg === due && t.etapesFin.join(' | ') === `Garder ${due} kg pour la prépa vêlage | Distribuer le reste aux VL | Ajouter 56 kg de paille et 44,8 kg de ZeoBooster | Mélanger, puis distribuer au box 3`, `${nom} : le chauffeur lit : ${t.etapesFin.join(' | ')}`);
+  ok(t.autreLot.kg === due && t.etapesFin.join(' | ') === `Garder ${due} kg pour la prépa vêlage | Distribuer le reste aux VL | Ajouter 112 kg de paille et 42 kg de ZeoBooster | Mélanger, puis distribuer au box 3`, `${nom} : le chauffeur lit : ${t.etapesFin.join(' | ')}`);
   const kv = g.plan(K).vl; ok(kv.prepaJour === due && kv.commande.prepaKg === due && kv.commande.total === 10000 && kv.melangeuses[0].prepaKg === due && kv.melangeuses[0].total === 10000, `${nom} : mêmes chiffres dans le plan de Kevin`);
   ok(!kv.avertissements.some(x => /Prépa|Box 3/.test(x)), `${nom} : rien à dire sur la prépa`);
   /* l'auge est refaite après la commande : la commande ne bouge pas */

@@ -1,200 +1,197 @@
-"""La prépa par box (modules/prepa.js, écran 14) : 390 × 844, vrai socle HORS démo, serveur imité, ration INVENTÉE.
-   CHROME=/opt/pw-browsers/chromium python3 tests/prepa_playwright.py [dossier des captures]
-   Le bloc est affiché par la page « Avant la mélangeuse » (prise A.prepaBox de modules/melangeuse.js, v0.6.6 téléphone). Si la prise n'est pas
-   encore là, les cartes sont posées à la main dans la page et les contrôles de la page « Avant » sont dits « PAS FAIT »."""
-import datetime, json, os, pathlib, re, sys, traceback
+"""La prépa par box, refonte (lot 1) : acceptation de l'écran, écrite à partir du contrat. 390 × 844, vrai socle HORS démo, VRAI serveur sur faux Google
+   (node tests/prepa_gs_test.js --serveur), horloge figée en mars 2027, ration et recette INVENTÉES (20 / 4 / 1,5).
+   CHROME=/opt/pw-browsers/chromium python3 tests/prepa_playwright.py [dossier des captures]     DETAIL=1 : la trace et le texte de l'écran à l'arrêt."""
+import datetime, json, os, pathlib, re, subprocess, sys, traceback, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_socle import serveur
-from playwright.sync_api import sync_playwright, expect
+from playwright.sync_api import sync_playwright
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 API = 'https://api-test.invalid/exec'
-CAPT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/prepa_068'); CAPT.mkdir(parents=True, exist_ok=True)
-MEL = (RACINE / 'modules/melangeuse.js').read_text(encoding='utf8'); PRISE = 'data-prepabox' in MEL; PAGE = 'prepaBox: pr.box' in MEL
+CAPT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/prepa_lot1'); CAPT.mkdir(parents=True, exist_ok=True)
+CLES = {'Kevin': ('CLEKEVIN000000000001', 'kevin'), 'Xavier': ('CLEXAVIER00000000001', 'salarie'), 'Tom': ('CLECHAUFFEUR00000001', 'chauffeur')}
 ok, ko = [], []
-expect.set_options(timeout=5000)
-AUJ = datetime.date.today(); J = lambda k: str(AUJ + datetime.timedelta(days=k)); JJ = lambda k: J(k)[8:10] + '/' + J(k)[5:7]
 
 
-def note(c, m): (ok if c else ko).append(m); print(('OK    ' if c else 'ECHEC ') + m, flush=True)
+def note(c, m, recu=None):
+    (ok if c else ko).append(m); print(('OK    ' if c else 'ECHEC ') + m + ('' if c or recu is None else f' · reçu : {str(recu)[:300]}'), flush=True)
+
+
 def lisse(t): return re.sub(r'[\s\u00a0\u202f]+', ' ', t).strip()
 
 
-BASE = [{'cle': 'A1', 'code': 'A1', 'aliment': 'Maïs inventé', 'ms': 36.0, 'kgBrut': 40.0, 'kgMS': 14.4}, {'cle': 'A2', 'code': 'A2', 'aliment': 'Foin inventé', 'ms': 88.0, 'kgBrut': 5.0, 'kgMS': 4.4}]
-MS = 18.8 / 45
-VL = lambda n: round(n * 10 / MS * 2)   # calcul à part : 10 kg de MS, 2 jours
+class Serveur:
+    def __init__(self):
+        self.p = subprocess.Popen(['node', str(RACINE / 'tests/prepa_gs_test.js'), '--serveur'], stdout=subprocess.PIPE, text=True, cwd=RACINE)
+        self.url = f"http://127.0.0.1:{json.loads(self.p.stdout.readline())['port']}"; self.n = 0
+    def lire(self, chemin, corps=None):
+        return json.loads(urllib.request.urlopen(urllib.request.Request(self.url + chemin, data=corps.encode() if corps else None), timeout=30).read())
+    def appel(self, qui, action, **d):
+        self.n += 1; return self.lire('/exec', json.dumps(dict(d, action=action, _cle=CLES[qui][0], _ecriture=True, _id=f'py{self.n:08d}')))
+    def horloge(self, t): self.lire('/horloge?t=' + t)
+    def lignes(self, nom): return self.lire('/feuille?nom=' + nom)
+    def fin(self): self.p.kill()
 
 
 class Tel:
-    def __init__(self, nav, base, prenom='Kevin', role='kevin', responsable=None, absente=False, suit=True, sac=None, derniere=None, premix=False, sans_ms=False, v3=None, zeo=None, vu=0):
-        self.__dict__.update(base=base, absente=absente, suit=suit, sac=sac, derniere=derniere, premix=premix, sans_ms=sans_ms, coupe=False)
-        self.v = {'2': None, '3': v3}; self.zeo = zeo or {'kg': 1.6, 'depuis': '', 'revoir': '', 'par': ''}; self.vu = J(vu); self.qui = prenom
-        self.appels, self.err, self.recus = [], [], []
-        util = {'prenom': prenom, 'role': role}
-        if responsable is not None: util['responsable'] = responsable
-        profil = {'utilisateur': util, 'droits': {}, 'reglages': {'acces.semaine_test': 'non'}, 'personnes': []}
-
+    def __init__(self, nav, base, s, qui='Kevin', quand=(10, 8), ecran='m/prepa'):
+        self.s, self.base, self.coupe, self.appels, self.err = s, base, False, [], []
+        cle, role = CLES[qui]
         def api(route):
             if self.coupe: return route.abort()
-            d = json.loads(route.request.post_data or '{}'); a = d.get('action'); self.appels.append(d)
-            if a == 'prepa.box' and self.absente: r = {'ok': False, 'erreur': 'Action inconnue : prepa.box'}
-            elif a == 'prepa.box': r = self.box(d)
-            elif a == 'socle.demarrer': r = dict(profil, ok=True)
-            elif a in ('melangeuse.plan', 'melangeuse.vljour'): r = self.plan()
-            else: r = {'ok': True}
-            r['version'] = '0.6.8'
-            route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(r))
+            d = json.loads(route.request.post_data or '{}'); self.appels.append(d)
+            d.pop('cle', None); d.pop('jeton', None); d['_cle'] = cle
+            route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(s.lire('/exec', json.dumps(d))))
         self.ctx = c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', timezone_id='Europe/Paris', locale='fr-FR')
         c.set_default_timeout(6000)
+        c.clock.set_fixed_time(datetime.datetime(2027, 3, quand[0], quand[1], 0, tzinfo=datetime.timezone(datetime.timedelta(hours=1))))
         conf = re.sub(r'apiUrl: "[^"]*"', f'apiUrl: "{API}"', (RACINE / 'config.js').read_text(encoding='utf8'))
-        if 'prepa+css' not in conf: conf = conf.replace('"melangeuse+css",', '"melangeuse+css", "prepa+css",')   # avant la fusion
         c.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body=conf))
         c.route(API + '**', api); c.route('https://cdn.jsdelivr.net/**', lambda r: r.abort())
         self.p = p = c.new_page(); p.on('pageerror', lambda e: self.err.append(str(e)))
         p.on('console', lambda m: self.err.append(m.text) if m.type == 'error' and 'ERR_FAILED' not in m.text else None)
         p.goto(base + 'manifest.webmanifest')
-        p.evaluate('g => Object.entries(g).forEach(([k, v]) => localStorage.setItem(k, v))', {'arvorik_jeton': 'ap_test', 'arvorik_profil': json.dumps(profil)})
+        p.evaluate('g => Object.entries(g).forEach(([k, v]) => localStorage.setItem(k, v))', {'arvorik_jeton': 'ap_test', 'arvorik_profil': json.dumps({'utilisateur': {'prenom': qui, 'role': role, 'responsable': qui != 'Tom'}, 'droits': {}, 'reglages': {'acces.semaine_test': 'non'}, 'personnes': []})})
+        if ecran is not None: self.ouvrir(ecran)
 
-    # --- le serveur imité (mêmes réponses que apps-script/Prepa.gs et mel_vlPrepa_)
-    def box(self, d):
-        if d.get('box') and d['_id'] not in self.recus:
-            self.recus.append(d['_id'])
-            if 'vaches' in d: self.v[d['box']] = d['vaches']; self.vu = J(0)
-            if 'zeo' in d: self.zeo = {'kg': d['zeo'], 'depuis': d.get('depuis') or J(0), 'revoir': d.get('revoir', ''), 'par': self.qui}
-        c = lambda b, nom, r: {'box': b, 'nom': nom, 'ration': r, 'vaches': self.v[b], 'vuLe': self.vu if self.v[b] is not None else '', 'vuPar': self.qui if self.v[b] is not None else '', 'horizon': None}
-        return {'ok': True, 'date': J(0), 'cartes': [c('2', 'Box 2', 'maguelo'), dict(c('3', 'Box 3', 'vl'), zeo=self.zeo)], 'vide': self.v['3'] is None, 'regles': {'kgMs': 10, 'paille': 2, 'zeo': 1.6, 'jours': 2}, 'sacZeoKg': self.sac, 'derniere': self.derniere, 'droits': {}}
-    def plan(self):
-        n3 = self.v['3']; n = 16 if not self.suit else n3 or 0; d = self.derniere; k = (AUJ - datetime.date.fromisoformat(d['date'])).days + 1 if d else 0; tient = 1 <= k <= 2; manque = self.suit and n3 is None
-        due = VL(n); pk = 0 if tient else due
-        pr = {'vaches': n, 'source': 'box 3 : nombre de vaches à remplir' if manque else 'box 3' if self.suit else 'feuille', 'kgMsVache': 10, 'kgBrutVache': round(10 / MS, 1), 'kgBrutVacheExact': 10 / MS, 'jours': 2, 'kg': due, 'derniere': d['date'] if d else '', 'prochaine': d['jusqua'] if tient else J(0), 'donneeAujourdhui': k == 1}
-        if self.suit: pr.update(box=3, manque=manque, paille=n * 4, zeo=n * 3.2, etapes=[] if manque else [f'Ajouter {n * 4} kg de paille et du ZeoBooster', 'Mélanger, puis distribuer au box 3'], alerte='Box 3 : nombre de vaches pas rempli.' if manque else '',
-                                note='Box 3 : nombre de vaches pas rempli. Appelle Kevin.' if manque else f'Box 3 : rien à garder, jour {k} sur 2.' if tient else '')
-        tot = 6000 + pk; base = [dict(b, ms=0) for b in BASE] if self.sans_ms else BASE
-        t = {'id': 'VL', 'titre': 'Vaches laitières', 'court': 'VL', 'lots': ['VL_BREHAND', 'PREPA'] if pk else ['VL_BREHAND'], 'jours': 1, 'animaux': 100, 'calcul': 'appli', 'heure': '10:00', 'repartition': {'VL_BREHAND': 1}, 'animauxLots': {'VL_BREHAND': 100, 'PREPA': n}, 'plafond': 10000, 'plafondMax': 10500,
-             'autreLot': {'code': 'PREPA', 'nom': 'Prépa vêlage', 'kg': pk, 'vaches': n, 'jours': 2} if pk else None, 'etapesFin': [f'Garder {pk} kg pour la prépa vêlage', 'Distribuer le reste aux VL'] + pr.get('etapes', []) if pk else ['Distribuer aux VL'] + ([pr['note']] if pr.get('note') else []), 'lignes': [{'cle': b['cle'], 'code': b['code'], 'aliment': b['aliment'], 'cible': round(tot * b['kgBrut'] / 45), 'ms': b['ms']} for b in BASE], 'faitAilleurs': None}
-        T = [t] + ([{'id': 'PREMIX', 'titre': 'Prémix', 'court': 'Prémix', 'lots': ['GEN_HANGAR'], 'jours': 2, 'lignes': [{'code': 'Z', 'aliment': 'Additif inventé', 'cible': 20, 'lot': 'PREPA'}]}] if self.premix else [])
-        vl = {'mode': 'semaine', 'date': J(0), 'heure': '08:00', 'vaches': 100, 'base': base, 'baseTotal': 45, 'marge': 0.03, 'cap': 10000, 'capMax': 10500, 'C': 193, 'appetit': {'kgVacheH': 45 / 24, 'kgVacheJour': 45}, 'stock': {'kg': 500, 'jusqua': '10:30', 'joursPlus': 0}, 'deuxieme': {}, 'avant': {}, 'params': {},
-              'prepa': pr, 'prepaJour': pk, 'resteACharger': tot, 'dejaCharge': 0, 'total': tot, 'totalVL': 6000, 'heures': {'mel1': '10:00', 'mel2': ''}, 'melangeuses': [{'num': 1, 'fait': False, 'total': tot, 'heure': '10:00', 'prepaKg': pk}], 'ordre': [], 'semaine': [], 'avertissements': []}
-        return {'ok': True, 'date': J(0), 'heure': '08:00', 'tournees': T, 'faits': {}, 'validation': {'etat': 'auto'}, 'refus': {}, 'bouses': {}, 'chauffeur': 'Léa', 'personnes': [], 'ms': {'jours': '1,4', 'fourrages': [], 'faites': {}}, 'ration': [], 'vl': vl, 'prete': None}
-
-    def ouvrir(self):
-        p = self.p; p.goto(self.base + 'index.html?x=1#m/melangeuse'); p.wait_for_function('window.ARVORIK && ARVORIK.prepaBox && ARVORIK.modules.melangeuse'); p.click('[data-o=avant]'); p.wait_for_selector('#av-go')
-        if not PRISE:
-            p.evaluate("""async () => { const c = ARVORIK.socle.ctx('melangeuse'), z = document.createElement('div'); document.querySelector('.av').after(z); ARVORIK.prepaBox.rendre(z, c, await c.api('melangeuse.plan', {})); }""")
-        p.wait_for_selector('.ppb-c, .ppb .maj-serveur, .ppb .ppb-n'); p.wait_for_function("[...document.styleSheets].some(s => /prepa\\.css/.test(s.href))"); p.wait_for_timeout(250)
-    def photo(self, nom):
-        self.p.evaluate("scrollBy(0, document.querySelector('[data-carte=\"3\"]').getBoundingClientRect().top - 190)"); self.p.wait_for_timeout(250); self.p.screenshot(path=str(CAPT / nom))
-    def txt(self, s): return lisse(self.p.inner_text(s))
-    def b3(self): return self.txt('[data-carte="3"]')
-    def kg(self): return [self.txt(f'[data-carte="3"] [data-k={k}]') for k in ('vl', 'paille', 'zeo')]
-    def ecritures(self): return [a for a in self.appels if a.get('action') == 'prepa.box' and a.get('box')]
+    def ouvrir(self, ecran='m/prepa'):
+        self.p.goto(self.base + f'index.html?x={len(self.appels)}#{ecran}'); self.p.wait_for_load_state('networkidle'); self.p.wait_for_timeout(500)
+    def tout(self): return lisse(self.p.inner_text('body'))
+    def carte(self, b):
+        l = self.p.locator(f'[data-carte="{b}"]:visible'); return lisse(l.first.inner_text()) if l.count() else self.tout()
+    def attendre(self, f, ms=5000):
+        for _ in range(ms // 250):
+            try:
+                if f(): return True
+            except Exception: pass
+            self.p.wait_for_timeout(250)
+        return False
+    def voit(self, motif, b='3'): return self.attendre(lambda: re.search(motif, self.carte(b), re.I))
+    def boutons(self, motif, b=None):
+        zone = self.p.locator(f'[data-carte="{b}"]') if b and self.p.locator(f'[data-carte="{b}"]').count() else self.p
+        L = zone.locator('button:visible, [role=button]:visible')
+        return [L.nth(i) for i in range(L.count()) if re.search(motif, lisse(L.nth(i).inner_text()), re.I)]
+    def toucher(self, motif, b=None):
+        x = self.boutons(motif, b)
+        if not x: raise AssertionError(f'pas de bouton « {motif} » à l\'écran')
+        x[0].click(); self.p.wait_for_timeout(300)
+    def photo(self, nom): self.p.screenshot(path=str(CAPT / nom), full_page=True)
+    def envois(self, action): return [a for a in self.appels if a.get('action') == action]
+    def mise_en_page(self, quoi):
+        note(self.p.evaluate('document.documentElement.scrollWidth') <= 390, f'{quoi} : pas de défilement de côté')
+        petits = self.p.evaluate("[...document.querySelectorAll('[data-carte] button, [data-carte] input:not([type=hidden])')].filter(e => e.offsetParent).map(e => [e.textContent.trim().slice(0, 20), Math.round(e.getBoundingClientRect().height)]).filter(x => x[1] < 44)")
+        note(not petits, f'{quoi} : boutons de 44 px au moins', petits[:4])
 
 
-def vide_puis_six(T):
-    t = T(); t.ouvrir(); p = t.p
-    note("Nombre de vaches pas rempli : l'appli ne garde rien pour le box 3. Tape-le avant de charger (0 si le box est vide)." in t.b3() and p.locator('[data-carte="3"] .ppb-ar').count() == 3, '1. vide : la phrase orange, et les kilos « à remplir »')
-    note('Ration de Maguelo' in t.txt('[data-carte="2"]') and 'pas de ZeoBooster' in t.txt('[data-carte="2"]') and '10 kg' not in t.txt('[data-carte="2"]') and 'Pas compté dans la prépa' in t.txt('[data-carte="2"]'), '1. box 2 : ration de Maguelo, pas de ZeoBooster')
-    note(p.is_disabled('[data-ppb=garder][data-box="3"]') and p.locator('[data-ppb=zdose]').count() == 0, '1. rien à enregistrer tant que le nombre manque')
-    t.photo('prepa-0-vide.png')
-    if (RACINE / 'modules/commande.js').exists():
-        p.click('[data-o=commande]'); p.wait_for_selector('.cmd-corps'); note('Box 3 : nombre de vaches pas rempli.' in t.txt('.cmd-corps'), '1. écran « Mélangeuse » de Kevin : le box 3 pas rempli est dit')
-        p.click('[data-o=avant]'); p.wait_for_selector('[data-carte="3"]')
-    p.fill('[data-n="3"]', '6'); note(t.kg() == [f'{VL(6)} kg', '24 kg', '19,2 kg'] and 'pas encore enregistré' in t.b3(), f'1. 6 vaches tapées : {t.kg()} tout de suite'); note(p.evaluate("document.activeElement.dataset.n") == '3', '1. le clavier reste ouvert')
-    p.click('[data-ppb=garder][data-box="3"]'); p.wait_for_selector('.ppb-n.vert'); expect(p.locator('[data-carte="3"]')).not_to_contain_text('pas rempli')
-    e = t.ecritures(); note(len(e) == 1 and e[0]['box'] == '3' and e[0]['vaches'] == 6 and 'zeo' not in e[0] and e[0]['_ecriture'], '1. un seul envoi : box 3, 6 vaches')
-    note(f'vu le {JJ(0)} · Kevin' in t.b3() and 'Pour 2 jours' in t.b3() and 'poids d\'un sac : pas connu' in t.b3() and 'Pas compté' in t.txt('[data-carte="2"]'), '1. vu aujourd\'hui, pour 2 jours, poids du sac « pas connu »')
-    note('distribution aux vaches : ajoute la paille et le ZeoBooster dans la mélangeuse, mélange, puis distribue au box 3' in t.b3(), '1. quand et où les mettre')
-    if PRISE:
-        note(abs(int(re.sub(r'\D', '', t.txt('#av-go'))) - 6000 - VL(6)) <= 2, f"1. la page « Avant » suit : {t.txt('#av-go')}")
-        if PAGE:
-            note(p.locator('#av-prepa').count() == 0 and 'box 3, 6 vaches' in t.txt('.av'), '1. page « Avant » : le nombre se change seulement sur la carte')
-    else: print('PAS FAIT  1. la page « Avant » suit (prise pas encore dans melangeuse.js)')
-    p.click('[data-ppb=plus][data-box="3"]'); p.click('[data-ppb=plus][data-box="3"]'); p.click('[data-ppb=moins][data-box="3"]'); note(t.kg() == [f'{VL(7)} kg', '28 kg', '22,4 kg'] and len(t.ecritures()) == 1, f'1. + + − : 7 vaches, {t.kg()}, rien n\'est envoyé sans « Enregistrer »')
-    note(p.evaluate('document.documentElement.scrollWidth') <= 390, '1. rien ne dépasse à droite'); note(p.evaluate("Math.min(...[...document.querySelectorAll('.ppb button, .ppb input')].map(b => b.getBoundingClientRect().height))") >= 44, '1. boutons de 44 px au moins')
-    note(not t.err, f'1. aucune erreur {t.err[:2]}')
+def kilos(t, *v):
+    """tous les « N kg » demandés sont à l'écran (virgule française)"""
+    return all(re.search(r'(?<![\d,])' + re.escape(x) + r' ?kg', t) for x in v)
 
 
-def page_deja_touchee(T):
-    if not PAGE: return print('PAS FAIT  2. page « Avant » déjà changée à la main (correctif de melangeuse.js pas posé)')
-    t = T(); t.ouvrir(); p = t.p; p.click('[data-pas=marge][data-sens="1"]'); p.fill('[data-n="3"]', '6'); p.click('[data-ppb=garder][data-box="3"]'); p.wait_for_selector('.ppb-n.vert')
-    note('box 3, 6 vaches' in t.txt('.av') and f'{VL(6)} kg gardés' in t.txt('.av') and p.input_value('#av-marge') == '3,5', '2. page déjà changée : la prépa passe à 6 quand même, le reste ne bouge pas')
-    p.click('#av-go'); p.wait_for_timeout(500); ch = p.evaluate("JSON.stringify(localStorage)"); note(f'Garder {VL(6)} kg' in ch and 'puis distribuer au box 3' in ch and f'Garder {VL(16)} kg' not in ch, '2. le chargement qui part garde la part de 6 vaches, avec les étapes du box 3'); note(not t.err, f'2. aucune erreur {t.err[:2]}')
+JOUR = {'½': r'^(½|1/2|0,5)( j| jour)?$', '1': r'^1( j| jour)?$', '1,5': r'^1(,5| ½|½)( j| jour| jours)?$', '2': r'^2( j| jours)?$'}
 
 
-def zeo(T):
-    t = T(v3=6, sac=40, derniere={'date': J(-1), 'jours': 2, 'kg': 287, 'vaches': 6, 'jusqua': J(1)}); t.ouvrir(); p = t.p
-    note('0,5 sac de 40 kg' in t.b3(), '3. poids du sac connu : nombre de sacs'); note('Ça tient jusqu\'à' in t.b3() and JJ(1) in t.b3() and 'pour 6 vaches, 2 jours' in t.b3(), '3. dernière prépa, et jusqu\'à quand')
-    p.click('[data-ppb=plus][data-box="3"]'); p.click('[data-ppb=garder][data-box="3"]'); p.wait_for_selector('.ppb-n.vert'); note('Il y a maintenant 7 vaches : elle finira plus tôt' in t.b3(), '3. plus de vaches que pour la dernière prépa : dit')
-    p.click('[data-ppb=moins][data-box="3"]'); p.click('[data-ppb=garder][data-box="3"]'); p.wait_for_selector('.ppb-n.vert'); p.wait_for_timeout(200)
-    t.photo('prepa-1-box3.png')
-    p.click('[data-ppb=zarret]'); p.click('[data-ppb=zgarder]'); p.wait_for_selector('.ppb-n.vert'); note(f'ZeoBooster arrêté depuis le {JJ(0)} · à revoir le ?' in t.b3() and p.locator('[data-carte="3"] .ppb-n.orange').count() == 1 and t.kg()[2] == '0 kg', '3. arrêté sans date à revoir : orange, 0 kg')
-    p.click('[data-ppb=zarret]'); p.fill('[data-z=revoir]', J(9)); p.click('[data-ppb=zgarder]'); p.wait_for_selector('.ppb-n.vert'); note(f'à revoir le {JJ(9)}' in t.b3() and p.locator('[data-carte="3"] .ppb-n.orange').count() == 0, '3. avec la date : plus d\'orange')
-    p.click('[data-ppb=zdose]'); note(p.input_value('[data-z=kg]') == '1,6', '3. reprendre : la dose de Kevin est proposée'); p.fill('[data-z=kg]', ''); p.click('[data-ppb=zgarder]'); note('tape un nombre' in t.txt('.ppb') and len(t.ecritures()) == 4, '3. dose vide : rien n\'est envoyé')
-    p.fill('[data-z=kg]', '1,5'); p.click('[data-ppb=zgarder]'); p.wait_for_selector('.ppb-n.vert'); note(t.ecritures()[-1]['zeo'] == 1.5 and t.kg()[2] == '18 kg', '3. nouvelle dose de Kevin : 1,5 → 18 kg'); note(not t.err, f'3. aucune erreur {t.err[:2]}')
+def compter(s, n=12, j=1): s.horloge('2027-03-10T07:45:00'); r = s.appel('Xavier', 'prepa.box', box='3', vaches=n, jours=j); s.horloge('2027-03-10T08:00:00'); assert r['ok'], r
 
 
-def droits(T):
-    t = T(prenom='Xavier', role='salarie', responsable=True, v3=6, zeo={'kg': 0, 'depuis': J(-2), 'revoir': '', 'par': 'Kevin'}); t.ouvrir()
-    note(t.p.locator('[data-ppb=garder]').count() == 2 and t.p.locator('[data-ppb^=z]').count() == 0 and 'ZeoBooster arrêté' in t.b3(), '4. Xavier : le nombre oui, le ZeoBooster non (il voit qu\'il est arrêté)')
-    for pr, ro in (('Léa', 'chauffeur'), ('Tom', 'salarie')):
-        t = T(prenom=pr, role=ro, responsable=False, v3=6); t.ouvrir(); note(t.p.locator('.ppb button, .ppb input').count() == 0 and t.kg()[0] == f'{VL(6)} kg', f'4. {ro} : lit les kilos, ne change rien')
-    t = T(prenom='Léa', role='chauffeur', responsable=False); t.ouvrir(); note('Appelle Kevin ou Xavier avant de charger' in t.b3(), '4. vide, chauffeur : dit qui peut le remplir')
+def ecran_vl(T, s):
+    compter(s); t = T(ecran='')
+    note('Prépa box 3' in t.tout(), '1. tuile « Prépa box 3 » sur l\'accueil'); t.ouvrir()
+    note(t.voit(r'Prise sur la mélangeuse des vaches'), '1. box 3 : le mode en gros', t.carte('3'))
+    note(t.voit(r'Ration de Maguelo', '2') and re.search(r'pas de ZeoBooster', t.carte('2'), re.I), '1. box 2 : ration de Maguelo, pas de ZeoBooster', t.carte('2'))
+    note(all(t.boutons(JOUR[x], '3') for x in JOUR), '1. quatre boutons de durée : ½, 1, 1,5, 2')
+    t.toucher(JOUR['1'], '3'); note(t.attendre(lambda: kilos(t.carte('3'), '240', '48', '18', '306')), '1. 12 vaches, 1 jour : 240 / 48 / 18 / total 306 kg', t.carte('3'))
+    note(t.voit(r'Tient jusqu') and t.voit(r'[−-] ?\d+ min pour les (vaches|VL)'), '1. « Tient jusqu\'à … » et « − N min pour les vaches laitières »', t.carte('3'))
+    t.photo('prepa-vl.png'); t.mise_en_page('1. mode « vl »')
+    t.toucher(JOUR['½'], '3'); note(t.attendre(lambda: kilos(t.carte('3'), '120', '24', '9')), '1. ½ jour : 120 / 24 / 9 kg', t.carte('3'))
+    t.toucher(JOUR['1,5'], '3'); note(t.attendre(lambda: kilos(t.carte('3'), '360', '72', '27')), '1. 1,5 jour : 360 / 72 / 27 kg', t.carte('3'))
+    t.toucher(JOUR['1'], '3'); t.toucher(r'^\+$', '3'); note(t.attendre(lambda: kilos(t.carte('3'), '260', '52')), '1. + : 13 vaches, 260 / 52 kg', t.carte('3'))
+    t.toucher(r'^[−-]$', '3'); note(t.attendre(lambda: kilos(t.carte('3'), '240', '48')), '1. − : retour à 12 vaches')
+    note(not t.err, '1. aucune erreur de page', t.err[:2])
 
 
-def reseau(T):
-    t = T(v3=6); t.ouvrir(); p = t.p; t.coupe = True; p.fill('[data-n="3"]', '7'); p.click('[data-ppb=garder][data-box="3"]'); p.wait_for_selector('.ppb > .ppb-n.orange')
-    note('gardé sur ce téléphone' in t.txt('.ppb > .ppb-n.orange') and p.input_value('[data-n="3"]') == '6', '5. sans réseau : gardé, et l\'écran montre toujours le chiffre du plan'); t.coupe = False; p.evaluate("dispatchEvent(new Event('online'))")
-    for _ in range(40):
-        if t.v['3'] == 7: break
-        p.wait_for_timeout(250)
-    note(t.v['3'] == 7 and len(t.ecritures()) == 1, '5. réseau revenu : parti une fois'); t.ouvrir(); note(p.input_value('[data-n="3"]') == '7' and 'attend le réseau' not in t.txt('.ppb'), '5. page rouverte : 7')
-    t = T(absente=True); t.ouvrir(); note(t.p.locator('.ppb .maj-serveur').count() == 1 and t.p.is_visible('#av-go') and not t.err, '5. serveur pas à jour : c\'est dit, la mélangeuse marche')
+def inverse(T, s):
+    compter(s); t = T()
+    t.toucher(JOUR['1'], '3')
+    champ = None
+    for sel in ('label:has-text("sorti") input', '[data-carte="3"] input[aria-label*="sorti" i]', 'input[aria-label*="sorti" i]', 'input[placeholder*="sorti" i]', '[data-sorti]', 'input[data-k*="sorti" i]', 'input[name*="sorti" i]'):
+        if t.p.locator(sel + ':visible').count(): champ = t.p.locator(sel + ':visible').first; break
+    if not champ:   # le champ qui suit la phrase « J'ai sorti »
+        x = t.p.locator('xpath=//*[contains(text(), "ai sorti")]/following::input[1]')
+        champ = x.first if x.count() else None
+    note(champ is not None, '2. « J\'ai sorti … kg de ration » : un champ', t.carte('3'))
+    if champ:
+        champ.fill('600'); champ.press('Tab')
+        note(t.attendre(lambda: re.search(r'tient jusqu.{0,4}vendredi( 12 mars)?( à)? 20 ?h', t.tout(), re.I)), '2. 600 kg pour 12 vaches : tient jusqu\'à vendredi 20 h', t.carte('3'))
+    note(not t.err, '2. aucune erreur de page', t.err[:2])
 
 
-def alertes(T):
-    t = T(v3=6, suit=False); t.ouvrir(); note('Le plan de la mélangeuse compte 16 vaches en prépa, pas 6' in t.b3(), '6. le plan ne suit pas la carte : orange')
-    t = T(v3=6, premix=True); t.ouvrir(); note('« Prémix » compte aussi quelque chose pour la prépa' in t.b3(), '6. la prépa est aussi dans le Prémix : orange (pas deux fois)')
-    t = T(v3=6, sans_ms=True); t.ouvrir(); note('matière sèche pas connue' in t.b3() and t.p.locator('[data-k=vl]').count() == 0 and t.txt('[data-k=paille]') == '24 kg', '6. matière sèche inconnue : ration « à remplir », rien de deviné')
-    t = T(v3=6, vu=-3, derniere={'date': J(-3), 'jours': 2, 'kg': 287, 'vaches': 6, 'jusqua': J(-1)}); t.ouvrir(); note('Finie depuis' in t.b3() and 'Compté il y a 3 jours. Recompte avant la prochaine prépa.' in t.b3() and 'Prépa à faire aujourd\'hui' in t.b3(), '6. dernière prépa finie : à refaire, et recompter')
+def donne(T, s):
+    compter(s); t = T(qui='Tom')
+    note(not t.boutons(r'Changer le mode'), '3. chauffeur : pas de « Changer le mode »')
+    note(not t.boutons(r'^\+$|^[−-]$', '3'), '3. chauffeur : ne change pas le nombre de vaches')
+    note(t.attendre(lambda: kilos(t.carte('3'), '240', '48', '18')), '3. chauffeur : lit les kilos', t.carte('3'))
+    t.toucher(r"C.est donné", '3'); note(t.attendre(lambda: len(s.lignes('Ajouts_hors_melangeuse')) == 2), '3. « C\'est donné », un seul toucher : paille et Zeo écrits', s.lignes('Ajouts_hors_melangeuse'))
+    e = t.envois('prepa.donnee'); note(len(e) == 1 and e[0].get('paille') == 48 and e[0].get('zeo') == 18 and e[0].get('vaches') == 12 and e[0].get('jours') == 1 and e[0].get('_ecriture'), '3. un envoi prepa.donnee : 12 vaches, 1 jour, 48, 18', e)
+    note(not t.err, '3. aucune erreur de page', t.err[:2])
 
 
-
-def jours(T):
-    d = lambda k: {'date': J(k), 'jours': 2, 'kg': 700, 'vaches': 14, 'jusqua': J(k + 2)}
-    t = T(prenom='Léa', role='chauffeur', responsable=False, v3=14); t.ouvrir(); p = t.p
-    note("Prépa à faire aujourd'hui" in t.b3() and t.kg() == [f'{VL(14)} kg', '56 kg', '44,8 kg'], f'8. jour 1, 14 vaches, chauffeur : {t.kg()}')
-    if PAGE:
-        p.click('#av-go'); p.wait_for_function("!!document.querySelector('.mg')"); p.evaluate("""() => { const k = Object.keys(localStorage).find(k => { try { return JSON.parse(localStorage[k]).tournee === 'VL' && JSON.parse(localStorage[k]).lignes; } catch (e) { return false; } }), c = JSON.parse(localStorage[k]);
-            c.lignes = c.t.lignes.map((l, i) => ({net: l.cible, seq: i + 1})); c.phase = 'distribution'; c.finChargement = Date.now(); localStorage[k] = JSON.stringify(c); }""")
-        p.goto(t.base + 'index.html?x=2#m/melangeuse'); p.wait_for_selector('[data-auge=vide]'); av = t.txt('#app' if p.locator('#app').count() else 'body')
-        p.click('[data-auge=vide]'); p.wait_for_selector('#mg-fin'); note(f'Garder {VL(14)} kg' in av and 'Ajouter 56 kg de paille' in av and 'Ajouter 56 kg de paille' in t.txt('[data-box3]'), '8. distribution : la paille et le ZeoBooster sont dits avant, et restent à l\'écran après le début')
-    t = T(prenom='Léa', role='chauffeur', responsable=False, v3=14, derniere=d(0)); t.ouvrir(); note('Jour 1 sur 2 : la prépa est faite.' in t.b3() and 'Prochaine prépa : ' in t.b3() and JJ(2) in t.b3(), '8. jour 1, après : faite')
-    t = T(prenom='Léa', role='chauffeur', responsable=False, v3=14, derniere=d(-1)); t.ouvrir(); note("Jour 2 sur 2 : rien à garder, rien à ajouter aujourd'hui." in t.b3() and 'Prochaine prépa : ' in t.b3() and JJ(1) in t.b3() and "Prépa à faire aujourd'hui" not in t.b3(), '8. jour 2 : rien à faire, et la date de la prochaine')
-    t.photo('prepa-2-jour2.png')
-    if PAGE:
-        t.p.click('#av-go'); t.p.wait_for_timeout(500); ch = t.p.evaluate('JSON.stringify(localStorage)'); note('jour 2 sur 2' in ch and 'Garder ' not in ch, '8. jour 2 : le chargement qui part ne garde rien et le dit')
-    t = T(v3=0); t.ouvrir(); note('Box vide : pas de prépa' in t.b3() and t.p.locator('[data-k=vl]').count() == 0, '8. box vide : pas de prépa')
-    note(not t.err, f'8. aucune erreur {t.err[:2]}')
+def reseau(T, s):
+    compter(s); t = T(qui='Tom'); t.attendre(lambda: kilos(t.carte('3'), '240')); t.coupe = True; t.ouvrir()
+    note(t.attendre(lambda: kilos(t.carte('3'), '240', '48', '18')), '4. sans réseau : la dernière lecture est affichée', t.carte('3'))
+    t.toucher(r"C.est donné", '3'); note(t.attendre(lambda: re.search(r'réseau', t.tout(), re.I)) and not s.lignes('Ajouts_hors_melangeuse'), '4. sans réseau : saisie gardée, et dit', t.tout()[:300])
+    t.coupe = False; t.p.evaluate("dispatchEvent(new Event('online'))")
+    note(t.attendre(lambda: len(s.lignes('Ajouts_hors_melangeuse')) == 2, 15000), '4. réseau revenu : parti, une seule fois', s.lignes('Ajouts_hors_melangeuse'))
 
 
-def demo(nav, base):
-    c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', timezone_id='Europe/Paris', locale='fr-FR'); p = c.new_page(); err = []; p.on('pageerror', lambda e: err.append(str(e)))
-    c.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body=re.sub(r'"melangeuse\+css",(?! "prepa)', '"melangeuse+css", "prepa+css",', (RACINE / 'config.js').read_text(encoding='utf8'))))
-    p.goto(base + 'index.html?demo=Kevin&modules=melangeuse,prepa#m/melangeuse'); p.wait_for_selector('.mg-corps'); p.wait_for_function('ARVORIK.prepaBox'); p.evaluate("ARVORIK.prepaBox.rendre(document.querySelector('.mg').parentNode.insertBefore(document.createElement('div'), document.querySelector('.mg')), ARVORIK.socle.ctx('melangeuse'), null)"); p.wait_for_selector('.ppb-c'); p.fill('[data-n="3"]', '4'); p.click('[data-ppb=garder][data-box="3"]'); p.wait_for_selector('.ppb-n.vert'); note(not err, f'7. démo : marche, rien de rempli d\'avance {err[:1]}'); c.close()
+def modes(T, s):
+    s.horloge('2027-03-09T08:00:00'); t = T(quand=(9, 8))
+    note(t.voit(r'Ration de Maguelo') and t.voit(r'Reprend le 10 mars'), '5. le 9 : « Ration de Maguelo », « Reprend le 10 mars »', t.carte('3'))
+    note(not t.boutons(r"C.est donné", '3') and not kilos(t.carte('3'), '48'), '5. en Maguelo : rien à donner', t.carte('3')); t.photo('prepa-maguelo.png'); t.mise_en_page('5. Maguelo')
+    s.horloge('2027-03-10T08:00:00'); compter(s); t = T()
+    note(bool(t.boutons(r'Changer le mode', '3') or t.boutons(r'Changer le mode')), '5. Kevin : « Changer le mode »', t.carte('3'))
+    t.toucher(r'Changer le mode', '3')
+    d = t.p.locator('input[type=date]:visible'); note(d.count() > 0, '5. la date est demandée')
+    if d.count(): d.first.fill('2027-03-10')
+    sel = t.p.locator('select:visible')
+    if sel.count(): sel.first.select_option('arret')
+    elif t.p.locator('input[type=radio][value=arret]').count(): t.p.locator('input[type=radio][value=arret]').first.check(force=True)
+    else: t.toucher(r'^Arrêt')
+    if t.boutons(r'^(Enregistrer|Valider|Confirmer)'): t.toucher(r'^(Enregistrer|Valider|Confirmer)')
+    note(t.attendre(lambda: s.lignes('Lots_modes')[-1]['mode'] == 'arret'), '5. le mode « arrêt » est écrit', t.envois('prepa.mode'))
+    note(t.voit(r'Arrêtée'), '5. box 3 : « Arrêtée »', t.carte('3')); t.photo('prepa-arret.png'); t.mise_en_page('5. arrêt')
+    note(not t.err, '5. aucune erreur de page', t.err[:2])
+
+
+def sans_recette(T, s):
+    compter(s); s.lire('/sansrecette'); t = T()
+    note(t.voit(r'à remplir|pas enregistrée') and not re.search(r'(?<![\d,])(240|48|18|306) ?kg', t.carte('3')), '6. recette absente : « à remplir », aucun kilo deviné', t.carte('3'))
+    note(not t.err, '6. aucune erreur de page', t.err[:2])
+
+
+def page_avant(T, s):
+    compter(s); t = T(ecran='m/melangeuse'); t.p.click('[data-o=avant]')
+    note(t.attendre(lambda: kilos(t.carte('3'), '240', '48', '18')), '7. page « Avant la mélangeuse » : le bloc prépa est toujours là', t.carte('3'))
+    note(not t.err, '7. aucune erreur de page', t.err[:2])
 
 
 def main():
     srv = serveur(); base = f'http://127.0.0.1:{srv.server_address[1]}/'
     with sync_playwright() as pw:
         nav = pw.chromium.launch(executable_path=os.environ.get('CHROME') or None)
-        for f in (vide_puis_six, page_deja_touchee, zeo, droits, reseau, alertes, jours):
-            ts = []
-            def T(**o): ts.append(Tel(nav, base, **o)); return ts[-1]
-            try: f(T)
-            except Exception as e: note(False, f'{f.__name__} : arrêté ({str(e).splitlines()[0][:160]})'); os.environ.get('DETAIL') and traceback.print_exc()
-            for t in ts: t.ctx.close()
-        try: demo(nav, base)
-        except Exception as e: note(False, f'demo : arrêté ({str(e).splitlines()[0][:160]})')
+        for f in (ecran_vl, inverse, donne, reseau, modes, sans_recette, page_avant):
+            s, ts = None, []
+            def T(**o): ts.append(Tel(nav, base, s, **o)); return ts[-1]
+            try:
+                s = Serveur(); f(T, s)
+            except Exception as e:
+                note(False, f'{f.__name__} : arrêté ({str(e).splitlines()[0][:200] if str(e) else type(e).__name__})')
+                if os.environ.get('DETAIL'):
+                    traceback.print_exc()
+                    for t in ts: print(t.tout()[:600], t.err[:3])
+            finally:
+                for t in ts: t.ctx.close()
+                if s: s.fin()
         nav.close()
     srv.shutdown()
     print(f'prepa_playwright : {len(ok)} OK, {len(ko)} échec(s) · captures dans {CAPT}')
