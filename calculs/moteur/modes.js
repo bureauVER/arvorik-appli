@@ -25,8 +25,8 @@
 
   function lirePlafonds(p) {
     var prevu = positif(p && p.prevu), max = positif(p && p.max);
-    if (prevu === null || max === null || prevu > max) return M.erreur('PLAFOND', 'Taille maximum de la mélangeuse illisible.');
-    return { ok: true, prevu: prevu, max: max };
+    if (prevu === null || max === null) return M.erreur('PLAFOND', 'Taille maximum de la mélangeuse illisible.');
+    return { ok: true, prevu: Math.min(prevu, max), max: max };   // le prévu ne dépasse jamais le maximum
   }
 
   // marge et appétit : ce qui sert à prévoir
