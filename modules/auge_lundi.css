@@ -31,3 +31,4 @@
 .al .al-lien{border:0;background:none;text-decoration:underline;font-weight:600}
 .al-note{display:flex;flex-direction:column;gap:6px;border-radius:12px;padding:12px 14px;background:#DDE1E5;color:#2B3238}
 .al-note.vert{background:#D9EFDC;color:#154D32}.al-note.orange{background:#FFE3C4;color:#6B2E05}.al-note.rouge{background:#FDE8EB;color:#8E0B20}
+.al [data-bloc]{display:flex;flex-direction:column;gap:8px}
