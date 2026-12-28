@@ -472,7 +472,7 @@ function htmlApercu() {
       ${P.plusieurs ? `<div class="alert b">Tu changes ${P.plusieurs.length} aliments d'un coup (${esc(P.plusieurs.join(', '))}). Ta règle : un seul à la fois.</div>` : ''}
       ${P.ancienne ? `<div class="alert b">Une version plus récente existe (du ${dateFr(P.ancienne)}). Confirme si tu veux quand même enregistrer à cette date.</div>` : ''}`;
     if (P.aConfirmer) h += `<div class="alert b">${esc(P.aConfirmer)}</div>`;
-    if (P.plusieurs || P.ancienne || P.aConfirmer) ok = 'Confirmer et enregistrer';
+    if (P.plusieurs || P.ancienne || P.aConfirmer || P.diff) ok = 'Confirmer et enregistrer';
   } else if (P.type === 'ms') {
     const f = fiche(P.code);
     h = `<h3>Avant / après : ${esc(f.nom)}</h3>${htmlAilleurs(P.diff)}${lu}${P.feuille ? '<p class="mut">Calculé avec les matières sèches de l\'appli, pas celles de l\'ancienne feuille.</p>' : ''}<p>${P.sorte === 'jour' ? 'Mouillé aujourd\'hui seulement' : 'Ta correction, à partir d\'aujourd\'hui'} : ${signe(P.ancienne)} → <b>${signe(P.valeur)}</b> point(s).</p>
