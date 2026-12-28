@@ -167,9 +167,11 @@ function rationref_changements_(avant, apres) {
   avant.forEach(function (l) { if (!b[cle(l)]) out.push({ code: cle(l), avant: l, apres: null }); });
   return out;
 }
-function rationref_texteChangement_(c) {
+/* le nom seul pour le refus à l'écran ; « code nom » pour le journal */
+function rationref_texteChangement_(c, avecCode) {
+  var nom = (c.apres || c.avant).aliment || c.code;
   var v = function (l) { return l ? rationref_fr_(l.valeur) + (l.max_brut_kg === "" ? "" : " (max " + rationref_fr_(l.max_brut_kg) + ")") : "absent"; };
-  var t = c.code + " " + v(c.avant) + " → " + v(c.apres);
+  var t = (avecCode && nom !== c.code ? c.code + " " : "") + nom + " " + v(c.avant) + " → " + v(c.apres);
   return c.avant && c.apres && v(c.avant) === v(c.apres) ? t + " (réglage changé)" : t;
 }
 function rationref_moteur_(entree) {
@@ -183,6 +185,21 @@ function rationref_calcul_(lot, lignes, dateIso) {
   var total = 0;
   var l = lignes.map(function (x) { total += x.valeur; return { code: x.code, nom: x.aliment, ordre: x.ordre, brut: x.valeur }; });
   return { ok: true, lignes: l, brutVache: Math.round(total * 100) / 100, alertes: [] };
+}
+/* une ration des vaches que le moteur ne sait pas calculer ne s'enregistre pas, même confirmée ; sans moteur, on n'empêche pas */
+function rationref_calculable_(lignes, dateIso) {
+  var entree = rationref_versMoteur_(lignes, dateIso), r = rationref_moteur_(entree);
+  if (r.ok || r.code === "MOTEUR") return;
+  var sans = entree.filter(function (l) { return !(l.ms > 0); })[0];
+  throw new Error(sans ? sans.nom + " : matière sèche inconnue. Remplis d'abord sa fiche dans Aliments." : r.message);
+}
+/* la version de départ de l'écran n'est plus l'active : quelqu'un d'autre a changé la ration */
+function rationref_perime_(a) {
+  var m = a ? /^\d{4}-(\d{2})-(\d{2})[ T](\d{2}:\d{2})/.exec(a.saisi_le) : null;
+  var qui = a ? " (version " + a.version + (a.auteur ? ", " + a.auteur : "") + (m ? ", le " + m[2] + "/" + m[1] + " à " + m[3] : "") + ")" : "";
+  var err = new Error("La ration a changé depuis" + qui + ". Regarde la nouvelle avant d'enregistrer.");
+  err.donnees = { perime: true, version: a ? a.version : 0 };
+  return err;
 }
 /* la ration de l'ancienne feuille (vaches seulement), lue, jamais écrite */
 function rationref_feuille_() {
@@ -204,17 +221,25 @@ function mod_rationref_etat_(u, p) {
   if (f.erreur) out.feuilleErreur = f.erreur;
   return out;
 }
-/* « Voir ce que ça change » : n'écrit rien */
+/* « AAAA-MM-JJ » d'un jour qui existe, sinon refus */
+function rationref_du_(v) {
+  var du = rationref_texte_(v), m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(du);
+  var jour = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+  if (!jour || jour.toISOString().slice(0, 10) !== du) throw new Error("Date de début illisible.");
+  return du;
+}
+/* « Voir ce que ça change » : n'écrit rien. Comparé à la version active à « du », avec les MS du jour. */
 function mod_rationref_essayer_(u, p) {
   rationref_kevin_(u);
   var lot = rationref_lot_(p.lot), date = rationref_aujourdhui_(), lignes = rationref_controler_(lot, p.lignes);
-  var a = rationref_choisir_(rationref_versions_(lot), date), avant = null;
+  var du = rationref_texte_(p.du) ? rationref_du_(p.du) : date;
+  var a = rationref_choisir_(rationref_versions_(lot), du), avant = null;
   if (a) avant = rationref_calcul_(lot, a.lignes, date);
   else if (lot === "VL_BREHAND") {
     var f = rationref_feuille_().lignes;
     if (f.length) avant = rationref_moteur_(f.map(function (l, i) { return { code: l.code, nom: l.aliment, ordre: i + 1, kgMS: l.kgMS, ms: l.ms }; }));
   }
-  return { calcul: rationref_calcul_(lot, lignes, date), avant: avant,
+  return { calcul: rationref_calcul_(lot, lignes, date), avant: avant, base: a ? { version: a.version, du: a.du, lignes: a.lignes } : null,
     changements: a ? rationref_changements_(a.lignes, lignes).map(function (c) { return c.code; }) : [] };
 }
 /* feuille agrandie AVANT d'écrire au-delà de sa dernière colonne ou de sa dernière ligne */
@@ -246,15 +271,18 @@ function mod_rationref_enregistrer_(u, p) {
   /* la table n'a pas de colonne « id » : les numéros déjà reçus sont gardés dans les propriétés du script */
   var props = PropertiesService.getScriptProperties(), cle = "RATIONREF_ID_" + id;
   if (props.getProperty(cle)) return mod_rationref_etat_(u, { lot: lot });
-  var du = rationref_texte_(p.du), m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(du);
-  var jour = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
-  if (!jour || jour.toISOString().slice(0, 10) !== du) throw new Error("Date de début illisible.");
+  var du = rationref_du_(p.du);
   var lignes = rationref_controler_(lot, p.lignes), versions = rationref_versions_(lot);
   var a = rationref_choisir_(versions, du), changes = a ? rationref_changements_(a.lignes, lignes) : [];
+  /* après le contrôle du même « id » : un renvoi réseau reste accepté */
+  if (rationref_texte_(p.versionLue) !== "" && Number(p.versionLue) !== (a ? a.version : 0)) throw rationref_perime_(a);
+  /* MS à la date de début (aujourd'hui si elle est passée) */
+  var auj = rationref_aujourdhui_();
+  if (lot === "VL_BREHAND") rationref_calculable_(lignes, du > auj ? du : auj);
   var plusRecentes = versions.filter(function (v) { return v.du > du; });
   if (p.confirme !== true && p.confirme !== "oui") {
     var pourquoi = [];
-    if (changes.length > 1) pourquoi.push(changes.length + " aliments changent (un seul à la fois) : " + changes.map(rationref_texteChangement_).join(" ; "));
+    if (changes.length > 1) pourquoi.push(changes.length + " aliments changent (un seul à la fois) : " + changes.map(function (c) { return rationref_texteChangement_(c); }).join(" ; "));
     if (plusRecentes.length) pourquoi.push("une version plus récente existe déjà (à partir du " + plusRecentes.map(function (v) { return v.du; }).sort().join(", ") + ") : elle repassera devant à sa date");
     if (pourquoi.length) {
       var err = new Error("Rien n'est enregistré : " + pourquoi.join(". ") + ". Confirme pour enregistrer quand même.");
@@ -272,7 +300,7 @@ function mod_rationref_enregistrer_(u, p) {
   props.setProperty(cle, String(numero));
   if (typeof journalApi_ === "function") {
     journalApi_(u, "ration de référence", lot + " version " + numero + " à partir du " + du + " : "
-      + (a ? changes.map(rationref_texteChangement_).join(" ; ") || "aucun aliment changé" : "aucune version → première version, " + lignes.length + " lignes"));
+      + (a ? changes.map(function (c) { return rationref_texteChangement_(c, true); }).join(" ; ") || "aucun aliment changé" : "aucune version → première version, " + lignes.length + " lignes"));
   }
   return mod_rationref_etat_(u, { lot: lot });
 }
