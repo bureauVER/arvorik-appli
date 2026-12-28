@@ -50,7 +50,12 @@ class Base:
         return r
     def js(s, code): return json.loads(urllib.request.urlopen(s.url + '/executer?code=' + urllib.parse.quote(code)).read()).get('r')
     def etat(s): return s.appel('rationref.etat', {'lot': LOT})
-    def versions(s): return len(s.etat().get('versions') or [])
+    def versions(s):
+        # contrat : « versions » ; mais Api.gs écrase ce nom dans toute réponse : la liste peut s'appeler « historique »
+        e = s.etat()
+        for n in ('historique', 'versions'):
+            if isinstance(e.get(n), list): return len(e[n])
+        return 0
     def ms(s, code):
         for a in s.appel('aliments.etat').get('aliments', []):
             if a.get('code') == code: return (a.get('ms') or {}).get('ms')
@@ -128,7 +133,8 @@ class Tel:
         if d.get('action') == 'rationref.enregistrer' and s.mode in ('perdu_avant', 'perdu_apres'):
             if s.mode == 'perdu_apres': r.fetch()          # la base l'a reçue, le téléphone ne le sait pas
             s.mode = 'coupe'; return r.abort()
-        r.continue_()
+        try: r.fulfill(response=r.fetch())   # le test fait le trajet : Chrome refuse sinon qu'une page parle à un autre port local
+        except Exception: pass                # page fermée pendant qu'un appel était en route
 
     def ouvrir(s, vue='ration'):
         if s.p: s.p.close()
@@ -144,6 +150,9 @@ class Tel:
         s.dialogues.append(d.message); d.accept() if s.accepte else d.dismiss()
 
     def texte(s): return lisse(s.p.inner_text('#vues'))
+
+    def fermer(s):
+        s.c.unroute_all(behavior='ignoreErrors'); s.c.close()   # sans bruit pour les appels encore en route
 
     def bouton(s, motif):
         """bouton, onglet ou titre dépliable visible qui porte ce texte (le premier), ou None"""
@@ -188,7 +197,7 @@ class Tel:
         for i in range(l.count()):
             if l.nth(i).is_visible(): return l.nth(i)
 
-    def changer(s, nom, kg, du=None, motif='essai'):
+    def changer(s, nom, kg, du=None, motif='essai', point=False):
         """« Changer un aliment » → choisir l'aliment → nouvelle valeur, date, motif. Ne valide rien."""
         s.onglet(r'^\s*Ration\s*$')
         direct = s.p.locator('#vues div:visible, #vues li:visible, #vues tr:visible').filter(has_text=nom).filter(has=s.p.locator('button', has_text=re.compile('^\\s*Changer\\s*$', re.I)))
@@ -206,7 +215,7 @@ class Tel:
         s.p.wait_for_timeout(300)
         v = s.champ(r'valeur|kg de MS|nouveau|nouvelle', '#vues input[inputmode=decimal]:visible, #vues input[type=number]:visible, [role=dialog] input[inputmode=decimal]')
         assert v, 'case de la nouvelle valeur introuvable ; écran : ' + s.texte()[:400]
-        v.fill(('%g' % kg).replace('.', ',')); v.press('Tab')
+        v.fill(('%g' % kg) if point else ('%g' % kg).replace('.', ',')); v.press('Tab')
         d = s.champ(r'date|à partir', '#vues input[type=date]')
         if d: d.fill((du or AUJ).isoformat())
         elif du: raise AssertionError('case de la date introuvable')
@@ -279,6 +288,7 @@ def parcours(nav, web, base, err):
     note(all(p >= 0 for p in pos) and pos == sorted(pos), 'écran : les 7 aliments dans l\'ordre de chargement')
     note(k.dans('Herbe inventée', r'\b20(,0+)? ?kg') and k.dans('Maïs du bas inventé', r'\b16(,0+)? ?kg'), 'écran : herbe 20 kg, maïs du bas 16 kg bruts')
     note(bool(PHRASE.search(x)), 'ration de l\'appli enregistrée : la phrase « ancienne feuille » reste (vague 1)')
+    note(bool(re.search((AUJ - datetime.timedelta(days=1)).strftime('%d/%m'), x)), 'écran : l\'ancienne version est listée, avec sa date')
     k.capture('2-ration.png'); k.gabarit('2. ration')
 
     print('· 3. MS de l\'herbe à 20')
@@ -298,17 +308,26 @@ def parcours(nav, web, base, err):
     note(k.dans('Herbe inventée', r'\b25(,0+)? ?kg'), 'écran « Ration » : herbe 25 kg bruts')
     note(bool(re.search(r'19,7', x)) and abs((base.etat()['calcul'].get('kgMSVache') or 0) - 19.7) < 0.01, 'les kg de MS ne bougent pas (19,7)')
     k.capture('3-herbe-25kg.png')
+    k.onglet(r'mati.re s.che'); x = k.texte()
+    note(bool(re.search(r'mouill', x, re.I)), 'onglet « Matière sèche » : « Mouillé aujourd\'hui » est proposé')
 
     print('· 4. maïs du bas à 33,6 % (nouvelle analyse dans la feuille)')
     base.analyses([('A904', 'Herbe inventée', 25, AUJ - datetime.timedelta(days=8)), ('A906', 'Maïs du bas inventé', 33.6, AUJ),
                    ('A907', 'Maïs du haut inventé', 40, AUJ - datetime.timedelta(days=8))])
     note(base.ms('A906') == 33.6 and base.ms('A904') == 20, 'serveur : maïs du bas 33,6 ; l\'herbe garde 20 (%s, %s)' % (base.ms('A906'), base.ms('A904')))
-    k.c.close(); k = Tel(nav, web, base, KEVIN, err); k.ouvrir(); x = k.texte()
+    k.fermer(); k = Tel(nav, web, base, KEVIN, err); k.ouvrir(); x = k.texte()
     note(k.dans('Maïs du bas inventé', r'\b16(,0+)? ?kg'), 'maïs du bas : 16 kg bruts, pas plus')
     note(bool(re.search(r'bloqu\w+ (à|a) 16', x, re.I)), 'c\'est écrit : « Bloqué à 16 kg »')
     note(bool(re.search(r'0,56 ?kg|0,6 ?kg', x)) and k.dans('Maïs du haut inventé', r'\b7,(06|1)\b'), 'écrit aussi : 0,56 kg de maïs du haut en plus (7,06 kg)')
     note(bool(re.search(r'\b55,(56|6|5)\b', x)) and bool(re.search(r'19,7', x)), 'total 55,56 kg brut, 19,7 kg MS')
     k.capture('4-bloque.png'); k.gabarit('4. bloqué')
+
+    print('· 4 bis. nouvelle analyse de l\'herbe : la correction est gardée')
+    base.analyses([('A904', 'Herbe inventée', 27, AUJ), ('A906', 'Maïs du bas inventé', 33.6, AUJ),
+                   ('A907', 'Maïs du haut inventé', 40, AUJ - datetime.timedelta(days=8))])
+    k.fermer(); k = Tel(nav, web, base, KEVIN, err); k.ouvrir(); k.onglet(r'mati.re s.che'); x = k.texte()
+    note(base.ms('A904') == 22, 'serveur : analyse 27, correction −5 gardée : 22 %% (%s)' % base.ms('A904'))
+    note(bool(re.search(r'nouvelle analyse ?: ?27 ?%.{0,80}gard\w+ ?: ?22 ?%', x, re.I)), 'écran : « Nouvelle analyse : 27 %. Ta correction de −5 est gardée : 22 %. »')
 
     print('· 5. deux aliments d\'un coup')
     k.ouvrir()                                       # l'écran a la version d'avant ; une autre saisie change l'orge entre-temps
@@ -324,6 +343,7 @@ def parcours(nav, web, base, err):
     note(demande and ecrit == 0, 'l\'écran demande confirmation et rien n\'est écrit avant (%s version(s) écrite(s))' % ecrit)
     dit = x + ' ' + ' '.join(k.dialogues[d0:])
     note(bool(re.search('orge|A902', dit, re.I)) and bool(re.search('soja|A905', dit, re.I)), 'les deux aliments qui changent sont nommés')
+    note(bool(re.search(r'Orge inventée[^A-Z]{0,30}\b(1,89|1,7)\b', x)), 'la confirmation montre, par son nom, que l\'orge change aussi (1,7 → 1,8), pas seulement un code')
     note(not any(d.get('confirme') for d in k.appels[n0:] if d.get('action') == 'rationref.enregistrer'), 'rien n\'est envoyé avec « confirme » avant le oui')
     k.capture('5-confirmation.png'); k.gabarit('5. confirmation')
     k.accepte = True
@@ -334,7 +354,7 @@ def parcours(nav, web, base, err):
 
     print('· 6. date à venir')
     k.ouvrir(); v0, avant = base.versions(), valeur(base, 'A902')
-    k.changer('Orge inventée', 2.2, du=A_VENIR, motif='plus tard')
+    k.changer('Orge inventée', 2.2, du=A_VENIR, motif='plus tard', point=True)     # le point est accepté comme la virgule
     k.voir(); k.confirmer()
     note(base.versions() == v0 + 1, 'serveur : la version à venir est écrite')
     note(valeur(base, 'A902') == avant, 'serveur : la version active ne change pas avant la date')
@@ -359,7 +379,7 @@ def parcours(nav, web, base, err):
     note(not any(n in x for n in NOMS) and not l.bouton('changer un aliment'), 'adresse #ration tapée par le chauffeur : rien de la ration')
     note(not any(str(d.get('action', '')).startswith('rationref.') for d in l.appels), 'le téléphone du chauffeur ne demande pas la ration')
     note(base.appel('rationref.etat', {'lot': LOT}, LEA).get('ok') is False, 'serveur : rationref.etat refusé au chauffeur')
-    l.c.close()
+    l.fermer()
 
     for n, (mode, quoi) in enumerate((('perdu_avant', 'rien n\'arrive à la base'), ('perdu_apres', 'la base reçoit, la réponse se perd'))):
         print('· 8. réseau coupé pendant « Enregistrer » : ' + quoi)
@@ -380,7 +400,7 @@ def parcours(nav, web, base, err):
         note(len({d.get('_id') for d in envois}) == 1 and valeur(base, 'A903') == round(1.0 + n * 0.1, 2), 'même saisie renvoyée (un seul numéro), minéral à %g' % (1.0 + n * 0.1))
         n1 = len(k.appels); k.ouvrir(); k.p.wait_for_timeout(1500)
         note(not any(d.get('action') == 'rationref.enregistrer' for d in k.appels[n1:]), 'rouvert encore : plus rien à renvoyer')
-    k.c.close()
+    k.fermer()
 
 
 if __name__ == '__main__':
