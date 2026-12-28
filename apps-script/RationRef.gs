@@ -272,7 +272,7 @@ function mod_rationref_enregistrer_(u, p) {
   props.setProperty(cle, String(numero));
   if (typeof journalApi_ === "function") {
     journalApi_(u, "ration de référence", lot + " version " + numero + " à partir du " + du + " : "
-      + (a ? changes.map(rationref_texteChangement_).join(" ; ") || "aucun aliment changé" : "première version, " + lignes.length + " lignes"));
+      + (a ? changes.map(rationref_texteChangement_).join(" ; ") || "aucun aliment changé" : "aucune version → première version, " + lignes.length + " lignes"));
   }
   return mod_rationref_etat_(u, { lot: lot });
 }
