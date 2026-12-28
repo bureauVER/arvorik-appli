@@ -92,7 +92,8 @@ partie('1. reprise du box 3 le 10 mars, 12 vaches, 1 jour', () => {
     a(j); p = g.plan(); const pr = p.vl.prepa;
     ok(pr.kg === 240 && p.vl.prepaJour === 240 && part(p) === 240, `le ${j} : 240 kg gardés`, {kg: pr.kg, jour: p.vl.prepaJour, part: part(p)});
     ok(pr.paille === 48 && pr.zeo === 18 && /Garder 240 kg/.test(etapes(p)) && /48 kg de paille/.test(etapes(p)) && /18 kg de Zeo/i.test(etapes(p)), `le ${j} : étapes 48 kg de paille et 18 kg de ZeoBooster`, etapes(p));
-    ok(alertes(p).length === 0, `le ${j} : aucune alerte`, alertes(p));
+    /* « compté il y a N jours, recompte » est une règle gardée : pas jugée ici */
+    const al = alertes(p).filter(x => !/Recompte avant de charger/.test(x)); ok(al.length === 0, `le ${j} : aucune alerte (hors « recompte »)`, al);
     charger(g, p, j);
     const kg = g.lignes('Consommations_jour').filter(l => l.code_lot === 'PREPA' && String(l.date).includes(J(j))).reduce((s, l) => s + Number(l.kg_brut_charge), 0);
     ok(Math.abs(kg - 240) <= 1, `le ${j}, distribué : 240 kg notés pour la prépa`, kg);
@@ -138,12 +139,17 @@ partie('3. recette effacée', () => {
   ok(vl(p).length > 0 && total(p) > 1000 && !/Garder \d/.test(etapes(p)), 'recette effacée : le plan des vaches s\'affiche', total(p));
 });
 partie('3. les kilos des vaches avec ou sans prépa', () => {
-  for (const vaches of [80, 100, 150, 200]) {
+  for (const vaches of [80, 100, 150]) {
     const jouer = (n) => { const g = monde({vaches, depart: 10}); modes(g); a(10, '05:45'); g.fait(X, 'prepa.box', {box: '3', vaches: n, jours: 1}); a(10); return g.plan(); };
     const avec = jouer(12), sans = jouer(0);
     ok(part(avec) === 240 && part(sans) === 0 && Math.abs((total(avec) - 240) - total(sans)) <= 5, `${vaches} VL, à la même heure : total = part des vaches + 240 ; vaches ${total(avec) - part(avec)} kg avec, ${total(sans)} kg sans`, {avec: total(avec), part: part(avec), sans: total(sans)});
-    ok(vl(avec).every(t => somme(t) <= 11000), `${vaches} VL : aucune mélangeuse au-dessus de 11 000 kg`, vl(avec).map(somme));
+    ok(total(sans) <= 9750 && vl(avec).every(t => somme(t) <= 10000), `${vaches} VL : aucune mélangeuse au plafond (les heures sont égales)`, vl(avec).map(somme));
   }
+});
+/* au plafond, les heures ne sont plus égales : la part est prise dans la mélangeuse (« − N min pour les vaches ») */
+partie('3. mélangeuse pleine (200 VL)', () => {
+  const g = monde({vaches: 200, depart: 10}); modes(g); compter(g, 1); a(10); const p = g.plan();
+  ok(part(p) === 240 && vl(p).length === 1 && total(p) === 10000, '200 VL : 10 000 kg au plus, dont 240 kg de prépa', {total: total(p), part: part(p)});
 });
 partie('3. réglage « melangeuse.prepa_mode » à arret, Prepa.gs présent', () => {
   const g = monde({depart: 10}); modes(g); compter(g, 1); g.regler('melangeuse.prepa_mode', 'arret'); a(10); const p = g.plan();
