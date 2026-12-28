@@ -252,7 +252,8 @@ function prepa_date_(v, quoi) {
   return s;
 }
 /* ---------- écrire ---------- */
-function prepa_case_(v) { return typeof caseApi_ === "function" ? caseApi_(v) : v; }
+/* un texte tapé qui commence comme une formule reste un texte, aussi avec un Api.gs plus ancien */
+function prepa_case_(v) { return typeof celluleApi_ === "function" ? celluleApi_(v) : typeof v === "string" && /^[=+@-]/.test(v) ? "'" + v : v; }
 /* lignes ajoutées à la fin, colonne par nom ; une colonne neuve va au bout, la feuille agrandie AVANT son en-tête */
 function prepa_ajouter_(nom, entetes, objets) {
   var sh = ongletApi_(nom, entetes), large = sh.getLastColumn(), ent = large > 0 ? sh.getRange(1, 1, 1, large).getValues()[0].map(String) : [];
@@ -262,8 +263,9 @@ function prepa_ajouter_(nom, entetes, objets) {
     sh.getRange(1, large + 1, 1, manque.length).setValues([manque]).setFontWeight("bold");
     ent = ent.concat(manque);
   }
-  var L = objets.map(function (o) { return ent.map(function (e) { return o[e] === undefined ? "" : prepa_case_(o[e]); }); });
-  sh.getRange(sh.getLastRow() + 1, 1, L.length, ent.length).setValues(L);
+  var L = objets.map(function (o) { return ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }); }), fin = sh.getLastRow() + L.length;
+  if (typeof sh.getMaxRows === "function" && typeof sh.insertRowsAfter === "function" && sh.getMaxRows() < fin) sh.insertRowsAfter(sh.getMaxRows(), fin - sh.getMaxRows());
+  sh.getRange(sh.getLastRow() + 1, 1, L.length, ent.length).setValues(typeof casesApi_ === "function" ? casesApi_(L) : L.map(function (r) { return r.map(prepa_case_); }));
 }
 function prepa_id_(v) {
   var s = typeof v === "string" ? v : "";
