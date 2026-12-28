@@ -99,6 +99,12 @@ function refus(r, ...codes) {
   assert.ok(typeof r.message === 'string' && r.message, 'message absent');
   if (codes.length) assert.ok(codes.includes(r.code), 'code ' + r.code + ' au lieu de ' + codes.join(' ou '));
 }
+/* le total est la somme des lignes (les petites s'arrondissent à 0,5 kg), à 2,5 kg au plus du poids voulu */
+function pres(r, kg) {
+  assert.strictEqual(r.ok, true, json(r).slice(0, 160));
+  assert.ok(Math.abs(r.total - kg) <= 2.5, 'total ' + r.total + ' pour ' + kg);
+  assert.ok(Math.abs(r.lignes.reduce((s, l) => s + l.kg, 0) - r.total) <= 1e-6, 'total différent de la somme des lignes');
+}
 /* deux saisies qui doivent donner exactement la même chose (et pas un refus) */
 function pareil(a, b) { assert.notStrictEqual(b.ok, false, 'référence refusée : ' + json(b)); assert.deepStrictEqual(a, b); }
 const texte = (l, i) => ({...l, kgMS: String(l.kgMS).replace('.', ','), ms: String(l.ms).replace('.', ',') + (i ? '' : ' ')});
@@ -112,7 +118,7 @@ test('texte : MS « 33,8 »', () => {
   const nom = ['espace', 'espace insécable', 'espace fine'][i];
   test('texte : total « 1 125 » (' + nom + ')', () => pareil(avec('taille', RATION, {totalKg: t, plafonds: PLAFONDS}), avec('taille', RATION, {totalKg: 1125, plafonds: PLAFONDS})));
 });
-test('texte : total « 1 125 » donne 1 125 kg', () => attendu(avec('taille', RATION, {totalKg: '1 125', plafonds: PLAFONDS}), {ok: true, total: 1125}));
+test('texte : total « 1 125 » donne 1 125 kg (à l\'arrondi près)', () => pres(avec('taille', RATION, {totalKg: '1 125', plafonds: PLAFONDS}), 1125));
 test('texte : pesées « 1 125 » et « 33,8 »', () => pareil(
   avec('recalculer', RATION, rec([{code: 'A904', kg: '1 125'}, {code: 'A901', kg: '33,8'}])),
   avec('recalculer', RATION, rec([{code: 'A904', kg: 1125}, {code: 'A901', kg: 33.8}]))));
@@ -172,6 +178,22 @@ test('poserLignes ne dépasse pas le plafond', () => {
   });
 });
 
+/* M4 : un aliment pesé repassé sous les 3 % devient fixe, puis on RECALCULE (contrat, étape 3).
+   10 900 kg : (10 900 − 264) ÷ 9 800 → le foin (530) ne manque plus que de 2,3 % → (10 900 − 794) ÷ 9 300 = 1,0867 */
+test('M4 : après un aliment devenu fixe, on recalcule', () => {
+  const r = avec('recalculer', RATION, {...rec([{code: 'A901', kg: 530}, {code: 'A902', kg: 420}, {code: 'A903', kg: 264}]), plafondMax: 10900});
+  attendu(r, {ok: true, k: 1.32, kApplique: 1.0867, total: 10898.5});
+  attendu(r.lignes[0], {code: 'A901', cibleNouvelle: 530, aCharger: 0, etat: 'negligeable'});
+  attendu(r.lignes[1], {code: 'A902', cibleNouvelle: 434.6667, aCharger: 14.5, complement: true});
+});
+
+/* M7 : chaque poids est arrondi comme partout (5 kg à partir de 100, sinon 0,5) – 7 vaches, 1 jour puis 1,5 */
+test('M7 : poids arrondis', () => {
+  const recette = {rationVL: 19, paille: 4, zeo: 1.5};
+  attendu(appel('prepaVitalac', {vaches: 7, jours: 1, recette}), {ok: true, rationKg: 135, pailleKg: 28, zeoKg: 10.5, total: 173.5});
+  attendu(appel('prepaVitalac', {vaches: 7, jours: 1.5, recette}), {ok: true, rationKg: 200, pailleKg: 42, zeoKg: 16, total: 258});
+});
+
 /* la marge de 3 % sert à prévoir, jamais à changer des heures en kg */
 test('heures → kg sans marge, prévision avec 3 %', () => {
   const R = appel('rationDuJour', RATION);
@@ -182,10 +204,14 @@ test('arrondi', () => [[99.7, 99.5], [99.8, 100], [102.5, 105], [25.5, 25.5], [0
 
 /* passage de minuit, de fin de mois, d'année, et changement d'heure (heure de la ferme, sans décalage) */
 const soir = (releve, distribution, cible) => avec('jusqua', RATION, {...J1, releve, distribution, cible});
-test('M2 : relevé à 23 h, distribution à minuit le mois suivant', () => attendu(soir('2027-01-31T23:00', '2027-02-01T00:00', '2027-02-01T15:00'),
-  {ok: true, resteEstimeKg: 625, resteDistributionKg: 312.5, besoinKg: 4515.625, total: 4515, fin: '2027-02-01T15:00'}));
-test('M2 : de la veille au lendemain, à cheval sur deux années', () => attendu(soir('2027-12-31T23:00', '2027-12-31T23:00', '2028-01-01T15:00'),
-  {ok: true, resteDistributionKg: 625, besoinKg: 4525, total: 4525, fin: '2028-01-01T15:00'}));
+test('M2 : relevé à 23 h, distribution à minuit le mois suivant', () => {
+  const r = soir('2027-01-31T23:00', '2027-02-01T00:00', '2027-02-01T15:00');
+  attendu(r, {ok: true, resteEstimeKg: 625, resteDistributionKg: 312.5, besoinKg: 4515.625, fin: '2027-02-01T15:00'}); pres(r, 4515);
+});
+test('M2 : de la veille au lendemain, à cheval sur deux années', () => {
+  const r = soir('2027-12-31T23:00', '2027-12-31T23:00', '2028-01-01T15:00');
+  attendu(r, {ok: true, resteDistributionKg: 625, besoinKg: 4525, fin: '2028-01-01T15:00'}); pres(r, 4525);
+});
 test('M1 : fin le 1er du mois suivant', () => attendu(avec('taille', RATION, {totalKg: 9000, prepaKg: 300, conso: {vaches: 180, margePct: 3, distribution: '2027-02-28T22:00'}, plafonds: PLAFONDS}), {ok: true, fin: '2027-03-01T20:31'}));
 test('M1 : 29 février', () => attendu(avec('taille', RATION, {totalKg: 9000, prepaKg: 300, conso: {vaches: 180, margePct: 3, distribution: '2028-02-28T22:00'}, plafonds: PLAFONDS}), {ok: true, fin: '2028-02-29T20:31'}));
 test('M3 : fin l\'année suivante', () => attendu(avec('inverse', RATION, {...I1, distribution: '2027-12-31T20:00'}), {ok: true, fin: '2028-01-01T22:48'}));
