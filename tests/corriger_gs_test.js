@@ -30,7 +30,7 @@ function base(version, colonnes) {
   g.props.API_CLES = JSON.stringify({[L]: {prenom: 'Léa', role: 'chauffeur', actif: true}});
   g.personnes([{prenom: 'Léa', role: 'chauffeur'}]);
   const kev = '{prenom: "Kevin", role: "kevin"}';
-  g.executer(`ecrireReglageApi_(${kev}, "acces.semaine_test", "non", "", "acces"); ecrireReglageApi_(${kev}, "melangeuse.vl_max_ajuste_kg", "10500", "", "melangeuse")`);
+  g.executer(`ecrireReglageApi_(${kev}, "acces.semaine_test", "non", "", "acces"); ecrireReglageApi_(${kev}, "melangeuse.prepa_mode", "vl", "", "melangeuse"); ecrireReglageApi_(${kev}, "melangeuse.vl_max_ajuste_kg", "10500", "", "melangeuse")`);
   /* feuille en service inventée */
   const ss = g.G.SpreadsheetApp.create('Feuille de test'); g.props.MEL_SHEET_ID = ss.getId();
   const o = require('./alim_feuille_fictive')();
@@ -121,7 +121,7 @@ g = base();
 egal(charg(g).map(o => [o.origine, o.auge_avant, o.auge_chauffe]), [['pesée', '', ''], ['déclarée', 'un_peu', 'oui'], ['pesée', 'vide', 'non'], ['pesée', '', '']], 'fin : origine, auge_avant, auge_chauffe');
 ok(r.ok && Array.isArray(r.tournees) && r.faits, 'fin : répond le plan, comme avant');
 egal(g.executer('mel_vlCaps_()').capMax, 10500, 'plafond après erreur 10 500'); delete g.feuilles.Reglages; Object.keys(g.cache).forEach(k => delete g.cache[k]);
-egal(g.executer('mel_vlCaps_()').capMax, 10500, 'plafond après erreur : 10 500 aussi sans réglage');
+egal(g.executer('mel_vlCaps_()').capMax, 11000, 'plafond après erreur : 11 000 aussi sans réglage');
 
 /* ---------- 7. téléphones 0.6.2 et 0.6.3 : mêmes réponses qu'avec l'ancien serveur ---------- */
 let vieux = null; try { vieux = base('v0.6.3', 200); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec v0.6.3 : ' + String(e.message).split('\n')[0]); }

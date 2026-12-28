@@ -1,7 +1,7 @@
 /* v0.6.8 – AUGE 6 H + PRÉPA DU BOX 3 + COMMANDE DE KEVIN, le même matin (vrais Api, Refus, Melangeuse, Commande, Prepa, Journee.gs ; faux Google ; horloge figée).
    Règles vérifiées : jamais plus de 10 000 kg ; la part du box 3 n'est jamais rognée par l'auge sans que ce soit dit ; ce que Kevin a commandé ne bouge pas tout seul.
    Refonte lot 1 : la prépa vient de la recette (20 / 4 / 1,5 par vache et par jour, INVENTÉE, écrite dans « Ration_reference ») et le box 3 est en mode « vl »
-   dans « Lots_modes » : 14 vaches, 2 jours = 560 kg de ration, 112 de paille, 42 de ZeoBooster.
+   dans « Lots_modes » : 14 vaches, 2 jours = 560 kg de ration, 110 de paille (112, arrondi à 5 kg), 42 de ZeoBooster.
    Données INVENTÉES. Usage : node tests/lot3_gs_test.js      TABLEAU=1 : montre les kilos      ARVORIK_RATION_REF=<fichier HORS dépôt> : la vraie ration en plus */
 'use strict';
 process.env.TZ = 'Europe/Paris';
@@ -49,12 +49,12 @@ function matin(o, nom) {
   ok(due === 560 && part(p0) === due, `${nom} : prépa jour 1, ${due} kg gardés pour 14 vaches`);
   auge(g, 'beaucoup'); const p1 = g.plan(); noter('Auge « beaucoup »', p1);
   ok(p1.vl.stock.estime && p1.vl.stock.kg > 0 && /estimé/.test(p1.vl.stock.source), `${nom} : l'auge compte, marquée « estimé » (${p1.vl.stock.kg} kg)`);
-  ok(part(p1) === due && p1.vl.prepa.paille === 112 && p1.vl.prepa.zeo === 42, `${nom} : l'auge ne rogne pas la part du box 3 (${part(p1)} kg, 112 de paille, 42 de ZeoBooster)`);
+  ok(part(p1) === due && p1.vl.prepa.paille === 110 && p1.vl.prepa.zeo === 42, `${nom} : l'auge ne rogne pas la part du box 3 (${part(p1)} kg, 110 de paille, 42 de ZeoBooster)`);
   const reste = p => Math.round(vl(p).reduce((s, t) => s + somme(t), 0) - part(p)), sans = ferme(o); box(sans, 0); auge(sans, 'beaucoup'); const r1 = reste(p1), r0 = reste(sans.plan());
   ok(r1 >= r0 - 2 && (vl(p1).length > 1 || r1 <= r0 + 2), `${nom} : la prépa n'enlève rien aux vaches (${r1} kg avec, ${r0} sans)`);   // 2 mélangeuses : la semaine peut avancer des kilos, jamais en enlever
   const l = commander(g, 10000), p2x = g.plan(), t = vl(p2x)[0]; noter('Commande de Kevin, 10 000 kg', p2x);
   ok(vl(p2x).every(x => somme(x) <= 10000) && somme(t) === 10000 && t.commande && l.every(x => t.lignes.find(y => y.cle === x.cle).cible === x.kg), `${nom} : la commande arrive chez le chauffeur au dixième près, 10 000 kg, jamais plus`);
-  ok(t.autreLot.kg === due && t.etapesFin.join(' | ') === `Garder ${due} kg pour la prépa vêlage | Distribuer le reste aux VL | Ajouter 112 kg de paille et 42 kg de ZeoBooster | Mélanger, puis distribuer au box 3`, `${nom} : le chauffeur lit : ${t.etapesFin.join(' | ')}`);
+  ok(t.autreLot.kg === due && t.etapesFin.join(' | ') === `Garder ${due} kg pour la prépa vêlage | Distribuer le reste aux VL | Ajouter 110 kg de paille et 42 kg de ZeoBooster | Mélanger, puis distribuer au box 3`, `${nom} : le chauffeur lit : ${t.etapesFin.join(' | ')}`);
   const kv = g.plan(K).vl; ok(kv.prepaJour === due && kv.commande.prepaKg === due && kv.commande.total === 10000 && kv.melangeuses[0].prepaKg === due && kv.melangeuses[0].total === 10000, `${nom} : mêmes chiffres dans le plan de Kevin`);
   ok(!kv.avertissements.some(x => /Prépa|Box 3/.test(x)), `${nom} : rien à dire sur la prépa`);
   /* l'auge est refaite après la commande : la commande ne bouge pas */

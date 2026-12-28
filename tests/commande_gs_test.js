@@ -24,7 +24,7 @@ function base(o = {}) {
   else g.charger(FICH.concat(o.sansFichier ? [] : ['apps-script/Commande.gs']));
   g.props.API_CLES = JSON.stringify({[K]: {prenom: 'Kevin', role: 'kevin', actif: true}, [L]: {prenom: 'Léa', role: 'chauffeur', actif: true}, [P]: {prenom: 'Paul', role: 'salarie', actif: true}});
   g.personnes([{prenom: 'Kevin', role: 'kevin'}, {prenom: 'Léa', role: 'chauffeur'}, {prenom: 'Paul', role: 'salarie'}]);
-  g.executer(`ecrireReglageApi_(${KEV}, "acces.semaine_test", "non", "", "acces"); ecrireReglageApi_(${KEV}, "melangeuse.vl_heures_1", "09:30,11:00", "", "melangeuse")`);   // 2 heures au lieu de 3 : même calcul, test plus rapide
+  g.executer(`ecrireReglageApi_(${KEV}, "acces.semaine_test", "non", "", "acces"); ecrireReglageApi_(${KEV}, "melangeuse.vl_heures_1", "09:30,11:00", "", "melangeuse"); ecrireReglageApi_(${KEV}, "melangeuse.prepa_mode", "vl", "", "melangeuse")`);   // 2 heures au lieu de 3 : même calcul, test plus rapide
   const ss = g.G.SpreadsheetApp.create('Feuille de test'); g.props.MEL_SHEET_ID = ss.getId(); g.ms = ss;
   const f = fic(); if (o.prepa !== false) f.Prepa = [['x'], ['Jours couverts', 2], ['Total vaches', 8]];
   Object.keys(f).forEach(n => { const sh = ss.insertSheet(n); f[n].forEach(l => sh.d.push(l.map(v => v && v.__d ? (/^1899/.test(v.__d) ? String(v.__d).slice(11, 16) : new (g.G.Date)(v.__d)) : v))); });
@@ -52,7 +52,7 @@ ok(P0.ok && P0.vl.mode === 'semaine' && !P0.vl.commande && !P0.vl.commandes && !
 r = env(g, K, 'commander', cmd()); ok(r.ok && r.recu === true && r.deja === false && r.tournees, 'commande reçue, le plan revient : ' + (r.erreur || ''));
 let P1 = plan(g), t = vl(P1).find(x => !x.faitAilleurs);
 egal(trier(kgT(t)), trier(att(C1)), 'le chauffeur a les kilos de Kevin, au dixième');
-egal([t.calcul, t.lots, t.commande.id, t.commande.par, t.plafond, t.plafondMax], ['appli', ['VL_BREHAND'], 'cmd-1', 'Kevin', 10000, 10500], 'une tournée VL normale, avec commande {id, par, heure}');
+egal([t.calcul, t.lots, t.commande.id, t.commande.par, t.plafond, t.plafondMax], ['appli', ['VL_BREHAND'], 'cmd-1', 'Kevin', 10000, 11000], 'une tournée VL normale, avec commande {id, par, heure}');
 egal(Object.keys(t).filter(k => k !== 'commande'), Object.keys(vl(P0)[0]), 'mêmes champs qu\'une tournée normale');
 egal([P1.vl.commande.id, P1.vl.commande.total, P1.vl.commande.tournee, P1.vl.commande.attend, P1.vl.commande.depart, P1.vl.commande.equilibre], ['cmd-1', 3291.1, t.id, false, {type: 'poids', cle: 'A902', kg: 2160}, {etat: 'vert'}], 'vl.commande : tout revient à l\'écran de Kevin');
 egal([P1.vl.semaine[0].mels[0], P1.vl.melangeuses[0].total], [3291, 3291], 'ses kilos comptent dans la semaine');
@@ -252,7 +252,7 @@ ok(true, '7 jours de la semaine × 4 commandes, de 1 066 à 10 000 kg'); T0 = DE
 /* ---------- 9. téléphone 0.6.4 : 100 appels normaux, mêmes réponses qu'avant (sauf vl.reperes, nouveau) ---------- */
 let v = null; try { v = base({version: AVANT}); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec ' + AVANT + ' : ' + String(e.message).split('\n')[0]); }
 if (v) {
-  const n = base(); let gr = 20261226, diff = 0, nb = 0; const al = () => { gr = (gr * 1103515245 + 12345) % 2147483648; return gr / 2147483648; }, un = l => l[Math.floor(al() * l.length)];
+  const n = base(); n.executer(`ecrireReglageApi_(${KEV}, "melangeuse.vl_max_ajuste_kg", "10500", "", "melangeuse")`); let gr = 20261226, diff = 0, nb = 0; const al = () => { gr = (gr * 1103515245 + 12345) % 2147483648; return gr / 2147483648; }, un = l => l[Math.floor(al() * l.length)];
   const net = x => { const y = JSON.parse(JSON.stringify(x)); delete y.version; delete y.versions; if (y.vl) delete y.vl.reperes; if (y.prete) delete y.prete.commencee; if (Array.isArray(y.auges) && !y.auges.length) delete y.auges; return JSON.stringify(y); };
   const etapes = []; for (let j = 0; j < 5; j++) { const id = 'S' + j, d = al() * 0.1 + 0.95, l = LG(110, 3400, 1300, 340, 30).map(x => ({...x, kg: Math.round(x.kg * d)}));
     etapes.push([j, '07:10', P, 'refus.enregistrer', {id: 'R' + j, lot: 'VL_BREHAND', kgRestant: 300, chauffe: un(['oui', 'non']), cas: 3, fin: '09:00', resteMin: un([60, 110, 200]), consigne: 'x'}], [j, '07:20', K, 'melangeuse.plan', {}], [j, '07:30', L, 'melangeuse.vljour', un([{ajustH: 1}, {vaches: 105}, {nb: 2}, {heures: 20}, {dixT: 1}, {mel1: '09:30'}])], [j, '07:40', L, 'melangeuse.plan', {}]);
