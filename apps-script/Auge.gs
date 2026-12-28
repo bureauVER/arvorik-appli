@@ -97,7 +97,7 @@ function mod_auge_nettoyage_(u, p) {
     o.kg_confirme = part[c];
     rows.push(o);
   });
-  rows.forEach(function (o) { augev_ajouter_(AUGEV_ONGLET, AUGEV_ENTETES, o); });
+  augev_ajouter_(AUGEV_ONGLET, AUGEV_ENTETES, rows);
   augev_semerConversions_();
   augev_journal_(u, "auge.nettoyage", "rien → nettoyage du " + q.date + " à " + q.heure + ", reste " + lignes.nord.reste + " h nord et " +
     lignes.sud.reste + " h sud" + (confirme === "" ? "" : ", " + confirme + " kg confirmés"));
@@ -215,7 +215,7 @@ function augev_lignes_(nom) {
   var v = sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getValues(), ent = v[0];
   return v.slice(1).map(function (r, i) { var o = { _ligne: i + 2 }; ent.forEach(function (e, j) { o[String(e)] = r[j]; }); return o; });
 }
-/* La feuille est agrandie AVANT d'écrire un en-tête au-delà de sa dernière colonne. */
+/* La feuille est agrandie AVANT d'écrire un en-tête au-delà de sa dernière colonne. Plusieurs lignes : écrites d'un seul coup, toutes ou aucune. */
 function augev_ajouter_(nom, entetes, o) {
   var sh = ongletApi_(nom, entetes), large = sh.getLastColumn();
   var ent = large > 0 ? sh.getRange(1, 1, 1, large).getValues()[0] : [];
@@ -225,7 +225,10 @@ function augev_ajouter_(nom, entetes, o) {
     sh.getRange(1, large + 1, 1, manque.length).setValues([manque]).setFontWeight("bold");
     ent = ent.concat(manque);
   }
-  sh.appendRow(ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }));
+  var rows = [].concat(o).map(function (x) { return ent.map(function (e) { return x[e] === undefined ? "" : x[e]; }); }), deb = sh.getLastRow() + 1;
+  if (rows.length === 1) { sh.appendRow(rows[0]); return; }
+  if (typeof sh.insertRowsAfter === "function" && sh.getMaxRows() < deb + rows.length - 1) sh.insertRowsAfter(sh.getMaxRows(), rows.length);
+  sh.getRange(deb, 1, rows.length, ent.length).setValues(rows);
 }
 function augev_connu_(id) { return augev_lignes_(AUGEV_ONGLET).some(function (o) { return String(o.id) === id || String(o.groupe) === id; }); }
 function augev_annulee_(o) { return !augev_vide_(o.annule_le); }
