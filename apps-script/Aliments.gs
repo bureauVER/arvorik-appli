@@ -159,7 +159,7 @@ function aliments_categorie_(code, nom) {
 
 /* ---------- la MS d'un aliment à une date ---------- */
 /* ctx = {fiche, lignes (MS_retenue de ce code, dans l'ordre d'écriture), analyse (feuille) ou null}
-   1. dernière ligne « retenue » avec du ≤ date ; une analyse de la feuille plus récente la remplace, avec la MÊME correction ;
+   1. ligne « retenue » au plus grand du ≤ date ; une analyse de la feuille plus récente la remplace, avec la MÊME correction ;
    2. sans ligne : analyse de la feuille, puis MS de départ de la fiche ;
    3. ligne « jour » : seulement ce jour-là, en plus. Aucune expiration. */
 function aliments_calculMs_(ctx, date) {
@@ -167,7 +167,8 @@ function aliments_calculMs_(ctx, date) {
   ctx.lignes.forEach(function (o) {
     var du = aliments_date_(o.du);
     if (!du) return;
-    if (String(o.type) === "retenue" && du <= date) retenue = o;
+    /* la plus récente par sa date « du » ; à la même date, la dernière écrite (même règle que la ration et les box) */
+    if (String(o.type) === "retenue" && du <= date && (!retenue || du >= aliments_date_(retenue.du))) retenue = o;
     if (String(o.type) === "jour" && du === date) jour = o;
   });
   var a = ctx.analyse && ctx.analyse.date <= date ? ctx.analyse : null;
@@ -177,7 +178,8 @@ function aliments_calculMs_(ctx, date) {
     r.du = aliments_date_(retenue.du);
     r.correction = aliments_nombre_(retenue.correction_pts) || 0;
     var dl = aliments_date_(retenue.date_analyse), ml = aliments_nombre_(retenue.ms_analyse_pct);
-    if (a && a.date > dl) { base = a.ms; r.dateAnalyse = a.date; r.source = "nouvelle_analyse"; }
+    /* même date mais autre valeur : l'analyse a été corrigée dans la feuille, on la suit aussi */
+    if (a && (a.date > dl || (a.date === dl && a.ms !== ml))) { base = a.ms; r.dateAnalyse = a.date; r.source = "nouvelle_analyse"; }
     else { base = ml; r.dateAnalyse = dl; r.source = "retenue"; }
   } else if (a) { base = a.ms; r.dateAnalyse = a.date; r.source = "analyse"; }
   else if (ctx.fiche && ctx.fiche.msDefaut !== null) { base = ctx.fiche.msDefaut; r.source = "defaut"; }
