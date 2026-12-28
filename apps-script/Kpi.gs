@@ -77,7 +77,7 @@ var KPI_DEFS = [
   { id: "ms_vache", bloc: "ration", titre: "MS distribuée / vache", groupe: "Alimentation", unite: "kg", dec: 1, sens: "deux", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Mélange distribué sur 7 jours ÷ vaches de ces jours, + concentré du robot. Les refus ne sont pas retirés." },
   { id: "efficacite", bloc: "ration", titre: "Efficacité", groupe: "Alimentation", unite: "kg lait / kg MS", dec: 2, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "ration", aide: "Lait corrigé à 7 % (kg) ÷ MS distribuée. Pas affichée s'il manque le robot, la MG ou la MP." },
   { id: "conc_total_vache", bloc: "ration", titre: "Concentré / vache", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)." },
-  { id: "conc_total_100", bloc: "ration", titre: "Concentré / 100 L", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Concentré total (mélange + robot) ÷ lait produit × 100." },
+  { id: "conc_total_100", bloc: "ration", titre: "Concentré total pour 100 kg de lait", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "trois", seuil: { type: "pct", orange: 10, rouge: 20 }, source: "ration", aide: "Concentré total (mélange + robot, kg brut) ÷ lait produit en kg × 100. Lait en kg = litres des robots × 1,03." },
   { id: "conc_100", bloc: "alertes", titre: "Concentré pour 100 kg de lait", groupe: "Alimentation", unite: "kg", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "traites", aide: "Concentré mangé au robot ÷ lait trait × 100." },
   { id: "reste_conc", bloc: "alertes", titre: "Reste de concentrés", groupe: "Alimentation", unite: "%", dec: 1, sens: "haut", mode: "hier", seuil: { type: "pct", orange: 20, rouge: 40 }, source: "donnees" },
   { id: "rumination", bloc: "ration", titre: "Rumination", groupe: "Alimentation", unite: "min", dec: 0, sens: "bas", mode: "trois", seuil: { type: "pct", orange: 5, rouge: 10 }, source: "donnees" },
@@ -493,7 +493,11 @@ function kpiSaisies_(n, maintenant) {
    % MS d'après « Ration_100 » et « Analyse MS ». La catégorie vient du référentiel des aliments (Aliments.gs) ; s'il ne
    sait pas, d'après le nom. Tout ce qui n'est pas fourrage (concentrés, minéraux, additifs) compte dans le concentré
    total ; l'eau est ignorée. */
-function kpiFourrageNom_(nom) { return /ma[iï]s|herbe|paille|foin|ensil|enrubann|luzerne|ray.?grass|d[ée]rob|pulpe|betterave|m[ée]teil|m[ée]tha|fourrage|ma[iï]s/i.test(String(nom || "")); }
+function kpiFourrageNom_(nom) {
+  var n = String(nom || "");
+  if (/farine|orge.*ma[iï]s/i.test(n) && !/ensil/i.test(n)) return false;   // « 2/3 orge + 1/3 farine de maïs » sans code (ancienne feuille)
+  return /ma[iï]s|herbe|paille|foin|ensil|enrubann|luzerne|ray.?grass|d[ée]rob|pulpe|betterave|m[ée]teil|m[ée]tha|fourrage|ma[iï]s/i.test(n);
+}
 /* → {cat: "fourrage" | "concentre" | "mineral" | "additif" | "eau", classe: false si seul le nom a parlé}
    memo (facultatif) : le référentiel n'est demandé qu'une fois par aliment et par calcul */
 function kpiCategorie_(nom, code, memo) {
@@ -901,6 +905,8 @@ function mod_kpi_tuiles_(u, p) {
   var ids = kpiVisibles_(u), ok = {}; ids.forEach(function (x) { ok[x] = true; });
   var filtre = function (v) { var o = {}; Object.keys(v || {}).forEach(function (k) { if (ok[k]) o[k] = v[k]; }); return o; };
   var jours = {}; Object.keys(B.jours).forEach(function (d) { jours[d] = { s: B.jours[d].s, v: filtre(B.jours[d].v) }; });
+  /* jours sans mélangeuse : l'écran en a besoin pour écrire « estimé » ; envoyé seulement à qui voit une tuile de la ration */
+  if (ok.ms_vache || ok.efficacite || ok.conc_total_vache || ok.conc_total_100) Object.keys(jours).forEach(function (d) { var n = (B.jours[d].v || {})._ration_trous; if (n) jours[d].v._ration_trous = n; });
   /* saisies du jour : relues à chaque ouverture (léger) pour que le refus du matin apparaisse tout de suite */
   try {
     var SA = kpiSaisies_(40, new Date())[B.aujourdhui] || {}, ja = jours[B.aujourdhui] || (jours[B.aujourdhui] = { s: "", v: {} });

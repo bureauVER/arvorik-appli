@@ -588,7 +588,7 @@ const DEMO_DEFS = [
   ["ms_vache","ration","MS distribuée / vache","Alimentation","kg",1,"deux","trois","pct",5,10,"ration",0,"Mélange distribué sur 7 jours ÷ vaches de ces jours, + concentré du robot. Les refus ne sont pas retirés."],
   ["efficacite","ration","Efficacité","Alimentation","kg lait / kg MS",2,"bas","trois","pct",5,10,"ration",0,"Lait corrigé à 7 % (kg) ÷ MS distribuée. Pas affichée s'il manque le robot, la MG ou la MP."],
   ["conc_total_vache","ration","Concentré / vache","Alimentation","kg",1,"haut","trois","pct",10,20,"ration",0,"Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)."],
-  ["conc_total_100","ration","Concentré / 100 L","Alimentation","kg",1,"haut","trois","pct",10,20,"ration",0,"Concentré total (mélange + robot) ÷ lait produit × 100."],
+  ["conc_total_100","ration","Concentré total pour 100 kg de lait","Alimentation","kg",1,"haut","trois","pct",10,20,"ration",0,"Concentré total (mélange + robot, kg brut) ÷ lait produit en kg × 100. Lait en kg = litres des robots × 1,03."],
   ["conc_100","alertes","Concentré pour 100 kg de lait","Alimentation","kg",1,"haut","hier","pct",5,10,"traites",0,"Concentré mangé au robot ÷ lait trait × 100."],
   ["reste_conc","alertes","Reste de concentrés","Alimentation","%",1,"haut","hier","pct",20,40,"donnees",0,""],
   ["rumination","ration","Rumination","Alimentation","min",0,"bas","trois","pct",5,10,"donnees",0,""],
