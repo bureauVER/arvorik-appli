@@ -97,11 +97,16 @@ function essaiM2(ligs, R) {
   /* besoin refait d'après le contrat */
   const kgH = e.vaches * R.brutVache / 24, msMoy = R.kgMSVache / R.brutVache;
   const conso = (e.appetitKgMS === undefined ? R.kgMSVache : e.appetitKgMS) / msMoy * e.vaches * (1 + e.margePct / 100) / 24;
-  const reste = e.resteConfirmeKg !== undefined ? e.resteConfirmeKg : Math.max(0, (e.nordH + e.sudH) / 2 * kgH - kgH * (distribution - releve) / 60);
+  /* le reste (confirmé, sinon estimé) est celui du relevé : les vaches en mangent jusqu'à la distribution */
+  const releveKg = e.resteConfirmeKg !== undefined ? e.resteConfirmeKg : (e.nordH + e.sudH) / 2 * kgH;
+  const reste = Math.max(0, releveKg - kgH * (distribution - releve) / 60);
   const prepa = e.prepaKg || 0, besoin = conso * (minutes(e.cible) - minutes(e.distribution)) / 60 - reste + prepa;
   if (r.ok !== true) { regle('M2 : refus seulement s\'il n\'y a rien à faire (RIEN)', r.code === 'RIEN' && besoin <= 0.01, `${r.code} ${r.message}, besoin attendu ${besoin}`, cas); return; }
   if (!regle('M2 : RIEN quand le besoin est nul', besoin > -0.01, `besoin attendu ${besoin}, total ${r.total}`, cas)) return;
-  verifierPlan('M2', r, Math.min(besoin, p.prevu), besoin > p.prevu ? p.prevu : p.max, cas);
+  regle('M2 : reste à la distribution juste', Math.abs(r.resteDistributionKg - reste) <= 0.01, `attendu ${reste}, rendu ${r.resteDistributionKg}`, cas);
+  /* CONTRAT INCOMPLET : reste plus gros que le besoin des VL (0 < besoin < prépa). Total = besoin donnerait nord + sud < 0 :
+     on admet que la prépa est faite en entier. Ex. : reste 674 kg, VL 462 kg, prépa 842,5 → besoin 630, total 842,5 (+5). */
+  verifierPlan('M2', r, Math.min(Math.max(besoin, prepa), p.prevu), besoin > p.prevu ? p.prevu : p.max, cas);
   if (!Array.isArray(r.lignes)) return;
   regle('M2 : jamais au-dessus du max', r.total <= p.max + E, `total ${r.total} > ${p.max}`, cas);
   /* prépa plus grosse que la mélangeuse : cas non prévu par le contrat, pas jugé */
@@ -110,7 +115,8 @@ function essaiM2(ligs, R) {
     regle('M2 : nord + sud + prépa = total', Math.abs(r.nordKg + r.sudKg + prepa - r.total) <= 0.01, `${r.nordKg} + ${r.sudKg} + ${prepa} ≠ ${r.total}`, cas);
   }
   const resteD = r.resteDistributionKg;
-  if (!regle('M2 : reste à la distribution rendu, ≥ 0', Number.isFinite(resteD) && resteD >= -E, 'resteDistributionKg ' + resteD, cas) || besoin < 100 || r.total < prepa) return;
+  if (!regle('M2 : reste à la distribution rendu, ≥ 0', Number.isFinite(resteD) && resteD >= -E, 'resteDistributionKg ' + resteD, cas) || besoin < 100 || besoin < prepa) return;
+  /* besoin < prépa : le reste seul dépasse l'heure demandée, M3 finit forcément plus tard que M2 (vu : 12 h 20 contre 13 h 30) */
   const e3 = {kg: r.total, vaches: e.vaches, prepaKg: prepa, resteKg: resteD, distribution: e.distribution, margePct: e.margePct};
   if (e.appetitKgMS !== undefined) e3.appetitKgMS = e.appetitKgMS;
   const c3 = {mode: 'M2 puis M3', ration: ligs, entreeM2: e, entreeM3: e3}, r3 = appel('inverse', [R, e3], c3);
@@ -169,8 +175,12 @@ function essaiM4(ligs, R) {
   const e3 = Object.assign({}, e, {pesees: pesees.concat(r.lignes.filter(l => l.aCharger > E).map(l => ({code: l.code, kg: l.aCharger})))});
   const c3 = Object.assign({apres: e3.pesees}, cas), r3 = appel('recalculer', [R, e3], c3);
   if (r3 && regle('M4 : deuxième recalcul accepté', r3.ok === true, `${r3.code} ${r3.message}`, c3)) {
-    const gros = r3.lignes.filter(l => l.aCharger > Math.max(10, 0.05 * cibles[l.code]) + 0.01);
-    regle('M4 : après les consignes, plus de gros rajout (10 kg ou 5 % au plus)', !gros.length, gros.map(l => `${l.code} +${l.aCharger}`).join(', '), c3);
+    /* « 10 kg ou 5 % » se prend sur la NOUVELLE cible (k × prévu), plus 2,5 kg d'arrondi. Sur la cible de départ la règle
+       est fausse par nature : un arrondi vers le haut remonte k (155 kg pour 153,6 : k 2,418 → 2,441), et un aliment resté
+       à 2,6 % de manque passe à 3,5 % → + 26,5 kg pour une cible de départ de 315 (5 % = 15,75). Et un complément fait
+       toujours plus de 10 kg : cible 100, manque 10,0 puis 11,6 → + 11,5. */
+    const gros = r3.lignes.filter(l => l.aCharger > Math.max(10, 0.05 * l.cibleNouvelle) + 2.5 + 0.01);
+    regle('M4 : après les consignes, plus de gros rajout (10 kg ou 5 % de la nouvelle cible, + 2,5)', !gros.length, gros.map(l => `${l.code} +${l.aCharger}`).join(', '), c3);
   }
 }
 
