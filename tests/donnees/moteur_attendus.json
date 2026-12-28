@@ -1,0 +1,2907 @@
+{
+ "note": "Ration INVENTÉE. Tolérance de comparaison : 0,01 ; heures : 1 minute. alertes = codes attendus, dans l'ordre.",
+ "RATION": [
+  {
+   "code": "A901",
+   "nom": "Foin inventé",
+   "ordre": 1,
+   "kgMS": 2,
+   "ms": 80
+  },
+  {
+   "code": "A902",
+   "nom": "Orge inventée",
+   "ordre": 2,
+   "kgMS": 1.8,
+   "ms": 90
+  },
+  {
+   "code": "A903",
+   "nom": "Minéral inventé",
+   "ordre": 3,
+   "kgMS": 0.9,
+   "ms": 90
+  },
+  {
+   "code": "A904",
+   "nom": "Herbe inventée",
+   "ordre": 4,
+   "kgMS": 5,
+   "ms": 25
+  },
+  {
+   "code": "A905",
+   "nom": "Soja inventé",
+   "ordre": 5,
+   "kgMS": 1.8,
+   "ms": 90
+  },
+  {
+   "code": "A906",
+   "nom": "Maïs du bas inventé",
+   "ordre": 6,
+   "kgMS": 5.6,
+   "ms": 35,
+   "maxBrut": 16,
+   "compensePar": "A907"
+  },
+  {
+   "code": "A907",
+   "nom": "Maïs du haut inventé",
+   "ordre": 7,
+   "kgMS": 2.6,
+   "ms": 40
+  }
+ ],
+ "cas": [
+  {
+   "nom": "R1 base",
+   "fonction": "rationDuJour",
+   "ration": "RATION",
+   "entree": {},
+   "sortie": {
+    "ok": true,
+    "brutVache": 50,
+    "kgMSVache": 19.7,
+    "msPct": 39.4,
+    "lignes": [
+     {
+      "code": "A901",
+      "brut": 2.5,
+      "part": 0.05
+     },
+     {
+      "code": "A902",
+      "brut": 2,
+      "part": 0.04
+     },
+     {
+      "code": "A903",
+      "brut": 1,
+      "part": 0.02
+     },
+     {
+      "code": "A904",
+      "brut": 20,
+      "part": 0.4
+     },
+     {
+      "code": "A905",
+      "brut": 2,
+      "part": 0.04
+     },
+     {
+      "code": "A906",
+      "brut": 16,
+      "part": 0.32
+     },
+     {
+      "code": "A907",
+      "brut": 6.5,
+      "part": 0.13
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "R2 maïs du bas mouillé, bloqué",
+   "fonction": "rationDuJour",
+   "ration": [
+    {
+     "code": "A901",
+     "nom": "Foin inventé",
+     "ordre": 1,
+     "kgMS": 2,
+     "ms": 80
+    },
+    {
+     "code": "A902",
+     "nom": "Orge inventée",
+     "ordre": 2,
+     "kgMS": 1.8,
+     "ms": 90
+    },
+    {
+     "code": "A903",
+     "nom": "Minéral inventé",
+     "ordre": 3,
+     "kgMS": 0.9,
+     "ms": 90
+    },
+    {
+     "code": "A904",
+     "nom": "Herbe inventée",
+     "ordre": 4,
+     "kgMS": 5,
+     "ms": 25
+    },
+    {
+     "code": "A905",
+     "nom": "Soja inventé",
+     "ordre": 5,
+     "kgMS": 1.8,
+     "ms": 90
+    },
+    {
+     "code": "A906",
+     "nom": "Maïs du bas inventé",
+     "ordre": 6,
+     "kgMS": 5.6,
+     "ms": 33.6,
+     "maxBrut": 16,
+     "compensePar": "A907"
+    },
+    {
+     "code": "A907",
+     "nom": "Maïs du haut inventé",
+     "ordre": 7,
+     "kgMS": 2.6,
+     "ms": 40
+    }
+   ],
+   "entree": {},
+   "sortie": {
+    "ok": true,
+    "brutVache": 50.56,
+    "kgMSVache": 19.7,
+    "msPct": 38.9636,
+    "lignes": [
+     {
+      "code": "A901",
+      "brut": 2.5,
+      "part": 0.0494
+     },
+     {
+      "code": "A902",
+      "brut": 2,
+      "part": 0.0396
+     },
+     {
+      "code": "A903",
+      "brut": 1,
+      "part": 0.0198
+     },
+     {
+      "code": "A904",
+      "brut": 20,
+      "part": 0.3956
+     },
+     {
+      "code": "A905",
+      "brut": 2,
+      "part": 0.0396
+     },
+     {
+      "code": "A906",
+      "brut": 16,
+      "part": 0.3165
+     },
+     {
+      "code": "A907",
+      "brut": 7.06,
+      "part": 0.1396
+     }
+    ],
+    "alertes": [
+     "PLAFOND_ALIMENT"
+    ]
+   }
+  },
+  {
+   "nom": "R3 herbe mouillée, les kg montent",
+   "fonction": "rationDuJour",
+   "ration": [
+    {
+     "code": "A901",
+     "nom": "Foin inventé",
+     "ordre": 1,
+     "kgMS": 2,
+     "ms": 80
+    },
+    {
+     "code": "A902",
+     "nom": "Orge inventée",
+     "ordre": 2,
+     "kgMS": 1.8,
+     "ms": 90
+    },
+    {
+     "code": "A903",
+     "nom": "Minéral inventé",
+     "ordre": 3,
+     "kgMS": 0.9,
+     "ms": 90
+    },
+    {
+     "code": "A904",
+     "nom": "Herbe inventée",
+     "ordre": 4,
+     "kgMS": 5,
+     "ms": 20
+    },
+    {
+     "code": "A905",
+     "nom": "Soja inventé",
+     "ordre": 5,
+     "kgMS": 1.8,
+     "ms": 90
+    },
+    {
+     "code": "A906",
+     "nom": "Maïs du bas inventé",
+     "ordre": 6,
+     "kgMS": 5.6,
+     "ms": 35,
+     "maxBrut": 16,
+     "compensePar": "A907"
+    },
+    {
+     "code": "A907",
+     "nom": "Maïs du haut inventé",
+     "ordre": 7,
+     "kgMS": 2.6,
+     "ms": 40
+    }
+   ],
+   "entree": {},
+   "sortie": {
+    "ok": true,
+    "brutVache": 55,
+    "kgMSVache": 19.7,
+    "msPct": 35.8182,
+    "lignes": [
+     {
+      "code": "A901",
+      "brut": 2.5,
+      "part": 0.0455
+     },
+     {
+      "code": "A902",
+      "brut": 2,
+      "part": 0.0364
+     },
+     {
+      "code": "A903",
+      "brut": 1,
+      "part": 0.0182
+     },
+     {
+      "code": "A904",
+      "brut": 25,
+      "part": 0.4545
+     },
+     {
+      "code": "A905",
+      "brut": 2,
+      "part": 0.0364
+     },
+     {
+      "code": "A906",
+      "brut": 16,
+      "part": 0.2909
+     },
+     {
+      "code": "A907",
+      "brut": 6.5,
+      "part": 0.1182
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "R4 plafond sans remplaçant",
+   "fonction": "rationDuJour",
+   "ration": [
+    {
+     "code": "A901",
+     "nom": "Foin inventé",
+     "ordre": 1,
+     "kgMS": 2,
+     "ms": 80
+    },
+    {
+     "code": "A902",
+     "nom": "Orge inventée",
+     "ordre": 2,
+     "kgMS": 1.8,
+     "ms": 90
+    },
+    {
+     "code": "A903",
+     "nom": "Minéral inventé",
+     "ordre": 3,
+     "kgMS": 0.9,
+     "ms": 90
+    },
+    {
+     "code": "A904",
+     "nom": "Herbe inventée",
+     "ordre": 4,
+     "kgMS": 5,
+     "ms": 25
+    },
+    {
+     "code": "A905",
+     "nom": "Soja inventé",
+     "ordre": 5,
+     "kgMS": 1.8,
+     "ms": 90
+    },
+    {
+     "code": "A906",
+     "nom": "Maïs du bas inventé",
+     "ordre": 6,
+     "kgMS": 5.6,
+     "ms": 33.6,
+     "maxBrut": 16,
+     "compensePar": ""
+    },
+    {
+     "code": "A907",
+     "nom": "Maïs du haut inventé",
+     "ordre": 7,
+     "kgMS": 2.6,
+     "ms": 40
+    }
+   ],
+   "entree": {},
+   "sortie": {
+    "ok": true,
+    "brutVache": 50,
+    "kgMSVache": 19.476,
+    "msPct": 38.952,
+    "lignes": [
+     {
+      "code": "A901",
+      "brut": 2.5,
+      "part": 0.05
+     },
+     {
+      "code": "A902",
+      "brut": 2,
+      "part": 0.04
+     },
+     {
+      "code": "A903",
+      "brut": 1,
+      "part": 0.02
+     },
+     {
+      "code": "A904",
+      "brut": 20,
+      "part": 0.4
+     },
+     {
+      "code": "A905",
+      "brut": 2,
+      "part": 0.04
+     },
+     {
+      "code": "A906",
+      "brut": 16,
+      "part": 0.32
+     },
+     {
+      "code": "A907",
+      "brut": 6.5,
+      "part": 0.13
+     }
+    ],
+    "alertes": [
+     "MS_MANQUANTE"
+    ]
+   }
+  },
+  {
+   "nom": "T1 9000",
+   "fonction": "taille",
+   "ration": "RATION",
+   "entree": {
+    "totalKg": 9000,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M1",
+    "total": 9000,
+    "lignes": [
+     {
+      "code": "A901",
+      "kg": 450,
+      "cumul": 450
+     },
+     {
+      "code": "A902",
+      "kg": 360,
+      "cumul": 810
+     },
+     {
+      "code": "A903",
+      "kg": 180,
+      "cumul": 990
+     },
+     {
+      "code": "A904",
+      "kg": 3600,
+      "cumul": 4590
+     },
+     {
+      "code": "A905",
+      "kg": 360,
+      "cumul": 4950
+     },
+     {
+      "code": "A906",
+      "kg": 2880,
+      "cumul": 7830
+     },
+     {
+      "code": "A907",
+      "kg": 1170,
+      "cumul": 9000
+     }
+    ],
+    "prepaKg": 0,
+    "vachesJour": 180,
+    "vaches24": null,
+    "fin": null,
+    "prepaMin": null,
+    "alertes": []
+   }
+  },
+  {
+   "nom": "T2 9000 dont prépa 300",
+   "fonction": "taille",
+   "ration": "RATION",
+   "entree": {
+    "totalKg": 9000,
+    "prepaKg": 300,
+    "conso": {
+     "vaches": 180,
+     "margePct": 3,
+     "distribution": "2027-03-10T10:00"
+    },
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M1",
+    "total": 9000,
+    "lignes": [
+     {
+      "code": "A901",
+      "kg": 450,
+      "cumul": 450
+     },
+     {
+      "code": "A902",
+      "kg": 360,
+      "cumul": 810
+     },
+     {
+      "code": "A903",
+      "kg": 180,
+      "cumul": 990
+     },
+     {
+      "code": "A904",
+      "kg": 3600,
+      "cumul": 4590
+     },
+     {
+      "code": "A905",
+      "kg": 360,
+      "cumul": 4950
+     },
+     {
+      "code": "A906",
+      "kg": 2880,
+      "cumul": 7830
+     },
+     {
+      "code": "A907",
+      "kg": 1170,
+      "cumul": 9000
+     }
+    ],
+    "prepaKg": 300,
+    "vachesJour": 174,
+    "vaches24": 168.932,
+    "fin": "2027-03-11T08:31",
+    "prepaMin": 46.6019,
+    "alertes": []
+   }
+  },
+  {
+   "nom": "T3 10500 averti",
+   "fonction": "taille",
+   "ration": "RATION",
+   "entree": {
+    "totalKg": 10500,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M1",
+    "total": 10500,
+    "lignes": [
+     {
+      "code": "A901",
+      "kg": 525,
+      "cumul": 525
+     },
+     {
+      "code": "A902",
+      "kg": 420,
+      "cumul": 945
+     },
+     {
+      "code": "A903",
+      "kg": 210,
+      "cumul": 1155
+     },
+     {
+      "code": "A904",
+      "kg": 4200,
+      "cumul": 5355
+     },
+     {
+      "code": "A905",
+      "kg": 420,
+      "cumul": 5775
+     },
+     {
+      "code": "A906",
+      "kg": 3360,
+      "cumul": 9135
+     },
+     {
+      "code": "A907",
+      "kg": 1365,
+      "cumul": 10500
+     }
+    ],
+    "prepaKg": 0,
+    "vachesJour": 210,
+    "vaches24": null,
+    "fin": null,
+    "prepaMin": null,
+    "alertes": [
+     "PLAFOND_PREVU"
+    ]
+   }
+  },
+  {
+   "nom": "T4 11005 refusé",
+   "fonction": "taille",
+   "ration": "RATION",
+   "entree": {
+    "totalKg": 11005,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": false,
+    "code": "PLAFOND_MAX"
+   }
+  },
+  {
+   "nom": "T5 petits poids",
+   "fonction": "taille",
+   "ration": "RATION",
+   "entree": {
+    "totalKg": 1234,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M1",
+    "total": 1235,
+    "lignes": [
+     {
+      "code": "A901",
+      "kg": 61.5,
+      "cumul": 61.5
+     },
+     {
+      "code": "A902",
+      "kg": 49.5,
+      "cumul": 111
+     },
+     {
+      "code": "A903",
+      "kg": 24.5,
+      "cumul": 135.5
+     },
+     {
+      "code": "A904",
+      "kg": 495,
+      "cumul": 630.5
+     },
+     {
+      "code": "A905",
+      "kg": 49.5,
+      "cumul": 680
+     },
+     {
+      "code": "A906",
+      "kg": 395,
+      "cumul": 1075
+     },
+     {
+      "code": "A907",
+      "kg": 160,
+      "cumul": 1235
+     }
+    ],
+    "prepaKg": 0,
+    "vachesJour": 24.7,
+    "vaches24": null,
+    "fin": null,
+    "prepaMin": null,
+    "alertes": []
+   }
+  },
+  {
+   "nom": "T6 plafond changé à l'écran",
+   "fonction": "taille",
+   "ration": "RATION",
+   "entree": {
+    "totalKg": 10500,
+    "plafonds": {
+     "prevu": 10500,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M1",
+    "total": 10500,
+    "lignes": [
+     {
+      "code": "A901",
+      "kg": 525,
+      "cumul": 525
+     },
+     {
+      "code": "A902",
+      "kg": 420,
+      "cumul": 945
+     },
+     {
+      "code": "A903",
+      "kg": 210,
+      "cumul": 1155
+     },
+     {
+      "code": "A904",
+      "kg": 4200,
+      "cumul": 5355
+     },
+     {
+      "code": "A905",
+      "kg": 420,
+      "cumul": 5775
+     },
+     {
+      "code": "A906",
+      "kg": 3360,
+      "cumul": 9135
+     },
+     {
+      "code": "A907",
+      "kg": 1365,
+      "cumul": 10500
+     }
+    ],
+    "prepaKg": 0,
+    "vachesJour": 210,
+    "vaches24": null,
+    "fin": null,
+    "prepaMin": null,
+    "alertes": []
+   }
+  },
+  {
+   "nom": "J1 3 h nord + 1 h sud",
+   "fonction": "jusqua",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 150,
+    "margePct": 3,
+    "nordH": 3,
+    "sudH": 1,
+    "releve": "2027-03-10T10:00",
+    "distribution": "2027-03-10T10:00",
+    "cible": "2027-03-11T15:00",
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M2",
+    "resteEstimeKg": 625,
+    "resteAfficheKg": 625,
+    "resteDistributionKg": 625,
+    "consoHeure": 321.875,
+    "besoinKg": 8709.375,
+    "total": 8710,
+    "lignes": [
+     {
+      "code": "A901",
+      "kg": 435,
+      "cumul": 435
+     },
+     {
+      "code": "A902",
+      "kg": 350,
+      "cumul": 785
+     },
+     {
+      "code": "A903",
+      "kg": 175,
+      "cumul": 960
+     },
+     {
+      "code": "A904",
+      "kg": 3485,
+      "cumul": 4445
+     },
+     {
+      "code": "A905",
+      "kg": 350,
+      "cumul": 4795
+     },
+     {
+      "code": "A906",
+      "kg": 2785,
+      "cumul": 7580
+     },
+     {
+      "code": "A907",
+      "kg": 1130,
+      "cumul": 8710
+     }
+    ],
+    "fin": "2027-03-11T15:00",
+    "prepaMin": 0,
+    "nordKg": 4200,
+    "sudKg": 4510,
+    "propositions": [],
+    "alertes": [
+     "RESTE_A_CONFIRMER"
+    ]
+   }
+  },
+  {
+   "nom": "J2 poids total modifié par l'utilisateur",
+   "fonction": "jusqua",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 150,
+    "margePct": 3,
+    "nordH": 3,
+    "sudH": 1,
+    "releve": "2027-03-10T10:00",
+    "distribution": "2027-03-10T10:00",
+    "cible": "2027-03-11T15:00",
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    },
+    "resteConfirmeKg": 700
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M2",
+    "resteEstimeKg": 625,
+    "resteAfficheKg": 625,
+    "resteDistributionKg": 700,
+    "consoHeure": 321.875,
+    "besoinKg": 8634.375,
+    "total": 8635,
+    "lignes": [
+     {
+      "code": "A901",
+      "kg": 430,
+      "cumul": 430
+     },
+     {
+      "code": "A902",
+      "kg": 345,
+      "cumul": 775
+     },
+     {
+      "code": "A903",
+      "kg": 175,
+      "cumul": 950
+     },
+     {
+      "code": "A904",
+      "kg": 3450,
+      "cumul": 4400
+     },
+     {
+      "code": "A905",
+      "kg": 345,
+      "cumul": 4745
+     },
+     {
+      "code": "A906",
+      "kg": 2765,
+      "cumul": 7510
+     },
+     {
+      "code": "A907",
+      "kg": 1125,
+      "cumul": 8635
+     }
+    ],
+    "fin": "2027-03-11T15:00",
+    "prepaMin": 0,
+    "nordKg": 4145,
+    "sudKg": 4490,
+    "propositions": [],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "J3 reste relevé 3 h avant : mangé",
+   "fonction": "jusqua",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 150,
+    "margePct": 3,
+    "nordH": 3,
+    "sudH": 1,
+    "releve": "2027-03-10T07:00",
+    "distribution": "2027-03-10T10:00",
+    "cible": "2027-03-11T15:00",
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M2",
+    "resteEstimeKg": 625,
+    "resteAfficheKg": 625,
+    "resteDistributionKg": 0,
+    "consoHeure": 321.875,
+    "besoinKg": 9334.375,
+    "total": 9335,
+    "lignes": [
+     {
+      "code": "A901",
+      "kg": 465,
+      "cumul": 465
+     },
+     {
+      "code": "A902",
+      "kg": 375,
+      "cumul": 840
+     },
+     {
+      "code": "A903",
+      "kg": 185,
+      "cumul": 1025
+     },
+     {
+      "code": "A904",
+      "kg": 3735,
+      "cumul": 4760
+     },
+     {
+      "code": "A905",
+      "kg": 375,
+      "cumul": 5135
+     },
+     {
+      "code": "A906",
+      "kg": 2985,
+      "cumul": 8120
+     },
+     {
+      "code": "A907",
+      "kg": 1215,
+      "cumul": 9335
+     }
+    ],
+    "fin": "2027-03-11T15:00",
+    "prepaMin": 0,
+    "nordKg": 4670,
+    "sudKg": 4665,
+    "propositions": [],
+    "alertes": [
+     "RESTE_A_CONFIRMER"
+    ]
+   }
+  },
+  {
+   "nom": "J4 trop pour une mélangeuse",
+   "fonction": "jusqua",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 200,
+    "margePct": 3,
+    "nordH": 3,
+    "sudH": 1,
+    "releve": "2027-03-10T10:00",
+    "distribution": "2027-03-10T10:00",
+    "cible": "2027-03-11T15:00",
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M2",
+    "resteEstimeKg": 833.3333,
+    "resteAfficheKg": 835,
+    "resteDistributionKg": 833.3333,
+    "consoHeure": 429.1667,
+    "besoinKg": 11612.5,
+    "total": 10000,
+    "lignes": [
+     {
+      "code": "A901",
+      "kg": 500,
+      "cumul": 500
+     },
+     {
+      "code": "A902",
+      "kg": 400,
+      "cumul": 900
+     },
+     {
+      "code": "A903",
+      "kg": 200,
+      "cumul": 1100
+     },
+     {
+      "code": "A904",
+      "kg": 4000,
+      "cumul": 5100
+     },
+     {
+      "code": "A905",
+      "kg": 400,
+      "cumul": 5500
+     },
+     {
+      "code": "A906",
+      "kg": 3200,
+      "cumul": 8700
+     },
+     {
+      "code": "A907",
+      "kg": 1300,
+      "cumul": 10000
+     }
+    ],
+    "fin": "2027-03-11T11:15",
+    "prepaMin": 0,
+    "nordKg": 4790,
+    "sudKg": 5210,
+    "propositions": [
+     {
+      "type": "plusieurs",
+      "nb": 2,
+      "kgChacune": 5805
+     },
+     {
+      "type": "plafond",
+      "kg": 10000,
+      "fin": "2027-03-11T11:15"
+     }
+    ],
+    "alertes": [
+     "RESTE_A_CONFIRMER",
+     "TROP_POUR_UNE"
+    ]
+   }
+  },
+  {
+   "nom": "J5 avec prépa 300",
+   "fonction": "jusqua",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 150,
+    "margePct": 3,
+    "nordH": 3,
+    "sudH": 1,
+    "releve": "2027-03-10T10:00",
+    "distribution": "2027-03-10T10:00",
+    "cible": "2027-03-11T15:00",
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    },
+    "prepaKg": 300
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M2",
+    "resteEstimeKg": 625,
+    "resteAfficheKg": 625,
+    "resteDistributionKg": 625,
+    "consoHeure": 321.875,
+    "besoinKg": 9009.375,
+    "total": 9010,
+    "lignes": [
+     {
+      "code": "A901",
+      "kg": 450,
+      "cumul": 450
+     },
+     {
+      "code": "A902",
+      "kg": 360,
+      "cumul": 810
+     },
+     {
+      "code": "A903",
+      "kg": 180,
+      "cumul": 990
+     },
+     {
+      "code": "A904",
+      "kg": 3605,
+      "cumul": 4595
+     },
+     {
+      "code": "A905",
+      "kg": 360,
+      "cumul": 4955
+     },
+     {
+      "code": "A906",
+      "kg": 2885,
+      "cumul": 7840
+     },
+     {
+      "code": "A907",
+      "kg": 1170,
+      "cumul": 9010
+     }
+    ],
+    "fin": "2027-03-11T15:00",
+    "prepaMin": 55.9223,
+    "nordKg": 4200,
+    "sudKg": 4510,
+    "propositions": [],
+    "alertes": [
+     "RESTE_A_CONFIRMER"
+    ]
+   }
+  },
+  {
+   "nom": "J6 rien à faire",
+   "fonction": "jusqua",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 150,
+    "margePct": 3,
+    "nordH": 3,
+    "sudH": 1,
+    "releve": "2027-03-10T10:00",
+    "distribution": "2027-03-10T10:00",
+    "cible": "2027-03-10T11:00",
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": false,
+    "code": "RIEN"
+   }
+  },
+  {
+   "nom": "I1 8000 kg, 150 vaches, reste 625",
+   "fonction": "inverse",
+   "ration": "RATION",
+   "entree": {
+    "kg": 8000,
+    "vaches": 150,
+    "margePct": 3,
+    "resteKg": 625,
+    "distribution": "2027-03-10T10:00"
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M3",
+    "heures": 26.7961,
+    "fin": "2027-03-11T12:48",
+    "vachesJour": 160,
+    "vaches24": 155.3398,
+    "manqueMin": 0
+   }
+  },
+  {
+   "nom": "I2 10000 kg, 200 vaches",
+   "fonction": "inverse",
+   "ration": "RATION",
+   "entree": {
+    "kg": 10000,
+    "vaches": 200,
+    "margePct": 3,
+    "distribution": "2027-03-10T10:00"
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M3",
+    "heures": 23.301,
+    "fin": "2027-03-11T09:18",
+    "vachesJour": 200,
+    "vaches24": 194.1748,
+    "manqueMin": 0
+   }
+  },
+  {
+   "nom": "I3 sans marge, 210 vaches",
+   "fonction": "inverse",
+   "ration": "RATION",
+   "entree": {
+    "kg": 10000,
+    "vaches": 210,
+    "margePct": 0,
+    "distribution": "2027-03-10T10:00"
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M3",
+    "heures": 22.8571,
+    "fin": "2027-03-11T08:51",
+    "vachesJour": 200,
+    "vaches24": 200,
+    "manqueMin": 68.5714
+   }
+  },
+  {
+   "nom": "C1 petit écart : rien ne bouge",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 505
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 1,
+    "kApplique": 1,
+    "besoinKg": 10000,
+    "chargeKg": 505,
+    "total": 10005,
+    "vachesJour": 200.1,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 505,
+      "cibleNouvelle": 505,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 5,
+      "ecartKgVache": 0.025,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 0,
+      "cibleNouvelle": 400,
+      "aCharger": 400,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 0,
+      "cibleNouvelle": 200,
+      "aCharger": 200,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "cibleNouvelle": 4000,
+      "aCharger": 4000,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "cibleNouvelle": 400,
+      "aCharger": 400,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "cibleNouvelle": 3200,
+      "aCharger": 3200,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "cibleNouvelle": 1300,
+      "aCharger": 1300,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "C2 trop dilué en entier",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 540
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 1.08,
+    "kApplique": 1.08,
+    "besoinKg": 10800,
+    "chargeKg": 540,
+    "total": 10795,
+    "vachesJour": 215.9,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 540,
+      "cibleNouvelle": 540,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 0,
+      "cibleNouvelle": 432,
+      "aCharger": 430,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 0,
+      "cibleNouvelle": 216,
+      "aCharger": 215,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "cibleNouvelle": 4320,
+      "aCharger": 4320,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "cibleNouvelle": 432,
+      "aCharger": 430,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "cibleNouvelle": 3456,
+      "aCharger": 3455,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "cibleNouvelle": 1404,
+      "aCharger": 1405,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "C3 plafond 11000, compléments",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 530
+     },
+     {
+      "code": "A902",
+      "kg": 420
+     },
+     {
+      "code": "A903",
+      "kg": 264
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 1.32,
+    "kApplique": 1.0955,
+    "besoinKg": 13200,
+    "chargeKg": 1214,
+    "total": 11000,
+    "vachesJour": 220,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 530,
+      "cibleNouvelle": 547.7551,
+      "aCharger": 18,
+      "complement": true,
+      "ecartKg": -17.7551,
+      "ecartKgVache": -0.0807,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A902",
+      "charge": 420,
+      "cibleNouvelle": 438.2041,
+      "aCharger": 18,
+      "complement": true,
+      "ecartKg": -18.2041,
+      "ecartKgVache": -0.0827,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 264,
+      "cibleNouvelle": 264,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 44.898,
+      "ecartKgVache": 0.2041,
+      "etat": "exces"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "cibleNouvelle": 4382.0408,
+      "aCharger": 4380,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "cibleNouvelle": 438.2041,
+      "aCharger": 440,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "cibleNouvelle": 3505.6327,
+      "aCharger": 3505,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "cibleNouvelle": 1424.1633,
+      "aCharger": 1425,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "PLAFOND_ATTEINT",
+     "EXCES_RESTANT",
+     "COMPLEMENT_PROPOSE"
+    ]
+   }
+  },
+  {
+   "nom": "C4 même chose, plafond 10500",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 10500,
+    "seuilPct": 3,
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 530
+     },
+     {
+      "code": "A902",
+      "kg": 420
+     },
+     {
+      "code": "A903",
+      "kg": 264
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 1.32,
+    "kApplique": 1.0434,
+    "besoinKg": 13200,
+    "chargeKg": 1214,
+    "total": 10499,
+    "vachesJour": 209.98,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 530,
+      "cibleNouvelle": 530,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 8.3146,
+      "ecartKgVache": 0.0396,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 420,
+      "cibleNouvelle": 420,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 2.6517,
+      "ecartKgVache": 0.0126,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A903",
+      "charge": 264,
+      "cibleNouvelle": 264,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 55.3258,
+      "ecartKgVache": 0.2635,
+      "etat": "exces"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "cibleNouvelle": 4173.4831,
+      "aCharger": 4175,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "cibleNouvelle": 417.3483,
+      "aCharger": 415,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "cibleNouvelle": 3338.7865,
+      "aCharger": 3340,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "cibleNouvelle": 1356.382,
+      "aCharger": 1355,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "PLAFOND_ATTEINT",
+     "EXCES_RESTANT"
+    ]
+   }
+  },
+  {
+   "nom": "C5 sans complément (refusé par le chauffeur)",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "sansComplement": true,
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 530
+     },
+     {
+      "code": "A902",
+      "kg": 420
+     },
+     {
+      "code": "A903",
+      "kg": 264
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 1.32,
+    "kApplique": 1.0996,
+    "besoinKg": 13200,
+    "chargeKg": 1214,
+    "total": 10999,
+    "vachesJour": 219.98,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 530,
+      "cibleNouvelle": 530,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": -19.7753,
+      "ecartKgVache": -0.0899,
+      "etat": "manque"
+     },
+     {
+      "code": "A902",
+      "charge": 420,
+      "cibleNouvelle": 420,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": -19.8202,
+      "ecartKgVache": -0.0901,
+      "etat": "manque"
+     },
+     {
+      "code": "A903",
+      "charge": 264,
+      "cibleNouvelle": 264,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 44.0899,
+      "ecartKgVache": 0.2004,
+      "etat": "exces"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "cibleNouvelle": 4398.2022,
+      "aCharger": 4395,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "cibleNouvelle": 439.8202,
+      "aCharger": 440,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "cibleNouvelle": 3518.5618,
+      "aCharger": 3520,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "cibleNouvelle": 1429.4157,
+      "aCharger": 1430,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "PLAFOND_ATTEINT",
+     "EXCES_RESTANT"
+    ]
+   }
+  },
+  {
+   "nom": "C6 trop en dernier",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 500
+     },
+     {
+      "code": "A902",
+      "kg": 400
+     },
+     {
+      "code": "A904",
+      "kg": 4000
+     },
+     {
+      "code": "A905",
+      "kg": 400
+     },
+     {
+      "code": "A906",
+      "kg": 3200
+     },
+     {
+      "code": "A907",
+      "kg": 1300
+     },
+     {
+      "code": "A903",
+      "kg": 264
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 1.32,
+    "kApplique": 1.0955,
+    "besoinKg": 13200,
+    "chargeKg": 10064,
+    "total": 10998,
+    "vachesJour": 219.96,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 500,
+      "cibleNouvelle": 547.7551,
+      "aCharger": 48,
+      "complement": true,
+      "ecartKg": -47.7551,
+      "ecartKgVache": -0.2171,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A902",
+      "charge": 400,
+      "cibleNouvelle": 438.2041,
+      "aCharger": 38,
+      "complement": true,
+      "ecartKg": -38.2041,
+      "ecartKgVache": -0.1737,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 264,
+      "cibleNouvelle": 264,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 44.898,
+      "ecartKgVache": 0.2041,
+      "etat": "exces"
+     },
+     {
+      "code": "A904",
+      "charge": 4000,
+      "cibleNouvelle": 4382.0408,
+      "aCharger": 380,
+      "complement": true,
+      "ecartKg": -382.0408,
+      "ecartKgVache": -1.7369,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 400,
+      "cibleNouvelle": 438.2041,
+      "aCharger": 38,
+      "complement": true,
+      "ecartKg": -38.2041,
+      "ecartKgVache": -0.1737,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 3200,
+      "cibleNouvelle": 3505.6327,
+      "aCharger": 305,
+      "complement": true,
+      "ecartKg": -305.6327,
+      "ecartKgVache": -1.3895,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 1300,
+      "cibleNouvelle": 1424.1633,
+      "aCharger": 125,
+      "complement": true,
+      "ecartKg": -124.1633,
+      "ecartKgVache": -0.5645,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "PLAFOND_ATTEINT",
+     "EXCES_RESTANT",
+     "COMPLEMENT_PROPOSE"
+    ]
+   }
+  },
+  {
+   "nom": "C7 pas assez : complément",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 450
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 1,
+    "kApplique": 1,
+    "besoinKg": 10000,
+    "chargeKg": 450,
+    "total": 10000,
+    "vachesJour": 200,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 450,
+      "cibleNouvelle": 500,
+      "aCharger": 50,
+      "complement": true,
+      "ecartKg": -50,
+      "ecartKgVache": -0.25,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A902",
+      "charge": 0,
+      "cibleNouvelle": 400,
+      "aCharger": 400,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 0,
+      "cibleNouvelle": 200,
+      "aCharger": 200,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "cibleNouvelle": 4000,
+      "aCharger": 4000,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "cibleNouvelle": 400,
+      "aCharger": 400,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "cibleNouvelle": 3200,
+      "aCharger": 3200,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "cibleNouvelle": 1300,
+      "aCharger": 1300,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "COMPLEMENT_PROPOSE"
+    ]
+   }
+  },
+  {
+   "nom": "C8 très gros trop",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "pesees": [
+     {
+      "code": "A904",
+      "kg": 9000
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 2.25,
+    "kApplique": 0.3333,
+    "besoinKg": 22500,
+    "chargeKg": 9000,
+    "total": 10996.5,
+    "vachesJour": 219.93,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 0,
+      "cibleNouvelle": 166.6667,
+      "aCharger": 165,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A902",
+      "charge": 0,
+      "cibleNouvelle": 133.3333,
+      "aCharger": 135,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 0,
+      "cibleNouvelle": 66.6667,
+      "aCharger": 66.5,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 9000,
+      "cibleNouvelle": 9000,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 7666.6667,
+      "ecartKgVache": 34.8596,
+      "etat": "exces"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "cibleNouvelle": 133.3333,
+      "aCharger": 135,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "cibleNouvelle": 1066.6667,
+      "aCharger": 1060,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "cibleNouvelle": 433.3333,
+      "aCharger": 435,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "PLAFOND_ATTEINT",
+     "EXCES_RESTANT"
+    ]
+   }
+  },
+  {
+   "nom": "C9 déjà au-dessus de 11000",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "pesees": [
+     {
+      "code": "A904",
+      "kg": 11200
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 2.8,
+    "kApplique": 0,
+    "besoinKg": 28000,
+    "chargeKg": 11200,
+    "total": 11200,
+    "vachesJour": 224,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 0,
+      "cibleNouvelle": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A902",
+      "charge": 0,
+      "cibleNouvelle": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 0,
+      "cibleNouvelle": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 11200,
+      "cibleNouvelle": 11200,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 11200,
+      "ecartKgVache": 50,
+      "etat": "exces"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "cibleNouvelle": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "cibleNouvelle": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "cibleNouvelle": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "PLAFOND_ATTEINT",
+     "EXCES_RESTANT"
+    ]
+   }
+  },
+  {
+   "nom": "C10 deux pesées du même aliment",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 300
+     },
+     {
+      "code": "A901",
+      "kg": 240
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 1.08,
+    "kApplique": 1.08,
+    "besoinKg": 10800,
+    "chargeKg": 540,
+    "total": 10795,
+    "vachesJour": 215.9,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 540,
+      "cibleNouvelle": 540,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 0,
+      "cibleNouvelle": 432,
+      "aCharger": 430,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 0,
+      "cibleNouvelle": 216,
+      "aCharger": 215,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "cibleNouvelle": 4320,
+      "aCharger": 4320,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "cibleNouvelle": 432,
+      "aCharger": 430,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "cibleNouvelle": 3456,
+      "aCharger": 3455,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "cibleNouvelle": 1404,
+      "aCharger": 1405,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "C11 tout est chargé, minéral en trop, aucun rajout",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "sansComplement": true,
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 500
+     },
+     {
+      "code": "A902",
+      "kg": 400
+     },
+     {
+      "code": "A904",
+      "kg": 4000
+     },
+     {
+      "code": "A905",
+      "kg": 400
+     },
+     {
+      "code": "A906",
+      "kg": 3200
+     },
+     {
+      "code": "A907",
+      "kg": 1300
+     },
+     {
+      "code": "A903",
+      "kg": 264
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 1.32,
+    "kApplique": 1,
+    "besoinKg": 13200,
+    "chargeKg": 10064,
+    "total": 10064,
+    "vachesJour": 201.28,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 500,
+      "cibleNouvelle": 500,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 400,
+      "cibleNouvelle": 400,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A903",
+      "charge": 264,
+      "cibleNouvelle": 264,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 64,
+      "ecartKgVache": 0.318,
+      "etat": "exces"
+     },
+     {
+      "code": "A904",
+      "charge": 4000,
+      "cibleNouvelle": 4000,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A905",
+      "charge": 400,
+      "cibleNouvelle": 400,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A906",
+      "charge": 3200,
+      "cibleNouvelle": 3200,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A907",
+      "charge": 1300,
+      "cibleNouvelle": 1300,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     }
+    ],
+    "alertes": [
+     "EXCES_RESTANT"
+    ]
+   }
+  },
+  {
+   "nom": "C12 après avoir suivi C3 : plus rien à rajouter",
+   "fonction": "recalculer",
+   "ration": "RATION",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 548
+     },
+     {
+      "code": "A902",
+      "kg": 438
+     },
+     {
+      "code": "A903",
+      "kg": 264
+     },
+     {
+      "code": "A904",
+      "kg": 4380
+     },
+     {
+      "code": "A905",
+      "kg": 440
+     },
+     {
+      "code": "A906",
+      "kg": 3505
+     },
+     {
+      "code": "A907",
+      "kg": 1425
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "k": 1.32,
+    "kApplique": 1.0955,
+    "besoinKg": 13200,
+    "chargeKg": 11000,
+    "total": 11000,
+    "vachesJour": 220,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 548,
+      "cibleNouvelle": 548,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0.2449,
+      "ecartKgVache": 0.0011,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 438,
+      "cibleNouvelle": 438,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": -0.2041,
+      "ecartKgVache": -0.0009,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A903",
+      "charge": 264,
+      "cibleNouvelle": 264,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 44.898,
+      "ecartKgVache": 0.2041,
+      "etat": "exces"
+     },
+     {
+      "code": "A904",
+      "charge": 4380,
+      "cibleNouvelle": 4380,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": -2.0408,
+      "ecartKgVache": -0.0093,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A905",
+      "charge": 440,
+      "cibleNouvelle": 440,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 1.7959,
+      "ecartKgVache": 0.0082,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A906",
+      "charge": 3505,
+      "cibleNouvelle": 3505,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": -0.6327,
+      "ecartKgVache": -0.0029,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A907",
+      "charge": 1425,
+      "cibleNouvelle": 1425,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0.8367,
+      "ecartKgVache": 0.0038,
+      "etat": "negligeable"
+     }
+    ],
+    "alertes": [
+     "PLAFOND_ATTEINT",
+     "EXCES_RESTANT"
+    ]
+   }
+  },
+  {
+   "nom": "P1 12 vaches 1 jour",
+   "fonction": "prepaVitalac",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 12,
+    "jours": 1,
+    "recette": {
+     "rationVL": 20,
+     "paille": 4,
+     "zeo": 1.5
+    },
+    "consoHeure": 321.875,
+    "depuis": "2027-03-10T10:00"
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M7",
+    "rationKg": 240,
+    "pailleKg": 48,
+    "zeoKg": 18,
+    "total": 306,
+    "moinsMin": 44.7379,
+    "jusqua": "2027-03-11T10:00"
+   }
+  },
+  {
+   "nom": "P2 ½ jour",
+   "fonction": "prepaVitalac",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 12,
+    "jours": 0.5,
+    "recette": {
+     "rationVL": 20,
+     "paille": 4,
+     "zeo": 1.5
+    },
+    "depuis": "2027-03-10T10:00"
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M7",
+    "rationKg": 120,
+    "pailleKg": 24,
+    "zeoKg": 9,
+    "total": 153,
+    "moinsMin": null,
+    "jusqua": "2027-03-10T22:00"
+   }
+  },
+  {
+   "nom": "P3 1,5 jour",
+   "fonction": "prepaVitalac",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 12,
+    "jours": 1.5,
+    "recette": {
+     "rationVL": 20,
+     "paille": 4,
+     "zeo": 1.5
+    },
+    "depuis": "2027-03-10T10:00"
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M7",
+    "rationKg": 360,
+    "pailleKg": 72,
+    "zeoKg": 27,
+    "total": 459,
+    "moinsMin": null,
+    "jusqua": "2027-03-11T22:00"
+   }
+  },
+  {
+   "nom": "P4 7 vaches 2 jours",
+   "fonction": "prepaVitalac",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 7,
+    "jours": 2,
+    "recette": {
+     "rationVL": 20,
+     "paille": 4,
+     "zeo": 1.5
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M7",
+    "rationKg": 280,
+    "pailleKg": 56,
+    "zeoKg": 21,
+    "total": 357,
+    "moinsMin": null,
+    "jusqua": null
+   }
+  },
+  {
+   "nom": "P5 durée pas permise",
+   "fonction": "prepaVitalac",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 7,
+    "jours": 3,
+    "recette": {
+     "rationVL": 20,
+     "paille": 4,
+     "zeo": 1.5
+    }
+   },
+   "sortie": {
+    "ok": false,
+    "code": "JOURS"
+   }
+  },
+  {
+   "nom": "P6 0 vache",
+   "fonction": "prepaVitalac",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 0,
+    "jours": 1,
+    "recette": {
+     "rationVL": 20,
+     "paille": 4,
+     "zeo": 1.5
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M7",
+    "rationKg": 0,
+    "pailleKg": 0,
+    "zeoKg": 0,
+    "total": 0,
+    "moinsMin": null,
+    "jusqua": null
+   }
+  },
+  {
+   "nom": "P7 inverse 600 kg",
+   "fonction": "prepaInverse",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 12,
+    "kgRation": 600,
+    "recette": {
+     "rationVL": 20,
+     "paille": 4,
+     "zeo": 1.5
+    },
+    "depuis": "2027-03-10T08:00"
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M7",
+    "jours": 2.5,
+    "jusqua": "2027-03-12T20:00"
+   }
+  },
+  {
+   "nom": "P8 inverse 350 kg",
+   "fonction": "prepaInverse",
+   "ration": "RATION",
+   "entree": {
+    "vaches": 12,
+    "kgRation": 350,
+    "recette": {
+     "rationVL": 20,
+     "paille": 4,
+     "zeo": 1.5
+    },
+    "depuis": "2027-03-10T08:00"
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M7",
+    "jours": 1.4583,
+    "jusqua": "2027-03-11T19:00"
+   }
+  },
+  {
+   "nom": "D1 veille de la reprise",
+   "fonction": "modeDuLot",
+   "ration": "RATION",
+   "entree": {
+    "lignes": [
+     {
+      "box": "box3",
+      "mode": "maguelo",
+      "du": "2027-03-01"
+     },
+     {
+      "box": "box3",
+      "mode": "vl",
+      "du": "2027-03-10"
+     },
+     {
+      "box": "box2",
+      "mode": "maguelo",
+      "du": "2027-03-01"
+     }
+    ],
+    "box": "box3",
+    "date": "2027-03-09"
+   },
+   "sortie": {
+    "mode": "maguelo",
+    "du": "2027-03-01",
+    "source": "base"
+   }
+  },
+  {
+   "nom": "D2 jour de la reprise",
+   "fonction": "modeDuLot",
+   "ration": "RATION",
+   "entree": {
+    "lignes": [
+     {
+      "box": "box3",
+      "mode": "maguelo",
+      "du": "2027-03-01"
+     },
+     {
+      "box": "box3",
+      "mode": "vl",
+      "du": "2027-03-10"
+     },
+     {
+      "box": "box2",
+      "mode": "maguelo",
+      "du": "2027-03-01"
+     }
+    ],
+    "box": "box3",
+    "date": "2027-03-10"
+   },
+   "sortie": {
+    "mode": "vl",
+    "du": "2027-03-10",
+    "source": "base"
+   }
+  },
+  {
+   "nom": "D3 box 2 reste Maguelo",
+   "fonction": "modeDuLot",
+   "ration": "RATION",
+   "entree": {
+    "lignes": [
+     {
+      "box": "box3",
+      "mode": "maguelo",
+      "du": "2027-03-01"
+     },
+     {
+      "box": "box3",
+      "mode": "vl",
+      "du": "2027-03-10"
+     },
+     {
+      "box": "box2",
+      "mode": "maguelo",
+      "du": "2027-03-01"
+     }
+    ],
+    "box": "box2",
+    "date": "2027-03-10"
+   },
+   "sortie": {
+    "mode": "maguelo",
+    "du": "2027-03-01",
+    "source": "base"
+   }
+  },
+  {
+   "nom": "D4 aucune ligne = arrêt",
+   "fonction": "modeDuLot",
+   "ration": "RATION",
+   "entree": {
+    "lignes": [],
+    "box": "box3",
+    "date": "2027-03-10"
+   },
+   "sortie": {
+    "mode": "arret",
+    "du": "",
+    "source": "defaut"
+   }
+  }
+ ]
+}
