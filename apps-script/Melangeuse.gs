@@ -1255,9 +1255,9 @@ var MEL_VLJOUR = "VL_jour";
 var MEL_ENT_VLJOUR = ["horodatage", "date", "prenom", "nb_melangeuses", "heure_mel1", "heure_mel2", "demain", "pct_force", "pct_veille", "debut_veille", "commentaire", "ajust_h",
   "vaches", "marge_pct", "prepa_vaches", "heures_ration", "jusqua", "mel2_quand", "dix_num", "mel2_heure",
   "auge_vide", "portee"];   // v0.6.7 : toujours à la fin
-/* v0.6.1 (Kevin, 20/12/2026) : 10 000 kg au plus par mélangeuse dans TOUS les calculs (avant 10 500) ; jusqu'à 10 500 kg seulement
-   après une erreur de chargement (un aliment trop chargé : recalcul en direct sur le téléphone). Réglages déclarés dans modules/melangeuse.js. */
-var MEL_VL_CAP_DEFAUT = 10000, MEL_VL_CAP_ERREUR_DEFAUT = 10500;   // v0.6.4 : 10 500 après une erreur (avant 11 000)
+/* Kevin, 28/12/2026 : une mélangeuse se prépare à 10 000 kg au plus ; jusqu'à 11 000 kg seulement après une erreur de chargement
+   (recalcul en direct sur le téléphone). Deux réglages, déclarés dans modules/melangeuse.js. */
+var MEL_VL_CAP_DEFAUT = 10000, MEL_VL_CAP_ERREUR_DEFAUT = 11000;
 function mel_vlCaps_() {
   var cap = mel_num_(mel_reglage_("melangeuse.vl_max_kg", MEL_VL_CAP_DEFAUT)) || MEL_VL_CAP_DEFAUT;
   var capMax = mel_num_(mel_reglage_("melangeuse.vl_max_ajuste_kg", MEL_VL_CAP_ERREUR_DEFAUT)) || MEL_VL_CAP_ERREUR_DEFAUT;
@@ -2027,13 +2027,21 @@ function mel_vlPrepa_(f, tz, auj, base) {
   var msMel = bB > 0 && bM > 0 ? bM / bB : 0.4, kgBrutVache = kgMs / msMel;
   /* dernière part donnée : Consommations_jour (lot PREPA) ou Chargements (part gardée pour un autre lot) */
   var der = "", derJ = J;
-  mel_lignes_(MEL_CONSO, 1500).forEach(function (o) { var d = mel_dateStr_(o.date, tz); if (String(o.code_lot) === "PREPA" && d && d <= auj && d > der) { der = d; derJ = Number(o.jours_couverts) > 0 ? Number(o.jours_couverts) : J; } });
+  mel_lignes_(MEL_CONSO, 1500).forEach(function (o) { var d = mel_dateStr_(o.date, tz); if (String(o.code_lot) === "PREPA" && /^VL/.test(String(o.tournee)) && d && d <= auj && d > der) { der = d; derJ = Number(o.jours_couverts) > 0 ? Number(o.jours_couverts) : J; } });
+  derJ = Math.max(1, Math.floor(derJ));   // 1,5 jour : le lendemain ; ½ : chaque jour
   var prochaine = der ? mel_isoPlus_(der, derJ) : auj;
   if (prochaine < auj) prochaine = auj;
   var res = { vaches: n, source: src || "inconnu", kgMsVache: kgMs, kgBrutVache: Math.round(kgBrutVache * 10) / 10, kgBrutVacheExact: kgBrutVache, jours: J, kg: n > 0 ? Math.round(n * kgBrutVache * J) : 0,
            derniere: der, prochaine: prochaine, donneeAujourdhui: der === auj };
   if (bx) prepa_completer_(res, bx, auj, der, derJ, base);
+  else if (mel_prepaMode_() !== "vl") { res.mode = mel_prepaMode_(); res.vaches = 0; res.kg = 0; res.prochaine = ""; res.source = res.mode === "maguelo" ? "ration de Maguelo" : "prépa arrêtée"; }
   return res;
+}
+
+/* Sans Prepa.gs seulement (avec lui, c'est Lots_modes qui décide) : « vl » = part prise sur la mélangeuse des vaches ; absent ou inconnu = arret. */
+function mel_prepaMode_() {
+  var m = String(mel_reglage_("melangeuse.prepa_mode", "") || "").trim().toLowerCase();
+  return m === "vl" || m === "maguelo" ? m : "arret";
 }
 
 /* Vaches à la traite : Horizon (export de moins de 3 jours), sinon la feuille. */
@@ -2103,7 +2111,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   if (prepa.box) {   // v0.6.8 : le nombre du box 3 passe avant celui de la page « Avant » (peut-être encore box 2 compris)
     if (prepa.alerte) avert.push(prepa.alerte);
     if (pvMain > 0 && pvMain !== prepa.vaches) avert.push("Prépa : " + (prepa.manque ? "" : prepa.vaches + " vache" + (prepa.vaches > 1 ? "s" : "") + ", ") + prepa.source + ". Le nombre " + pvMain + ", donné sur la page « Avant la mélangeuse », n'est pas pris : Kevin ou Xavier le change sur la carte du box 3.");
-  } else if (pvMain !== null && pvMain >= 0) { prepa.vachesSource = prepa.source; prepa.vaches = pvMain; prepa.source = "donné dans l'appli"; prepa.kg = Math.round(pvMain * prepa.kgBrutVacheExact * prepa.jours); }
+  } else if (!prepa.mode && pvMain !== null && pvMain >= 0) { prepa.vachesSource = prepa.source; prepa.vaches = pvMain; prepa.source = "donné dans l'appli"; prepa.kg = Math.round(pvMain * prepa.kgBrutVacheExact * prepa.jours); }
 
   /* jours du planning */
   var joursPremix = mel_liste_(mel_reglage_("melangeuse.jours_premix", ""), "1,3,5").map(Number);
@@ -2123,7 +2131,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   if (nbTj && P.nb_melangeuses === undefined && !(nbTj > 1 && joursPremix.indexOf(mel_jourSemaine_(auj)) >= 0)) { P.nb_melangeuses = nbTj; P.nb_portee = "toujours"; }   // v0.6.7 : « tous les jours » ; jour de Plémy : 1 au plus
   for (var d = 0; d < D; d++) {
     var date = mel_isoPlus_(auj, d), js = mel_jourSemaine_(date), j = { date: date, premix: joursPremix.indexOf(js) >= 0, maxMel: 2, heures1: h1.slice(), heures2: h2.slice(), heuresExc: hExc.slice(), prepaKg: 0 };
-    if (prepa.kg > 0 && date >= prepa.prochaine && mel_jours_(prepa.prochaine, date) % prepa.jours === 0 && !(d === 0 && prepa.donneeAujourdhui)) j.prepaKg = prepa.kg;
+    if (prepa.kg > 0 && date >= prepa.prochaine && mel_jours_(prepa.prochaine, date) % Math.max(1, Math.floor(prepa.jours)) === 0 && !(d === 0 && prepa.donneeAujourdhui)) j.prepaKg = prepa.kg;
     if (d > 0 && nbTj && !(nbTj > 1 && j.premix)) { j.forceNb = nbTj; j.partager = true; }
     if (d === 1 && mel_min_(P.demain) !== null) j.forceHeure = mel_min_(P.demain);   // v0.6.7 : « demain à … » agit sur la semaine
     if (d === 0) {
