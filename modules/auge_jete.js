@@ -63,7 +63,7 @@ async function relireFile() {
   const t = lireTel(), n = t.l.length; t.l = t.l.filter(e => e.parti || m[e.id]); if (t.l.length !== n) ecrireTel(t);
 }
 async function charger(c) {
-  brancherDemo();
+  brancher();
   try { recevoir(await c.api('auge.etat', {jours: JOURS})); }
   catch (e) { ERREUR = e.message; SERVEUR_VIEUX = !!(c.actionAbsente && c.actionAbsente(e)); }
   await relireFile();
@@ -171,7 +171,8 @@ async function peser() {
   try {
     const id = nouvelId(), r = await ecrire('auge.conversion', {_id: id, id, unite: c.unite, kgParUnite: kg, du, methode: c.methode.trim()});
     F.conv = vierge().conv; F.panneau = '';
-    contexte().bandeau(r && r.enAttente ? 'Poids gardé sur le téléphone, pas encore parti.' : 'Poids enregistré.', r && r.enAttente ? 'w' : 'o');
+    const coupe = r && r.enAttente && !contexte().enLigne();
+    contexte().bandeau(coupe ? 'Poids gardé sur le téléphone, pas encore parti.' : 'Poids noté.', coupe ? 'w' : 'o');
   } catch (e) { contexte().bandeau('Pas enregistré : ' + e.message); }
   finally { occupe = false; }
   await relireFile(); dessiner();
@@ -182,7 +183,7 @@ async function suivreFile(ev) {
   const x = ev.detail || {}; if (!/^auge\./.test(x.action || '') || !contexte()) return;
   if (ev.type === 'arvorik:envoye') {
     const t = lireTel(); t.l.forEach(e => { if (e.id === x._id) e.parti = true; }); ecrireTel(t);
-    recevoir(x.reponse);
+    if (!(contexte().demo && x.action === 'auge.nettoyage')) recevoir(x.reponse);
   }
   await relireFile(); rafraichir(); signaler();
 }
@@ -204,7 +205,8 @@ function ligne(e) {
   const date = String(e.date).slice(0, 10), q = num(e.valeur), att = ATTENTE[e.id], annul = ATTENTE['an-' + e.id];
   const duServeur = 'kg' in e || 'kg_convertis' in e;
   let kg = num(e.kg_confirme) ?? num(e.kg) ?? num(e.kg_convertis);
-  if (!duServeur && q !== null && e.unite) { const k = kilos(q, e.unite, e.couloir, date); if (k !== null) kg = e.unite === 'kg' ? k : arrondi(k); }
+  if (!duServeur && q !== null && e.unite) { const k = kilos(q, e.unite, e.couloir, date); if (k !== null) kg = k; }
+  if (kg !== null && q !== null && e.unite !== 'kg' && num(e.kg_confirme) === null) kg = arrondi(kg);
   const quoi = [TYPES[e.type] || e.type, q !== null && e.unite ? quantite(q, e.unite) : '', MOTIFS[e.motif] ? MOTIFS[e.motif].titre.toLowerCase() : ''].filter(Boolean).join(' · ');
   const poids = q === null ? (kg !== null ? fr(kg) + ' kg' : '') : e.unite === 'kg' ? '' : kg !== null ? 'environ ' + fr(kg) + ' kg' : 'kg à préciser';
   const etat = annul ? (annul.refus ? 'annulation refusée : ' + annul.refus : 'annulation pas encore partie')
@@ -329,7 +331,7 @@ async function rendre(el, c) {
   CTX = c; EL = el; el.classList.add('aj');
   if (!F || !c.redessin) F = vierge();
   el.onclick = clic; el.oninput = saisir;
-  brancherDemo();
+  brancher();
   dessiner();
   await charger(c);
   rafraichir();
@@ -342,20 +344,28 @@ async function tuile(c) {
   return {titre: 'Refus jetés', sous: e ? `aujourd'hui : ${(COULOIRS[e.couloir] || '').toLowerCase()}${num(e.valeur) !== null ? ', ' + quantite(num(e.valeur), e.unite) : ''}${e.heure ? ' à ' + hFr(e.heure) : ''}` : 'à noter à chaque fois qu\'on jette', etat: ''};
 }
 
-/* ---------- démo : valeurs inventées, rien n'est enregistré. Les actions « auge.* » sont cherchées dans le module « auge ». ---------- */
-function brancherDemo() {
-  if (!(contexte() || {}).demo) return;
-  const M = A.modules.auge = A.modules.auge || {}, D = M.demo = M.demo || {};
+/* ---------- actions « auge.* » : le socle cherche leur libellé (saisie à corriger) et leur démo dans le module « auge » ---------- */
+const libelle = (action, d) => action === 'auge.evenement' && d ? [TYPES[d.type] || 'Auge', COULOIRS[d.couloir], d.unite ? quantite(Number(d.valeur), d.unite) : ''].filter(Boolean).join(' · ')
+  : action === 'auge.annuler' ? 'Annulation à l\'auge' : action === 'auge.conversion' ? 'Poids du godet / du m³' : '';
+let branche = false;
+function brancher() {
+  const c = contexte() || {};
+  if (!A.modules.auge) { if (!c.demo) return; A.modules.auge = {}; }
+  const M = A.modules.auge;
+  if (!branche) { branche = true; const avant = M.decrireSaisie; M.decrireSaisie = (a, d) => libelle(a, d) || (avant ? avant(a, d) : ''); }
+  if (!c.demo) return;
+  /* démo : valeurs inventées, rien n'est enregistré */
+  const D = M.demo = M.demo || {};
   const S = A.augeDemo = A.augeDemo || {evenements: [], conversions: [{id: 'demo-m3', unite: 'm3', kg_par_unite: 350, du: '2026-01-01', methode: 'démo'}]};
   const etat = () => JSON.parse(JSON.stringify({evenements: S.evenements, conversions: S.conversions, tauxHeure: {kg: 300, vaches: 150, source: 'démo'},
     lundi: {date: '', fait: true, demanderReste: false, borne: null}, droits: {passe: estKevin()}}));
-  D.etat = D.etat || etat;
-  D.evenement = D.evenement || (d => {
+  D.etat = etat;
+  D.evenement = d => {
     if (!S.evenements.some(e => e.id === d.id)) { const m = new Date(Number(d._cree) || Date.now()); S.evenements.push({id: d.id, date: d.date || iso(m), heure: d.heure || hm(m), type: d.type, couloir: d.couloir, valeur: d.valeur, unite: d.unite, motif: d.motif, chauffe: d.chauffe, auteur: moi()}); }
     return etat();
-  });
-  D.annuler = D.annuler || (d => { const e = S.evenements.find(x => x.id === d.id); if (e) e.annule_le = iso(new Date()); return etat(); });
-  D.conversion = D.conversion || (d => { if (!S.conversions.some(c => c.id === d.id)) S.conversions.push({id: d.id, unite: d.unite, kg_par_unite: d.kgParUnite, du: d.du, methode: d.methode}); return etat(); });
+  };
+  D.annuler = d => { const e = S.evenements.find(x => x.id === d.id); if (e) e.annule_le = iso(new Date()); return etat(); };
+  D.conversion = d => { if (!S.conversions.some(x => x.id === d.id)) S.conversions.push({id: d.id, unite: d.unite, kg_par_unite: d.kgParUnite, du: d.du, methode: d.methode}); return etat(); };
 }
 
 A.modules.auge_jete = {
@@ -364,7 +374,6 @@ A.modules.auge_jete = {
   groupe: 'alim',
   roles: ['salarie', 'chauffeur', 'kevin'],
   saisies: [{titre: 'Refus jetés', sous: 'ce que j\'ai jeté à l\'auge'}],
-  decrireSaisie: (action, d) => action === 'auge.evenement' && d ? `${TYPES[d.type] || 'Auge'} · ${COULOIRS[d.couloir] || ''}${d.unite ? ' · ' + quantite(Number(d.valeur), d.unite) : ''}` : action === 'auge.annuler' ? 'Annulation à l\'auge' : action === 'auge.conversion' ? 'Poids du godet / du m³' : '',
   tuile, rendre
 };
 })();
