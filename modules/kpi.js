@@ -4,7 +4,7 @@
       « Voir les indicateurs normaux » en bas).
    2. Écrans : raccourcis selon le métier (santé, veaux ; mélangeuse, refus, stocks), avec leur état du moment.
    3. Lait : hier (export du matin) + moyenne 7 jours (vaches traites, lait 7 %, égout et lait aux veaux par vache et en %).
-   4. Ration : moyenne des 3 derniers jours (MS ingérée par vache avec le robot, efficacité, concentré total, rumination…).
+   4. Ration : moyenne des 3 derniers jours (MS distribuée par vache avec le robot, efficacité, concentré total, rumination…).
    5. Santé du mois : dernier mois complet, mois en cours, même mois l'an dernier, repère (mammites, maladies du vêlage,
       cellules, boiteries, veaux, antibiotiques, lait jeté).
    - Couleur + mot (Normal / À surveiller / Problème) : jamais la couleur seule. Seuils réglables par Kevin.
@@ -45,6 +45,10 @@ function valTexte(def, v) {
 }
 const unite = def => def.id === 'ration_8h' ? '' : (def.unite || '');
 
+/* tuiles de la ration : sans valeur récente (il manque le robot ou une mélangeuse), ni vieux chiffre ni 0 */
+const TUILES_RATION = ['ms_vache', 'efficacite', 'conc_total_vache', 'conc_total_100'];
+const PAS_AFFICHE = 'Pas affiché : il manque le robot ou une mélangeuse. Touche pour voir.';
+
 /* ---------- calcul d'une tuile (fonction pure) ----------
    D = réponse de kpi.tuiles : {aujourdhui, jours: {iso: {s, v}}, il24h: {heure, v}} */
 const MOIS_LONG = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -52,8 +56,8 @@ const moisNom = mo => MOIS_LONG[+String(mo).slice(5, 7) - 1] || String(mo);
 const moisDec = (mo, n) => { const a = +mo.slice(0, 4), m = +mo.slice(5, 7) - 1 + n, d = new Date(Date.UTC(a, m, 1)); return d.toISOString().slice(0, 7); };
 function calcTuile(def, D) {
   if (def.mode === 'mois') return calcMois(def, D);
-  const auj = D.aujourdhui, hier = dec(auj, -1), J = D.jours || {};
-  const val = d => { const j = J[d]; const v = j && j.v ? j.v[def.id] : undefined; return typeof v === 'number' && isFinite(v) ? v : null; };
+  const auj = D.aujourdhui, hier = dec(auj, -1), J = D.jours || {}, ration = TUILES_RATION.includes(def.id);
+  const val = d => { const j = J[d]; const v = j && j.v ? j.v[def.id] : undefined; return typeof v === 'number' && isFinite(v) && (!ration || v > 0) ? v : null; };
   const est = d => !!def.estimable && !!J[d] && J[d].s === 'estimé';
   const t = {id: def.id, def, valeur: null, date: '', l1: '', v2: null, l2: '', moy7: null, n7: 0, somme7: 0, ecart: null, niveau: 'vide', fleche: '', estime: false, note: '', vieux: false};
   let fin;
@@ -67,6 +71,8 @@ function calcTuile(def, D) {
       fin = ds[0];
     } else if (ds.length === 1) { t.valeur = val(ds[0]); t.date = ds[0]; t.l1 = frJ(ds[0]); fin = ds[0]; t.vieux = ecartJ(t.date, auj) > 3; }
     t.note = t.vieux ? 'dernières données du ' + frJ(t.date) : '';
+    /* jours sans mélangeuse dans les 7 jours d'une des valeurs moyennées (colonne _ration_trous du serveur) : « estimé » */
+    if (ration && ds.length) { t.trous = Math.max(0, ...ds.map(x => Number(J[x].v._ration_trous) || 0)); t.estime = t.trous > 0; }
     t.l7 = 'moy. 7 j d\'avant';
   } else if (def.mode === 'hier') {
     const d = Object.keys(J).filter(x => x <= hier && val(x) !== null).sort().pop();
@@ -97,6 +103,7 @@ function calcTuile(def, D) {
   }
   if (t.valeur !== null && t.moy7 !== null && t.moy7 !== 0) t.ecart = (t.valeur - t.moy7) / Math.abs(t.moy7) * 100;
   if (t.ecart !== null) t.fleche = t.ecart > 1 ? '↑' : t.ecart < -1 ? '↓' : '→';
+  if (ration && (t.valeur === null || t.vieux)) Object.assign(t, {masque: true, valeur: null, date: '', l1: '', moy7: null, ecart: null, fleche: '', note: '', vieux: false, estime: false, trous: 0});
   t.niveau = niveauDe(def, t);
   return t;
 }
@@ -175,13 +182,13 @@ function tuileHtml(ctx, t) {
     lignes = `${t.l2 ? `<span class="kt-l">${esc(t.l2)} : <b>${esc(valTexte(d, t.v2))}</b></span>` : ''}
       <span class="kt-l">${esc(quand || 'hier')} · ${court} : <b>${moy || '–'}</b>${esc(ec)}</span>`;
   }
-  return `<button type="button" class="kt kt-${t.niveau}${t.mois ? ' kt-mois' : ''}" data-kpi="${esc(d.id)}" aria-label="${esc(d.titre)} : ${esc(t.l1)} ${esc(valTexte(d, t.valeur))} ${u}${NIVEAU[t.niveau] ? ', ' + NIVEAU[t.niveau] : ''}">
+  return `<button type="button" class="kt kt-${t.niveau}${t.mois ? ' kt-mois' : ''}" data-kpi="${esc(d.id)}" aria-label="${esc(d.titre)} : ${t.masque ? esc(PAS_AFFICHE) : `${esc(t.l1)} ${esc(valTexte(d, t.valeur))} ${u}`}${NIVEAU[t.niveau] ? ', ' + NIVEAU[t.niveau] : ''}">
     <span class="kt-t">${esc(d.titre)}${!t.mois && u ? ` <span class="kt-u">(${u})</span>` : ''}</span>
-    ${t.valeur === null
+    ${t.masque ? `<span class="kt-vide">${esc(PAS_AFFICHE)}</span>` : t.valeur === null
       ? `<span class="kt-vide">${d.id === 'ration_8h' ? 'pas encore (avant 8 h)' : t.mois ? 'pas de donnée pour ' + esc(t.l1) : 'pas encore de données'}</span>`
-      : `${t.mois || t.estime ? `<span class="kt-l1">${t.mois ? esc(t.l1) : ''}${t.estime ? ' <span class="etiq">estimé</span>' : ''}</span>` : ''}
+      : `${t.mois || t.estime ? `<span class="kt-l1">${t.mois ? esc(t.l1) : ''}${t.estime ? ' <span class="etiq">estimé</span>' : ''}${t.trous ? ` ${t.trous} jour${t.trous > 1 ? 's' : ''} sans mélangeuse` : ''}</span>` : ''}
          <span class="kt-v"><b>${esc(valTexte(d, t.valeur))}</b>${u && t.mois ? `<small>${u}</small>` : ''}${fl}</span>${t.mois && t.nb !== null && t.nb !== undefined ? `<span class="kt-l">${esc(String(nb(t.nb, 0)))} ${esc(d.nbTitre || 'cas')}</span>` : ''}`}
-    ${lignes}
+    ${t.masque ? '' : lignes}
     ${d.objectif !== undefined && d.objectif !== null ? `<span class="kt-l kt-obj" title="${esc(d.objectifSource || '')}">objectif : <b>${esc(valTexte(d, d.objectif))}${uCourt ? ' ' + uCourt : ''}</b></span>` : ''}
     ${etat}
     ${t.note && t.vieux ? `<span class="kt-note">${esc(t.note)}</span>` : ''}
@@ -197,7 +204,9 @@ function blocHtml(ctx, titre, sous, T, vide) {
 }
 function vueTuiles(ctx) {
   const {esc} = ctx, T = calcTuiles(D);
-  const prets = T.filter(t => !t.def.attente), enAttente = T.filter(t => t.def.attente);
+  /* une tuile de la ration jamais calculée reste à sa place, avec la phrase : on ne la range pas « en attente » */
+  const attend = t => t.def.attente && !TUILES_RATION.includes(t.id);
+  const prets = T.filter(t => !attend(t)), enAttente = T.filter(attend);
   const alerte = t => t.niveau === 'rouge' || t.niveau === 'orange';
   const n = {rouge: prets.filter(t => t.niveau === 'rouge').length, orange: prets.filter(t => t.niveau === 'orange').length};
   const resume = n.rouge || n.orange
@@ -267,7 +276,7 @@ function vueDetail(ctx) {
     : s.type === 'abs' ? `orange ${s.orange === null || s.orange === undefined ? '–' : 'à ' + nb(s.orange, def.dec)}, rouge ${s.rouge === null || s.rouge === undefined ? '–' : 'à ' + nb(s.rouge, def.dec)} ${esc(unite(def))}`
     : `orange à ${nb(s.orange, 0)} %, rouge à ${nb(s.rouge, 0)} % d'écart à la moyenne ${mois ? '12 mois' : '7 jours'} (${def.sens === 'haut' ? 'en hausse' : def.sens === 'bas' ? 'en baisse' : 'hausse ou baisse'})`;
   return `<div class="kpi-detail">
-    <div class="kpi-dh">${tuileHtml(ctx, t).replace('<button type="button" class="kt', '<div class="kt kt-seule').replace(/<\/button>\s*$/, '</div>')}</div>
+    <div class="kpi-dh">${tuileHtml(ctx, t).replace('<button type="button" class="kt', '<div class="kt kt-seule').replace(/<\/button>\s*$/, '</div>').split(' Touche pour voir.').join('')}</div>
     ${def.aide ? `<p class="mut">${esc(def.aide)}</p>` : ''}
     <div class="chips" role="group" aria-label="Période">${chips}</div>
     ${def.objectif !== undefined && def.objectif !== null ? `<p class="kpi-objtxt">Objectif : <b>${esc(valTexte(def, def.objectif))} ${esc(unite(def))}</b>${def.objectifSource ? ' (' + esc(def.objectifSource) + ')' : ''}${D.kevin ? ' · réglage « kpi.objectif_' + esc(def.id) + ' »' : ''}</p>` : ''}
@@ -576,8 +585,8 @@ const DEMO_DEFS = [
   ["temps_mort_s","alertes","Temps mort de traite (moyen)","Robots","s",0,"haut","hier","pct",15,30,"traites",0,"Temps moyen pour poser un gobelet, par quartier et par traite réussie."],
   ["temps_mort_max_s","alertes","Temps mort au pire quartier","Robots","s",0,"haut","hier","pct",20,40,"traites",0,"Robot et quartier où la pose du gobelet prend le plus de temps : le même quartier qui traîne = gobelet, bras ou caméra à vérifier."],
   ["alertes_robots","alertes","Alertes des robots","Robots","",0,"haut","jour","abs",1,3,"releve",0,"Rappels d'Horizon sur les robots (manchons, brosses, silos…), relevés par le passage santé."],
-  ["ms_vache","ration","MS / vache","Alimentation","kg",1,"deux","trois","pct",5,10,"ration",0,"Tout le mélange distribué sur 7 jours (mélangeuse : appli et ancienne feuille) ÷ (vaches × 7 jours), + concentré du robot. Touche la tuile : le détail jour par jour."],
-  ["efficacite","ration","Efficacité","Alimentation","kg lait / kg MS",2,"bas","trois","pct",5,10,"ration",0,"Lait produit par vache ÷ MS ingérée par vache."],
+  ["ms_vache","ration","MS distribuée / vache","Alimentation","kg",1,"deux","trois","pct",5,10,"ration",0,"Mélange distribué sur 7 jours ÷ vaches de ces jours, + concentré du robot. Les refus ne sont pas retirés."],
+  ["efficacite","ration","Efficacité","Alimentation","kg lait / kg MS",2,"bas","trois","pct",5,10,"ration",0,"Lait corrigé à 7 % (kg) ÷ MS distribuée. Pas affichée s'il manque le robot, la MG ou la MP."],
   ["conc_total_vache","ration","Concentré / vache","Alimentation","kg",1,"haut","trois","pct",10,20,"ration",0,"Tous les concentrés, minéraux et additifs du mélange, plus le robot (kg brut)."],
   ["conc_total_100","ration","Concentré / 100 L","Alimentation","kg",1,"haut","trois","pct",10,20,"ration",0,"Concentré total (mélange + robot) ÷ lait produit × 100."],
   ["conc_100","alertes","Concentré pour 100 kg de lait","Alimentation","kg",1,"haut","hier","pct",5,10,"traites",0,"Concentré mangé au robot ÷ lait trait × 100."],
