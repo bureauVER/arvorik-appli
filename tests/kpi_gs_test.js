@@ -307,12 +307,13 @@ l4.push(visite(9901, J(-3) + ' 00:20', '12.0', '1.50', 'Réussite', '2.4'));    
 traitesImportes.push(fichier(J(-3) + ' – Liste des dernières traites (Horizon) – v2.csv', '\uFEFF' + csv(tete.concat(l4)), new Date(Date.now() + 2000)));
 e = G.kpiVeille_(true);
 /* 3 jours comptés (J-4, J-3, J-2), 200 vaches : mélange 1 728 kg MS et 600 kg de concentré par jour ; robot 7,3 kg pour 2 vaches */
-const MS = 1728 / 200 + 3.65 * 0.88;
+/* C07 : « somme des kg, pas moyenne » ; décision 7 : ÷ vaches-jours du lot (600). L'export d'essai n'a que 2 vaches. */
+const ROBOT = 3 * 7.3 / 600, MS = 1728 / 200 + ROBOT * 0.88;
 r = g.appel(K, 'kpi.serie', {id: 'ms_vache'});
 const pMs = r.points.find(p => p[0] === J(-2));
-ok(r.points.length === 1 && pMs && proche(pMs[1], MS, 0.01), 'MS distribuée/vache : mélange ÷ vaches des jours qui ont du distribué (plus de ÷ 7) + robot réel = 11,85 (' + (pMs && pMs[1]) + ')');
+ok(r.points.length === 1 && pMs && proche(pMs[1], MS, 0.01), 'MS distribuée/vache : mélange ÷ vaches des jours qui ont du distribué (plus de ÷ 7) + kg réels du robot = 8,67 (' + (pMs && pMs[1]) + ')');
 r = g.appel(K, 'kpi.serie', {id: 'conc_total_vache'});
-ok(r.points.length === 1 && proche(r.points[0][1], 3 + 3.65, 0.01), 'concentré total/vache = 3 kg du mélange + 3,65 kg au robot');
+ok(r.points.length === 1 && proche(r.points[0][1], 3 + ROBOT, 0.01), 'concentré total/vache = 3 kg du mélange + 21,9 kg du robot ÷ 600 vaches-jours');
 r = g.appel(K, 'kpi.serie', {id: 'efficacite'});
 ok(r.points.length === 1 && proche(r.points[0][1], 8000 * 1.03 * 7.6 / 7 / 200 / MS, 0.01), 'efficacité = lait à 7 % en kg ÷ MS distribuée (' + (r.points[0] && r.points[0][1]) + ')');
 /* v0.5.6b : objectifs (ration de base de la feuille) et détail jour par jour */

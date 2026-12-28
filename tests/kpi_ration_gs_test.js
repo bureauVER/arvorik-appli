@@ -45,10 +45,10 @@ function monde(o = {}) {
   const ent = G.kpiEntetes_(), sh = ss.insertSheet('KPI – jours');
   sh.appendRow(ent.slice());
   SEMAINE.forEach(k => {
-    const n = vaches(k), trou = sans.includes(k);
+    const n = vaches(k), trou = sans.includes(k) && !(o.double || {})[k + 1];   // k + 1 = la veille (chargée pour 2 jours)
     /* les jours sans mélangeuse ont un lait et un troupeau très différents : ils ne doivent compter nulle part */
     const v = {lait_l: trou ? 80000 : 40 * n, vaches: trou ? 500 : n, _csv_lait_kg: 41.2 * (trou ? 500 : n),
-      _csv_vaches: trou ? 500 : n, conc_100: 5 / 41.2 * 100, mg: 4.2, mp: 3.3};
+      _csv_vaches: trou ? 500 : n, conc_100: 12.1359 /* 5 kg pour 41,2 kg de lait, arrondi à 4 décimales comme dans la feuille */, mg: 4.2, mp: 3.3};
     ((o.robotAbsent || {})[k] || []).forEach(c => delete v[c]);
     if ((o.mgAbsente || {})[k]) delete v[o.mgAbsente[k]];
     sh.appendRow(ent.map((e, i) => i === 0 ? "'" + JOUR(k) : e === 'Statut traites' ? 'réel' : v[e] === undefined ? '' : v[e]));
@@ -100,7 +100,7 @@ const montre = v => QUATRE.map(id => id + '=' + v[id]).join(' ') + ' trous=' + v
   ok(proche(v.ms_vache, 24.40), 'semaine complète : MS distribuée / vache = 20 + 5 × 0,88 = 24,40 (' + v.ms_vache + ')');
   ok(proche(v.efficacite, EFF_ATTENDUE) && Math.round(v.efficacite * 100) === 181, 'semaine complète : efficacité = 8 000 × 1,03 × 7,5 ÷ 7 ÷ 200 ÷ 24,40 = 1,81 (' + v.efficacite + ')');
   ok(proche(v.conc_total_vache, 9.5), 'semaine complète : concentré / vache = 4,5 (A016 compté) + 5 = 9,5 kg (' + v.conc_total_vache + ')');
-  ok(proche(v.conc_total_100, 23.75, 0.05), 'semaine complète : concentré / 100 L = 9,5 ÷ 40 L = 23,75 (' + v.conc_total_100 + ')');
+  ok(proche(v.conc_total_100, 9.5 / 41.2 * 100, 0.05), 'semaine complète : concentré / 100 L inchangé = 9,5 kg ÷ 41,2 kg de lait × 100 = 23,06 (' + v.conc_total_100 + ')');
   ok(v._ration_trous === 0, 'semaine complète : _ration_trous = 0 (' + v._ration_trous + ')');
   const c = m.sh.d[0];
   ok(c.indexOf('_ration_trous') > c.indexOf('_robot_def') && c.indexOf('_robot_def') > 0, 'colonne de travail _ration_trous ajoutée après les colonnes de travail existantes');
@@ -109,7 +109,6 @@ const montre = v => QUATRE.map(id => id + '=' + v[id]).join(' ') + ' trous=' + v
   ok(def('ms_vache').aide === 'Mélange distribué sur 7 jours ÷ vaches de ces jours, + concentré du robot. Les refus ne sont pas retirés.', 'aide exacte de la MS distribuée');
   ok(def('efficacite').aide === 'Lait corrigé à 7 % (kg) ÷ MS distribuée. Pas affichée s\'il manque le robot, la MG ou la MP.', 'aide exacte de l\'efficacité');
   ok(def('ms_vache').objectif > 0 && def('conc_total_vache').objectif > 0, 'robot connu dans la ration : objectifs de MS et de concentré présents');
-  info('_ration_trous envoyé au téléphone par kpi.tuiles : ' + (((t.jours || {})[D] || {v: {}}).v._ration_trous !== undefined ? 'oui' : 'NON'));
 
   /* seconde écriture sans changement : rien */
   const avant = JSON.stringify(m.sh.d);
@@ -134,6 +133,8 @@ const montre = v => QUATRE.map(id => id + '=' + v[id]).join(' ') + ' trous=' + v
   ok(proche(v.ms_vache, 24.40) && proche(v.efficacite, EFF_ATTENDUE) && proche(v.conc_total_vache, 9.5), n + ' jour(s) sans mélangeuse (' + (7 - n) + ' comptés) : toujours 24,40 et 1,81 (' + montre(v) + ')');
   ok(v._ration_trous === n, n + ' jour(s) sans mélangeuse : _ration_trous = ' + n + ' (' + v._ration_trous + ')');
   if (n === 1) {
+    const recu = ((((m.tuiles().jours || {})[D]) || {v: {}}).v || {})._ration_trous;
+    ok(recu === 1, 'le nombre de jours sans mélangeuse arrive au téléphone avec les tuiles (l\'écran en a besoin pour « estimé ») (' + recu + ')');
     const l = textes(m.detail()).filter(x => x.includes(court(JOUR(3))));
     ok(l.some(x => /m[ée]langeuse/i.test(x)), 'détail : le jour sans mélangeuse (' + court(JOUR(3)) + ') est cité');
   }
