@@ -520,7 +520,7 @@ function demoTable(auj) {
       v.box_min = x(7.2, .5); v.libre_pct = x(12, 4); v.cellules_robot = Math.round(x(175, 30)); v.reste_conc = x(2.5, 1);
       v.rumination = Math.round(x(560, 25) - (d === hier ? 40 : 0)); v.ingestion = Math.round(x(277, 18));
       v.robot_echecs_max = Math.round(2 + r() * 3); v.conc_robot_ecart = x(8, 5); v.temps_mort_s = x(12.6, .6); v.temps_mort_max_s = x(14.2, 1.2) + (d === hier ? 5 : 0);
-      v.ms_vache = x(24.6, .9); v.efficacite = lv * 1.03 / v.ms_vache; v.conc_total_vache = x(7.6, .5); v.conc_total_100 = v.conc_total_vache / (lv * 1.03) * 100;
+      v.ms_vache = x(24.6, .9); v.efficacite = lv * 1.03 * (v.mg + v.mp) / 7 / v.ms_vache; v.conc_total_vache = x(7.6, .5); v.conc_total_100 = v.conc_total_vache / (lv * 1.03) * 100;
     }
     if (d >= dec(auj, -60)) {
       v.refus_vl = Math.round(120 + 160 * r()); if (d === auj) v.refus_vl = 310;
