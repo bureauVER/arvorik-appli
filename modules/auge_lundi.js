@@ -377,7 +377,8 @@ async function tuile(ctx) {
 /* ---------- ajouts au préfixe « auge. » : phrase d'une saisie en attente, et démo (rien n'est enregistré) ---------- */
 let branche = false;
 function brancher() {
-  const M = A.modules.auge; if (branche || !M) return;
+  if (branche) return;
+  const M = A.modules.auge = A.modules.auge || {};   // l'écran « Auge 6 h » n'est pas là dans la 0.6.4
   branche = true;
   const avant = M.decrireSaisie;
   M.decrireSaisie = (a, d) => a === 'auge.nettoyage' ? 'Nettoyage du lundi' : avant ? avant(a, d) : '';

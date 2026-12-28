@@ -350,8 +350,7 @@ const libelle = (action, d) => action === 'auge.evenement' && d ? [TYPES[d.type]
 let branche = false;
 function brancher() {
   const c = contexte() || {};
-  if (!A.modules.auge) { if (!c.demo) return; A.modules.auge = {}; }
-  const M = A.modules.auge;
+  const M = A.modules.auge = A.modules.auge || {};   // l'écran « Auge 6 h » n'est pas là dans la 0.6.4
   if (!branche) { branche = true; const avant = M.decrireSaisie; M.decrireSaisie = (a, d) => libelle(a, d) || (avant ? avant(a, d) : ''); }
   if (!c.demo) return;
   /* démo : valeurs inventées, rien n'est enregistré */
