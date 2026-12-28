@@ -116,8 +116,13 @@ function prepa_pourPlan_(auj) {
   var x = { box: 3, mode: "arret", manque: false, pourquoi: "", vaches: 0, jours: jours, kg: 0, kgBrutVache: 0, paille: 0, zeo: 0, age: null, vieux: false, source: "", etapes: [] };
   var M = prepa_moteur_();
   if (!M) { x.manque = true; x.pourquoi = "moteur"; x.source = "box 3 : calcul de la prépa pas installé"; return x; }
-  x.mode = prepa_mode_("box3", auj).mode;
-  if (x.mode !== "vl") { x.source = "box 3 : " + (x.mode === "maguelo" ? "ration de Maguelo" : "prépa arrêtée"); return x; }
+  var L = prepa_modes_(), mo = prepa_mode_("box3", auj, L), pro = prepa_prochain_("box3", auj, L);
+  x.mode = mo.mode; x.sansMode = mo.source === "defaut";
+  if (x.mode !== "vl") {
+    x.source = "box 3 : " + (x.mode === "maguelo" ? "ration de Maguelo" : x.sansMode ? "aucun mode enregistré, prépa arrêtée" : "prépa arrêtée");
+    x.reprise = pro && pro.mode === "vl" ? pro.du : "";
+    return x;
+  }
   var c = prepa_compte_(e, prepa_horizon_(auj)["3"]), recette = prepa_recetteDuBox_(e, auj);
   x.source = "box 3, " + c.source;
   if (c.vaches === 0) return x;
@@ -138,7 +143,7 @@ function prepa_completer_(r, x, auj, der, derJ, base) {
   r.box = 3; r.mode = x.mode; r.manque = x.manque; r.pourquoi = x.pourquoi; r.vaches = x.vaches; r.jours = x.jours;
   r.kg = x.kg; r.kgBrutVache = prepa_kg_(x.kgBrutVache); r.kgBrutVacheExact = x.kgBrutVache; r.kgMsVache = null;
   r.paille = x.paille; r.zeo = x.zeo; r.etapes = x.etapes; r.age = x.age; r.vieux = x.vieux; r.note = ""; r.alerte = ""; r.jour = 0; r.jourSur = 0; r.aFaire = false;
-  if (x.pourquoi !== "moteur" && x.mode !== "vl") { r.note = "Box 3 : " + (x.mode === "maguelo" ? "ration de Maguelo, pas de prépa." : "pas de prépa (arrêtée)."); return r; }
+  if (x.pourquoi !== "moteur" && x.mode !== "vl") { r.note = "Box 3 : " + (x.mode === "maguelo" ? "ration de Maguelo, pas de prépa." : x.sansMode ? "aucun mode enregistré, donc pas de prépa (0 kg)." : "pas de prépa (arrêtée).") + (x.reprise ? " Reprend le " + prepa_jj_(x.reprise) + "." : ""); return r; }
   var sur = Math.max(1, Math.floor(derJ)), k = der ? prepa_jours_(der, auj) + 1 : 0, tient = k >= 1 && k <= sur;
   r.jour = tient ? k : 0; r.jourSur = tient ? sur : 0; r.aFaire = !tient;   // jour 1 = celui de la prépa ; 0 = une prépa est à faire
   if (tient) r.note = "Box 3 : rien à garder, " + (k === 1 ? "la prépa d'aujourd'hui est faite" : "jour " + k + " sur " + sur + " de la prépa du " + prepa_jj_(der)) + ". Prochaine le " + prepa_jj_(r.prochaine) + ".";
@@ -208,6 +213,11 @@ function prepa_consoHeure_(auj) {
     return c > 0 ? c : undefined;
   } catch (e) { return undefined; }
 }
+/* « C'est donné » déjà noté ce jour-là, par n'importe quel téléphone : la dernière saisie, ou null */
+function prepa_donneeDuJour_(auj) {
+  var l = prepa_lire_(PREPA_AJOUTS_ONGLET).filter(function (o) { return prepa_box_(o.box) === "box3" && prepa_jour_(o.date) === auj; }).pop();
+  return l ? { date: auj, heure: prepa_estDate_(l.heure) ? Utilities.formatDate(l.heure, tzApi_(), "HH:mm") : String(l.heure || "").replace(/^'/, "").slice(0, 5), vaches: Number(l.vaches) || 0, jours: Number(l.jours) || 0, par: String(l.auteur || "") } : null;
+}
 function prepa_cartes_(u) {
   var tz = tzApi_(), m = new Date(), auj = Utilities.formatDate(m, tz, "yyyy-MM-dd"), E = prepa_etat_(), H = prepa_horizon_(auj), M = prepa_moteur_(), L = prepa_modes_(), der = null;
   try { der = prepa_derniere_(tz, auj); } catch (e) { der = null; }
@@ -225,7 +235,7 @@ function prepa_cartes_(u) {
   var cartes = [b2, b3];
   if (H.velage) cartes.push({ box: "velage", nom: "Box vêlage", ration: "", vaches: H.velage.vaches, vuLe: H.velage.date, vuPar: "Horizon", horizon: H.velage });
   var D = prepa_droits_(u); D.mode = !!u && u.role === "kevin";
-  return { date: auj, cartes: cartes, vide: b3.vaches === null, mode: b3.mode, jours: jours, recette: recette, calcul: calcul, moteur: !!M, sacZeoKg: prepa_sacZeo_(), derniere: der, droits: D };
+  return { date: auj, cartes: cartes, vide: b3.vaches === null, mode: b3.mode, jours: jours, recette: recette, calcul: calcul, moteur: !!M, sacZeoKg: prepa_sacZeo_(), derniere: der, donnee: prepa_donneeDuJour_(auj), droits: D };
 }
 
 /* ---------- l'action ---------- */

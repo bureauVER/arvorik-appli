@@ -254,7 +254,7 @@ partie('6. 200 tirages', () => {
   for (let i = 0; i < 200; i++) {
     const n = i % 21, j = [0.5, 1, 1.5, 2][hasard(4)];
     g.feuilles.Prepa_box.d.push([new g.D(), new VD(T0 + 1000 + i), 'Kevin', '3', n, '', '', '', j]);
-    const s = g.executer(`prepa_pourPlan_("${J(10)}")`); if (s.vaches !== n || s.jours !== j || Math.abs(s.paille - n * 4 * j) > 0.5 || Math.abs(s.zeo - n * 1.5 * j) > 0.5) srv++;
+    const s = g.executer(`prepa_pourPlan_("${J(10)}")`); if (s.vaches !== n || s.jours !== j || Math.abs(s.paille - n * 4 * j) > (n * 4 * j >= 100 ? 2.5 : 0.5) /* 5 kg près à partir de 100 kg (décision 10) */ || Math.abs(s.zeo - n * 1.5 * j) > 0.5) srv++;
     const p = g.executer('mel_vlPrepa_')({prepa: {vaches: 16}}, 'Europe/Paris', J(10), base); if (p.vaches !== n || p.kg !== n * 20 * j) plan++;
   }
   ok(srv === 0, `prepa_pourPlan_ : ${srv} écart`); ok(plan === 0, `mel_vlPrepa_, ration à garder : ${plan} écart`);

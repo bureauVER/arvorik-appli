@@ -150,11 +150,11 @@ function sortiTxt() {
 }
 const sortiHtml = () => `<label class="ppb-so">J'ai sorti<span><input inputmode="decimal" autocomplete="off" maxlength="6" data-sorti value="${esc(S.sorti)}">kg de ration</span></label><p class="ppb-fin" data-sortir aria-live="polite">${sortiTxt()}</p>`;
 
-/* « C'est donné » : noté une fois ; le téléphone se souvient du jour, pour ne pas compter deux fois */
-function donneNote() { try { const x = JSON.parse(localStorage.getItem(CLE_DONNE) || 'null'); return x && x.date === auJour() ? x : null; } catch (e) { return null; } }
+/* « C'est donné » : noté une fois par jour, sur ce téléphone ou sur un autre (le serveur le redit), pour ne pas compter deux fois */
+function donneNote() { const d = (S.R || {}).donnee; if (d && d.date === auJour()) return d; try { const x = JSON.parse(localStorage.getItem(CLE_DONNE) || 'null'); return x && x.date === auJour() ? x : null; } catch (e) { return null; } }
 function donneHtml() {
   const k = calculEcran(), d = donneNote();
-  if (d && !S.encore) return note('vert', `Noté « donné » à ${esc(d.heure)} : ${s(d.vaches, 'vache')}, ${joursTxt(d.jours)}.`) + '<button type="button" class="ppb-re" data-ppb="encore">Le noter une autre fois</button>';
+  if (d && !S.encore) return note('vert', `Noté « donné » à ${esc(d.heure)}${d.par ? ' par ' + esc(d.par) : ''} : ${s(d.vaches, 'vache')}, ${joursTxt(d.jours)}.`) + '<button type="button" class="ppb-re" data-ppb="encore">Le noter une autre fois</button>';
   /* jour 2 et après : rien à ajouter, pas de bouton */
   if (!k || !(k.pailleKg + k.zeoKg > 0) || jourPrepa(S.R.derniere, auJour()) > 1) return '';
   return `<button type="button" class="ppb-ok ppb-don" data-ppb="donnee" ${S.occupe ? 'disabled' : ''}>C'est donné</button>`;
@@ -184,7 +184,7 @@ function zeoHtml(c) {
     <div class="ppb-2"><button type="button" data-ppb="znon">Annuler</button><button type="button" class="ppb-ok" data-ppb="zgarder" ${S.occupe ? 'disabled' : ''}>Enregistrer</button></div></div>`;
 }
 function box3Html(c) {
-  if (c.mode !== 'vl') return `${modeHtml(c)}${c.mode === undefined ? note('gris', 'Le serveur n\'est pas encore à jour. Préviens Kevin.') : note('gris', 'Rien à garder sur la mélangeuse des vaches.')}${changerModeHtml(c)}`;
+  if (c.mode !== 'vl') return `${modeHtml(c)}${c.mode === undefined ? note('gris', 'Le serveur n\'est pas encore à jour. Préviens Kevin.') : note('gris', (c.mode === 'arret' && !c.du ? 'Aucun mode enregistré pour ce box : 0 kg. ' : '') + 'Rien à garder sur la mélangeuse des vaches.')}${c.prochain && c.prochain.mode === 'vl' ? `<p class="ppb-t">Vaches pour la reprise</p>${compteur(c)}<div data-ok>${bouton(c)}</div>` : ''}${changerModeHtml(c)}`;
   const tient = jourPrepa(S.R.derniere, auJour()) > 0;   // prépa en cours : c'est dit en premier, avant les kilos de la prochaine
   return `${modeHtml(c)}${c.vaches === null ? note('orange', `<b>Nombre de vaches pas rempli : l'appli ne garde rien pour le box 3.</b> ${peutVaches() ? 'Tape-le avant de charger (0 si le box est vide).' : 'Appelle Kevin ou Xavier avant de charger.'}`) : ''}
     ${vieux(c, auJour()) ? note('orange', `Compté il y a ${ecart(c.vuLe, auJour())} jours. ${peutVaches() ? 'Recompte' : 'Demande à Kevin ou Xavier de recompter'} avant la prochaine prépa.`) : ''}${compteur(c)}${horizonTxt(c)}<div data-ok>${bouton(c)}</div>${tient ? derniereHtml(c) : ''}${dureesHtml()}<div data-lignes>${lignesHtml()}</div>
@@ -215,7 +215,7 @@ function majCarte(b) {
 
 /* ---------- lire et enregistrer ---------- */
 const appeler = (action, d) => CTX.demo ? Promise.resolve(demo(action, d)) : CTX.api(action, d);
-const garde = R => ({date: R.date, cartes: R.cartes, vide: R.vide, sacZeoKg: R.sacZeoKg, derniere: R.derniere});
+const garde = R => ({date: R.date, cartes: R.cartes, vide: R.vide, sacZeoKg: R.sacZeoKg, derniere: R.derniere, donnee: R.donnee || null});
 const poser = R => { if (R && R.cartes) { S.R = garde(R); S.vieux = false; S.panne = ''; garder(); } };
 async function lire() {
   try { poser(await appeler('prepa.box', {})); }
