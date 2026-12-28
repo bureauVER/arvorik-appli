@@ -168,6 +168,7 @@ function kpiLireTable_() {
   if (!sh || sh.getLastRow() < 1) return out;
   var t = sh.getDataRange().getValues(), ent = (t[0] || []).map(function (x) { return String(x).trim(); });
   out.entetesOk = ent.join("|") === kpiEntetes_().join("|");
+  out.avecTrous = ent.indexOf("_ration_trous") >= 0;
   var cS = ent.indexOf("Statut traites");
   for (var i = 1; i < t.length; i++) {
     var d = kpiJourCellule_(t[i][0]); if (!d) continue;
@@ -199,6 +200,13 @@ function kpiAgrandir_(sh, lignes, colonnes) {
   if (c && c < colonnes) sh.insertColumnsAfter(c, colonnes - c);
   if (l && l < lignes && typeof sh.insertRowsAfter === "function") sh.insertRowsAfter(l, lignes - l);
 }
+/* rien n'est effacé : avant la première écriture de la refonte (l'onglet n'a pas encore « _ration_trous »), l'onglet est copié tel quel, une fois.
+   Les anciennes MS et efficacités (robot théorique) n'y sont plus calculées ensuite. Copie impossible : on n'écrit pas. */
+var KPI_ONGLET_AVANT = "KPI – jours (avant refonte)";
+function kpiGarderAvant_(ss, sh, lu) {
+  if (lu.entetesOk || lu.avecTrous || sh.getLastRow() < 2 || ss.getSheetByName(KPI_ONGLET_AVANT)) return;
+  sh.copyTo(ss).setName(KPI_ONGLET_AVANT);
+}
 /* écrit seulement ce qui a changé (ou tout, si les colonnes ont changé ou s'il y a beaucoup de jours nouveaux) */
 function kpiEcrireTable_(lu, jours) {
   var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(KPI_ONGLET), ent = kpiEntetes_(), maj = quandApi_(new Date());
@@ -206,7 +214,7 @@ function kpiEcrireTable_(lu, jours) {
   var changes = dates.filter(function (d) { return lu.sig[d] !== kpiSignature_(jours[d]); });
   if (!changes.length && sh && lu.entetesOk) return 0;
   var toutes = !sh || !lu.entetesOk || changes.some(function (d) { return !lu.rang[d]; }) || changes.length > 40;
-  if (!sh) { sh = ss.insertSheet(KPI_ONGLET); sh.setFrozenRows(1); }
+  if (sh) kpiGarderAvant_(ss, sh, lu); else { sh = ss.insertSheet(KPI_ONGLET); sh.setFrozenRows(1); }
   if (toutes) {
     var lignes = [ent].concat(dates.map(function (d) { return kpiLigne_(d, jours[d], maj); }));
     kpiAgrandir_(sh, lignes.length, ent.length);
@@ -779,7 +787,10 @@ function kpiVeille_(forcer) {
   } catch (x) { e.saisies = { erreur: texteCourtApi_((x && x.message) || x, 160) }; }
   try {
     var RJ = kpiRationJours_();
-    Object.keys(jours).forEach(function (d) { ["_mix_ms_vache", "_mix_conc_vache", "_mix_ms_pct", "_mix_animaux", "_robot_def"].forEach(function (k) { delete jours[d].v[k]; }); });
+    /* avant le premier jour relu (4 000 et 3 000 dernières lignes seulement), les anciennes valeurs restent ; ce premier jour peut être coupé : gardé s'il existe */
+    var j0 = Object.keys(RJ).sort()[0] || "9999-12-31";
+    if (jours[j0] && jours[j0].v._mix_ms_vache) delete RJ[j0];
+    Object.keys(jours).forEach(function (d) { if (d > j0) ["_mix_ms_vache", "_mix_conc_vache", "_mix_ms_pct", "_mix_animaux", "_robot_def"].forEach(function (k) { delete jours[d].v[k]; }); });
     Object.keys(RJ).forEach(function (d) { var j = jour(d); Object.keys(RJ[d]).forEach(function (k) { j.v[k] = RJ[d][k]; }); });
     e.ration = { quand: quandApi_(maintenant), jours: Object.keys(RJ).length, dernier: Object.keys(RJ).sort().pop() || "" };
   } catch (x) { e.ration = { quand: quandApi_(maintenant), erreur: texteCourtApi_((x && x.message) || x, 160) }; }

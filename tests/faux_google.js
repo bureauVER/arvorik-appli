@@ -24,6 +24,7 @@ function creer(o = {}) {
       getMaxColumns: () => largeur, getMaxRows: () => Math.max(d.length, 1000), largeur: n => { largeur = n; return sh; },
       insertColumnsAfter: (apres, n) => { if (apres < 1 || apres > largeur) throw new Error('colonne hors de la feuille ' + nom); fmt.forEach(l => { if (l && l.length > apres) l.splice(apres, 0, ...Array(n)); }); d.forEach(l => { if (l.length > apres) l.splice(apres, 0, ...Array(n).fill('')); }); largeur += n; return sh; },
       appendRow: r => { largeur = Math.max(largeur, r.length); d.push(r.slice()); return sh; }, setFrozenRows: () => sh,
+      copyTo: ss => { const c = ss.insertSheet('Copie de ' + nom); d.forEach((l, i) => { c.d[i] = l.slice(); }); c.setName = n => { delete feuilles['Copie de ' + nom]; c.nom = n; feuilles[n] = c; return c; }; return c; },
       deleteRows: (debut, n) => { d.splice(debut - 1, n); fmt.splice(debut - 1, n); return sh; },
       protect: () => ({setDescription() { return this; }, setWarningOnly() { return this; }}),
       getDataRange: () => sh.getRange(1, 1, Math.max(d.length, 1), Math.max(sh.getLastColumn(), 1)),
