@@ -59,9 +59,11 @@ function mod_auge_evenement_(u, p) {
   var q = augev_quand_(u, p), t = augev_taux_(q.date, p.vaches);
   var o = augev_ligne_(u, q, t, { id: id, groupe: "", couloir: couloir, type: type, valeur: valeur, unite: unite, motif: motif,
     chauffe: p.chauffe === true || p.chauffe === "oui" || motif === "chauffe" ? "oui" : "non" });
+  /* reste : les heures sont gardées dans « valeur », le poids que la personne a confirmé ou corrigé à part */
+  if (type === "reste" && !augev_vide_(p.kgConfirme)) o.kg_confirme = augev_nombre_(p.kgConfirme, 0, 50000, "Poids du reste");
   augev_ajouter_(AUGEV_ONGLET, AUGEV_ENTETES, o);
   augev_semerConversions_();
-  augev_journal_(u, "auge.evenement", "rien → " + type + " " + couloir + " " + (valeur === "" ? "" : valeur + " " + unite) + " le " + q.date + " à " + q.heure);
+  augev_journal_(u, "auge.evenement", "rien → " + type + " " + couloir + " " + (valeur === "" ? "" : valeur + " " + unite) + (o.kg_confirme === "" ? "" : " (" + o.kg_confirme + " kg confirmés)") + " le " + q.date + " à " + q.heure);
   return mod_auge_etat_(u, {});
 }
 
@@ -167,7 +169,8 @@ function augev_bornes_(lundiIso) {
   var net = ev.filter(function (x) { return x.type === "nettoyage"; }).pop();
   if (net) return { t: lundi + "T" + net.heure, source: "nettoyage", demanderReste: false };
   /* le reste d'avant la 1re mélangeuse, donné après coup (motif « lundi »), suffit */
-  var repondu = ev.some(function (x) { return x.type === "reste" && x.motif === "lundi"; });
+  var dit = ev.filter(function (x) { return x.type === "reste" && x.motif === "lundi"; }).map(function (x) { return x.couloir; });
+  var repondu = dit.indexOf("tout") >= 0 || (dit.indexOf("nord") >= 0 && dit.indexOf("sud") >= 0);   // un seul couloir ne suffit pas
   var h = augev_distributions_(lundi, lundi).map(function (d) { return d.heure; }).filter(function (x) { return x; }).sort()[0];
   return { t: h ? lundi + "T" + h : "", source: h ? "melangeuse" : "", demanderReste: !repondu };
 }

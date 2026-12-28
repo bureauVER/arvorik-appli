@@ -314,18 +314,19 @@ async function enregistrer() {
   occupe = false; redessiner(); signaler();
   if (EL && EL.isConnected) scrollTo(0, 0);
 }
-/* la question du lundi : un évènement « reste » par couloir. Poids changé : les kilos partent au prorata des heures. */
+/* la question du lundi : un évènement « reste » par couloir, avec ses heures ET sa part du poids confirmé (au prorata des heures). */
 async function repondre() {
   const k = mem().kr, l = questionLundi(); if (!k || !l || !pretKr(k)) return;
   occupe = true; boutons();
-  const kg = confirme(k), change = k.pk && k.pk.mode === 'tape' && kg !== null, h = k.resteH.nord + k.resteH.sud;
-  const nord = change ? Math.round((h > 0 ? kg * k.resteH.nord / h : kg / 2) * 100) / 100 : null;
+  const kg = confirme(k), h = k.resteH.nord + k.resteH.sud;
+  const nord = kg !== null ? Math.round((h > 0 ? kg * k.resteH.nord / h : kg / 2) * 100) / 100 : null;
   const heure = (/(\d\d:\d\d)$/.exec(String((l.borne && l.borne.t) || '')) || [])[1];
   k.ids = [k.id + '-n', k.id + '-s']; k.statut = 'attente'; k.erreur = ''; garder();
   try {
     for (const [c] of COULOIRS) {
       const d = {_ecriture: true, _file: true, _id: k.id + '-' + c[0], id: k.id + '-' + c[0], type: 'reste', couloir: c, motif: 'lundi', chauffe: 'non',
-        valeur: change ? (c === 'nord' ? nord : Math.round((kg - nord) * 100) / 100) : k.resteH[c], unite: change ? 'kg' : 'heure'};
+        valeur: k.resteH[c], unite: 'heure'};
+      if (kg !== null) d.kgConfirme = c === 'nord' ? nord : Math.round((kg - nord) * 100) / 100;
       if (l.date < auj()) d.date = l.date;
       if (heure) d.heure = heure;
       await contexte().api('auge.evenement', d);
