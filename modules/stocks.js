@@ -38,7 +38,7 @@ var STOCKS_DEFAUTS = {
     {id: 'silo8', nom: 'Silo 8 (vis 1) – Dual Soy (silo VL)', codes: ['A027'], lieu: 'Bréhand', capacite_kg: 9500, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'melangeuse'},
     {id: 'silo9v2', nom: 'Silo 9 (vis 2) – ZeoBooster', codes: ['A123'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: 'Vitalac', delai_livraison_j: null, conso: 'melangeuse'},
     {id: 'silo_prepa', nom: 'Silo paille côté prépa – orge / maïs', codes: ['A016'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'melangeuse'},
-    {id: 'silo_atelier', nom: 'Silo contre atelier – minéral VTLC 1800 Frafat', codes: ['A083'], lieu: 'Bréhand', capacite_kg: 3000, mesure: 'kg', fournisseur: 'Vitalac', delai_livraison_j: null, conso: 'melangeuse'},
+    {id: 'silo_atelier', nom: 'Silo contre atelier – minéral', codes: ['A083'], lieu: 'Bréhand', capacite_kg: 3000, mesure: 'kg', fournisseur: 'Vitalac', delai_livraison_j: null, conso: 'melangeuse'},
     {id: 'silo_genisses', nom: 'Silo génisses – Cartalim génisse', codes: ['A115'], lieu: 'Bréhand', capacite_kg: 9000, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'melangeuse'},
     {id: 'kaolin', nom: 'Kaolin', codes: ['A135'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: '', delai_livraison_j: null, conso: 'melangeuse'},
     {id: 'robots', nom: 'Silos des robots – concentré VL', codes: ['A056', 'P02', 'P28', 'P39'], lieu: 'Bréhand', capacite_kg: null, mesure: 'kg', fournisseur: 'Le Gouessant', delai_livraison_j: null, conso: 'robot'}
@@ -47,11 +47,11 @@ var STOCKS_DEFAUTS = {
      recolte_estimee_t_ms : capacité de conception du Sheet (dimensions × densité de conception), rien de pesé en 2026. */
   couloirs: [
     {id: 'silo4', nom: 'Silo n°4 – maïs 2026', codes: ['A130'], type: 'maïs', lieu: 'Bréhand', ferme: false, compter_report: true, ouverture: null,
-     longueur_m: 44, largeur_m: 9, hauteur_m: null, densite_kg_ms_m3: 230, ms_pct: 39.6, recolte_t_ms: null, recolte_estimee_t_ms: 292, analyse_date: '2026-11-20'},
+     longueur_m: 44, largeur_m: 9, hauteur_m: null, densite_kg_ms_m3: 230, ms_pct: null, recolte_t_ms: null, recolte_estimee_t_ms: 292, analyse_date: null},
     {id: 'silo2', nom: 'Silo n°2 – herbe 2026', codes: ['A127'], type: 'herbe', lieu: 'Bréhand', ferme: false, compter_report: true, ouverture: null, saisie_kevin: true,
-     longueur_m: null, largeur_m: null, hauteur_m: null, densite_kg_ms_m3: null, ms_pct: 20, recolte_t_ms: null, recolte_estimee_t_ms: null, analyse_date: '2026-10-12'},
+     longueur_m: null, largeur_m: null, hauteur_m: null, densite_kg_ms_m3: null, ms_pct: null, recolte_t_ms: null, recolte_estimee_t_ms: null, analyse_date: null},
     {id: 'plemy3', nom: 'Silo n°3 Plémy – maïs 2025', codes: ['A132'], type: 'maïs', lieu: 'Plémy', ferme: false, compter_report: true, ouverture: null, saisie_kevin: true,
-     longueur_m: null, largeur_m: null, hauteur_m: null, densite_kg_ms_m3: null, ms_pct: 35.8, recolte_t_ms: null, recolte_estimee_t_ms: null, analyse_date: '2026-11-04'},
+     longueur_m: null, largeur_m: null, hauteur_m: null, densite_kg_ms_m3: null, ms_pct: null, recolte_t_ms: null, recolte_estimee_t_ms: null, analyse_date: null},
     {id: 'silo3', nom: 'Silo n°3 – maïs 2026 (fermé)', codes: [], type: 'maïs', lieu: 'Bréhand', ferme: true, compter_report: true, ouverture: null,
      longueur_m: 43, largeur_m: 15, hauteur_m: null, densite_kg_ms_m3: 230, ms_pct: null, recolte_t_ms: null, recolte_estimee_t_ms: 522, analyse_date: null},
     {id: 'silo1', nom: 'Silo n°1 – maïs 2026 (ensilage à confirmer)', codes: [], type: 'maïs', lieu: 'Bréhand', ferme: true, compter_report: false, ouverture: null,
@@ -417,9 +417,9 @@ function rendre(el, ctx) {
   /* v0.5 : d'où vient la consommation prévue (ration validée × effectif Horizon), lot par lot */
   function blocPrevision(E) {
     const P = E.prevision, lots = P && P.lots ? Object.keys(P.lots) : [];
-    if (!P) return `<div class="card"><h3>Consommation prévue</h3><p class="mut">Pas de ration validée lue : jours restants à la consommation réelle (pesées de la mélangeuse).</p></div>`;
+    if (!P) return `<div class="card"><h3>Distribution prévue</h3><p class="mut">Pas de ration validée lue : jours restants à la distribution réelle (pesées de la mélangeuse).</p></div>`;
     const NOMS = {VL_BREHAND: 'VL Bréhand', PREPA: 'Prépa vêlage', TAR_MAGUELO: 'Maguelo taries', GEN_HANGAR: 'Génisses hangar', GEN_PLEMY: 'Génisses Plémy'};
-    return `<div class="card stk-prev"><h3>Consommation prévue</h3><p class="mut stk-petit">${esc(P.rationSource || 'ration validée')} × ${esc(P.effectifsSource || 'effectif de la ration (pas d\'export Horizon)')}.</p>
+    return `<div class="card stk-prev"><h3>Distribution prévue</h3><p class="mut stk-petit">${esc(P.rationSource || 'ration validée')} × ${esc(P.effectifsSource || 'effectif de la ration (pas d\'export Horizon)')}.</p>
       <table class="stk-tab"><thead><tr><th>Lot</th><th class="num">Ration</th><th class="num">Horizon</th><th class="num">×</th></tr></thead><tbody>
       ${lots.map(k => { const L = P.lots[k]; return `<tr class="${L.aVerifier ? 'stk-averif' : ''}"><td>${esc(NOMS[k] || k)}</td><td class="num">${L.animauxRation === null ? '—' : fr(L.animauxRation)}</td>
         <td class="num">${L.animauxHorizon === null ? '—' : fr(L.animauxHorizon)}</td><td class="num">${fr(L.facteur, 2)}</td></tr>`; }).join('')}</tbody></table>
@@ -427,7 +427,7 @@ function rendre(el, ctx) {
   }
   function source(E) {
     const f = E.livraisonsFichier;
-    return 'Livraisons : ' + (f ? '« ' + f.nom + ' »' + (f.maj ? ' (' + f.maj + ')' : '') : 'fichier du soir pas trouvé') + '. Consommations : mélangeuse, ' + (E.joursConso || 0) + ' derniers jours. Calculé le ' + (E.maj || dateFr(E.aujourdhui)) + '.';
+    return 'Livraisons : ' + (f ? '« ' + f.nom + ' »' + (f.maj ? ' (' + f.maj + ')' : '') : 'fichier du soir pas trouvé') + '. Distribué : pesées de la mélangeuse, ' + (E.joursConso || 0) + ' derniers jours. Calculé le ' + (E.maj || dateFr(E.aujourdhui)) + '.';
   }
   function carteSilo(s, kev) {
     const cls = s.niveau === 'urgent' ? 'alerte' : s.niveau === 'a_commander' ? 'a_faire' : '';
@@ -438,8 +438,8 @@ function rendre(el, ctx) {
     else if (s.joursRestants !== null) ligne2 = `Environ <b>${fr(Math.floor(s.joursRestants))} jours</b> · ${fr(Math.round(s.consoJour))} kg par jour ${s.consoSource === 'ration' ? '(ration validée × effectif)' : '(moyenne des pesées)'}`
       + (s.consoSource === 'ration' && s.consoReelle !== null && s.consoReelle !== undefined ? `<div class="mut stk-petit">Réel sur ${fr(etat.E.joursConso || 0)} j : ${fr(Math.round(s.consoReelle))} kg/j</div>` : '')
       + (s.livreParBon ? `<div class="mut stk-petit">Dont ${kg(s.livreParBon)} d'un bon photographié (pas encore dans le fichier du soir).</div>` : '');
-    else if (s.consoJour === 0) ligne2 = 'Pas consommé ces derniers jours.';
-    else ligne2 = 'Pas de consommation connue.';
+    else if (s.consoJour === 0) ligne2 = 'Pas distribué ces derniers jours.';
+    else ligne2 = 'Pas de distribution connue.';
     const cmd = kev && s.delaiInconnu ? `<div class="${s.niveau === 'ok' ? 'mut' : 'stk-cmd ' + (s.niveau === 'urgent' ? 'b' : 'w')}">Vide vers le ${esc(dateFr(s.rupture))} · délai de livraison inconnu (Réglages)</div>`
       : kev && s.commanderAvant && s.niveau !== 'ok' ? `<div class="stk-cmd ${s.niveau === 'urgent' ? 'b' : 'w'}">${s.niveau === 'urgent' ? 'À commander tout de suite : vide vers le ' + esc(dateFr(s.rupture)) : 'Commander avant le ' + esc(dateFr(s.commanderAvant))}</div>` : (kev && s.commanderAvant ? `<div class="mut">Commander avant le ${esc(dateFr(s.commanderAvant))}</div>` : '');
     const delai = kev && s.delai_livraison_j !== null && s.delai_livraison_j !== undefined ? `<div class="mut stk-petit">Délai de livraison : ${fr(s.delai_livraison_j)} j${s.delaiSource === 'fournisseur' ? ' (' + esc(s.fournisseur) + ')' : ''}</div>` : '';
@@ -510,7 +510,7 @@ function rendre(el, ctx) {
       const nom = (/^[aeiouyhéè]/i.test(t.type) ? 'd\'' : 'de ') + t.type, rec = t.prochaineRecolte ? dateFr(t.prochaineRecolte) + ' ' + t.prochaineRecolte.slice(0, 4) : 'date de récolte à régler';
       let txt;
       if (t.restantTms === null) txt = 'pas calculable : silos à renseigner par Kevin dans Réglages';
-      else if (t.reportTms === null) txt = `${tms(t.restantTms)} en stock ; consommation ou date de récolte inconnue`;
+      else if (t.reportTms === null) txt = `${tms(t.restantTms)} en stock ; distribution ou date de récolte inconnue`;
       else if (t.reportTms < 0) txt = `il manquera environ <b>${tms(-t.reportTms)}</b> avant la récolte du ${esc(rec)} (vide vers le ${esc(dateFr(t.videLe))})`;
       else txt = `il restera environ <b>${tms(t.reportTms)}</b> à la récolte du ${esc(rec)}`;
       const det = t.reportTms === null ? '' : ` <span class="stk-petit">(${tms(t.restantTms)} en stock − ${fr(t.consoJourTms, 1)} t MS/j × ${fr(t.joursAvantRecolte)} j)</span>`;
@@ -528,7 +528,8 @@ function rendre(el, ctx) {
           ${k.depuisAnalyseTms !== undefined ? `<span>Depuis l'analyse</span><b>${tms(k.depuisAnalyseTms)}</b>` : ''}</div>
           ${k.releve ? `<div class="mut stk-petit">Relevé ${esc(dateFr(k.releve.date))} : ${fr(k.releve.longueurRestante, 1)} m restants, front de ${fr(k.releve.hauteurFront, 1)} m${k.releve.par ? ' par ' + esc(k.releve.par) : ''}${k.releve.photo ? '' : ' · sans photo'}</div>` : ''}
           ${!k.recoltePesee && k.recolteTms !== null && kev ? `<div class="mut stk-petit">Récolte estimée : ${tms(k.recolteTms)} (capacité de conception, densité ${k.densite ? fr(k.densite) + ' kg MS/m³' : 'inconnue'} ; rien de pesé en 2026).</div>` : ''}
-          ${k.manque && k.manque.length && !k.ferme ? `<div class="alert i stk-petit">À saisir par Kevin dans Réglages : ${esc(k.manque.join(', '))}.</div>` : ''}
+          ${k.manque && k.manque.some(m => m !== 'MS') && !k.ferme ? `<div class="alert i stk-petit">À saisir par Kevin dans Réglages : ${esc(k.manque.filter(m => m !== 'MS').join(', '))}.</div>` : ''}
+          ${k.manque && k.manque.includes('MS') ? '<div class="alert i stk-petit stk-ms">Matière sèche à remplir (écran Ration).</div>' : ''}
           ${k.ferme ? `<div class="mut stk-petit">${k.compterReport ? 'Silo fermé : compté dans le stock de report avec sa récolte estimée.' : 'Pas compté dans le stock de report tant que Kevin n\'a pas confirmé l\'ensilage (Réglages).'}</div>` : ''}
           ${k.largeur_m && k.densite && !k.ferme ? `<button class="btn p stk-go" type="button">${k.releveSemaine ? 'Refaire le relevé du front' : 'Relever le front du silo'}</button>` : ''}<div class="stk-zone"></div></div>`;
       }).join('');
@@ -625,7 +626,9 @@ function rendre(el, ctx) {
     const R = etat.E.reglages || stocksFusionner_({});
     const champ = (k, t, u) => `<label class="stk-reg"><span>${esc(t)}</span><input class="champ" inputmode="decimal" data-k="${k}" value="${esc(String(R[k] ?? STOCKS_DEFAUTS[k]).replace('.', ','))}"><small>${esc(u)}</small></label>`;
     const champsCouloir = (k, i) => `<div class="stk-regsilo${k.saisie_kevin ? ' stk-a-saisir' : ''}" data-c="${i}"><b>${esc(k.nom)}</b>
-        <div class="stk-reg3">${CHAMPS_COULOIR.map(([f, t, ty]) => `<label>${esc(t)}<input class="champ" ${ty === 'date' ? 'type="date"' : 'inputmode="decimal"'} data-f="${f}" placeholder="à saisir" value="${esc(k[f] === null || k[f] === undefined ? '' : String(k[f]).replace(ty === 'date' ? '' : '.', ty === 'date' ? '' : ','))}"></label>`).join('')}</div></div>`;
+        <div class="stk-reg3">${CHAMPS_COULOIR.map(([f, t, ty]) => f === 'ms_pct'
+          ? `<label>${esc(t)}<input class="champ stk-ms-lu" readonly placeholder="matière sèche à remplir" value="${esc(k.ms_pct === null || k.ms_pct === undefined ? '' : String(k.ms_pct).replace('.', ','))}"><small>Se change dans l'écran Ration</small></label>`
+          : `<label>${esc(t)}<input class="champ" ${ty === 'date' ? 'type="date"' : 'inputmode="decimal"'} data-f="${f}" placeholder="à saisir" value="${esc(k[f] === null || k[f] === undefined ? '' : String(k[f]).replace(ty === 'date' ? '' : '.', ty === 'date' ? '' : ','))}"></label>`).join('')}</div></div>`;
     const couloirs = (R.couloirs || []).map((k, i) => [k, i]);
     const fournisseurs = Object.keys(R.delais_fournisseurs || {});
     const recDate = f => { const d = stocksProchaineRecolte_((R.recoltes || {})[f], etat.E.aujourdhui || isoLocal()); return d || ''; };
@@ -748,7 +751,10 @@ const DEMO = (() => {
     const eff = {date: '2026-12-08', source: 'Horizon, effectifs du 08/12 (démo)', valeurs: {'Bréhand – Vache en lait': 212, 'Bréhand – Tarie': 40, 'Bréhand – Génisse': 175, 'Plémy – Génisse': 0, 'Plessala – Vache en lait': 25}};
     S = {auj, liv, cons, rel: releves, rc, ration, eff, bons: [{date: '2026-12-07', id: 'silo8', code: 'A027', kg: 8000, nBon: '46310455', par: 'Matteo', heure: '14:05'}],
          R: (() => { const R = JSON.parse(JSON.stringify(STOCKS_DEFAUTS));   // démo seulement : réglages supposés saisis par Kevin
-           R.couloirs.find(c => c.id === 'silo4').ouverture = '2026-10-26'; return R; })(),
+           R.couloirs.find(c => c.id === 'silo4').ouverture = '2026-10-26';
+           const ms = {silo4: 35, silo2: 30, plemy3: 33};   // inventées
+           R.couloirs.forEach(c => { if (ms[c.id]) c.ms_pct = ms[c.id]; });
+           return R; })(),
          envoyees: {}};
   }
   const st = () => { if (!S) init(); return S; };
