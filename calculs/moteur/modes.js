@@ -70,7 +70,10 @@
     if (demande === null) return M.erreur('KG', 'Combien de kilos ?');
     if (prepa === null || prepa > demande) return M.erreur('PREPA', 'Poids de la prépa impossible.');
     if (demande > p.max) return M.erreur('PLAFOND_MAX', 'La mélangeuse ne prend pas plus de ' + texteKg(p.max) + '.');
-    var pose = M.poserLignes(R, demande, p.max), vl = pose.total - prepa;
+    var pose = M.poserLignes(R, demande, p.max);
+    if (pose.ok === false) return pose;
+    var vl = pose.total - prepa;
+    if (vl < 0) return M.erreur('PREPA', 'Poids de la prépa impossible.');
     var prev = prevision(R, e.conso, vl, prepa);
     if (!prev.ok) return prev;
     var alertes = demande > p.prevu ? [M.alerte('PLAFOND_PREVU', 'orange',
@@ -126,7 +129,11 @@
   // la mélangeuse de M2, une fois le besoin connu
   function planJusqua(R, s, reste, parHeure, besoin) {
     var prevu = s.plafonds.prevu, trop = besoin > prevu;
-    var pose = M.poserLignes(R, trop ? prevu : besoin, prevu);
+    var cible = M.arrondi(besoin);
+    if (cible < s.prepa) cible += cible >= 100 ? 5 : 0.5;
+    if (!(cible > 0)) return M.erreur('RIEN', "Rien à préparer : le reste à l'auge suffit.");
+    var pose = M.poserLignes(R, trop ? prevu : cible, prevu);
+    if (pose.ok === false) return pose;
     if (!(pose.total > 0)) return M.erreur('RIEN', "Rien à préparer : le reste à l'auge suffit.");
     var fin = trop ? s.distribution + (pose.total - s.prepa + reste.distribution) / parHeure * 60 : s.cible;
     var alertes = s.confirme === undefined ? [M.alerte('RESTE_A_CONFIRMER', 'info',
@@ -158,7 +165,8 @@
     if (!R || !R.ok) return R || M.erreur('RATION', 'Ration absente.');
     e = e || {};
     var a = lireAppetit(e), kg = positif(e.kg), vaches = positif(e.vaches);
-    var prepa = zeroOuPlus(e.prepaKg, 0), reste = zeroOuPlus(e.resteKg, 0), d = M.minutes(e.distribution);
+    var prepa = zeroOuPlus(e.prepaKg, 0), reste = zeroOuPlus(e.resteKg, 0);
+    var d = vide(e.distribution) ? undefined : M.minutes(e.distribution);
     if (!a.ok) return a;
     if (kg === null) return M.erreur('KG', 'Combien de kilos ?');
     if (vaches === null) return M.erreur('VACHES', 'Combien de vaches ?');
@@ -168,7 +176,7 @@
     var vl = kg - prepa, heures = (vl + reste) / conso(R, vaches, a);
     // ce qui manque pour tenir 24 h se compte sans la marge
     var sansMarge = (vl + reste) / conso(R, vaches, { margePct: 0, appetitKgMS: a.appetitKgMS });
-    return { ok: true, mode: 'M3', heures: heures, fin: M.dateDe(d + heures * 60), vachesJour: vl / R.brutVache,
+    return { ok: true, mode: 'M3', heures: heures, fin: d === undefined ? null : M.dateDe(d + heures * 60), vachesJour: vl / R.brutVache,
       vaches24: vl / (conso(R, 1, a) * 24), manqueMin: Math.max(0, 24 - sansMarge) * 60, alertes: [] };
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
