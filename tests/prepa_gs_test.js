@@ -205,6 +205,29 @@ partie('4. ce que la carte montre', () => {
   const rec = creux(r, 'recette'); ok(rec && rec.rationVL === 20 && rec.paille === 4 && rec.zeo === 1.5, 'recette rendue : 20 / 4 / 1,5', rec);
 });
 
+/* gardé de l'ancien test : ce que les nouvelles règles ne changent pas */
+partie('4. ZeoBooster de Kevin, saisies refusées', () => {
+  const g = monde({depart: 10}); modes(g); a(10);
+  ok(g.dire(K, 'prepa.box', {box: '3', zeo: 1.5}).ok === false, 'ZeoBooster avant le nombre de vaches : refusé');
+  compter(g, 1); a(10);
+  const carte = r => r.cartes.find(c => c.box === '3');
+  let r = g.fait(K, 'prepa.box', {box: '3', zeo: 0, depuis: J(8), revoir: J(20)}); ok(carte(r).zeo.kg === 0 && carte(r).zeo.depuis === J(8) && carte(r).zeo.revoir === J(20) && carte(r).vaches === 12, 'arrêté depuis…, à revoir le… ; le nombre reste', carte(r).zeo);
+  let p = g.plan(); ok(p.vl.prepa.zeo === 0 && part(p) === 240 && /48 kg de paille \(pas de ZeoBooster\)/.test(etapes(p)), 'ZeoBooster arrêté : dit au chauffeur, la ration ne change pas', etapes(p));
+  r = g.fait(X, 'prepa.box', {box: '3', vaches: 11}); ok(carte(r).zeo.kg === 0, 'le responsable change le nombre : le ZeoBooster reste arrêté');
+  const n = g.lignes('Prepa_box').length;
+  for (const d of [{box: '4', vaches: 1}, {box: 'velage', vaches: 1}, {box: ['3'], vaches: 1}, {box: '3'}, {box: '3', zeo: 16}, {box: '3', zeo: -1}, {box: '3', zeo: 'oui'}, {box: '3', revoir: J(14)}, {box: '3', zeo: 0, depuis: J(11)}, {box: '3', zeo: 0, depuis: '2027-02-30'}, {box: '3', zeo: 0, depuis: J(10), revoir: J(9)}, {box: '3', zeo: 1.5, revoir: J(14)}])
+    ok(g.dire(K, 'prepa.box', d).ok === false && g.lignes('Prepa_box').length === n, 'refusé, rien d\'écrit : ' + JSON.stringify(d));
+  ok(g.appel(K, 'prepa.box', {box: '3', vaches: 2}).ok === false && g.lignes('Prepa_box').length === n, 'sans _ecriture : refusé');
+  g.feuilles.Prepa_box.d[0][3] = 'boite'; ok(g.dire(K, 'prepa.box', {box: '3', vaches: 2}).ok === false && g.lignes('Prepa_box').length === n, 'en-têtes changés : rien n\'est écrit');
+});
+partie('4. Kevin prévenu une seule fois ; vieux comptage', () => {
+  let g = monde({depart: 10}); modes(g); a(10);
+  const aKevin = () => g.lignes('Messages').filter(l => Object.values(l).some(x => /Box 3 :/.test(String(x)))).length;
+  g.plan(); g.plan(); g.plan(K); ok(aKevin() === 1, 'nombre pas rempli, 3 lectures du plan : un seul message', aKevin());
+  g = monde({depart: 10}); modes(g); compter(g, 2, 5); a(10); const p = g.plan();
+  ok(p.vl.prepa.vaches === 12 && part(p) === 480 && alertes(p).some(x => /compté il y a 5 jours/.test(x)), 'compté il y a 5 jours : le nombre compte encore, et c\'est dit', alertes(p));
+});
+
 /* ---------- 5. « C'est donné », export Horizon ---------- */
 partie('5. prepa.donnee', () => {
   const g = monde({depart: 10}); modes(g); compter(g, 1); a(10, '11:00'); const lire = () => g.lignes('Ajouts_hors_melangeuse');
