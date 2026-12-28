@@ -11,6 +11,7 @@ API = 'https://api-test.invalid/exec'
 CAPT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/prepa_lot1'); CAPT.mkdir(parents=True, exist_ok=True)
 CLES = {'Kevin': ('CLEKEVIN000000000001', 'kevin'), 'Xavier': ('CLEXAVIER00000000001', 'salarie'), 'Tom': ('CLECHAUFFEUR00000001', 'chauffeur')}
 ok, ko = [], []
+MOTEUR_CHARGE = 'calculs/moteur.js' in (RACINE / 'index.html').read_text(encoding='utf8')
 
 
 def note(c, m, recu=None):
@@ -47,6 +48,9 @@ class Tel:
         c.clock.set_fixed_time(datetime.datetime(2027, 3, quand[0], quand[1], 0, tzinfo=datetime.timezone(datetime.timedelta(hours=1))))
         conf = re.sub(r'apiUrl: "[^"]*"', f'apiUrl: "{API}"', (RACINE / 'config.js').read_text(encoding='utf8'))
         c.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body=conf))
+        if not MOTEUR_CHARGE:   # avant la fusion par la direction : ajouté ici pour juger l'écran ; la vérification « index.html » reste rouge
+            html = (RACINE / 'index.html').read_text(encoding='utf8').replace('<script src="calculs/equilibre.js"></script>', '<script src="calculs/equilibre.js"></script>\n<script src="calculs/moteur.js"></script>')
+            c.route(re.compile(r'.*/index\.html.*'), lambda r: r.fulfill(content_type='text/html; charset=utf-8', body=html))
         c.route(API + '**', api); c.route('https://cdn.jsdelivr.net/**', lambda r: r.abort())
         self.p = p = c.new_page(); p.on('pageerror', lambda e: self.err.append(str(e)))
         p.on('console', lambda m: self.err.append(m.text) if m.type == 'error' and 'ERR_FAILED' not in m.text else None)
@@ -96,7 +100,7 @@ def compter(s, n=12, j=1): s.horloge('2027-03-10T07:45:00'); r = s.appel('Xavier
 
 def ecran_vl(T, s):
     compter(s); t = T(ecran='')
-    note('Prépa box 3' in t.tout(), '1. tuile « Prépa box 3 » sur l\'accueil'); t.ouvrir()
+    note(t.attendre(lambda: 'Prépa box 3' in t.tout()), '1. tuile « Prépa box 3 » sur l\'accueil', t.tout()[:200]); t.ouvrir()
     note(t.voit(r'Prise sur la mélangeuse des vaches'), '1. box 3 : le mode en gros', t.carte('3'))
     note(t.voit(r'Ration de Maguelo', '2') and re.search(r'pas de ZeoBooster', t.carte('2'), re.I), '1. box 2 : ration de Maguelo, pas de ZeoBooster', t.carte('2'))
     note(all(t.boutons(JOUR[x], '3') for x in JOUR), '1. quatre boutons de durée : ½, 1, 1,5, 2')
@@ -151,15 +155,12 @@ def modes(T, s):
     s.horloge('2027-03-10T08:00:00'); compter(s); t = T()
     note(bool(t.boutons(r'Changer le mode', '3') or t.boutons(r'Changer le mode')), '5. Kevin : « Changer le mode »', t.carte('3'))
     t.toucher(r'Changer le mode', '3')
+    t.toucher(r'^Arrêt', '3')
     d = t.p.locator('input[type=date]:visible'); note(d.count() > 0, '5. la date est demandée')
     if d.count(): d.first.fill('2027-03-10')
-    sel = t.p.locator('select:visible')
-    if sel.count(): sel.first.select_option('arret')
-    elif t.p.locator('input[type=radio][value=arret]').count(): t.p.locator('input[type=radio][value=arret]').first.check(force=True)
-    else: t.toucher(r'^Arrêt')
     if t.boutons(r'^(Enregistrer|Valider|Confirmer)'): t.toucher(r'^(Enregistrer|Valider|Confirmer)')
     note(t.attendre(lambda: s.lignes('Lots_modes')[-1]['mode'] == 'arret'), '5. le mode « arrêt » est écrit', t.envois('prepa.mode'))
-    note(t.voit(r'Arrêtée'), '5. box 3 : « Arrêtée »', t.carte('3')); t.photo('prepa-arret.png'); t.mise_en_page('5. arrêt')
+    note(t.attendre(lambda: re.search('Arrêtée', t.carte('3')) and 'Prise sur la mélangeuse' not in t.carte('3')), '5. box 3 : « Arrêtée »', t.carte('3')); t.photo('prepa-arret.png'); t.mise_en_page('5. arrêt')
     note(not t.err, '5. aucune erreur de page', t.err[:2])
 
 
@@ -177,6 +178,7 @@ def page_avant(T, s):
 
 def main():
     srv = serveur(); base = f'http://127.0.0.1:{srv.server_address[1]}/'
+    note(MOTEUR_CHARGE and 'calculs/moteur.js' in (RACINE / 'sw.js').read_text(encoding='utf8'), '0. index.html et sw.js chargent calculs/moteur.js (à la fusion)')
     with sync_playwright() as pw:
         nav = pw.chromium.launch(executable_path=os.environ.get('CHROME') or None)
         for f in (ecran_vl, inverse, donne, reseau, modes, sans_recette, page_avant):
