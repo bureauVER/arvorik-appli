@@ -99,8 +99,8 @@ def compter(s, n=12, j=1): s.horloge('2027-03-10T07:45:00'); r = s.appel('Xavier
 
 
 def ecran_vl(T, s):
-    compter(s); t = T(qui='Tom', ecran='')
-    note(t.attendre(lambda: 'Prépa box 3' in t.tout()), '1. tuile « Prépa box 3 » sur l\'accueil', t.tout()[:200]); t = T()
+    compter(s); t = T(ecran='alim')
+    note(t.attendre(lambda: 'Prépa box 3' in t.tout()), '1. tuile « Prépa box 3 » dans « Alimentation »', t.tout()[:200]); t = T()
     note(t.voit(r'Prise sur la mélangeuse des vaches'), '1. box 3 : le mode en gros', t.carte('3'))
     note(t.voit(r'Ration de Maguelo', '2') and re.search(r'pas de ZeoBooster', t.carte('2'), re.I), '1. box 2 : ration de Maguelo, pas de ZeoBooster', t.carte('2'))
     note(all(t.boutons(JOUR[x], '3') for x in JOUR), '1. quatre boutons de durée : ½, 1, 1,5, 2')
