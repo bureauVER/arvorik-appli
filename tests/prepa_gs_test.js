@@ -176,6 +176,10 @@ partie('4. droits : prepa.mode', () => {
   ok(l[0] && g.feuilles.Lots_modes.d[0].join() === ENT_MODES.join() && l[0].box === 'box3' && l[0].mode === 'vl' && String(l[0].du).replace(/^'/, '') === J(20) && l[0].auteur === 'Kevin', 'ligne : colonnes du contrat, box3, auteur = la personne connectée', l[0]);
   ok(g.journal().some(x => x.some(c => /prepa\.mode|prépa/i.test(String(c)))), 'écriture journalisée');
 });
+partie('4. prepa.mode : le box écrit « box3 », comme dans la table', () => {
+  const g = monde({depart: 10}); const r = g.dire(K, 'prepa.mode', {id: 'MODEBOX3LONG', box: 'box3', mode: 'vl', du: J(10)});
+  ok(r.ok === true && g.lignes('Lots_modes').length === 1 && g.lignes('Lots_modes')[0].box === 'box3', 'box « box3 » accepté, écrit « box3 »', r.erreur);
+});
 partie('4. droits et saisies : prepa.box', () => {
   const g = monde({depart: 10}); modes(g); a(10); const n = () => g.lignes('Prepa_box').length;
   for (const [qui, cle] of [['salarié', L], ['chauffeur', C]]) { ok(g.dire(cle, 'prepa.box', {box: '3', vaches: 6, jours: 1}).ok === false, qui + ' : ne change ni le nombre ni la durée'); ok(g.dire(cle, 'prepa.box', {box: '3', zeo: 1}).ok === false, qui + ' : ne change pas le ZeoBooster'); }

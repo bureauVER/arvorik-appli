@@ -99,8 +99,8 @@ def compter(s, n=12, j=1): s.horloge('2027-03-10T07:45:00'); r = s.appel('Xavier
 
 
 def ecran_vl(T, s):
-    compter(s); t = T(ecran='')
-    note(t.attendre(lambda: 'Prépa box 3' in t.tout()), '1. tuile « Prépa box 3 » sur l\'accueil', t.tout()[:200]); t.ouvrir()
+    compter(s); t = T(qui='Tom', ecran='')
+    note(t.attendre(lambda: 'Prépa box 3' in t.tout()), '1. tuile « Prépa box 3 » sur l\'accueil', t.tout()[:200]); t = T()
     note(t.voit(r'Prise sur la mélangeuse des vaches'), '1. box 3 : le mode en gros', t.carte('3'))
     note(t.voit(r'Ration de Maguelo', '2') and re.search(r'pas de ZeoBooster', t.carte('2'), re.I), '1. box 2 : ration de Maguelo, pas de ZeoBooster', t.carte('2'))
     note(all(t.boutons(JOUR[x], '3') for x in JOUR), '1. quatre boutons de durée : ½, 1, 1,5, 2')
@@ -155,7 +155,7 @@ def modes(T, s):
     s.horloge('2027-03-10T08:00:00'); compter(s); t = T()
     note(bool(t.boutons(r'Changer le mode', '3') or t.boutons(r'Changer le mode')), '5. Kevin : « Changer le mode »', t.carte('3'))
     t.toucher(r'Changer le mode', '3')
-    t.toucher(r'^Arrêt', '3')
+    t.toucher(r'^Arrêtée$', '3')
     d = t.p.locator('input[type=date]:visible'); note(d.count() > 0, '5. la date est demandée')
     if d.count(): d.first.fill('2027-03-10')
     if t.boutons(r'^(Enregistrer|Valider|Confirmer)'): t.toucher(r'^(Enregistrer|Valider|Confirmer)')
