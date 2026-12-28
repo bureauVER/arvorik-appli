@@ -241,7 +241,7 @@ async function envoyer(action, d, fait, apres, plan) {
 }
 /* la part gardée pour la prépa change : le plan est redemandé, puis la page est refaite avec lui */
 async function relirePlan() {
-  if (CTX.demo || !A.melPont || typeof A.melPont.poserPlan !== 'function') return;
+  if (CTX.demo || !PLAN || !A.melPont || typeof A.melPont.poserPlan !== 'function') return;   // module seul : pas de plan à refaire
   try {
     const P = await CTX.api('melangeuse.plan', {_frais: Date.now()}); if (!P || !P.tournees) throw new Error('plan pas relu');
     PLAN = P; A.melPont.poserPlan(P); S.occupe = false;
