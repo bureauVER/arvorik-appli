@@ -107,12 +107,11 @@ function poserLignes(R, totalKg, plafondMax) {
   var voulu = nombre(totalKg), max = absent(plafondMax) ? Infinity : nombre(plafondMax);
   if (voulu === null || !(voulu > 0)) return erreur('KG', 'Total de kilos illisible.');
   if (max === null || !(max > 0)) return erreur('KG', 'Maximum de la mélangeuse illisible.');
-  var total = Math.min(voulu, max), cible = arrondi(total);
-  if (cible > max) cible -= total >= 100 ? 5 : 0.5;   // le total rond ne dépasse jamais le maximum
+  var total = Math.min(voulu, max);
   var lignes = R.lignes.filter(l => l.brut > 0).map((l, i) => ({code: l.code, nom: l.nom, ordre: l.ordre, kgExact: total * l.part, kg: arrondi(total * l.part), rang: nombre(l.ordre) === null ? i : nombre(l.ordre)}))
     .sort((a, b) => a.rang - b.rang);
   var somme = () => lignes.reduce((a, l) => a + l.kg, 0), gros = lignes.reduce((a, l) => l.kgExact > a.kgExact ? l : a);
-  gros.kg = Math.max(0, gros.kg + Math.round((cible - somme()) / 5) * 5);
+  gros.kg = Math.max(0, gros.kg + Math.round((total - somme()) / 5) * 5);   // au plus près du total demandé : 2,5 kg au plus
   while (somme() > max && gros.kg > 0) gros.kg = Math.max(0, gros.kg - 5);
   var cumul = 0;
   return {ok: true, lignes: lignes.map(l => ({code: l.code, nom: l.nom, ordre: l.ordre, kg: l.kg, kgExact: l.kgExact, cumul: cumul += l.kg})), total: somme()};

@@ -130,12 +130,18 @@
   function planJusqua(R, s, reste, parHeure, besoin) {
     var prevu = s.plafonds.prevu, trop = besoin > prevu;
     var cible = M.arrondi(besoin);
-    if (cible < s.prepa) cible += cible >= 100 ? 5 : 0.5;
     if (!(cible > 0)) return M.erreur('RIEN', "Rien à préparer : le reste à l'auge suffit.");
     var pose = M.poserLignes(R, trop ? prevu : cible, prevu);
+    // l'arrondi ne rogne jamais la part de la prépa
+    while (pose.ok && pose.total < s.prepa && cible < prevu) {
+      cible = Math.min(prevu, cible + (cible >= 100 ? 5 : 0.5));
+      pose = M.poserLignes(R, cible, prevu);
+    }
     if (pose.ok === false) return pose;
+    if (pose.total < s.prepa) return M.erreur('PREPA', 'Poids de la prépa impossible.');
     if (!(pose.total > 0)) return M.erreur('RIEN', "Rien à préparer : le reste à l'auge suffit.");
-    var fin = trop ? s.distribution + (pose.total - s.prepa + reste.distribution) / parHeure * 60 : s.cible;
+    // trop pour une mélangeuse, ou reste plus grand que le besoin des vaches : l'heure vraie, pas l'heure demandée
+    var fin = trop || besoin === s.prepa ? s.distribution + (pose.total - s.prepa + reste.distribution) / parHeure * 60 : s.cible;
     var alertes = s.confirme === undefined ? [M.alerte('RESTE_A_CONFIRMER', 'info',
       "Reste à l'auge estimé : " + texteKg(M.arrondi(reste.estime)) + '. Confirme ou corrige.')] : [];
     var plus = trop ? tropPourUne(besoin, prevu, fin, s.releve) : null;
@@ -153,11 +159,11 @@
     var s = lireJusqua(e || {});
     if (!s.ok) return s;
     var reste = resteAuge(R, s), parHeure = conso(R, s.vaches, s.appetit);
-    var duree = Math.max(0, s.cible - s.distribution) / 60;
-    var besoin = parHeure * duree - reste.distribution + s.prepa;
-    if (duree === 0 || besoin <= 0) return M.erreur('RIEN', "Rien à préparer : le reste à l'auge suffit.");
-    // la prépa est toujours faite en entier, même si le reste couvre presque tout
-    return planJusqua(R, s, reste, parHeure, Math.max(besoin, s.prepa));
+    if (s.cible <= s.distribution) return M.erreur('DATE', "L'heure demandée doit être après la distribution.");
+    // le reste à l'auge des vaches laitières ne nourrit pas la prépa : elle est toujours faite en entier
+    var besoin = Math.max(0, parHeure * (s.cible - s.distribution) / 60 - reste.distribution) + s.prepa;
+    if (besoin <= 0) return M.erreur('RIEN', "Rien à préparer : le reste à l'auge suffit.");
+    return planJusqua(R, s, reste, parHeure, besoin);
   };
 
   // M3 : avec ces kilos, jusqu'à quand ?

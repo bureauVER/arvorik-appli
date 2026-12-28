@@ -69,7 +69,7 @@ function recalculer(R, o) {
   }).sort((a, b) => (Number(a.ordre) || 0) - (Number(b.ordre) || 0) || a.rang - b.rang);
   var prevu = somme(A, a => a.cible);
   if (!(prevu > 0)) return M.erreur('CIBLES', 'Aucun kilo prévu dans cette mélangeuse.');
-  var k = A.reduce((m, a) => a.cible > 0 && a.charge > a.cible + a.tolerance + EPS ? Math.max(m, a.charge / a.cible) : m, 1);
+  var maitre = null, k = A.reduce((m, a) => a.cible > 0 && a.charge > a.cible + a.tolerance + EPS && a.charge / a.cible > m ? (maitre = a).charge / a.cible : m, 1);   // maitre = l'aliment qui a donné k
 
   // 2. les libres : pas pesés, ou pesés à qui il manque assez pour en rajouter
   var assez = (a, coef) => {
@@ -79,17 +79,24 @@ function recalculer(R, o) {
   A.forEach(a => { a.libre = !a.charge || (!o.sansComplement && assez(a, k)); });
 
   // 3. le plafond : on réduit les libres ; un libre déjà pesé passé sous le seuil devient fixe
+  var plafonne = false;
+  /* le plus grand coefficient où cet aliment, déjà chargé et fixe, n'a pas besoin d'un rajout */
+  var limite = a => a.libre || !a.charge || !a.cible || o.sansComplement ? Infinity : Math.max((a.charge + a.tolerance) / a.cible, seuil < 100 ? a.charge / a.cible / (1 - seuil / 100) : Infinity);
   var coefficient = () => {
-    var fixes = somme(A, a => a.libre ? 0 : a.charge), libres = somme(A, a => a.libre ? a.cible : 0);
-    if (!(fixes + k * libres > plafond + EPS)) return k;
-    return libres > 0 ? Math.max(0, (plafond - fixes) / libres) : Math.min(k, plafond / prevu);   // plus rien à ajuster : écarts vus au plafond
+    var fixes = somme(A, a => a.libre ? 0 : a.charge), libres = somme(A, a => a.libre ? a.cible : 0), c = k;
+    if (libres > 0 && fixes + k * libres > plafond + EPS) { plafonne = true; c = Math.max(0, (plafond - fixes) / libres); }
+    if (!libres && maitre) {   // tout est chargé : le trop se juge sur ce que les autres aliments ont vraiment reçu
+      var autres = A.filter(a => a !== maitre && a.cible > 0);
+      if (autres.length) c = Math.min(k, somme(autres, a => a.charge) / somme(autres, a => a.cible));
+    }
+    return A.reduce((m, a) => Math.min(m, limite(a)), c);
   };
   var kApp = coefficient();
   for (var tour = 0; tour < 20; tour++) {
     var sortants = A.filter(a => a.libre && a.charge && !assez(a, kApp));
     if (!sortants.length) break;
     sortants.forEach(a => { a.libre = false; });
-    kApp = Math.min(kApp, coefficient());   // il ne remonte jamais : sinon un aliment sorti des libres manquerait sans être proposé
+    kApp = coefficient();   // il peut remonter (la place libérée sert), jamais au point qu'un aliment devenu fixe manque sans être proposé
   }
 
   // 4. kilos à charger, puis écarts
@@ -113,7 +120,7 @@ function recalculer(R, o) {
 
   // 5. alertes : chacune se lit seule
   var alertes = [], exces = lignes.filter(x => x.etat === 'exces'), rajouts = lignes.filter(x => x.complement);
-  if (kApp < k - EPS || chargeKg > plafond + EPS) {
+  if (plafonne || chargeKg > plafond + EPS) {
     var texte = chargeKg > plafond + EPS ? 'Déjà ' + kilos(chargeKg) + ' dans la mélangeuse, plus que ' + kilos(plafond) + ' : ne charge plus rien.'
       : totalKg > chargeKg ? 'Mélangeuse limitée à ' + kilos(plafond) + ' : charge les nouveaux poids.'
       : 'Mélangeuse limitée à ' + kilos(plafond) + ' : ne charge plus rien.';

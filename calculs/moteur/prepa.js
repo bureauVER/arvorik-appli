@@ -11,7 +11,7 @@
     if (typeof v === 'string') v = v.trim() === '' ? NaN : Number(v.trim().replace(',', '.'));
     return typeof v === 'number' && isFinite(v) && v >= 0 ? v : null;
   }
-  /* Enlève seulement le bruit des décimales : les kilos de la prépa ne sont pas arrondis. */
+  /* Enlève le bruit des décimales d'une somme. */
   function net(x) { return Math.round(x * 1e6) / 1e6; }
   function minutes(t) {
     var m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/.exec(String(t || ''));
@@ -38,7 +38,8 @@
     if (!r) return sansRecette();
     if (vaches === null) return M.erreur('VACHES', 'Combien de vaches en prépa ?');
     if (DUREES.indexOf(jours) < 0) return M.erreur('JOURS', 'Choisis ½, 1, 1,5 ou 2 jours.');
-    var ration = net(vaches * jours * r.rationVL), paille = net(vaches * jours * r.paille), zeo = net(vaches * jours * r.zeo);
+    /* chaque poids arrondi comme partout : 5 kg à partir de 100, sinon 0,5 */
+    var ration = M.arrondi(net(vaches * jours * r.rationVL)), paille = M.arrondi(net(vaches * jours * r.paille)), zeo = M.arrondi(net(vaches * jours * r.zeo));
     return {
       ok: true, mode: 'M7', rationKg: ration, pailleKg: paille, zeoKg: zeo, total: net(ration + paille + zeo),
       /* minutes de ration en moins pour les VL : seule la ration VL est prélevée sur elles */

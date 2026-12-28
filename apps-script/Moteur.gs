@@ -3,10 +3,10 @@
    Moteur unique des rations : le même code sur le téléphone et sur le serveur.
    Après un changement d'un morceau : node outils/moteur_gs.js
    Sources :
-     calculs/moteur/base.js  sha256 8391c57b8f40c249
-     calculs/moteur/modes.js  sha256 a56217bcfcb5c8a6
-     calculs/moteur/recalcul.js  sha256 2183263f929d1a5c
-     calculs/moteur/prepa.js  sha256 4cdf72e5e6427989
+     calculs/moteur/base.js  sha256 b4cea5f4b38f3f72
+     calculs/moteur/modes.js  sha256 988ac0cafc962894
+     calculs/moteur/recalcul.js  sha256 aae5599743f5fb07
+     calculs/moteur/prepa.js  sha256 71112f0ed8754535
    ===================================================================== */
 /* ======================= calculs/moteur/base.js (recopié tel quel) ======================= */
 ;
@@ -119,12 +119,11 @@ function poserLignes(R, totalKg, plafondMax) {
   var voulu = nombre(totalKg), max = absent(plafondMax) ? Infinity : nombre(plafondMax);
   if (voulu === null || !(voulu > 0)) return erreur('KG', 'Total de kilos illisible.');
   if (max === null || !(max > 0)) return erreur('KG', 'Maximum de la mélangeuse illisible.');
-  var total = Math.min(voulu, max), cible = arrondi(total);
-  if (cible > max) cible -= total >= 100 ? 5 : 0.5;   // le total rond ne dépasse jamais le maximum
+  var total = Math.min(voulu, max);
   var lignes = R.lignes.filter(l => l.brut > 0).map((l, i) => ({code: l.code, nom: l.nom, ordre: l.ordre, kgExact: total * l.part, kg: arrondi(total * l.part), rang: nombre(l.ordre) === null ? i : nombre(l.ordre)}))
     .sort((a, b) => a.rang - b.rang);
   var somme = () => lignes.reduce((a, l) => a + l.kg, 0), gros = lignes.reduce((a, l) => l.kgExact > a.kgExact ? l : a);
-  gros.kg = Math.max(0, gros.kg + Math.round((cible - somme()) / 5) * 5);
+  gros.kg = Math.max(0, gros.kg + Math.round((total - somme()) / 5) * 5);   // au plus près du total demandé : 2,5 kg au plus
   while (somme() > max && gros.kg > 0) gros.kg = Math.max(0, gros.kg - 5);
   var cumul = 0;
   return {ok: true, lignes: lignes.map(l => ({code: l.code, nom: l.nom, ordre: l.ordre, kg: l.kg, kgExact: l.kgExact, cumul: cumul += l.kg})), total: somme()};
@@ -268,12 +267,18 @@ Object.assign(M, {nombre: nombre, minutes: minutes, dateDe: dateDe, erreur: erre
   function planJusqua(R, s, reste, parHeure, besoin) {
     var prevu = s.plafonds.prevu, trop = besoin > prevu;
     var cible = M.arrondi(besoin);
-    if (cible < s.prepa) cible += cible >= 100 ? 5 : 0.5;
     if (!(cible > 0)) return M.erreur('RIEN', "Rien à préparer : le reste à l'auge suffit.");
     var pose = M.poserLignes(R, trop ? prevu : cible, prevu);
+    // l'arrondi ne rogne jamais la part de la prépa
+    while (pose.ok && pose.total < s.prepa && cible < prevu) {
+      cible = Math.min(prevu, cible + (cible >= 100 ? 5 : 0.5));
+      pose = M.poserLignes(R, cible, prevu);
+    }
     if (pose.ok === false) return pose;
+    if (pose.total < s.prepa) return M.erreur('PREPA', 'Poids de la prépa impossible.');
     if (!(pose.total > 0)) return M.erreur('RIEN', "Rien à préparer : le reste à l'auge suffit.");
-    var fin = trop ? s.distribution + (pose.total - s.prepa + reste.distribution) / parHeure * 60 : s.cible;
+    // trop pour une mélangeuse, ou reste plus grand que le besoin des vaches : l'heure vraie, pas l'heure demandée
+    var fin = trop || besoin === s.prepa ? s.distribution + (pose.total - s.prepa + reste.distribution) / parHeure * 60 : s.cible;
     var alertes = s.confirme === undefined ? [M.alerte('RESTE_A_CONFIRMER', 'info',
       "Reste à l'auge estimé : " + texteKg(M.arrondi(reste.estime)) + '. Confirme ou corrige.')] : [];
     var plus = trop ? tropPourUne(besoin, prevu, fin, s.releve) : null;
@@ -291,11 +296,11 @@ Object.assign(M, {nombre: nombre, minutes: minutes, dateDe: dateDe, erreur: erre
     var s = lireJusqua(e || {});
     if (!s.ok) return s;
     var reste = resteAuge(R, s), parHeure = conso(R, s.vaches, s.appetit);
-    var duree = Math.max(0, s.cible - s.distribution) / 60;
-    var besoin = parHeure * duree - reste.distribution + s.prepa;
-    if (duree === 0 || besoin <= 0) return M.erreur('RIEN', "Rien à préparer : le reste à l'auge suffit.");
-    // la prépa est toujours faite en entier, même si le reste couvre presque tout
-    return planJusqua(R, s, reste, parHeure, Math.max(besoin, s.prepa));
+    if (s.cible <= s.distribution) return M.erreur('DATE', "L'heure demandée doit être après la distribution.");
+    // le reste à l'auge des vaches laitières ne nourrit pas la prépa : elle est toujours faite en entier
+    var besoin = Math.max(0, parHeure * (s.cible - s.distribution) / 60 - reste.distribution) + s.prepa;
+    if (besoin <= 0) return M.erreur('RIEN', "Rien à préparer : le reste à l'auge suffit.");
+    return planJusqua(R, s, reste, parHeure, besoin);
   };
 
   // M3 : avec ces kilos, jusqu'à quand ?
@@ -392,7 +397,7 @@ function recalculer(R, o) {
   }).sort((a, b) => (Number(a.ordre) || 0) - (Number(b.ordre) || 0) || a.rang - b.rang);
   var prevu = somme(A, a => a.cible);
   if (!(prevu > 0)) return M.erreur('CIBLES', 'Aucun kilo prévu dans cette mélangeuse.');
-  var k = A.reduce((m, a) => a.cible > 0 && a.charge > a.cible + a.tolerance + EPS ? Math.max(m, a.charge / a.cible) : m, 1);
+  var maitre = null, k = A.reduce((m, a) => a.cible > 0 && a.charge > a.cible + a.tolerance + EPS && a.charge / a.cible > m ? (maitre = a).charge / a.cible : m, 1);   // maitre = l'aliment qui a donné k
 
   // 2. les libres : pas pesés, ou pesés à qui il manque assez pour en rajouter
   var assez = (a, coef) => {
@@ -402,17 +407,24 @@ function recalculer(R, o) {
   A.forEach(a => { a.libre = !a.charge || (!o.sansComplement && assez(a, k)); });
 
   // 3. le plafond : on réduit les libres ; un libre déjà pesé passé sous le seuil devient fixe
+  var plafonne = false;
+  /* le plus grand coefficient où cet aliment, déjà chargé et fixe, n'a pas besoin d'un rajout */
+  var limite = a => a.libre || !a.charge || !a.cible || o.sansComplement ? Infinity : Math.max((a.charge + a.tolerance) / a.cible, seuil < 100 ? a.charge / a.cible / (1 - seuil / 100) : Infinity);
   var coefficient = () => {
-    var fixes = somme(A, a => a.libre ? 0 : a.charge), libres = somme(A, a => a.libre ? a.cible : 0);
-    if (!(fixes + k * libres > plafond + EPS)) return k;
-    return libres > 0 ? Math.max(0, (plafond - fixes) / libres) : Math.min(k, plafond / prevu);   // plus rien à ajuster : écarts vus au plafond
+    var fixes = somme(A, a => a.libre ? 0 : a.charge), libres = somme(A, a => a.libre ? a.cible : 0), c = k;
+    if (libres > 0 && fixes + k * libres > plafond + EPS) { plafonne = true; c = Math.max(0, (plafond - fixes) / libres); }
+    if (!libres && maitre) {   // tout est chargé : le trop se juge sur ce que les autres aliments ont vraiment reçu
+      var autres = A.filter(a => a !== maitre && a.cible > 0);
+      if (autres.length) c = Math.min(k, somme(autres, a => a.charge) / somme(autres, a => a.cible));
+    }
+    return A.reduce((m, a) => Math.min(m, limite(a)), c);
   };
   var kApp = coefficient();
   for (var tour = 0; tour < 20; tour++) {
     var sortants = A.filter(a => a.libre && a.charge && !assez(a, kApp));
     if (!sortants.length) break;
     sortants.forEach(a => { a.libre = false; });
-    kApp = Math.min(kApp, coefficient());   // il ne remonte jamais : sinon un aliment sorti des libres manquerait sans être proposé
+    kApp = coefficient();   // il peut remonter (la place libérée sert), jamais au point qu'un aliment devenu fixe manque sans être proposé
   }
 
   // 4. kilos à charger, puis écarts
@@ -436,7 +448,7 @@ function recalculer(R, o) {
 
   // 5. alertes : chacune se lit seule
   var alertes = [], exces = lignes.filter(x => x.etat === 'exces'), rajouts = lignes.filter(x => x.complement);
-  if (kApp < k - EPS || chargeKg > plafond + EPS) {
+  if (plafonne || chargeKg > plafond + EPS) {
     var texte = chargeKg > plafond + EPS ? 'Déjà ' + kilos(chargeKg) + ' dans la mélangeuse, plus que ' + kilos(plafond) + ' : ne charge plus rien.'
       : totalKg > chargeKg ? 'Mélangeuse limitée à ' + kilos(plafond) + ' : charge les nouveaux poids.'
       : 'Mélangeuse limitée à ' + kilos(plafond) + ' : ne charge plus rien.';
@@ -467,7 +479,7 @@ M.recalculer = recalculer;
     if (typeof v === 'string') v = v.trim() === '' ? NaN : Number(v.trim().replace(',', '.'));
     return typeof v === 'number' && isFinite(v) && v >= 0 ? v : null;
   }
-  /* Enlève seulement le bruit des décimales : les kilos de la prépa ne sont pas arrondis. */
+  /* Enlève le bruit des décimales d'une somme. */
   function net(x) { return Math.round(x * 1e6) / 1e6; }
   function minutes(t) {
     var m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d):(\d\d)/.exec(String(t || ''));
@@ -494,7 +506,8 @@ M.recalculer = recalculer;
     if (!r) return sansRecette();
     if (vaches === null) return M.erreur('VACHES', 'Combien de vaches en prépa ?');
     if (DUREES.indexOf(jours) < 0) return M.erreur('JOURS', 'Choisis ½, 1, 1,5 ou 2 jours.');
-    var ration = net(vaches * jours * r.rationVL), paille = net(vaches * jours * r.paille), zeo = net(vaches * jours * r.zeo);
+    /* chaque poids arrondi comme partout : 5 kg à partir de 100, sinon 0,5 */
+    var ration = M.arrondi(net(vaches * jours * r.rationVL)), paille = M.arrondi(net(vaches * jours * r.paille)), zeo = M.arrondi(net(vaches * jours * r.zeo));
     return {
       ok: true, mode: 'M7', rationKg: ration, pailleKg: paille, zeoKg: zeo, total: net(ration + paille + zeo),
       /* minutes de ration en moins pour les VL : seule la ration VL est prélevée sur elles */

@@ -58,7 +58,7 @@ function ration() {
 }
 
 /* ---------- M1 / M2 : somme, cumul, total demandé, plafond ---------- */
-function verifierPlan(mode, r, demande, plafond, cas) {
+function verifierPlan(mode, r, demande, plafond, cas, prepaSeule) {
   if (!regle(mode + ' : lignes et total présents', Array.isArray(r.lignes) && r.lignes.length && Number.isFinite(r.total), JSON.stringify(r).slice(0, 300), cas)) return;
   const kg = r.lignes.map(l => l.kg), s = somme(kg);
   regle(mode + ' : chaque ligne ≥ 0', kg.every(x => Number.isFinite(x) && x >= -E), 'lignes ' + kg, cas);
@@ -66,8 +66,10 @@ function verifierPlan(mode, r, demande, plafond, cas) {
   let c = 0;
   regle(mode + ' : cumuls justes, dernier = total', r.lignes.every(l => { c += l.kg; return Math.abs(l.cumul - c) < E; }) && Math.abs(r.lignes[r.lignes.length - 1].cumul - r.total) < E,
     'cumuls ' + r.lignes.map(l => l.cumul) + ', total ' + r.total, cas);
-  const marge = demande > plafond - 2.5 ? 5 : 2.5; /* au plafond on ne peut pas arrondir au-dessus */
-  regle(mode + ' : à 2,5 kg au plus du total demandé (5 au plafond)', Math.abs(r.total - demande) <= marge + E, `demandé ${demande}, total ${r.total}, plafond ${plafond}`, cas);
+  /* au plafond on ne peut pas arrondir au-dessus ; M2 : le besoin est d'abord arrondi à 5 kg (contrat, J2), puis les lignes : 5 kg au plus (ordre P1-10) */
+  /* prépa seule : le total monte jusqu'à la contenir en entier (10 kg au plus) */
+  const marge = prepaSeule ? 10 : mode === 'M2' || demande > plafond - 2.5 ? 5 : 2.5;
+  regle(mode + ' : assez près du total demandé (M1 2,5 kg, M2 et plafond 5 kg)', Math.abs(r.total - demande) <= marge + E, `demandé ${demande}, total ${r.total}, plafond ${plafond}`, cas);
   regle(mode + ' : jamais au-dessus du plafond', r.total <= plafond + E, `total ${r.total} > ${plafond}`, cas);
 }
 function plafonds() { const prevu = parmi([10000, 10000, 10500, entier(800, 2000) * 5]); return {prevu, max: Math.max(prevu, parmi([11000, 11000, prevu, prevu + 500]))}; }
@@ -100,23 +102,19 @@ function essaiM2(ligs, R) {
   /* le reste (confirmé, sinon estimé) est celui du relevé : les vaches en mangent jusqu'à la distribution */
   const releveKg = e.resteConfirmeKg !== undefined ? e.resteConfirmeKg : (e.nordH + e.sudH) / 2 * kgH;
   const reste = Math.max(0, releveKg - kgH * (distribution - releve) / 60);
-  const prepa = e.prepaKg || 0, besoin = conso * (minutes(e.cible) - minutes(e.distribution)) / 60 - reste + prepa;
-  if (r.ok !== true) { regle('M2 : refus seulement s\'il n\'y a rien à faire (RIEN)', r.code === 'RIEN' && besoin <= 0.01, `${r.code} ${r.message}, besoin attendu ${besoin}`, cas); return; }
+  /* décision du chef P1 : le reste à l'auge des laitières ne nourrit pas la prépa, elle est toujours faite en entier */
+  const prepa = e.prepaKg || 0, besoinVL = conso * (minutes(e.cible) - minutes(e.distribution)) / 60 - reste, besoin = Math.max(0, besoinVL) + prepa;
+  if (r.ok !== true) { regle('M2 : refus seulement s\'il n\'y a rien à faire (RIEN)', r.code === 'RIEN' && besoin <= 2.5 /* une mélangeuse de moins de 2,5 kg s'arrondit à rien */, `${r.code} ${r.message}, besoin attendu ${besoin}`, cas); return; }
   if (!regle('M2 : RIEN quand le besoin est nul', besoin > -0.01, `besoin attendu ${besoin}, total ${r.total}`, cas)) return;
   regle('M2 : reste à la distribution juste', Math.abs(r.resteDistributionKg - reste) <= 0.01, `attendu ${reste}, rendu ${r.resteDistributionKg}`, cas);
-  /* CONTRAT INCOMPLET : reste plus gros que le besoin des VL (0 < besoin < prépa). Total = besoin donnerait nord + sud < 0 :
-     on admet que la prépa est faite en entier. Ex. : reste 674 kg, VL 462 kg, prépa 842,5 → besoin 630, total 842,5 (+5). */
-  verifierPlan('M2', r, Math.min(Math.max(besoin, prepa), p.prevu), besoin > p.prevu ? p.prevu : p.max, cas);
+  regle('M2 : la prépa tient toujours dans le total', r.total >= prepa - E, `total ${r.total} < prépa ${prepa}`, cas);
+  verifierPlan('M2', r, Math.min(besoin, p.prevu), besoin > p.prevu ? p.prevu : p.max, cas, prepa > 0 && besoinVL <= 10);
   if (!Array.isArray(r.lignes)) return;
   regle('M2 : jamais au-dessus du max', r.total <= p.max + E, `total ${r.total} > ${p.max}`, cas);
-  /* prépa plus grosse que la mélangeuse : cas non prévu par le contrat, pas jugé */
-  if (prepa <= r.total) {
-    regle('M2 : nord et sud ≥ 0', r.nordKg >= -E && r.sudKg >= -E, `nord ${r.nordKg}, sud ${r.sudKg}`, cas);
-    regle('M2 : nord + sud + prépa = total', Math.abs(r.nordKg + r.sudKg + prepa - r.total) <= 0.01, `${r.nordKg} + ${r.sudKg} + ${prepa} ≠ ${r.total}`, cas);
-  }
+  regle('M2 : nord et sud ≥ 0', r.nordKg >= -E && r.sudKg >= -E, `nord ${r.nordKg}, sud ${r.sudKg}`, cas);
+  regle('M2 : nord + sud + prépa = total', Math.abs(r.nordKg + r.sudKg + prepa - r.total) <= 0.01, `${r.nordKg} + ${r.sudKg} + ${prepa} ≠ ${r.total}`, cas);
   const resteD = r.resteDistributionKg;
-  if (!regle('M2 : reste à la distribution rendu, ≥ 0', Number.isFinite(resteD) && resteD >= -E, 'resteDistributionKg ' + resteD, cas) || besoin < 100 || besoin < prepa) return;
-  /* besoin < prépa : le reste seul dépasse l'heure demandée, M3 finit forcément plus tard que M2 (vu : 12 h 20 contre 13 h 30) */
+  if (!regle('M2 : reste à la distribution rendu, ≥ 0', Number.isFinite(resteD) && resteD >= -E, 'resteDistributionKg ' + resteD, cas) || besoin < 100) return;
   const e3 = {kg: r.total, vaches: e.vaches, prepaKg: prepa, resteKg: resteD, distribution: e.distribution, margePct: e.margePct};
   if (e.appetitKgMS !== undefined) e3.appetitKgMS = e.appetitKgMS;
   const c3 = {mode: 'M2 puis M3', ration: ligs, entreeM2: e, entreeM3: e3}, r3 = appel('inverse', [R, e3], c3);
@@ -164,6 +162,8 @@ function essaiM4(ligs, R) {
     });
     if (e.sansComplement) regle('M4 : sans complément → rien sur un aliment déjà chargé', r.lignes.every(l => charge[l.code] === undefined || l.aCharger <= E), JSON.stringify(r.lignes.map(l => [l.code, l.aCharger])), cas);
   }
+  /* décision du chef P1 : un aliment chargé à qui il manque plus de 3 % (et la tolérance) est toujours proposé, jamais caché */
+  if (!e.sansComplement) regle('M4 : aucun manque caché', r.lignes.every(l => l.etat !== 'manque'), JSON.stringify(r.lignes.map(l => [l.code, l.etat, l.ecartKg])), cas);
   /* ordre des pesées */
   const e2 = Object.assign({}, e, {pesees: melanger(pesees)}), r2 = appel('recalculer', [R, e2], cas);
   if (r2) {
