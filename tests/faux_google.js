@@ -15,24 +15,33 @@ function creer(o = {}) {
      insertColumnsAfter. appendRow agrandit tout seul. sh.largeur(n) : pour imiter un onglet existant. */
   function feuille(nom) {
     const d = []; let largeur = o.colonnes || 200;
+    /* formats de nombre gardés case par case (seulement les formats) ; une case nombre au format date est relue comme une Date */
+    const fmt = [];
+    const estFormatDate = f => { const t = String(f || '').replace(/"[^"]*"|\[[^\]]*\]/g, ''); return t !== 'General' && t !== '@' && !/[0#]/.test(t) && /[dmyhs]/i.test(t); };
     const sh = {
       nom, d, getName: () => nom,
       getLastRow: () => d.length, getLastColumn: () => d.reduce((m, r) => Math.max(m, r.length), 0),
       getMaxColumns: () => largeur, getMaxRows: () => Math.max(d.length, 1000), largeur: n => { largeur = n; return sh; },
-      insertColumnsAfter: (apres, n) => { if (apres < 1 || apres > largeur) throw new Error('colonne hors de la feuille ' + nom); d.forEach(l => { if (l.length > apres) l.splice(apres, 0, ...Array(n).fill('')); }); largeur += n; return sh; },
+      insertColumnsAfter: (apres, n) => { if (apres < 1 || apres > largeur) throw new Error('colonne hors de la feuille ' + nom); fmt.forEach(l => { if (l && l.length > apres) l.splice(apres, 0, ...Array(n)); }); d.forEach(l => { if (l.length > apres) l.splice(apres, 0, ...Array(n).fill('')); }); largeur += n; return sh; },
       appendRow: r => { largeur = Math.max(largeur, r.length); d.push(r.slice()); return sh; }, setFrozenRows: () => sh,
-      deleteRows: (debut, n) => { d.splice(debut - 1, n); return sh; },
+      deleteRows: (debut, n) => { d.splice(debut - 1, n); fmt.splice(debut - 1, n); return sh; },
       protect: () => ({setDescription() { return this; }, setWarningOnly() { return this; }}),
       getDataRange: () => sh.getRange(1, 1, Math.max(d.length, 1), Math.max(sh.getLastColumn(), 1)),
       getRange(r, c, nr = 1, nc = 1) {
         if (c + nc - 1 > largeur) throw new Error(`Les coordonnées de la plage sont en dehors des dimensions de la feuille (${nom} : colonne ${c + nc - 1} sur ${largeur}).`);
-        const cell = (i, j) => { const row = d[r - 1 + i] || []; const v = row[c - 1 + j]; return v === undefined ? '' : v; };
+        const format = (i, j) => (fmt[r - 1 + i] || [])[c - 1 + j] || 'General';
+        const cell = (i, j) => { const row = d[r - 1 + i] || []; const v = row[c - 1 + j];
+          if (typeof v === 'number' && estFormatDate(format(i, j))) return dateDeNumero(v);
+          return v === undefined ? '' : v; };
+        const poser = f => { for (let i = 0; i < nr; i++) { const l = fmt[r - 1 + i] = fmt[r - 1 + i] || []; for (let j = 0; j < nc; j++) l[c - 1 + j] = f(i, j); } return rg; };
         const rg = {
           getValues: () => Array.from({length: nr}, (_, i) => Array.from({length: nc}, (_, j) => cell(i, j))),
           getDisplayValues: () => rg.getValues().map(l => l.map(v => v instanceof Date ? v.toISOString() : String(v))),
           getValue: () => cell(0, 0), getDisplayValue: () => String(cell(0, 0)),
           setValues: v => { v.forEach((l, i) => l.forEach((x, j) => { while (d.length < r + i) d.push([]); d[r - 1 + i][c - 1 + j] = x; })); return rg; },
-          setValue: v => rg.setValues([[v]]), setFontWeight: () => rg, clearContent: () => rg, setNumberFormat: () => rg
+          setValue: v => rg.setValues([[v]]), setFontWeight: () => rg, clearContent: () => rg,
+          setNumberFormat: f => poser(() => f), setNumberFormats: f => poser((i, j) => f[i][j]),
+          getNumberFormat: () => format(0, 0), getNumberFormats: () => Array.from({length: nr}, (_, i) => Array.from({length: nc}, (_, j) => format(i, j)))
         };
         return rg;
       }
@@ -83,6 +92,9 @@ function creer(o = {}) {
     console
   };
   vm.createContext(G);
+  /* numéro de jour du tableur (0 = 30/12/1899) → Date du contexte des .gs (pour que « instanceof Date » y soit vrai) */
+  const DateGs = vm.runInContext('Date', G);
+  function dateDeNumero(n) { const j = Math.floor(n); return new DateGs(1899, 11, 30 + j, 0, 0, 0, Math.round((n - j) * 864e5)); }
   return {
     G, feuilles, cache, props, drive, boite, classeurs,
     charger(fichiers) { fichiers.forEach(f => vm.runInContext(fs.readFileSync(path.join(RACINE, f), 'utf8'), G, {filename: f})); return this; },

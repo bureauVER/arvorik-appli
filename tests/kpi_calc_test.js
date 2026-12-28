@@ -111,6 +111,15 @@ ok(C.moisDec('2026-01', -1) === '2025-12' && C.moisDec('2025-12', 1) === '2026-0
   const cle = d => [d.id, d.bloc || 'sante', d.titre, d.groupe, d.unite, d.dec, d.sens, d.seuil.type, d.seuil.orange, d.seuil.rouge].join('|');
   const serv = S.KPI_DEFS.map(cle).concat(S.KPI_MOIS_DEFS.map(cle)), demo = Dm.DEMO_DEFS.map(cle);
   ok(JSON.stringify(serv) === JSON.stringify(demo), 'démo = serveur : mêmes ' + serv.length + ' KPI (blocs, titres, seuils)');
+  /* refonte : textes de la ration (distribuée, jamais « ingérée ») recopiés dans la démo ; pas de vieux chiffre ni de 0 */
+  const trouve = (l, id) => l.find(d => d.id === id);
+  ok(['ms_vache', 'efficacite'].every(id => trouve(Dm.DEMO_DEFS, id).aide === trouve(S.KPI_DEFS, id).aide), 'démo = serveur : mêmes aides pour la MS distribuée et l\'efficacité');
+  ok(trouve(Dm.DEMO_DEFS, 'ms_vache').titre === 'MS distribuée / vache', 'démo : titre « MS distribuée / vache »');
+  ok(['ms_vache', 'efficacite', 'conc_total_vache', 'conc_total_100'].every(id => !/ing[ée]r|consomm/i.test(trouve(Dm.DEMO_DEFS, id).titre + ' ' + trouve(Dm.DEMO_DEFS, id).aide)),
+    'démo : ni « ingérée » ni « consommé » pour ce qui est distribué');
+  const ecran = fs.readFileSync(__dirname + '/../modules/kpi.js', 'utf8').replace(/\\'|\\u2019|’/g, "'");
+  ok(ecran.includes('Pas affiché : il manque le robot ou une mélangeuse. Touche pour voir.'), 'écran : la phrase « Pas affiché : il manque le robot ou une mélangeuse. Touche pour voir. »');
+  ok(/sans mélangeuse/.test(ecran), 'écran : « … jour sans mélangeuse » quand il y a des trous');
   ok(JSON.stringify(S.KPI_PROFILS_DEFAUT) === JSON.stringify(Dm.DEMO_PROFILS), 'démo = serveur : mêmes profils par défaut (vaches, mélangeuse, robots)');
   ok(JSON.stringify(S.KPI_PROFILS_PERSONNES_DEFAUT) === JSON.stringify(Dm.DEMO_PERSONNES) && Dm.DEMO_PERSONNES.Alexis.join('+') === 'melangeuse+robots', 'démo = serveur : Alexis = mélangeuse + robots');
 }
