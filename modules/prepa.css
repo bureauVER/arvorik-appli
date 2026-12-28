@@ -1,4 +1,4 @@
-/* Arvorik v0.6.8 – La prépa par box (écran 14), dans la page « Avant la mélangeuse ». */
+/* Arvorik – La prépa par box : module « Prépa box 3 » et bloc de la page « Avant la mélangeuse ». */
 .ppb{margin:16px 0;font-size:17px}.ppb h3{margin:0 0 8px;font-size:22px}.ppb p{margin:8px 0}
 .ppb-c{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
 .ppb-h{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:10px}
@@ -23,3 +23,15 @@
 .ppb-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}.ppb-2 .ppb-ok{margin:0}
 .ppb-z{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}.ppb-z label{display:block;margin-top:10px;font-weight:700}
 .ppb-z input{display:block;width:100%;box-sizing:border-box;min-height:52px;margin-top:6px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font-size:20px;padding:8px 12px}
+
+.ppb .ppb-mode{margin:0;font-size:22px;font-weight:800;line-height:1.25}.ppb .ppb-pro{margin:4px 0 10px;font-size:18px;font-weight:700;color:var(--warnink)}
+.ppb .ppb-mode+*{margin-top:10px}
+.ppb-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:8px}
+.ppb .ppb-4 button{font-size:24px;padding:4px 0;min-height:60px}.ppb-4 small{display:block;font-size:14px;font-weight:400}
+.ppb button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--card)}
+.ppb-ch{display:grid;gap:8px;margin-top:8px}
+.ppb .ppb-fin{font-size:19px;text-align:right}.ppb .ppb-min{font-weight:700;text-align:right;color:var(--warnink)}
+.ppb-so{display:block;margin-top:14px;font-weight:700}.ppb-so span{display:flex;align-items:center;gap:10px;margin-top:6px;font-weight:400}
+.ppb-so input{width:6em;min-width:0;min-height:52px;border:1px solid var(--line);border-radius:12px;background:var(--soft);color:var(--ink);font-size:24px;font-weight:800;text-align:right;padding:4px 10px}
+.ppb button.ppb-don{margin-top:12px;min-height:64px;font-size:22px}
+.ppb-so input:focus-visible{outline:3px solid var(--act);outline-offset:2px}
