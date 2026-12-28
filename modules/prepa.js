@@ -347,6 +347,8 @@ A.modules.prepa = {
   roles: ['salarie', 'chauffeur', 'kevin'],
   css: true,
   enAttendant: 'la mélangeuse marche comme avant.',
-  tuile, rendre: (el, ctx) => rendre(el, ctx, null), decrireSaisie: decrire
+  tuile, decrireSaisie: decrire,
+  /* écran rouvert : les messages et les formulaires de la fois d'avant sont oubliés */
+  rendre: (el, ctx) => { if (!ctx.redessin) Object.assign(S, {msg: null, m: null, zeo: null, sorti: ''}); return rendre(el, ctx, null); }
 };
 })();
