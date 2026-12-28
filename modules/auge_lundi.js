@@ -33,7 +33,7 @@ const nombre = v => { const s = String(v ?? '').replace(/[\s\u00a0\u202f]/g, '')
 const numero = () => 'N' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const nomme = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-let CTX = null, EL = null, JOUR = null, erreurLecture = '', MEM = null, forcer = false, avis = '', occupe = false;
+let CTX = null, EL = null, JOUR = null, erreurLecture = '', MEM = null, forcer = false, avis = '', occupe = false, vientDe = '';   // vientDe : le résumé de ce qui vient d'être enregistré reste à l'écran
 const contexte = () => CTX || (A.socle && A.socle.ctx && A.socle.ctx('auge_lundi'));
 const moi = () => ((contexte() || {}).utilisateur || {}).prenom || '';
 const estKevin = () => /^(kevin|admin)$/.test(((contexte() || {}).utilisateur || {}).role || '');
@@ -150,7 +150,7 @@ function carteLundi() {
 
 /* ---------- écran ---------- */
 async function rendre(el, ctx) {
-  CTX = ctx; EL = el; el.classList.add('al'); if (!ctx.redessin) forcer = false;
+  CTX = ctx; EL = el; el.classList.add('al'); if (!ctx.redessin) { forcer = false; vientDe = ''; }
   dessiner();
   await charger(ctx);
   dessiner();
@@ -212,7 +212,7 @@ function htmlFait(f, date) {
   return `<div class="al-note ${cl}" role="status" data-etat="${f.refuse ? 'refuse' : f.attente ? 'attente' : 'parti'}"><b>${etat}</b>
     <p>${d ? esc(d.phrase) : `Nettoyage du ${esc(jjmm(date))} à ${hFr(f.heure)}${f.auteur ? ', noté par ' + esc(f.auteur) : ''}.`}</p></div>
     ${f.refuse ? '<button type="button" class="al-gros" data-a="reprendre">Reprendre pour corriger</button>'
-      : `<p class="mut">Une erreur ? Annule-le dans « Refus jetés », puis note-le à nouveau ici.</p><button type="button" class="al-lien" data-a="forcer">Noter quand même un autre nettoyage</button>`}`;
+      : `${f.attente ? '' : '<p class="mut">Une erreur ? Annule-le dans « Refus jetés », puis note-le à nouveau ici.</p>'}<button type="button" class="al-lien" data-a="forcer">Noter quand même un autre nettoyage</button>`}`;
 }
 function htmlForm(b) {
   const date = dateVisee(b);
@@ -237,8 +237,9 @@ function htmlForm(b) {
     <p class="al-aide" data-manque>${esc(m)}</p>`;
 }
 function dessiner() {
-  const k = carteLundi(), b = brouillon(), date = dateVisee(b);
-  const f = !forcer && !(b.autre && !b.date) ? fait(date) : null;
+  const k = carteLundi(), b = brouillon(), d = mem().dernier;
+  const vient = !!(d && vientDe && d.ids[0] === vientDe), date = vient ? d.date : dateVisee(b);
+  const f = vient ? {heure: d.heure, attente: d.statut === 'attente', refuse: d.statut === 'refuse', mien: d} : !forcer && !(b.autre && !b.date) ? fait(date) : null;
   const question = k ? `<div class="al-carte al-question" data-question><h3>Combien restait-il lundi avant la première mélangeuse ?</h3>
     <p class="mut">Lundi ${esc(jjmm(k.date))} : pas de nettoyage noté. En heures, par couloir.</p>${htmlReste(k, 'kr')}<div data-bloc="kr">${htmlPoids(k, 'kr')}</div>
     <button type="button" class="al-gros" data-a="repondre" ${pretKr(k) ? '' : 'disabled'}>Enregistrer ce reste</button>${mem().kr.statut === 'refuse' ? `<p class="al-faux">${esc(mem().kr.erreur)}</p>` : ''}</div>` : '';
@@ -258,10 +259,10 @@ function clic(ev) {
   else if (x.u) { const [c, u] = x.u.split(':'); toucheBrouillon().jete[c].unite = u; }
   else if (x.h) { const [q, c, s] = x.h.split(':'), f = fiche(q), v = f.resteH[c]; f.resteH[c] = v === null ? (Number(s) > 0 ? 0.5 : 0) : Math.min(48, Math.max(0, v + Number(s) * 0.5)); f.pk = null; }
   else if (x.juste) { const f = fiche(x.juste); f.pk = {mode: 'juste', kg: estime(f.resteH)}; }
-  else if (x.a === 'autre') { const br = brouillon(); br.autre = true; br.date = ''; br.heure = ''; forcer = false; }
-  else if (x.a === 'aujourdhui') { const br = brouillon(); br.autre = false; br.date = ''; br.heure = ''; br.jour = auj(); }
-  else if (x.a === 'forcer') forcer = true;
-  else if (x.a === 'reprendre') { const m = mem(); if (m.dernier && m.dernier.br) { m.br = m.dernier.br; m.br.jour = auj(); m.dernier = null; forcer = true; } }
+  else if (x.a === 'autre') { const br = brouillon(); br.autre = true; br.date = ''; br.heure = ''; forcer = false; vientDe = ''; }
+  else if (x.a === 'aujourdhui') { const br = brouillon(); br.autre = false; br.date = ''; br.heure = ''; br.jour = auj(); vientDe = ''; }
+  else if (x.a === 'forcer') { forcer = true; vientDe = ''; }
+  else if (x.a === 'reprendre') { const m = mem(); if (m.dernier && m.dernier.br) { m.br = m.dernier.br; m.br.jour = auj(); m.dernier = null; forcer = true; vientDe = ''; } }
   else if (x.a === 'enregistrer') return enregistrer();
   else if (x.a === 'repondre') return repondre();
   else return;
@@ -306,7 +307,7 @@ async function enregistrer() {
   try {
     await contexte().api('auge.nettoyage', donnees);
     if (m.br && m.br.id === br.id) m.br = null;
-    forcer = false; avis = '';
+    forcer = false; avis = ''; vientDe = br.id;
     garder();
     await suivreAttente(contexte());
   } catch (e) { m.dernier = avant; garder(); contexte().bandeau('Pas enregistré : ' + e.message, 'w'); }
