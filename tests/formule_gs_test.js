@@ -21,6 +21,11 @@ const PERMIS = {
   'Api.gs': ['setValue(Number(net))', 'setValue(true)', 'setValue(bouses)', '"Porcherie (heures restantes)"])).appendRow(ligne)', 'setValues([entetes])', 'setValue(champs.actif ? "oui" : "non")',
     'setValue(voit === true ? "oui"', 'setValue("Visible dès")', 'ligne.push(visibleDes); ongletMessagesApi_().appendRow(ligne)', 'MESSAGES_ENTETES).appendRow(ligne)', 'setValues([JOURNAL_ENTETES])',
     'appendRow([mois, f.getId(), lignes.length, new Date()])'],
+  /* 0.6.6, relues une par une. Auge : date et heure du serveur ; prénom par augev_case_ ; en-têtes fixes ; rows = lignes d'augev_ligne_, de « Conversions » et du
+     m³ de départ : textes par augev_case_, dates avec leur apostrophe, listes fermées (couloir, type, unité, motif), nombres ; kg = nombre calculé.
+     Prépa : en-têtes fixes ; toutes les lignes par prepa_case_. Les actions elles-mêmes sont jouées piégées plus bas. */
+  'Auge.gs': ['setValue("\'" + augev_jour_(m, tz)', 'setValue(augev_case_(u.prenom))', 'setValues([manque])', 'appendRow(rows[0])', 'setValues(rows)', 'if (kg !== "") sh.getRange(o._ligne, col).setValue(kg)'],
+  'Prepa.gs': ['setValues([manque])', 'r.map(prepa_case_)'],
   'Assistant.gs': ['setValue("annulée")', 'setValues([ent])'], 'Gnr.gs': ['setValues(l)', 'setValue(k)'], 'Images.gs': ['setValue(h)'], 'Melangeuse.gs': ['setValues([manque])'],
   'Pharmacie.gs': ['setValues([entetes.slice(n)])', 'setValues([["reçue", "\'" + c.commandee, "\'" + pharmaAujourdhui_()]])'], 'Refus.gs': ['setValue("\'" + Utilities.formatDate', 'setValue(e)'],
   'Sante.gs': ['setValues([entetes.slice(n)])'], 'SanteAttention.gs': ['appendRow(ATTENTION_ENTETES)'], 'Stocks.gs': ['setValues([entetes])'], 'Veaux.gs': ['setValues([manque])']
@@ -163,7 +168,12 @@ const NORMALES = [
   [L, 'veaux.suivi', {numero: '99002', resultat: 'mieux', raison: 'nuit', remarque: 'boit'}], [L, 'veaux.rehydratant', {numero: '99001', debut: J(0), jours: 2}], [L, 'veaux.traitement_fin', {numero: '99002', gueri: 'oui', remarque: 'bien'}],
   [K, 'veaux.plan_ecrire', {plan: {paliers: [{de: 1, a: 60, type: 'ple', litres: 3, moment: 'matin_soir', texte: 'ok'}]}}],
   [L, 'exemple.noter', {machine: '6R1', _a_valider: 'Plein 180 L sur le 6R1', _a_valider_lien: 'gnr'}], [X, 'equipe.valider', g => ({id: derniere(g, 'À valider', 0), decision: 'refuse', remarque: 'photo pas lisible'})],
-  [L, 'refus', {lots: {VL: 120, Maguelo: '30,5'}, porcherie: 4}]
+  [L, 'refus', {lots: {VL: 120, Maguelo: '30,5'}, porcherie: 4}],
+  [L, 'auge.evenement', {id: 'augeA1', type: 'jete', couloir: 'sud', valeur: '1,5', unite: 'godet', motif: 'chauffe', heure: '08:00'}], [L, 'auge.evenement', {id: 'augeA2', type: 'reste', couloir: 'tout', valeur: 3, unite: 'heure', kgConfirme: 700}],
+  [K, 'auge.nettoyage', {id: 'augeB1', date: J(-3), heure: '08:00', jete: {nord: {valeur: 1, unite: 'm3'}, sud: {}}, resteH: {nord: 2, sud: '1,5'}, resteConfirmeKg: 500}],
+  [K, 'auge.conversion', {id: 'augeC1', unite: 'godet', kgParUnite: 180, du: J(-9), methode: 'pesé'}], [L, 'auge.annuler', {id: 'augeA2'}],
+  [K, 'prepa.mode', {id: 'prepaA1', box: '3', mode: 'vl', du: J(0), motif: 'reprise'}], [K, 'prepa.recette', {du: J(0), ration_vl: 20, paille: 4, zeo: '1,5', code_paille: 'A901', code_zeo: 'A902', motif: 'essai'}],
+  [L, 'prepa.box', {box: '3', vaches: 6}], [K, 'prepa.box', {box: '3', jours: 1.5}], [K, 'prepa.box', {box: '3', zeo: 0, depuis: J(0), revoir: J(5)}], [L, 'prepa.donnee', {id: 'prepaB1', box: '3', date: J(0), heure: '08:30', vaches: 6, jours: 1, paille: 24, zeo: 0}]
 ];
 let nId = 0;
 const lancer = (g, [cle, action, d]) => g.appel(cle, action, {_ecriture: true, _id: 'n' + (++nId), _cree: T0, _envoi: T0, ...(typeof d === 'function' ? d(g) : d)});
