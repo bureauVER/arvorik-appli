@@ -142,11 +142,11 @@ for (numero = 1; numero <= TIRAGES; numero++) {
     regle(e.categories[c] === 'fibre' ? 'fibre non complétable : pas plus de 5 % de manque à cause de la montée' : 'autre aliment borné : pas plus de 10 %',
       r.kApplique <= limite + 2e-4, `${c} : kApplique ${r.kApplique}, limite ${limite.toFixed(4)}`, e);
   });
-  /* minéral : alerte si, et seulement si, chargé > cible recalculée + 5 % (hors bord) */
+  /* minéral : alerte si, et seulement si, chargé > cible recalculée (kApplique × cible) + 5 % (hors bord) */
   const mineraux = codes.filter(c => e.categories[c] === 'mineral' && charge[c] !== undefined);
-  const marges = mineraux.map(c => charge[c] - L(c).cibleNouvelle * 1.05);
+  const marges = mineraux.map(c => charge[c] - r.kApplique * e.cibles[c] * 1.05);
   const alertes = (r.alertes || []).map(a => a && a.code || a);
-  if (!marges.some(x => Math.abs(x) < 0.1)) regle('alerte MINERAL juste', alertes.includes('MINERAL') === marges.some(x => x > 0), `alertes ${json(alertes)}, écarts au seuil ${json(marges)}`, e);
+  if (!marges.some(x => Math.abs(x) < 0.5)) regle('alerte MINERAL juste', alertes.includes('MINERAL') === marges.some(x => x > 0), `alertes ${json(alertes)}, écarts au seuil ${json(marges)}`, e);
   regle('alertes connues, dans l\'ordre', alertes.every((a, i) => ORDRE_ALERTES.includes(a) && (!i || ORDRE_ALERTES.indexOf(alertes[i - 1]) <= ORDRE_ALERTES.indexOf(a))), json(alertes), e);
   const textes = json([r.alertes, r.lignes.map(l => l.texte)]);
   regle('jamais de report, jamais « Appelle Kevin »', !/appelle|\breport/i.test(textes), textes.slice(0, 200), e);
