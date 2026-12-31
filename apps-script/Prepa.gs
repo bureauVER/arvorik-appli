@@ -300,8 +300,11 @@ function prepa_date_(v, quoi) {
   return s;
 }
 /* ---------- écrire ---------- */
-/* un texte qui commence comme une formule, même après un blanc, reste un texte (l'Api.gs en ligne ne le fait pas) */
-function prepa_case_(v) { return typeof v === "string" && /^[\s\u00a0\u200b\ufeff]*[=+\-@]/.test(v) ? "'" + v : v; }
+/* un texte qui commence comme une formule, même après un blanc ou un caractère invisible, reste un texte ; caseApi_ (Api.gs 0.6.7) couvre les autres invisibles */
+function prepa_case_(v) {
+  if (typeof v === "string" && /^[\s\u00a0\u200b-\u200f\u2060\ufeff]*[=+\-@]/.test(v)) return "'" + v;
+  return typeof caseApi_ === "function" ? caseApi_(v) : v;
+}
 /* lignes ajoutées à la fin, colonne par nom ; une colonne neuve va au bout, la feuille agrandie AVANT son en-tête */
 function prepa_ajouter_(nom, entetes, objets) {
   var sh = ongletApi_(nom, entetes), large = sh.getLastColumn(), ent = large > 0 ? sh.getRange(1, 1, 1, large).getValues()[0].map(prepa_cle_) : [];
