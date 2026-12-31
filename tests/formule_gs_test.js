@@ -23,6 +23,16 @@ const PERMIS = {
     'appendRow([mois, f.getId(), lignes.length, new Date()])'],
   'Assistant.gs': ['setValue("annulée")', 'setValues([ent])'], 'Commande.gs': ['setValues([manque])'], 'Gnr.gs': ['setValues(l)', 'setValue(k)'], 'Images.gs': ['setValue(h)'], 'Melangeuse.gs': ['setValues([manque])'], 'Prepa.gs': ['setValues([manque])'],
   'Pharmacie.gs': ['setValues([entetes.slice(n)])', 'setValues([["reçue", "\'" + c.commandee, "\'" + pharmaAujourdhui_()]])'], 'Refus.gs': ['setValue("\'" + Utilities.formatDate', 'setValues([manque])'],
+  /* refonte, jugées une par une. En-têtes fixes du fichier : « setValues([manque]) ». Texte libre : protégé, prouvé au § 10 */
+  'Aliments.gs': ['setValues([manque])'],   // en-têtes fixes (les lignes passent par caseApi_)
+  'RationRef.gs': ['setValues([manque])',   // en-têtes fixes
+    'return cellule(o[e] === undefined ? "" : o[e]);'],   // cellule = caseApi_ : nom d'aliment, motif, auteur (§ 10)
+  'Auge.gs': ['setValues([manque])',   // en-têtes fixes
+    'setValue("\'" + augev_jour_(m, tz)',   // date et heure du serveur, déjà avec apostrophe
+    'setValue(augev_case_(u.prenom))',   // augev_case_ = caseApi_ (§ 10)
+    'appendRow(rows[0])', 'setValues(rows)',   // lignes de augev_ligne_ / conversion : textes par augev_case_, le reste listes fermées et nombres (§ 10)
+    'setValue(kg)'],   // nombre calculé (augev_calcul_)
+  'Effectifs.gs': ['setValues([manque])'],   // en-têtes fixes (les lignes passent par casesApi_)
   'Sante.gs': ['setValues([entetes.slice(n)])'], 'SanteAttention.gs': ['appendRow(ATTENTION_ENTETES)'], 'Stocks.gs': ['setValues([entetes])'], 'Veaux.gs': ['setValues([manque])']
 };
 let vues = 0; const nues = [];
@@ -206,7 +216,7 @@ const feuillesTexte = (o, c = []) => o && typeof o === 'object' ? Object.keys(o)
 const remplacer = (o, c, v) => { const n = JSON.parse(JSON.stringify(o)); let x = n; c.slice(0, -1).forEach(k => { x = x[k]; }); x[c[c.length - 1]] = v; return n; };
 const champs = {}; FICHIERS.forEach(f => { champs[f] = [...new Set([...SOURCES[f].matchAll(/\bp\.([a-zA-Z_]\w*)/g)].map(m => m[1]))].filter(c => !/^(action|_cle|cle|_ecriture)$/.test(c)); });
 const fichierDe = {}; FICHIERS.forEach(f => [...SOURCES[f].matchAll(/^function mod_(\w+)_\(/gm)].forEach(m => { fichierDe[m[1]] = f; }));
-const MODULES = ['sante_direction', 'vaches_voir', 'assistant', 'consignes', 'equipe', 'gnr', 'journee', 'kevin', 'kpi', 'ration', 'melangeuse', 'pharmacie', 'prepa', 'rapports', 'refus', 'repro', 'sante', 'troupeau', 'stocks', 'veaux'];
+const MODULES = ['sante_direction', 'vaches_voir', 'assistant', 'consignes', 'equipe', 'gnr', 'journee', 'kevin', 'kpi', 'ration', 'melangeuse', 'pharmacie', 'prepa', 'rapports', 'refus', 'repro', 'sante', 'troupeau', 'stocks', 'veaux', 'aliments', 'rationref', 'auge', 'effectifs'];
 /* l'état de la base est remis après chaque essai */
 const photo = g => ({f: Object.entries(g.feuilles).map(([n, s]) => [n, s.d.map(l => l.slice())]), c: {...g.cache}, p: {...g.props}});
 const remettre = (g, s) => { Object.keys(g.feuilles).forEach(n => { if (!s.f.some(x => x[0] === n)) delete g.feuilles[n]; }); s.f.forEach(([n, d]) => { const t = g.feuilles[n].d; t.length = 0; d.forEach(l => t.push(l.slice())); });
@@ -247,6 +257,40 @@ ok(!r.total, `sans la protection de l'entrée : chaque écriture se protège tou
 const t = pieger(false, true), cols = new Set(t.dangers.map(x => x.split(' : ')[0])), onglets = new Set([...cols].map(x => x.split(' / ')[0]));
 ok(cols.size >= 120 && onglets.size >= 25, `témoin : sans aucune protection, le même essai trouve ${cols.size} colonnes dangereuses dans ${onglets.size} onglets`);
 if (process.env.DETAIL) console.log([...onglets].join(', '));
+
+/* ---------- 10. ration, matière sèche, auge, effectifs : un texte libre venu d'une personne est protégé par l'écriture elle-même ---------- */
+const AVEC_EFFECTIFS = FICHIERS.includes('Effectifs.gs');
+/* nu : sans la protection de l'entrée ; temoin : sans aucune protection */
+function libres(temoin) {
+  const vus = {}, refus = [], dangers = []; let n = 0;
+  ['=', ' \u200b+', '\t@', '\u00a0-', '\u{e0001}='].forEach(signe => {
+    const g = monde(), T = signe + 'ZZ1', ID = x => '-ZZ1' + x + '000';   // un numéro de saisie ne peut commencer que par « - » ou « _ »
+    g.executer('textesRecusApi_ = function () {};');
+    if (temoin) g.executer('caseApi_ = celluleApi_ = function (v) { return v; };');
+    g.props.API_CLES = JSON.stringify({[K]: {prenom: T, role: 'kevin', actif: true}});
+    g.personnes([{prenom: T, role: 'kevin'}]); g.etat.dangers.length = 0;   // les cases posées par le test lui-même ne comptent pas
+    const dire = (action, d) => { const x = g.appel(K, action, {_ecriture: true, _id: 'q' + (++n), _cree: T0, _envoi: T0, ...d}); if (!x.ok) refus.push(action + ' : ' + x.erreur); };
+    dire('aliments.ecrire', {code: 'A901', nom: T, nomCourt: T, categorie: 'fourrage', emplacement: T, msDefaut: 80, du: J(-5), alias: [T, 'autre'], codeRationneur: T});
+    dire('aliments.ms', {id: ID('ms'), code: 'A901', type: 'retenue', correction: -2, motif: T});
+    dire('rationref.enregistrer', {id: ID('rr'), lot: 'VL_BREHAND', motif: T, du: J(0), confirme: true, lignes: [{code: 'A901', aliment: T, valeur: 2}]});
+    dire('auge.evenement', {id: ID('ev'), type: 'jete', couloir: 'nord', valeur: 1, unite: 'godet'});
+    dire('auge.nettoyage', {id: ID('net'), jete: {}, resteH: {nord: 1, sud: 1}});
+    dire('auge.annuler', {id: ID('ev')});
+    dire('auge.conversion', {id: ID('cv'), unite: 'godet', kgParUnite: 300, du: J(-1), methode: T});
+    if (AVEC_EFFECTIFS) dire('effectifs.ecrire', {id: ID('ef'), lots: [{code: 'BOX3', effectif: 7}]});
+    Object.entries(g.feuilles).forEach(([nom, f]) => (f.d[0] || []).forEach((e, j) => { if (f.d.slice(1).some(l => String(l[j]).includes('ZZ1'))) vus[nom + ' / ' + e] = 1; }));
+    dangers.push(...g.etat.dangers);
+  });
+  return {vus, refus, dangers};
+}
+const ATTENDUS = {Referentiel_aliments: ['nom', 'nom_court', 'emplacement', 'alias', 'code_rationneur', 'auteur'], MS_retenue: ['id', 'motif', 'auteur'], Ration_reference: ['aliment', 'motif', 'auteur'],
+  Auge_evenements: ['id', 'groupe', 'annule_par', 'auteur'], Conversions: ['id', 'methode', 'auteur'], ...(AVEC_EFFECTIFS ? {Effectifs_jour: ['id', 'auteur']} : {})};
+const colonnes = Object.entries(ATTENDUS).flatMap(([o, l]) => l.map(c => o + ' / ' + c));
+const lib = libres(false), manquent = colonnes.filter(c => !lib.vus[c]);
+ok(!lib.refus.length && !manquent.length, `ration, MS, auge${AVEC_EFFECTIFS ? ', effectifs' : ''} : le texte libre arrive bien dans les ${colonnes.length} colonnes voulues` + (lib.refus.length || manquent.length ? ' ; refus : ' + lib.refus.join(' | ') + ' ; pas atteintes : ' + manquent.join(', ') : ''));
+ok(!lib.dangers.length, '… et chacune a son apostrophe, sans la protection de l\'entrée' + (lib.dangers.length ? ' : ' + [...new Set(lib.dangers)].slice(0, 8).join(' | ') : ''));
+const temoinLib = libres(true), vusNus = new Set(temoinLib.dangers.map(x => x.split(' : ')[0]));
+ok(vusNus.size >= colonnes.length - 1, `témoin : sans aucune protection, ${vusNus.size} colonnes dangereuses sur ces écritures`);
 
 /* ---------- 4. journal : actions mal écrites, codes d'entrée ---------- */
 const g = monde(), der = () => { vider(g); return g.feuilles['Journal appli'].d.slice(-1)[0].map(String); }, code = '482913';
