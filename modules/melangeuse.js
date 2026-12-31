@@ -352,7 +352,7 @@ function rendre(el, ctx) {
   /* v0.6.1 : ouverte depuis les refus (« Avant la mélangeuse ») : une seule fois par demande (jeton) */
   const pa = (ctx && ctx.params) || {}; let direct = false;
   if (pa.page === 'avant' && pa.t && pa.t !== E.jetonAvant) { E.jetonAvant = pa.t; E.onglet = 'avant'; E.av = null; }
-  /* v0.6.5 : ouverte depuis la carte « Ta mélangeuse est prête » : ce chargement (sauf si un autre est en cours) ; direct : il commence tout de suite */
+  /* v0.6.5 : ouverte depuis la carte « Ta mélangeuse est prête » : ce chargement (sauf si un autre est en cours) ; direct : il commence tout de suite (la carte ne le demande plus : direct = false) */
   if (pa.page === 'charger' && pa.t && pa.t !== E.jetonAvant) { E.jetonAvant = pa.t; E.onglet = 'chargement'; if (!E.ch || E.ch.fini) { E.tournee = pa.tournee || null; direct = pa.direct === true; } }
   el.innerHTML = `<div class="mg-onglets" role="tablist"><button role="tab" data-o="avant">Avant la mélangeuse</button><button role="tab" data-o="chargement">Chargement</button><button role="tab" data-o="bouses">Bouses</button><button role="tab" data-o="ms">MS</button>${kevin(ctx) ? '<button role="tab" data-o="valider">Valider</button>' : ''}</div>
     <div class="mg-corps"><p class="mg-mut">Chargement de la ration…</p></div>`;
@@ -1847,7 +1847,7 @@ function cartePour(ctx, P, aJour) {
   if (!l.length) return null;
   return {pour: x.pour, tournee: t.id, titre: t.titre || t.court || '', sure: x.sure === true, cause: x.cause || null, alerte: msAlerteAliments(P.ms_alerte, true) ? MS_ALERTE_TXT : '', aJour, heure: hFr(P.heure),
     aliments: l.map(y => ({nom: y.nom, kg: Math.round(y.brut)})), total: Math.round(l.reduce((a, y) => a + y.brut, 0)),
-    ouvrir: () => ctx.aller('melangeuse', {page: 'charger', tournee: t.id, direct: x.sure === true, t: Date.now()})};
+    ouvrir: () => ctx.aller('melangeuse', {page: 'charger', tournee: t.id, direct: false, t: Date.now()})};   // jamais de départ en un toucher : le plan a pu changer depuis la carte. La page s'ouvre, le chauffeur touche « Préparer »
 }
 
 /* ---------- mode démo : ration FICTIVE (aucune donnée de la ferme), sans aucun prix ---------- */

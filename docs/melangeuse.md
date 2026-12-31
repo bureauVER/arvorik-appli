@@ -9,9 +9,9 @@
 - Module : `await pret(ctx, {depuis})` → `null`, ou `{pour, tournee, titre, sure, cause, alerte, aJour, heure, suite, aliments: [{nom, kg}], total, ouvrir()}`.
   Demande toujours un plan neuf (`_frais`), 8 s au plus ; sinon, ou sans réseau, le plan gardé s'il est d'aujourd'hui, avec `aJour: false` (« pas à jour ») ;
   la carte se corrige seule si la réponse vient après (`suite`). `alerte` = analyses de matière sèche pas lues. `null` si un chargement est en cours sur ce téléphone.
-  Le socle la redemande au retour au premier plan et après les refus des vaches laitières. `ouvrir()` ouvre ce chargement ;
-  carte sûre : il commence tout de suite (« Je charge »), par la même fonction que « Préparer la mélangeuse » (`preparer`). La page reste ouverte
-  si la carte est provisoire, si le plan n'est plus sûr ou n'a pas pu être lu, si la page attend une réponse, ou si l'ajustement ne s'enregistre pas.
+  Le socle la redemande au retour au premier plan et après les refus des vaches laitières. `ouvrir()` ouvre la page de ce chargement ;
+  rien ne démarre tout seul, même carte sûre : le plan a pu changer depuis la carte (kilos, chauffeur, mélangeuse déjà faite). Le chauffeur touche
+  « Préparer la mélangeuse ». Le départ direct (`direct: true`, `commencerDirect`) reste dans le module mais la carte ne le demande plus.
 - `melangeuse.semaine {du, au}` (Kevin et responsables, 31 jours au plus, lecture seule) → `{jours: [{date, chargements: [{tournee, etiquette, par,
   heure, total, tapes}]}], compte}`. Étiquettes : pesée, déclarée, reprise, à vérifier.
 - Écran « La semaine » (`modules/semaine.js`) : ces mélangeuses et les messages urgents (`socle.urgents`, voir `docs/socle.md`). Relu sans réseau.

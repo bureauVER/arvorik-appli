@@ -1,7 +1,7 @@
 """v0.6.5 – De bout en bout, les deux moitiés ensemble : VRAIS Api.gs, Refus.gs et Melangeuse.gs (faux Google), VRAI téléphone (390 × 844).
 Personnes et ration INVENTÉES.
 1. Kevin fait un code → Léa entre avec → elle est le chauffeur du jour → « Ta mélangeuse » (provisoire : refus pas notés) ; elle note les
-   refus → « prête » toute seule ; « Commencer » arrive sur « Je charge », mêmes kilos ; préparation qui échoue, sans réseau ; chargement en cours : plus de carte. Tom : pas de carte. Code réutilisé : refusé.
+   refus → « prête » toute seule ; « Commencer » ouvre la page sans rien lancer, « Préparer la mélangeuse » arrive sur « Je charge », mêmes kilos ; préparation qui échoue, sans réseau ; chargement en cours : plus de carte. Tom : pas de carte. Code réutilisé : refusé.
    « La semaine » lit le vrai melangeuse.semaine et le vrai socle.urgents, et se relit sans réseau.
 2. Téléphone 0.6.5 + serveur 0.6.4 : le message, le mail, pas de carte, « La semaine » en attente.
 3. Téléphone 0.6.4 + serveur 0.6.5 : le plan et le chargement marchent comme avant, pas de carte.
@@ -97,16 +97,21 @@ def main():
             def refuse(r):
                 if '"melangeuse.vljour"' in (r.request.post_data or ''): return r.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps({'ok': False, 'erreur': 'essai de refus', 'version': '0.6.5'}))
                 r.continue_()
-            l.route(api + '/**', refuse); l.click('#preteOuvrir'); l.wait_for_selector('#mg-msg .mg-note'); t = l.inner_text('#mg-msg')
+            l.route(api + '/**', refuse); l.click('#preteOuvrir'); l.wait_for_selector('#mg-go'); l.wait_for_timeout(1500); note(l.evaluate(CH) is None, 'carte « prête », ajustement en attente : « Commencer » ne lance rien')
+            # départ direct (plus utilisé par la carte, mais encore dans le module) : appelé comme la carte le faisait
+            l.evaluate("ARVORIK.socle.ctx('melangeuse').aller('melangeuse', {page: 'charger', tournee: %s, direct: true, t: Date.now()})" % json.dumps(appel(api, LEA, 'melangeuse.plan')['prete']['tournee'])); l.wait_for_selector('#mg-msg .mg-note'); t = l.inner_text('#mg-msg')
             note('Ajustement pas enregistré (essai de refus)' in t and l.evaluate(CH) is None and l.is_enabled('#mg-go') and l.evaluate("(() => { const r = document.querySelector('#mg-msg').getBoundingClientRect(); return r.top > 0 && r.bottom < 780; })()"), 'la préparation échoue : la page reste ouverte, avec le message : ' + t); photo(l, '3_echec'); l.unroute(api + '/**')
 
-            # carte sûre : un seul toucher
+            # carte sûre : « Commencer » ouvre la page, le chauffeur touche « Préparer » (le plan a pu changer depuis la carte)
             P = appel(api, LEA, 'melangeuse.plan'); note(P['prete']['sure'] is True and P['prete']['cause'] is None, 'serveur : prete.sure = vrai, sans cause'); T = next(t for t in P['tournees'] if t['id'] == P['prete']['tournee'])
             l.goto(neuf + 'index.html?x=4#messages'); l.wait_for_selector('#cartePrete .prete:not(.provisoire)'); t = lisse(l.inner_text('#cartePrete')); photo(l, '4_prete')
             nb, tot = t.count(' kg') - 1, int(re.search(r'Total ([\d ]+) kg', t)[1].replace(' ', ''))
             note('Ta mélangeuse est prête' in t and nb == sum(1 for x in T['lignes'] if (x.get('cible') or 0) > 0), f'carte « prête » : {nb} aliments, {tot} kg')
-            l.click('#preteOuvrir'); l.wait_for_function(CH); l.wait_for_selector('body.mg-plein #mg-action'); ch = l.evaluate(CH); photo(l, '5_je_charge')
-            note('m/melangeuse' in l.url and l.locator('#mg-go').count() == 0 and l.locator('.prete').count() == 0, 'carte sûre : « Commencer » arrive directement sur « Je charge » (1 toucher)')
+            l.click('#preteOuvrir'); l.wait_for_selector('#mg-go'); l.wait_for_timeout(4000); photo(l, '5_page')
+            note(l.evaluate(CH) is None and l.locator('body.mg-plein').count() == 0, 'carte sûre : « Commencer » ouvre la page, aucun chargement ne démarre (4 s d\'attente)')
+            note(l.is_enabled('#mg-go') and lisse(l.inner_text('#mg-go')) == 'Préparer la mélangeuse', 'la page attend le chauffeur : « ' + lisse(l.inner_text('#mg-go')) + ' »')
+            l.click('#mg-go'); l.wait_for_function(CH); l.wait_for_selector('body.mg-plein #mg-action'); ch = l.evaluate(CH); photo(l, '5_je_charge')
+            note('m/melangeuse' in l.url and l.locator('#mg-go').count() == 0 and l.locator('.prete').count() == 0, '« Préparer la mélangeuse » arrive sur « Je charge » (2 touchers depuis la carte)')
             note(ch['tournee'] == T['id'] and not ch['fini'] and abs(sum((x.get('cible') or 0) for x in ch['t']['lignes']) * ch['facteur'] - tot) < 1, 'ce chargement, les mêmes kilos que la carte')
             note('calculée par l\'appli' in ch['noteRefus'] and ch['facteur'] == 1, 'même enregistrement que « Préparer la mélangeuse » : ' + ch['noteRefus'])
             l.goto(neuf + 'index.html?x=2#messages'); dedans(l); note(sans_carte(l), 'chargement en cours : pas de carte')
