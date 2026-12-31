@@ -35,14 +35,21 @@ const depart = (n, vaches) => { const g = serveur(paquet(n)); heure(g, 22, '05:4
 }
 {
   const V = suite(8801, 40), g = depart(5, V.slice(0, 30)); releve(g, '05:40'); g.executer(cas(V)); const m = releve(g, '13:00')[1] || '';
-  ok(V.slice(30).every(n => m.includes(String(n))) && m.length <= 509, `10 vaches de plus sur 40 : les 10 nouvelles sont citées, texte pas coupé (${m.length} signes)`);
+  ok(V.every(n => m.includes(String(n))) && !/autres/.test(m) && m.length <= 999, `10 vaches de plus sur 40 : les 40 sont citées, texte pas coupé (${m.length} signes)`);
 }
 {
   const l = suite(1, 25).map(i => ({titre: 'FAUX titre assez long pour ne pas tenir n° ' + i + '.', fiche: 'T-4a', detail: 'x'.repeat(200), qui: i % 2 ? suite(8800, 12).map(String) : [], neuf: ''}));
   const g = serveur(), r = n => JSON.parse(g.executer('JSON.stringify(s6tTextesUrgent_(' + JSON.stringify(l.slice(0, n)) + '))')), t = r(25), tout = t.map(x => x.texte).join(' ');
-  ok(l.every(a => tout.includes(a.titre)) && t.reduce((n, x) => n + x.alertes.length, 0) === 25 && t.every(x => x.texte.length <= 490), `25 alertes d'un coup (jamais vu) : ${t.length} messages, aucun titre tu, aucun texte coupé`);
+  ok(l.every(a => tout.includes(a.titre)) && t.reduce((n, x) => n + x.alertes.length, 0) === 25 && t.every(x => x.texte.length <= 980), `25 alertes d'un coup (jamais vu) : ${t.length} messages, aucun titre tu, aucun texte coupé`);
   ok([1, 2, 5, 7].every(n => r(n).length === 1), 'jusqu\'à 7 alertes à titre long : un seul message');
 }
+/* réserve B : Kevin veut la liste complète, jamais « +n autres » quand le message peut la porter ; l'écran donne tous les numéros */
+[6, 12, 25].forEach(n => {
+  const V = suite(8801, n), g = depart(5, V), m = releve(g, '05:40'), a = onglet(g, 'Alertes').slice(-1)[0];
+  ok(m.length === 1 && V.every(v => m[0].includes(String(v))) && !/autres|…/.test(m[0]) && a && m[0] === 'URGENT : ' + a[4], `${n} cas au même relevé : un message, toutes les vaches, pas coupé (${m[0].length} signes)`);
+  const e = JSON.parse(g.executer('JSON.stringify(mod_troupeau_etat_({prenom: "Kevin", role: "kevin"}, {}).alertes)')).filter(x => (x.qui || []).length);
+  ok(e.length > 0 && e.every(x => V.every(v => x.detail.includes(String(v)))), `${n} cas : l'écran « Santé du troupeau » écrit tous les numéros`);
+});
 {
   const g = depart(5, [8801, 8802, 8803]); g.executer('var VRAIE_ALERTE = alerteApi_; alerteApi_ = function () { throw new Error("panne inventée"); };');
   const a = releve(g, '05:40').length; g.executer('alerteApi_ = VRAIE_ALERTE; ' + cas([8801, 8802, 8803]) + '; PropertiesService.getScriptProperties().setProperty("S6T_SIGNATURE", "");');

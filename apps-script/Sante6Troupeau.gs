@@ -934,7 +934,7 @@ function s6tRouges_(etat, M) {
     try {
       /* 2e envoi du même jour : autre id, sinon alerteApi_ le prend pour un doublon */
       alerteApi_({ niveau: "rouge", pour: "responsables ; kevin", module: "troupeau", id: a.id + (deja || !seule ? "|" + etat.calcule_le.slice(11) : ""),
-        lien: seule ? "troupeau?alerte=" + encodeURIComponent(a.id) : "troupeau", texte: m.texte });
+        lien: seule ? "troupeau?alerte=" + encodeURIComponent(a.id) : "troupeau", texte: m.texte, long: true });
     } catch (e) { return; /* réessayé au prochain calcul */ }
     m.alertes.forEach(function (x) {
       var id = x.declencheur; M.envois[id] = { j: etat.jour, n: 0, d: etat.jour }; M.faits[id].v = s6tNum_(x.hausse); if (M.ids.indexOf(id) < 0) M.ids.push(id);
@@ -943,18 +943,19 @@ function s6tRouges_(etat, M) {
   });
   return n;
 }
-var S6T_URGENT_MAX = 490;                 // alerteApi_ coupe à 500 caractères : au-delà, une alerte serait tue
-/* → [{texte, alertes}] : un seul message ; les vaches déjà dites raccourcissent d'abord (« +4 autres »), puis les
+var S6T_URGENT_MAX = 490, S6T_URGENT_LONG = 980;   // visé ; permis (alerteApi_, « long », coupe à 990) pour citer toutes les vaches au lieu de « +4 autres »
+/* → [{texte, alertes}] : un seul message, court si toutes les vaches y tiennent, sinon long ; au-delà, les vaches déjà dites raccourcissent d'abord (« +4 autres »), puis les
    nouvelles, avant qu'un titre ne manque. Un 2e message
    seulement si tous les titres ne tiennent pas (une douzaine d'alertes neuves au même relevé) : mieux vaut 2 messages qu'une alerte tue. */
 function s6tTextesUrgent_(l) {
   if (!l.length) return [];
   var tete = l.length === 1 ? "Santé du troupeau : " : "Santé du troupeau, " + l.length + " alertes : ", t = "", max = [[99, 99], [99, 12], [99, 6], [99, 3], [99, 0], [12, 0], [8, 0], [6, 0], [4, 0], [3, 0], [2, 0], [1, 0], [0, 0]];
-  for (var i = 0; i < max.length; i++) {
+  for (var j = 0; j < 2 * max.length; j++) {   // 1er tour : court et sans vache tue ; 2e tour : long
+    var i = j % max.length, long = j >= max.length;
     t = tete + l.map(function (a, k) { return (l.length > 1 ? (k + 1) + ") " : "") + s6tTexteAlerte_(a, max[i][0], max[i][1], l.length === 1); }).join(" ; ") + ".";
-    if (t.length <= S6T_URGENT_MAX) return [{ texte: t, alertes: l }];
+    if (t.length <= (long ? S6T_URGENT_LONG : S6T_URGENT_MAX) && (long || l.every(function (a) { return a.qui.length <= Math.min(max[i][0], max[i][1]); }))) return [{ texte: t, alertes: l }];
   }
-  if (l.length === 1) return [{ texte: t.slice(0, S6T_URGENT_MAX), alertes: l }];
+  if (l.length === 1) return [{ texte: t.slice(0, S6T_URGENT_LONG), alertes: l }];
   var m = Math.ceil(l.length / 2);
   return s6tTextesUrgent_(l.slice(0, m)).concat(s6tTextesUrgent_(l.slice(m)));
 }
@@ -1033,7 +1034,7 @@ function mod_troupeau_etat_(u, p) {
   var suivis = {}; try { suivis = s6tSuivis_(e.jour); } catch (x) { suivis = {}; }
   var dir = s6tDirection_(u);
   var out = { calcule_le: e.calcule_le, jour: e.jour, passage: e.passage, paquet: e.paquet, direction: dir, formule_appel: S6T_FORMULE_APPEL,
-    alertes: (e.alertes || []).map(function (a) { var c = {}; for (var k in a) c[k] = a[k]; c.detail = s6tDetail_(a, e); c.suivi = suivis[a.id] || null; return c; }),
+    alertes: (e.alertes || []).map(function (a) { var c = {}; for (var k in a) c[k] = a[k]; c.detail = s6tDetail_(a, e) + (/…/.test(c.detail) && (a.qui || []).length ? " · toutes : " + a.qui.join(", ") : ""); c.suivi = suivis[a.id] || null; return c; }),
     rappels: e.rappels || [], fiches: e.fiches || [] };
   if (e.erreur) out.erreur = e.erreur;
   if (e.pause) out.pause = { depuis: e.pause.depuis, texte: s6tPauseTexte_(e.pause) };

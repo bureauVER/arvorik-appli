@@ -1459,7 +1459,7 @@ function alertesLignesApi_() {
 }
 function alerteApi_(o) {
   o = o || {};
-  var texte = texteCourtApi_(o.texte, 500).trim();
+  var texte = texteCourtApi_(o.texte, o.long === true ? 990 : 500).trim();   // long : liste de vaches complète (un message tient 1 000 signes)
   if (!texte) throw new Error("Alerte sans texte.");
   var niveau = niveauApi_(o.niveau), pour = String(o.pour || "responsables"), id = String(o.id || Utilities.getUuid()).slice(0, 80);
   if (o.id && alertesLignesApi_().some(function (a) { return a.id === id && a.statut === "ouverte"; })) return { id: id, doublon: true };
