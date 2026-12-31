@@ -300,8 +300,7 @@ function mod_melangeuse_declarer_(u, p) {
   }).filter(function (o) { return !mel_existe_(MEL_CHARG, o.id_chargement); }));
   var fin = { id: id, tournee: F.tournee, date: date, lignes: l.map(function (x) { return { code: x.code, aliment: x.aliment, net: x.kg, ms: x.ms, lot: x.lot }; }),
     repartition: F.repartition, animauxLots: F.animauxLots, jours: F.jours, joursLots: F.joursLots, autreLot: F.autreLot, fin: h, debutDistribution: h, ration: "déclarée", origine: "déclarée",
-    augeAvant: p.auge, augeChauffe: p.chauffe, commande: F.commande,
-    origineNorme: origine, heureEstimee: he === "" ? "" : he === "oui", dateSaisieReelle: jourG };
+    augeAvant: p.auge, augeChauffe: p.chauffe, commande: F.commande, heureEstimee: he, _cree: p._cree, _envoi: p._envoi };   // origine_norme de la fin : la plus faible des lignes ci-dessus
   if (F.ns) { fin.nordKg = F.ns.nord; fin.sudKg = F.ns.sud; }
   mod_melangeuse_fin_(u, fin);
   return cmd_reponse_(u, p, false);
