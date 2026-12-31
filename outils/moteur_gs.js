@@ -16,7 +16,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = r
 const {controler} = require('./sante6_noyau_gs.js');
 
 const RACINE = path.join(__dirname, '..');
-const ORDRE = ['base.js', 'modes.js', 'recalcul.js', 'prepa.js'];
+const ORDRE = ['base.js', 'modes.js', 'recalcul.js', 'prepa.js', 'contraintes.js', 'partage.js', 'lots.js', 'demande.js'];
 const SORTIES = {js: path.join(RACINE, 'calculs', 'moteur.js'), gs: path.join(RACINE, 'apps-script', 'Moteur.gs')};
 
 const FIN_JS = '/* ======================= fin : Node et navigateur ======================= */\n' +
