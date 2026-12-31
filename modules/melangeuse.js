@@ -450,7 +450,7 @@ A.melPont = {
     if (!t || !E.plan || !EL || !document.body.contains(EL) || (E.ch && !E.ch.fini)) return false;
     E.onglet = 'chargement'; E.tournee = t.id; demarrer(t, facteur, note); return true;
   },
-  poserPlan(P) { if (P && P.tournees) { poserPlan(P); signaler(); } return E.plan; },
+  poserPlan(P) { if (P && P.tournees) { E.eff = null; poserPlan(P); signaler(); } return E.plan; },   // les effectifs aussi sont relus
   tourneeVL, avantCalcul, prochaineVL
 };
 
