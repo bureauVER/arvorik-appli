@@ -36,6 +36,9 @@ let CHANGE = null;                       // formulaire « Changer un aliment »
 let APERCU = null;                       // écran avant / après : {type: 'ration'|'ms'|'aliment', …}
 let MSF = {};                            // saisies en cours de l'onglet Matière sèche : {code: {correction, jour}} (texte)
 let MSG = null, ATTENTE = 0, ERREUR = '';
+let VU = null;                           // la ration telle que la personne la voit : pour dire si elle a changé ailleurs
+let TOUR = 0;                            // un toucher pendant une relecture : l'aperçu attendu est abandonné
+const CHANGEE = 'La ration a changé depuis que tu as ouvert l\'écran. Voici la nouvelle.';
 
 const qui = () => ((CTX || {}).utilisateur || {}).prenom || '';
 const estKevin = ctx => /^(kevin|admin)$/.test(((ctx || {}).utilisateur || {}).role || '');
@@ -56,18 +59,29 @@ const trier = l => l.sort((a, b) => a.ordre - b.ordre);
 /* la liste des versions : « historique » (« versions » est déjà pris par le serveur pour les numéros de version de l'appli) */
 const historique = () => { const r = (E && E.ref) || {}; return Array.isArray(r.historique) ? r.historique : Array.isArray(r.versions) ? r.versions : []; };
 const activeDe = () => (E && E.ref && E.ref.active) || null;
-/* la ration affichée : la version en service de l'appli, sinon celle de l'ancienne feuille */
+/* la ration affichée : la version en service de l'appli, sinon celle de l'ancienne feuille (marquée « feuille ») */
 function lignesBase() {
   const a = activeDe();
   if (a) return trier((a.lignes || []).map(ligne));
-  return trier(((E && E.ref && E.ref.feuille) || []).filter(x => Number(prendre(x, 'kgMS', 'valeur', 'kgBrut'))).map(ligne));
+  return trier(((E && E.ref && E.ref.feuille) || []).filter(x => Number(prendre(x, 'kgMS', 'valeur', 'kgBrut'))).map(ligne))
+    .map(l => Object.assign(l, {feuille: true}));
 }
-/* MS retenue du jour : celle des aliments ; sinon celle du calcul du serveur, sinon celle de l'ancienne feuille */
+/* MS d'une ligne. Ancienne feuille : la MS de la FEUILLE (ses kg). Sinon la MS retenue du jour : celle des aliments,
+   ou, pour une version en service, celle du calcul du serveur. Jamais celle de la feuille. */
 function msDe(l) {
+  if (l.feuille) return l.ms || 0;
   const f = fiche(l.code), m = f && f.ms && Number(f.ms.ms);
   if (m > 0) return m;
-  const c = E && E.ref && E.ref.calcul && (E.ref.calcul.lignes || []).find(x => x.code === l.code);
-  return (c && Number(c.ms)) || l.ms || 0;
+  const c = activeDe() && E.ref.calcul && (E.ref.calcul.lignes || []).find(x => x.code === l.code);
+  return (c && Number(c.ms)) || 0;
+}
+const enAppli = L => L.map(l => Object.assign({}, l, {feuille: false}));
+const numero = () => (activeDe() || {}).version || 0;
+/* la version de départ d'un changement « à partir du » (même règle que le serveur) ; aucune à cette date : numéro 0 */
+function baseAu(date) {
+  const a = activeDe(), v = historique().concat(a ? [a] : []).filter(x => x.lignes && String(x.du).slice(0, 10) <= date)
+    .sort((x, y) => String(x.du).localeCompare(String(y.du)) || x.version - y.version).pop();
+  return v ? {num: v.version, lignes: trier(v.lignes.map(ligne))} : {num: 0, lignes: lignesBase()};
 }
 const auMoteur = l => l.ou === 'melangeuse' && l.type_valeur === 'kg_ms_vache';
 /* calcul du jour par le moteur ; « libre » = le même sans aucun maximum, pour dire combien est reporté sur le remplaçant */
@@ -82,6 +96,7 @@ function calculer(lignes, msNeuf) {
   });
   if (!e.length) return {ok: false, message: 'Pas de ration à calculer.'};
   const sansMS = e.filter(x => !(x.ms > 0));
+  if (sansMS.length && lignes.some(l => l.feuille)) return {ok: false, message: 'MS absente de l\'ancienne feuille pour ' + sansMS.map(x => x.nom).join(', ') + ' : le calcul attend.'};
   if (sansMS.length) return {ok: false, message: 'MS inconnue pour ' + sansMS.map(x => x.nom).join(', ') + ' : le calcul attend. Écris sa MS par défaut dans « Aliments ».'};
   const R = f(e);
   if (!R || !R.ok) return R || {ok: false, message: 'Le calcul n\'a pas marché.'};
@@ -112,6 +127,42 @@ async function charger(ctx) {
   }
   await compterAttente(ctx);
 }
+/* relecture avant un aperçu : jamais la copie gardée. Sans réseau : faux, et on continue sur la copie. */
+async function relire() {
+  const t = Date.now(), moiIci = qui();
+  try {
+    const [ref, al] = await Promise.all([CTX.api('rationref.etat', {lot: LOT, _frais: t}), CTX.api('aliments.etat', {_frais: t})]);
+    E = {qui: moiIci, ref, al, luA: Date.now()}; ERREUR = '';
+    return true;
+  } catch (e) {
+    if (e.reponse) throw e;
+    return false;
+  }
+}
+function lectureDite() {
+  if (E.luA) { const d = new Date(E.luA); return 'le ' + d.toLocaleDateString('fr-FR') + ' à ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  const d = (E.ref && E.ref.date) || (E.al && E.al.date);
+  return d ? 'le ' + dateFr(d) : 'plus tôt';
+}
+const vue = () => ({num: numero(), lignes: lignesBase(), versions: historique().map(v => v.version)});
+const signature = v => JSON.stringify([v.num, v.versions, v.lignes.map(l => [l.code, l.valeur, l.max_brut_kg, l.compense_par])]);
+/* ce qui a changé ailleurs depuis « avant » : null, ou des lignes [nom, avant → après] */
+function ailleurs(avant) {
+  const n = vue();
+  if (!avant || signature(avant) === signature(n)) return null;
+  VU = n;
+  const dose = l => l ? fr(l.valeur) + (l.max_brut_kg === '' ? '' : ' (maximum ' + fr(l.max_brut_kg) + ' kg brut)') : 'absent';
+  const out = [];
+  n.lignes.forEach(l => {
+    const x = avant.lignes.find(y => y.code === l.code);
+    if (!x || dose(x) !== dose(l)) out.push([nomDe(l), `${dose(x)} → ${dose(l)} kg MS`]);
+    else if (x.compense_par !== l.compense_par) out.push([nomDe(l), 'complément changé']);
+  });
+  avant.lignes.filter(x => !n.lignes.some(l => l.code === x.code)).forEach(x => out.push([nomDe(x), `${dose(x)} → retiré`]));
+  historique().filter(v => !avant.versions.includes(v.version)).forEach(v => out.push(['Version ' + v.version, 'à partir du ' + dateFr(v.du)]));
+  return out;
+}
+const htmlAilleurs = d => d ? `<div class="alert w" role="status">${esc(CHANGEE)}</div>${d.map(x => `<div class="rt-kv"><span>${esc(x[0])}</span><b>${esc(x[1])}</b></div>`).join('')}` : '';
 async function compterAttente(ctx) {
   try { ATTENTE = (await ctx.saisiesGardees()).filter(x => MIENNES.test(x.action) && !x.refus).length; } catch (e) { ATTENTE = 0; }
 }
@@ -131,7 +182,7 @@ const GARDE = 'Gardé sur le téléphone, pas encore parti. Ça partira tout seu
 /* ---------- écran ---------- */
 async function rendre(el, ctx) {
   if (!estKevin(ctx) && ANCIEN) return ANCIEN.rendre(el, ctx);
-  CTX = ctx; EL = el; CHANGE = null; APERCU = null; MSF = {}; MSG = null;
+  CTX = ctx; EL = el; CHANGE = null; APERCU = null; MSF = {}; MSG = null; VU = null; TOUR++;
   if (E && E.qui !== qui()) E = null;
   const p = ctx.params && ctx.params.onglet;
   ANCIEN_OUVERT = !!ANCIEN && ['jour', 'propositions', 'nouvelle'].includes(p);
@@ -147,6 +198,7 @@ async function rendre(el, ctx) {
 }
 function dessiner() {
   if (!EL || !EL.isConnected) return;
+  if (E && !CHANGE && !APERCU) VU = vue();
   if (ANCIEN_OUVERT) {
     EL.innerHTML = '<div class="rt"><button type="button" class="btn petit" data-a="nouveau-ecran">← Retour à la ration</button></div><div></div>';
     EL.onclick = ev => { if (ev.target.closest('[data-a=nouveau-ecran]')) { ANCIEN_OUVERT = false; dessiner(); } };
@@ -213,10 +265,16 @@ function htmlVersions() {
 }
 
 /* --- changer un aliment --- */
-const rangee = code => {
-  const l = lignesBase().find(x => x.code === code);
-  return {code: code || '', valeur: l ? fr(l.valeur) : '', max: l && l.max_brut_kg !== '' ? fr(l.max_brut_kg) : '', comp: l ? l.compense_par : ''};
+const rangee = (code, L) => {
+  const l = (L || lignesBase()).find(x => x.code === code);
+  return {code: code || '', valeur: l ? fr(l.valeur) : '', max: l && l.max_brut_kg !== '' ? fr(l.max_brut_kg) : '', comp: l ? l.compense_par : '', touche: {}};
 };
+/* la base a changé : les cases que la personne n'a pas touchées suivent la nouvelle */
+const suivreBase = base => CHANGE.rangees.forEach(r => {
+  if (!r.code) return;
+  const n = rangee(r.code, base);
+  ['valeur', 'max', 'comp'].forEach(k => { if (!r.touche[k]) r[k] = n[k]; });
+});
 function htmlChange() {
   const L = lignesBase(), autres = aliments().filter(a => !L.some(l => l.code === a.code));
   const options = (sel, avecAutres, vide) => `<option value="">${vide}</option>${L.map(l => `<option value="${esc(l.code)}"${l.code === sel ? ' selected' : ''}>${esc(nomDe(l))}</option>`).join('')}${
@@ -234,8 +292,8 @@ function htmlChange() {
     <div class="btns deux"><button type="button" class="btn" data-a="abandon">Annuler</button><button type="button" class="btn p" data-a="voir">Voir ce que ça change</button></div></div>`;
 }
 /* la ration après les changements du formulaire, ou une phrase qui dit ce qui manque */
-function ligneNouvelle() {
-  const L = lignesBase().map(l => Object.assign({}, l)), vus = [];
+function ligneNouvelle(base) {
+  const L = enAppli(base), vus = [];
   for (const r of CHANGE.rangees) {
     if (!r.code && !r.valeur) continue;
     if (!r.code) return 'Choisis l\'aliment.';
@@ -254,25 +312,43 @@ function ligneNouvelle() {
   if (manque) return nomDe(manque) + ' : le complément doit être un aliment de la ration (écris sa valeur).';
   return L;
 }
-const changes = L => {
-  const avant = lignesBase();
-  return L.filter(l => { const x = avant.find(y => y.code === l.code); return !x || x.valeur !== l.valeur || x.max_brut_kg !== l.max_brut_kg || x.compense_par !== l.compense_par; }).map(l => l.code);
-};
+const changes = (L, avant) => L.filter(l => {
+  const x = avant.find(y => y.code === l.code);
+  return !x || x.valeur !== l.valeur || x.max_brut_kg !== l.max_brut_kg || x.compense_par !== l.compense_par;
+}).map(l => l.code);
 const aEnvoyer = L => L.map(l => ({ordre: l.ordre, code: l.code, aliment: l.aliment || nomDe(l), type_valeur: l.type_valeur, valeur: l.valeur, max_brut_kg: l.max_brut_kg, compense_par: l.compense_par, ou: l.ou, role: l.role}));
-async function voir(lignes, du, motif) {
-  const envoi = aEnvoyer(lignes), codes = changes(lignes);
-  let avant = calculer(lignesBase()), apres = calculer(lignes), horsReseau = false;
+/* « Voir ce que ça change » (et « Reprendre ») : relire, refaire les lignes sur cette base, montrer. N'écrit rien.
+   refus = la phrase du serveur quand la version a changé au moment d'enregistrer. */
+async function voir(reprise, du, motif, refus) {
+  const tour = ++TOUR, avantVu = VU;
+  let horsReseau = !await relire();
+  if (tour !== TOUR) return;
+  let diff = ailleurs(avantVu);
+  if (refus && !diff) diff = [];
+  const dit = t => dire((diff ? CHANGEE + ' ' : '') + t, diff ? 'w' : 'b');
+  if (reprise && activeDe()) return dit('');
+  const base = reprise ? {num: 0, lignes: lignesBase()} : baseAu(du);
+  if (!reprise) suivreBase(base.lignes);
+  const lignes = reprise ? enAppli(base.lignes) : ligneNouvelle(base.lignes);
+  if (typeof lignes === 'string') return dit(lignes);
+  const codes = changes(lignes, base.lignes);
+  if (!reprise && !codes.length) return dit('Rien ne change avec ta saisie.');
+  const envoi = aEnvoyer(lignes);
+  let apres = calculer(lignes);
   try {
-    const r = await CTX.api('rationref.essayer', {lot: LOT, lignes: envoi});
-    /* le serveur refuse ou complète ; les kg affichés restent ceux du moteur, sauf s'il ne peut pas tourner ici */
-    if (!apres.ok && r && r.calcul && r.calcul.ok) apres = r.calcul;
+    const r = await CTX.api('rationref.essayer', {lot: LOT, du, lignes: envoi}), c = r && r.calcul;
+    /* le serveur peut bloquer ; les kg affichés restent ceux du moteur, sauf s'il ne peut pas tourner ici */
+    if (c && c.ok === false && c.code !== 'MOTEUR' && apres.ok) apres = c;
+    else if (c && c.ok && !moteur()) apres = c;
   } catch (e) {
-    if (e.reponse) { dire(e.message); return; }
+    if (e.reponse) return dit(e.message);
     horsReseau = true;
   }
-  const a = activeDe(), recentes = historique().map(v => String(v.du).slice(0, 10)).filter(d => d > du);
-  APERCU = {type: 'ration', id: nouvelId('R'), lignes, envoi, du, motif, avant, apres, horsReseau,
-    plusieurs: a && codes.length > 1 ? codes.map(c => nomDe(lignes.find(l => l.code === c))) : null,
+  if (tour !== TOUR) return;
+  const recentes = historique().map(v => String(v.du).slice(0, 10)).filter(d => d > du);
+  APERCU = {type: 'ration', id: nouvelId('R'), reprise, lignes, envoi, du, motif, base: base.lignes, versionLue: base.num,
+    avant: calculer(base.lignes), apres, horsReseau, diff, aVoir: !!diff, refus: refus || '',
+    plusieurs: base.num && codes.length > 1 ? codes.map(c => nomDe(lignes.find(l => l.code === c))) : null,
     ancienne: recentes.length ? recentes.sort().pop() : '', codes};
   MSG = null; dessiner(); scrollTo(0, 0);
 }
@@ -292,10 +368,10 @@ function htmlPas(code, champ, valeur, titre) {
 }
 function htmlMS() {
   const dansRation = lignesBase().map(l => l.code);
-  const l = aliments().filter(a => a.categorie === 'fourrage').sort((a, b) => (dansRation.includes(b.code) - dansRation.includes(a.code)) || String(a.nom).localeCompare(String(b.nom)));
+  const l = aliments().filter(a => a.categorie === 'fourrage').sort((a, b) => String(a.nom).localeCompare(String(b.nom)));
   const averti = E.al.avertissement ? `<div class="alert w">${esc(E.al.avertissement)}</div>` : '';
   if (!l.length) return averti + '<div class="card"><p>Aucun fourrage dans la liste des aliments.</p></div>';
-  return averti + l.map(f => {
+  const carte = f => {
     const i = msInfo(f), saisi = MSF[f.code] || {};
     return `<div class="card rt-ms" data-code="${esc(f.code)}"><div class="rt-tete"><h3>${esc(f.nom)}</h3><div class="rt-brut"><b>${i.ms !== null ? fr(i.ms) + ' %' : '—'}</b><span class="mut">MS retenue</span></div></div>
       <p class="mut">${i.analyse !== null && i.source !== 'defaut' ? `Analyse : ${fr(i.analyse)} %${i.date ? ' le ' + dateFr(i.date) : ''}` : msBase(f) !== null ? `Pas d'analyse : MS par défaut ${fr(msBase(f))} %` : 'Pas d\'analyse.'}</p>
@@ -305,19 +381,28 @@ function htmlMS() {
       ${htmlPas(f.code, 'jour', saisi.jour !== undefined ? saisi.jour : signe(i.jour), 'Mouillé aujourd\'hui (points)')}
       <p class="mut">Ce jour seulement. Plus mouillé : touche « − ».</p>
       <button type="button" class="btn petit" data-a="voir-ms" data-code="${esc(f.code)}" data-type="jour">Voir ce que ça change (aujourd'hui)</button></div>`;
-  }).join('');
+  };
+  const ration = l.filter(f => dansRation.includes(f.code)), autres = l.filter(f => !dansRation.includes(f.code));
+  if (!ration.length) return averti + autres.map(carte).join('');
+  return averti + ration.map(carte).join('') + (autres.length ? `<details class="rt-autres"${autres.some(f => MSF[f.code]) ? ' open' : ''}><summary>Autres fourrages (${autres.length})</summary><div class="rt">${autres.map(carte).join('')}</div></details>` : '');
 }
-function voirMS(code, type) {
-  const f = fiche(code), i = msInfo(f), champ = type === 'jour' ? 'jour' : 'correction';
-  const texte = (MSF[code] || {})[champ], v = texte === undefined ? i[champ] : nombre(texte);
-  if (v === null || Math.abs(v) > CORR_MAX) return dire(`${f.nom} : écris des points, entre −${CORR_MAX} et +${CORR_MAX}.`);
-  if (v === i[champ]) return dire(`${f.nom} : rien ne change.`, 'i');
+async function voirMS(code, type) {
+  const tour = ++TOUR, avantVu = VU, horsReseau = !await relire();
+  if (tour !== TOUR) return;
+  const diff = ailleurs(avantVu);
+  const dit = (t, n) => dire((diff ? CHANGEE + ' ' : '') + t, n);
+  const f = fiche(code), champ = type === 'jour' ? 'jour' : 'correction';
+  if (!f) return dit('Cet aliment n\'est plus dans la liste.');
+  const i = msInfo(f), texte = (MSF[code] || {})[champ], v = texte === undefined ? i[champ] : nombre(texte);
+  if (v === null || Math.abs(v) > CORR_MAX) return dit(`${f.nom} : écris des points, entre −${CORR_MAX} et +${CORR_MAX}.`);
+  if (v === i[champ]) return dit(`${f.nom} : rien ne change.`, 'i');
   const base = msBase(f);
-  if (base === null) return dire(`${f.nom} : pas d'analyse ni de MS par défaut.`);
+  if (base === null) return dit(`${f.nom} : pas d'analyse ni de MS par défaut.`);
   const ms = Math.round((base + (type === 'jour' ? i.correction + v : v + i.jour)) * 100) / 100;
-  if (ms < 5 || ms > 95) return dire(`${f.nom} : la MS retenue doit rester entre 5 et 95 %.`);
-  const L = lignesBase();
-  APERCU = {type: 'ms', id: nouvelId('M'), code, sorte: type, valeur: v, ancienne: i[champ], msAvant: i.ms, msApres: ms, avant: calculer(L), apres: calculer(L, {[code]: ms}), lignes: L, motif: ''};
+  if (ms < 5 || ms > 95) return dit(`${f.nom} : la MS retenue doit rester entre 5 et 95 %.`);
+  const L = enAppli(lignesBase());     // l'effet d'une correction se voit avec les MS retenues, avant comme après
+  APERCU = {type: 'ms', id: nouvelId('M'), code, sorte: type, valeur: v, ancienne: i[champ], msAvant: i.ms, msApres: ms, avant: calculer(L), apres: calculer(L, {[code]: ms}),
+    lignes: L, motif: '', horsReseau, diff, feuille: !activeDe()};
   MSG = null; dessiner(); scrollTo(0, 0);
 }
 
@@ -348,9 +433,11 @@ function voirAliment() {
   if (ms === null || (ms !== '' && (ms < 5 || ms > 95))) return dire('MS par défaut : entre 5 et 95 %.');
   if (n.au && n.du && n.au < n.du) return dire('La date de fin est avant la date de début.');
   const ancien = fiche(n.code), donnees = {code: n.code, nom: n.nom, categorie: n.categorie};
-  /* une case vide n'est pas envoyée : la fiche garde ce qu'elle avait */
-  [['nomCourt', n.nomCourt], ['emplacement', n.emplacement], ['msDefaut', ms], ['du', ancien && !NOUVEL.duTouche ? '' : n.du], ['au', n.au], ['alias', n.alias]]
-    .forEach(([k, v]) => { if (v !== '' && v !== undefined) donnees[k] = v; });
+  /* fiche existante : une case jamais touchée n'est pas envoyée ; vidée exprès (fiche ouverte par « Modifier »), elle part vide.
+     Nouvel aliment : les cases remplies. */
+  const vue = !!ancien && NOUVEL.modif === ancien.code, touche = NOUVEL.touche || {};
+  [['nomCourt', n.nomCourt], ['emplacement', n.emplacement], ['msDefaut', ms], ['du', n.du], ['au', n.au], ['alias', n.alias]]
+    .forEach(([k, v]) => { if (ancien ? touche[k] && (v !== '' || vue) : v !== '') donnees[k] = v; });
   APERCU = {type: 'aliment', id: nouvelId('F'), ancien, donnees};
   MSG = null; dessiner(); scrollTo(0, 0);
 }
@@ -373,37 +460,43 @@ function htmlCompare(P, lignes) {
 function htmlApercu() {
   const P = APERCU;
   let h, ok = 'Enregistrer';
+  const lu = P.horsReseau ? `<div class="alert w">Pas de réseau : calculé sur ce téléphone avec les chiffres lus ${esc(lectureDite())}. Le serveur vérifiera à l'envoi.</div>` : '';
   if (P.type === 'ration') {
-    const avant = lignesBase();
+    const avant = P.base;
     const doses = P.codes.map(c => { const n = P.lignes.find(l => l.code === c), x = avant.find(l => l.code === c);
       return `<div class="rt-kv"><span>${esc(nomDe(n))}</span><b>${x ? fr(x.valeur) : '—'} → ${fr(n.valeur)} kg MS${n.max_brut_kg !== '' ? ` (maximum ${fr(n.max_brut_kg)} kg brut)` : ''}</b></div>`; }).join('');
-    h = `<h3>Avant / après</h3><p class="mut">À partir du ${dateFr(P.du)}${P.motif ? ' · ' + esc(P.motif) : ''}</p>${doses || '<p>Aucune valeur ne change.</p>'}${htmlCompare(P, P.lignes)}
-      ${P.horsReseau ? '<div class="alert w">Pas de réseau : calculé sur ce téléphone, le serveur vérifiera à l\'envoi.</div>' : ''}
+    h = `<h3>Avant / après</h3>${P.refus ? `<div class="alert b">${esc(P.refus)}</div>` : ''}${htmlAilleurs(P.diff)}
+      <p class="mut">À partir du ${dateFr(P.du)}${P.motif ? ' · ' + esc(P.motif) : ''}</p>${doses || (P.reprise ? '<p>Les kg de MS de la feuille sont repris.</p>' : '<p>Aucune valeur ne change.</p>')}${htmlCompare(P, P.lignes)}
+      ${P.reprise ? '<div class="alert i">L\'ancienne feuille n\'a pas de maximum par vache. Ajoute-le avec « Changer un aliment ».</div>' : ''}
+      ${lu}
       ${P.plusieurs ? `<div class="alert b">Tu changes ${P.plusieurs.length} aliments d'un coup (${esc(P.plusieurs.join(', '))}). Ta règle : un seul à la fois.</div>` : ''}
       ${P.ancienne ? `<div class="alert b">Une version plus récente existe (du ${dateFr(P.ancienne)}). Confirme si tu veux quand même enregistrer à cette date.</div>` : ''}`;
     if (P.aConfirmer) h += `<div class="alert b">${esc(P.aConfirmer)}</div>`;
-    if (P.plusieurs || P.ancienne || P.aConfirmer) ok = 'Confirmer et enregistrer';
+    if (P.plusieurs || P.ancienne || P.aConfirmer || P.diff) ok = 'Confirmer et enregistrer';
   } else if (P.type === 'ms') {
     const f = fiche(P.code);
-    h = `<h3>Avant / après : ${esc(f.nom)}</h3><p>${P.sorte === 'jour' ? 'Mouillé aujourd\'hui seulement' : 'Ta correction, à partir d\'aujourd\'hui'} : ${signe(P.ancienne)} → <b>${signe(P.valeur)}</b> point(s).</p>
+    h = `<h3>Avant / après : ${esc(f.nom)}</h3>${htmlAilleurs(P.diff)}${lu}${P.feuille ? '<p class="mut">Calculé avec les matières sèches de l\'appli, pas celles de l\'ancienne feuille.</p>' : ''}<p>${P.sorte === 'jour' ? 'Mouillé aujourd\'hui seulement' : 'Ta correction, à partir d\'aujourd\'hui'} : ${signe(P.ancienne)} → <b>${signe(P.valeur)}</b> point(s).</p>
       <div class="rt-kv"><span>MS retenue</span><b>${fr(P.msAvant)} % → ${fr(P.msApres)} %</b></div>
       ${P.lignes.some(l => l.code === P.code) ? htmlCompare(P, P.lignes) : '<p class="mut">Cet aliment n\'est pas dans la ration des vaches.</p>'}
       <label>Motif (si tu veux)<input class="champ" data-f="motif-ms" maxlength="200" autocomplete="off" value="${esc(P.motif)}"></label>`;
   } else {
-    const d = P.donnees, kv = (t, v) => `<div class="rt-kv"><span>${t}</span><b>${esc(v || '—')}</b></div>`;
+    const d = P.donnees, kv = (t, v) => `<div class="rt-kv"><span>${t}</span><b>${esc(v === '' ? 'enlevé' : v || '—')}</b></div>`;
     h = `<h3>Avant / après</h3>${P.ancien ? `<div class="alert w">Le code ${esc(d.code)} existe déjà : « ${esc(P.ancien.nom)} » (${esc(CATEGORIES[P.ancien.categorie] || '')}) sera changé. « — » : pas de changement.</div>` : '<p>Nouvel aliment.</p>'}
-      ${kv('Code', d.code)}${kv('Nom', d.nom)}${kv('Nom court', d.nomCourt)}${kv('Catégorie', CATEGORIES[d.categorie])}${kv('Emplacement', d.emplacement)}${kv('MS par défaut', d.msDefaut === undefined ? '' : fr(d.msDefaut) + ' %')}
-      ${kv('Depuis le', dateFr(d.du))}${kv('Jusqu\'au', dateFr(d.au))}${kv('Autres noms', d.alias)}`;
+      ${kv('Code', d.code)}${kv('Nom', d.nom)}${kv('Nom court', d.nomCourt)}${kv('Catégorie', CATEGORIES[d.categorie])}${kv('Emplacement', d.emplacement)}${kv('MS par défaut', d.msDefaut === undefined || d.msDefaut === '' ? d.msDefaut : fr(d.msDefaut) + ' %')}
+      ${kv('Depuis le', d.du && dateFr(d.du))}${kv('Jusqu\'au', d.au && dateFr(d.au))}${kv('Autres noms', d.alias)}`;
   }
   const bloque = P.type === 'ration' && !P.apres.ok;
-  return `<div class="card rt-apercu">${h}<div class="btns deux"><button type="button" class="btn" data-a="corriger">Corriger</button><button type="button" class="btn ok" data-a="enregistrer"${bloque || P.enCours ? ' disabled' : ''}>${ok}</button></div></div>`;
+  /* la ration a changé ailleurs : un toucher pour dire « j'ai vu », avant de pouvoir enregistrer */
+  const bouton = P.aVoir && !bloque ? '<button type="button" class="btn ok" data-a="vu">Confirmer : j\'ai vu la nouvelle ration</button>'
+    : `<button type="button" class="btn ok" data-a="enregistrer"${bloque || P.enCours ? ' disabled' : ''}>${ok}</button>`;
+  return `<div class="card rt-apercu">${h}<div class="btns deux"><button type="button" class="btn" data-a="corriger">Corriger</button>${bouton}</div></div>`;
 }
 async function enregistrer() {
   const P = APERCU; if (!P || P.enCours) return;
   P.enCours = true; MSG = null; dessiner();
   try {
     let etat;
-    if (P.type === 'ration') etat = await ecrire('rationref.enregistrer', Object.assign({id: P.id, lot: LOT, du: P.du, lignes: P.envoi, motif: P.motif}, P.plusieurs || P.ancienne || P.aConfirmer ? {confirme: true} : {}));
+    if (P.type === 'ration') etat = await ecrire('rationref.enregistrer', Object.assign({id: P.id, lot: LOT, du: P.du, lignes: P.envoi, motif: P.motif, versionLue: P.versionLue}, P.plusieurs || P.ancienne || P.aConfirmer ? {confirme: true} : {}));
     else if (P.type === 'ms') etat = await ecrire('aliments.ms', Object.assign({id: P.id, code: P.code, du: auj(), type: P.sorte, motif: P.motif}, P.sorte === 'jour' ? {correctionJour: P.valeur} : {correction: P.valeur}));
     else etat = await ecrire('aliments.ecrire', Object.assign({id: P.id}, P.donnees));
     if (APERCU !== P) return;
@@ -412,6 +505,11 @@ async function enregistrer() {
     dire(etat === 'attente' ? GARDE : 'Enregistré.', etat === 'attente' ? 'w' : 'o');
   } catch (e) {
     P.enCours = false;
+    if (P.type === 'ration' && e.reponse && e.reponse.donnees && e.reponse.donnees.perime) {
+      /* la version a changé : relire et refaire l'aperçu, sans rien renvoyer tout seul */
+      APERCU = null;
+      return voir(P.reprise, P.du, P.motif, e.message).catch(x => dire(x.message));
+    }
     if (P.type === 'ration' && e.reponse && /Confirme pour/i.test(e.message)) { P.aConfirmer = e.message; dire(''); return; }
     dire(e.message);
   }
@@ -420,18 +518,19 @@ async function enregistrer() {
 /* ---------- gestes ---------- */
 function saisie(ev) {
   const t = ev.target, d = t.dataset;
-  if (d.n === 'du' && NOUVEL) NOUVEL.duTouche = true;
   if (d.r && CHANGE) {
     const r = CHANGE.rangees[+t.closest('fieldset').dataset.i];
-    if (d.r === 'code') { if (r.code !== t.value) { Object.assign(r, rangee(t.value)); dessiner(); } } else r[d.r] = t.value;
+    if (d.r === 'code') { if (r.code !== t.value) { Object.assign(r, rangee(t.value)); dessiner(); } }
+    else if (r[d.r] !== t.value) { r[d.r] = t.value; r.touche[d.r] = true; }
   } else if (d.f === 'motif-ms' && APERCU) APERCU.motif = t.value;
   else if (d.f && CHANGE) CHANGE[d.f] = t.value;
   else if (d.ms) (MSF[d.code] = MSF[d.code] || {})[d.ms] = t.value;
-  else if (d.n && NOUVEL) NOUVEL[d.n] = t.value;
+  else if (d.n && NOUVEL && NOUVEL[d.n] !== t.value) { NOUVEL[d.n] = t.value; (NOUVEL.touche = NOUVEL.touche || {})[d.n] = true; }
 }
 function clic(ev) {
   const b = ev.target.closest('button'); if (!b || b.disabled) return;
   const d = b.dataset;
+  if (d.a !== 'moins' && d.a !== 'plus') TOUR++;
   if (d.o) { ONGLET = d.o; APERCU = null; dire(''); return; }
   switch (d.a) {
     case 'relire': ERREUR = ''; dessiner(); charger(CTX).then(dessiner, e => dire(e.message)); return;
@@ -441,14 +540,12 @@ function clic(ev) {
     case 'abandon': CHANGE = null; NOUVEL = null; dire(''); return;
     case 'corriger': APERCU = null; dire(''); return;
     case 'voir': {
-      const L = ligneNouvelle();
-      if (typeof L === 'string') return dire(L);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(CHANGE.du)) return dire('Choisis la date.');
       if (!CHANGE.motif.trim()) return dire('Écris le motif.');
-      if (!changes(L).length) return dire('Rien ne change.', 'i');
-      b.disabled = true; voir(L, CHANGE.du, CHANGE.motif.trim()).catch(e => dire(e.message)); return;
+      b.disabled = true; voir(false, CHANGE.du, CHANGE.motif.trim()).catch(e => dire(e.message)); return;
     }
-    case 'reprendre': b.disabled = true; voir(lignesBase(), auj(), 'Reprise de l\'ancienne feuille').catch(e => dire(e.message)); return;
+    case 'reprendre': b.disabled = true; voir(true, auj(), 'Reprise de l\'ancienne feuille').catch(e => dire(e.message)); return;
+    case 'vu': APERCU.aVoir = false; dessiner(); return;
     case 'moins': case 'plus': {
       const f = fiche(d.code), s = MSF[d.code] = MSF[d.code] || {};
       const v = s[d.champ] === undefined ? msInfo(f)[d.champ] : nombre(s[d.champ]);
@@ -456,11 +553,11 @@ function clic(ev) {
       s[d.champ] = signe(n);
       const z = b.parentNode.querySelector('input'); z.value = s[d.champ]; return;
     }
-    case 'voir-ms': voirMS(d.code, d.type); return;
+    case 'voir-ms': b.disabled = true; voirMS(d.code, d.type).catch(e => dire(e.message)); return;
     case 'ajouter': NOUVEL = {code: '', nom: '', nomCourt: '', categorie: '', emplacement: '', msDefaut: '', du: auj(), au: '', alias: ''}; dire(''); return;
     case 'modifier': {
       const f = fiche(d.code), ms = num0(f.msDefaut !== undefined ? f.msDefaut : f.ms_defaut_pct);
-      NOUVEL = {modif: true, code: f.code, nom: f.nom || '', nomCourt: f.nomCourt || '', categorie: f.categorie || '', emplacement: f.emplacement || '',
+      NOUVEL = {modif: f.code, code: f.code, nom: f.nom || '', nomCourt: f.nomCourt || '', categorie: f.categorie || '', emplacement: f.emplacement || '',
         msDefaut: ms === null ? '' : fr(ms), du: f.du || '', au: f.au || '', alias: f.alias || ''};
       dire(''); scrollTo(0, 0); return;
     }
