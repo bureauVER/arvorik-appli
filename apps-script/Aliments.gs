@@ -71,8 +71,15 @@ function aliments_code_(v) {
   if (!/^(A\d{3}|P\d{2})$/.test(c)) throw new Error("Code refusé : il faut A et 3 chiffres, ou P et 2 chiffres.");
   return c;
 }
-/* Toutes les lignes d'un onglet, en objets {entête: valeur}. */
+/* Toutes les lignes d'un onglet, en objets {entête: valeur} : lu une seule fois par appel (hors appel, pas de mémoire). */
+var ALIMENTS_LIGNES = null;
 function aliments_lignes_(nom) {
+  var req = typeof REQ_API !== "undefined" ? REQ_API : null;
+  if (!req) return aliments_lire_(nom);
+  if (!ALIMENTS_LIGNES || ALIMENTS_LIGNES.req !== req) ALIMENTS_LIGNES = { req: req, onglets: {} };
+  return ALIMENTS_LIGNES.onglets[nom] || (ALIMENTS_LIGNES.onglets[nom] = aliments_lire_(nom));
+}
+function aliments_lire_(nom) {
   var sh = SpreadsheetApp.getActive().getSheetByName(nom);
   if (!sh || sh.getLastRow() < 2) return [];
   var ent = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
@@ -93,6 +100,7 @@ function aliments_ajouter_(nom, entetes, o) {
   }
   sh.appendRow(ent.map(function (e) { return o[e] === undefined || o[e] === null ? "" : o[e]; })
     .map(function (v) { return typeof caseApi_ === "function" ? caseApi_(v) : v; }));
+  ALIMENTS_LIGNES = null;   // la prochaine lecture voit la ligne ajoutée
 }
 
 /* ---------- la feuille mélangeuse : lue une seule fois par appel ---------- */
@@ -180,7 +188,8 @@ function aliments_calculMs_(ctx, date) {
     var dl = aliments_date_(retenue.date_analyse), ml = aliments_nombre_(retenue.ms_analyse_pct);
     /* même date mais autre valeur : l'analyse a été corrigée dans la feuille, on la suit aussi */
     if (a && (a.date > dl || (a.date === dl && a.ms !== ml))) { base = a.ms; r.dateAnalyse = a.date; r.source = "nouvelle_analyse"; }
-    else { base = ml; r.dateAnalyse = dl; r.source = "retenue"; }
+    /* une ligne notée toute seule à l'arrivée d'une analyse se dit toujours « nouvelle analyse » */
+    else { base = ml; r.dateAnalyse = dl; r.source = String(retenue.motif) === "nouvelle analyse" && String(retenue.auteur) === "feuille" ? "nouvelle_analyse" : "retenue"; }
   } else if (a) { base = a.ms; r.dateAnalyse = a.date; r.source = "analyse"; }
   else if (ctx.fiche && ctx.fiche.msDefaut !== null) { base = ctx.fiche.msDefaut; r.source = "defaut"; }
   if (base === null) { r.source = ""; return r; }
@@ -198,6 +207,34 @@ function aliments_ms_(code, dateIso) {
     analyse: feuille.analyses[c] || null }, aliments_date_(dateIso) || aliments_aujourdhui_());
   if (feuille.avertissement) r.avertissement = feuille.avertissement;
   return r;
+}
+
+/* ---------- garder chaque analyse ---------- */
+/* La feuille ne garde que la DERNIÈRE analyse d'un fourrage : on la note dans MS_retenue (même correction), sinon la MS
+   des jours passés change à l'analyse suivante. Toujours sous verrou (écriture ou tâche de nuit), jamais dans une lecture.
+   L'id vient du code, de la date et de la valeur : deux passages n'ajoutent qu'une ligne. */
+function aliments_noterAnalyses_() {
+  var feuille = aliments_feuille_();
+  if (!feuille.lue) return;
+  var auj = aliments_aujourdhui_(), R = aliments_referentiel_(), lignes = aliments_lignes_(ALIMENTS_ONGLET_MS), ids = {};
+  lignes.forEach(function (o) { ids[String(o.id)] = true; });
+  R.ordre.forEach(function (code) {
+    var a = feuille.analyses[code];
+    if (R.tous[code].categorie !== "fourrage" || !a) return;
+    var r = aliments_calculMs_({ fiche: R.tous[code], lignes: aliments_lignesMs_(lignes, code), analyse: a }, auj);
+    if (r.source !== "nouvelle_analyse" && r.source !== "analyse") return;
+    var id = "AN-" + code + "-" + a.date.replace(/-/g, "") + "-" + Math.round(a.ms * 100);
+    var retenue = aliments_arrondi_(r.analyse + r.correction);
+    if (ids[id] || retenue < ALIMENTS_MS_MIN || retenue > ALIMENTS_MS_MAX) return;
+    var du = r.du > a.date ? r.du : a.date;   // jamais avant le « du » de la ligne en cours
+    var avant = aliments_calculMs_({ fiche: R.tous[code], lignes: aliments_lignesMs_(lignes, code), analyse: null }, du);
+    aliments_ajouter_(ALIMENTS_ONGLET_MS, ALIMENTS_ENTETES_MS, { id: id, saisi_le: new Date(), code: code, du: "'" + du, type: "retenue",
+      ms_analyse_pct: a.ms, date_analyse: "'" + a.date, correction_pts: r.correction, ms_retenue_pct: retenue,
+      correction_jour_pts: "", motif: "nouvelle analyse", auteur: "feuille" });
+    /* la correction d'un seul jour n'entre pas dans l'avant → après */
+    journalApi_({ prenom: "feuille", role: "kevin" }, "aliments.ms", code + " à partir du " + du + " : " +
+      (avant.ms === null ? "rien" : aliments_arrondi_(avant.analyse + avant.correction) + " %") + " → " + retenue + " % (nouvelle analyse)");
+  });
 }
 
 /* ---------- actions ---------- */
@@ -230,6 +267,7 @@ function aliments_resume_(f) {
 /* Crée ou change une fiche : un champ pas envoyé garde sa valeur, un champ envoyé vide est vidé. */
 function mod_aliments_ecrire_(u, p) {
   aliments_controlerEcriture_(u, p);
+  aliments_noterAnalyses_();
   var code = aliments_code_(p.code), avant = aliments_fiche_(code), a = avant || {};
   var champ = function (k, n) { return p[k] === undefined || p[k] === null ? a[k] || "" : aliments_texte_(p[k], n); };
   var nom = champ("nom", 120), categorie = champ("categorie", 20);
@@ -264,6 +302,7 @@ function mod_aliments_ecrire_(u, p) {
 /* MS retenue (correction durable, en points) ou correction d'un seul jour. */
 function mod_aliments_ms_(u, p) {
   aliments_controlerEcriture_(u, p);
+  aliments_noterAnalyses_();
   var id = aliments_texte_(p.id, 80);
   if (!/^[A-Za-z0-9_-]{6,60}$/.test(id)) throw new Error("Saisie incomplète : recommence.");
   var lignes = aliments_lignes_(ALIMENTS_ONGLET_MS);
