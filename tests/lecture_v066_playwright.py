@@ -60,7 +60,7 @@ def cas_a(T):
     p.click('#mg-corpoids'); p.fill('#mg-cor', '350'); p.click('#mg-corok'); t.attendre(lambda: t.de('melangeuse.corriger'))
     note(t.de('melangeuse.corriger')[0]['net'] == 350 and t.pese(FOIN).startswith('✔ 350') and t.garde() == '', '1. gardé tout seul, puis corrigé : 350')
     # trop chargé : écran 6, avec « Corriger » sans perdre l'écran
-    t.l2 = 235; t.prendre(235); p.wait_for_selector('#mg-bon'); p.wait_for_timeout(400); note(len(t.pesees()) == 1 and not t.de('messages.envoyer') and 'Corriger' in t.texte('.mg-gros'), '1. trop haut, bien lu : montré, rien gardé ni recalculé, aucun message avant « C\'est bon »'); p.click('#mg-bon'); p.wait_for_selector('#mg-compris'); p.click('#mg-garde button'); p.click('#mg-corretour'); note(p.is_visible('#mg-compris'), '1. trop chargé : « Corriger » puis « Retour » : l\'écran « avant, après » est encore là')
+    t.l2 = 235; t.prendre(235); p.wait_for_selector('#mg-bon'); p.wait_for_timeout(400); note(len(t.pesees()) == 1 and not t.de('messages.envoyer') and 'Corriger' in t.texte('.mg-gros'), '1. trop haut, bien lu : montré, rien gardé ni recalculé, aucun message avant « C\'est bon »'); p.click('#mg-bon'); p.wait_for_selector('[data-continue]'); p.click('#mg-garde button'); p.click('#mg-corretour'); note(p.is_visible('[data-continue]'), '1. trop chargé : « Corriger » puis « Retour » : l\'écran « avant, après » est encore là')
     # appli cachée pendant la lecture : rien n'est gardé sans être vu
     t = T(); p = t.p; t.commencer(); p.evaluate("window.__raf = window.requestAnimationFrame; window.__attente = []; window.requestAnimationFrame = f => { window.__attente.push(f); return 1; }; 0")
     t.prendre(360); t.attendre_lu("J'ai lu 360 kg"); p.wait_for_timeout(500); n = len(t.pesees())
@@ -69,11 +69,11 @@ def cas_a(T):
 
 
 def cas_b(T):
-    t = T(); p = t.p; t.commencer(); t.peser(360); p.evaluate(ESPION); t.l2 = 235; t.prendre(235); p.click('#mg-bon'); p.wait_for_selector('#mg-compris')
+    t = T(); p = t.p; t.commencer(); t.peser(360); p.evaluate(ESPION); t.l2 = 235; t.prendre(235); p.click('#mg-bon'); p.wait_for_selector('[data-continue]')
     d = t.de('melangeuse.lire'); v = p.evaluate('window.__vus')
     note(len(d) == 1 and {k for k in d[0] if k[0] != '_'} == {'action', 'photo', 'cle'} and set(d[0]['photo']) == {'base64', 'type', 'largeur', 'hauteur'}, f"2. au 2e lecteur : la photo seule, jamais le poids prévu ({sorted(d[0])})")
     note('Je vérifie…' in v and '235' not in ' '.join(v[:v.index('Je vérifie…') + 1]), f'2. pendant la vérification, aucun chiffre ({v})')
-    note(t.pesees()[-1]['net'] == 235 and t.pesees()[-1]['cas'] == 'B', '2. orge 235 pour 164, les deux lecteurs d\'accord : gardé, puis « trop chargé »'); p.click('#mg-compris')
+    note(t.pesees()[-1]['net'] == 235 and t.pesees()[-1]['cas'] == 'B', '2. orge 235 pour 164, les deux lecteurs d\'accord : gardé, puis « trop chargé »'); p.click('[data-continue]')
     for nom, l2 in (('autre chiffre', 285), ('pas lu', None), ('signe moins', {'nombre': 329, 'complet': True, 'negatif': True}), ('coupé', {'nombre': 329, 'complet': False, 'negatif': False})):
         t = T(); p = t.p; t.commencer(); t.l2 = l2; p.evaluate(ESPION); t.prendre(329, 60); t.attendre_lu("Je n'arrive pas à lire. Reprends la photo.")
         note(not any('329' in x for x in p.evaluate('window.__vus')) and t.case() == '' and p.locator('#mg-bon').count() == 0 and not t.pesees(), f'2. 2e lecteur : {nom} : aucun chiffre, reprendre la photo')
@@ -88,7 +88,7 @@ def cas_d(T):
     t.prendre(235); t.attendre_lu('Reprends la photo'); note('235' not in t.lu(), f'3. sans réseau, loin du prévu : reprendre la photo ({t.lu()!r})')
     t.prendre(235); t.attendre_lu("J'ai lu 235 kg"); t.image('D_regarde.png'); n = len(t.file())
     note('Regarde bien la balance' in t.lu() and p.is_visible('#mg-bon') and n == 1, '3. 2 photos pareilles : montré, « Regarde bien la balance », pas gardé sans confirmation')
-    p.click('#mg-bon'); p.wait_for_selector('#mg-compris'); note(len([x for x in t.file() if x['action'] == 'melangeuse.pesee']) == 2, '3. confirmé : gardé sur le téléphone'); p.click('#mg-compris')
+    p.click('#mg-bon'); p.wait_for_selector('[data-continue]'); note(len([x for x in t.file() if x['action'] == 'melangeuse.pesee']) == 2, '3. confirmé : gardé sur le téléphone'); p.click('[data-continue]')
     t.prendre(500); t.attendre_lu('Reprends la photo'); t.prendre(520); t.attendre_lu('Tape le poids'); note('5' not in t.lu(), '3. 2 photos différentes : aucun chiffre, on tape')
     t = T(version='0.6.4'); p = t.p; t.refuse.update({'melangeuse.lire': 'Action inconnue : melangeuse.lire', 'melangeuse.controler': 'Action inconnue : melangeuse.controler'}); t.commencer(); t.prendre(360, 50); t.attendre_lu('Reprends la photo'); t.prendre(360, 50); t.attendre_lu('Regarde bien la balance')
     note(len(t.de('melangeuse.lire')) == 1, '3. serveur pas à jour : cas D, demandé une seule fois'); p.click('#mg-bon'); t.attendre(lambda: t.pesees()); note(t.pesees()[0]['cas'] == 'D', '3. envoyé : cas D')
@@ -103,8 +103,8 @@ def gestes(T):
     note(t.pesees()[0]['ordre'] == PLEMY + 1 and t.pesees()[0]['cas'] == 'A' and 'Maïs Plémy' in t.garde(), '4. mauvais aliment : on touche le bon, le chiffre colle au prévu, gardé')
     t.prendre(500); t.attendre_lu('Je vérifie'); t.prendre(360); t.attendre_garde('Foin broyé'); t.attendre(lambda: len(t.pesees()) == 2); note([d['net'] for d in t.pesees()] == [3218, 360], '4. photo reprise pendant la vérification : la nouvelle compte')
     t.prendre(235); t.attendre_lu('Je vérifie'); p.click('#mg-stop'); p.click('#mg-rallume'); note(t.lu() == 'Je vérifie…' and len([x for x in t.de('melangeuse.lire') if x['photo']]) == len(t.lentes) + 1, '4. Stop pendant la vérification : elle continue, pas redemandée')
-    p.wait_for_timeout(300); t.l2 = 235; t.ouvrir(2); p.wait_for_selector('#mg-bon'); note(t.pesees()[-1]['net'] == 360, '4. page rechargée, hors tolérance : montré, pas gardé seul'); p.click('#mg-bon'); p.wait_for_selector('#mg-compris'); note(t.pesees()[-1]['net'] == 235, '4. page rechargée pendant la vérification : redemandée, gardée')
-    n = len(t.pesees()); p.click('#mg-compris'); t.prendre(255); t.attendre_lu('255'); note('Il manque' in t.texte('#mg-manque') and len(t.pesees()) == n, '4. il en manque beaucoup : « Je complète / Je continue », rien gardé avant'); note(not t.err, f'4. aucune erreur {t.err[:2]}')
+    p.wait_for_timeout(300); t.l2 = 235; t.ouvrir(2); p.wait_for_selector('#mg-bon'); note(t.pesees()[-1]['net'] == 360, '4. page rechargée, hors tolérance : montré, pas gardé seul'); p.click('#mg-bon'); p.wait_for_selector('[data-continue]'); note(t.pesees()[-1]['net'] == 235, '4. page rechargée pendant la vérification : redemandée, gardée')
+    n = len(t.pesees()); p.click('[data-continue]'); t.prendre(270); t.attendre_lu('270'); note('Il manque' in t.texte('#mg-manque') and len(t.pesees()) == n, '4. il en manque beaucoup : « Je complète / Je continue », rien gardé avant'); note(not t.err, f'4. aucune erreur {t.err[:2]}')
 
 
 def apres_coup(T):
@@ -131,7 +131,7 @@ def declarer(T):
     note(t.cur() == MIN and '✔ 358' in t.pese(FOIN) and 'déclaré' in t.pese(FOIN) and t.cibles()[MIN:] == [k for _, k in NOMS][MIN:], '6. aliment suivant prêt ; les autres kilos ne bougent pas')
     m = t.de('messages.envoyer'); note(len(m) == 1 and 'kilos prévus : Foin broyé 358 kg, Orge-farine 164 kg' in m[0]['texte'], '6. Kevin a un message, un seul, avec les kilos')
     t.corriger(FOIN, 350); note(t.pese(FOIN).startswith('✔ 350') and 'tapé' in t.pese(FOIN), '6. « Corriger » marche dessus'); t.annuler(ORGE); note(t.de('melangeuse.corriger')[-1]['annule'] is True and t.cur() == ORGE, '6. « Annuler » aussi')
-    t.l2 = 235; t.peser(235, ORGE); p.wait_for_selector('#mg-compris'); note('10 500' in t.texte('#mg-action'), '6. un trop ensuite : la règle des 10 500 kg compte les kilos déclarés'); note(not t.err, f'6. aucune erreur {t.err[:2]}')
+    t.l2 = 235; t.peser(235, ORGE); p.wait_for_selector('[data-continue]'); note('limitée à 11 000 kg' in t.texte('#mg-action') and 'Appelle' not in t.texte('#mg-action'), '6. un trop ensuite : le plafond de 11 000 kg compte les kilos déclarés'); note(not t.err, f'6. aucune erreur {t.err[:2]}')
     # sans réseau, puis tout déclaré : la mélangeuse n'est jamais dite « pesée »
     t = T(); p = t.p; t.commencer(); p.wait_for_timeout(200); t.ctx.set_offline(True); p.click('#mg-declarer')
     with p.expect_file_chooser() as fc: p.click('#mg-declphoto')
