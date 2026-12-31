@@ -102,6 +102,7 @@ function mod_melangeuse_plan_(u, p) {
       calc.tournees.forEach(function (t) { if (!t.faitAilleurs && faits[t.id] && !faits[t.id].source) delete faits[t.id]; });
     } catch (e) { vl = { erreur: String(e.message || e).slice(0, 300) }; }
   }
+  if (vl && vl.prepa && typeof prepa_prevenir_ === "function") prepa_prevenir_(vl.prepa, auj);
   if (f.analysesErreur && vl && vl.avertissements) vl.avertissements.push("Onglet « Analyse MS » illisible : la ration garde ses matières sèches, les nouvelles mesures ne sont pas prises. Préviens Kevin.");   // v0.6.4
 
   var rv = f.reglageVache, ch = mel_chauffeurInfo_(), rj = null;
@@ -1910,7 +1911,10 @@ function mel_lirePrepa_(ss) {
 function mel_vlPrepa_(f, tz, auj, base) {
   var kgMs = mel_num_(mel_reglage_("melangeuse.prepa_kg_ms_vache", 10)) || 10, J = Math.max(1, Math.round(mel_num_(mel_reglage_("melangeuse.prepa_jours", 2)) || 2));
   var n = 0, src = "";
-  try {
+  /* box 3 seulement, mode daté et recette de la base (Prepa.gs) ; sans Prepa.gs : comme avant */
+  var bx = typeof prepa_pourPlan_ === "function" ? prepa_pourPlan_(auj) : null;
+  if (bx) { n = bx.vaches; src = bx.source; J = bx.jours; }
+  if (!bx) try {
     var eff = typeof stocksEffectifsHorizon_ === "function" ? stocksEffectifsHorizon_() : null;
     var cols = mel_liste_(mel_reglage_("melangeuse.prepa_colonnes", ""), "");
     if (eff && eff.date && cols.length && (Date.parse(auj) - Date.parse(eff.date)) / 864e5 <= 3) {
@@ -1918,18 +1922,20 @@ function mel_vlPrepa_(f, tz, auj, base) {
       if (n > 0) src = "Horizon (" + eff.date.slice(8, 10) + "/" + eff.date.slice(5, 7) + ")";
     }
   } catch (e) {}
-  if (!(n > 0)) { var r = mel_num_(mel_reglage_("melangeuse.prepa_vaches", "")); if (r > 0) { n = r; src = "réglage"; } }
-  if (!(n > 0) && f.prepa && f.prepa.vaches > 0) { n = f.prepa.vaches; src = "feuille mélangeuse (onglet Prepa)"; }
+  if (!bx && !(n > 0)) { var r = mel_num_(mel_reglage_("melangeuse.prepa_vaches", "")); if (r > 0) { n = r; src = "réglage"; } }
+  if (!bx && !(n > 0) && f.prepa && f.prepa.vaches > 0) { n = f.prepa.vaches; src = "feuille mélangeuse (onglet Prepa)"; }
   var bM = 0, bB = 0; (base || []).forEach(function (a) { bB += a.kgBrut; bM += a.kgBrut * (a.ms || 0) / 100; });
   var msMel = bB > 0 && bM > 0 ? bM / bB : 0.4, kgBrutVache = kgMs / msMel;
   /* dernière part donnée : Consommations_jour (lot PREPA) ou Chargements (part gardée pour un autre lot) */
   var der = "", derJ = J;
-  mel_lignes_(MEL_CONSO, 1500).forEach(function (o) { var d = mel_dateStr_(o.date, tz); if (String(o.code_lot) === "PREPA" && d && d <= auj && d > der) { der = d; derJ = Number(o.jours_couverts) > 0 ? Number(o.jours_couverts) : J; } });
+  mel_lignes_(MEL_CONSO, 1500).forEach(function (o) { var d = mel_dateStr_(o.date, tz); if (String(o.code_lot) === "PREPA" && /^VL/.test(String(o.tournee)) && d && d <= auj && d > der) { der = d; derJ = Number(o.jours_couverts) > 0 ? Number(o.jours_couverts) : J; } });
+  derJ = Math.max(1, Math.floor(derJ));   // 1,5 jour : le lendemain ; ½ : chaque jour
   var prochaine = der ? mel_isoPlus_(der, derJ) : auj;
   if (prochaine < auj) prochaine = auj;
   var o = { vaches: n, source: src || "inconnu", kgMsVache: kgMs, kgBrutVache: Math.round(kgBrutVache * 10) / 10, kgBrutVacheExact: kgBrutVache, jours: J, kg: n > 0 ? Math.round(n * kgBrutVache * J) : 0,
            derniere: der, prochaine: prochaine, donneeAujourdhui: der === auj };
   /* prépa arrêtée ou nourrie avec la ration de Maguelo : aucune part sur la mélangeuse des vaches, quel que soit le nombre lu ou tapé */
+  if (bx) { prepa_completer_(o, bx, auj, der, derJ, base); return o; }   // c'est Lots_modes qui décide, pas le réglage
   var mode = mel_prepaMode_();
   if (mode !== "vl") { o.mode = mode; o.vaches = 0; o.kg = 0; o.prochaine = ""; o.source = mode === "maguelo" ? "ration de Maguelo" : "prépa arrêtée"; }
   return o;
@@ -1999,7 +2005,8 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   faits.forEach(function (x) { if (x.pasFini && x.source === "appli") stock.kg += x.total; });   // chargement sans « fini » : compté à l'auge
   var prepa = mel_vlPrepa_(f, tz, auj, base);
   var pvMain = P.prepa_vaches === undefined || P.prepa_vaches === "" ? null : mel_num_(P.prepa_vaches);   // v0.6.1 : vaches en prépa données à la main
-  if (!prepa.mode && pvMain !== null && pvMain >= 0) { prepa.vachesSource = prepa.source; prepa.vaches = pvMain; prepa.source = "donné dans l'appli"; prepa.kg = Math.round(pvMain * prepa.kgBrutVacheExact * prepa.jours); }
+  if (prepa.box && prepa.alerte) avert.push(prepa.alerte);
+  if (!prepa.box && !prepa.mode && pvMain !== null && pvMain >= 0) { prepa.vachesSource = prepa.source; prepa.vaches = pvMain; prepa.source = "donné dans l'appli"; prepa.kg = Math.round(pvMain * prepa.kgBrutVacheExact * prepa.jours); }
 
   /* jours du planning */
   var joursPremix = mel_liste_(mel_reglage_("melangeuse.jours_premix", ""), "1,3,5").map(Number);
@@ -2018,7 +2025,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   var fixesInfo = null;
   for (var d = 0; d < D; d++) {
     var date = mel_isoPlus_(auj, d), js = mel_jourSemaine_(date), j = { date: date, premix: joursPremix.indexOf(js) >= 0, maxMel: 2, heures1: h1.slice(), heures2: h2.slice(), heuresExc: hExc.slice(), prepaKg: 0 };
-    if (prepa.kg > 0 && date >= prepa.prochaine && mel_jours_(prepa.prochaine, date) % prepa.jours === 0 && !(d === 0 && prepa.donneeAujourdhui)) j.prepaKg = prepa.kg;
+    if (prepa.kg > 0 && date >= prepa.prochaine && mel_jours_(prepa.prochaine, date) % Math.max(1, Math.floor(prepa.jours)) === 0 && !(d === 0 && prepa.donneeAujourdhui)) j.prepaKg = prepa.kg;
     if (d === 0) {
       var plusTot = nowMin + 20, soirH = hSoir === null ? null : Math.min(1439, Math.max(plusTot, hSoir));
       j.deja = faits.length;
@@ -2091,7 +2098,8 @@ function mel_vlCalculSemaine_(f, tz, refus) {
       lignes = mel_rangOrdre_(lignes, ordreCles);
     }
     var p = x.prepaKg > 0 && x.total > 0 ? Math.min(x.prepaKg, x.total) : 0, rep = { VL_BREHAND: 1 }, anim = { VL_BREHAND: v }, etapes = ["Distribuer aux VL"];
-    if (p) { rep = { VL_BREHAND: Math.round((x.total - p) / x.total * 10000) / 10000, PREPA: Math.round(p / x.total * 10000) / 10000 }; anim.PREPA = prepa.vaches; etapes = ["Garder " + Math.round(p) + " kg pour la prépa vêlage", "Distribuer le reste aux VL"]; }
+    if (p) { rep = { VL_BREHAND: Math.round((x.total - p) / x.total * 10000) / 10000, PREPA: Math.round(p / x.total * 10000) / 10000 }; anim.PREPA = prepa.vaches; etapes = ["Garder " + Math.round(p) + " kg pour la prépa vêlage", "Distribuer le reste aux VL"].concat(prepa.etapes || []); }
+    else if (prepa.note && !x.fait) etapes.push(prepa.note);
     return { id: id, titre: "Vaches laitières" + (nT > 1 ? " · mélangeuse " + x.num + " sur " + nT : ""), court: nT > 1 ? "VL " + x.num : "VL",
       lots: p ? ["VL_BREHAND", "PREPA"] : ["VL_BREHAND"], animaux: v, pct: Math.round((x.total - p) / (baseTotal * v) * 1000) / 1000, jours: 1, joursLots: p ? { PREPA: prepa.jours } : {},
       repartition: rep, animauxLots: anim, autreLot: p ? { code: "PREPA", nom: "Prépa vêlage", kg: Math.round(p), vaches: prepa.vaches, jours: prepa.jours } : null,

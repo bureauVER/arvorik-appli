@@ -1,0 +1,34 @@
+/* Module « Nettoyage du lundi » : gros boutons ; jaune = ce que la personne a choisi. */
+.al{display:flex;flex-direction:column;gap:12px;font-size:17px}
+.al h2,.al h3,.al h4,.al p{margin:0}
+.al button,.al input{font:inherit;color:inherit;min-height:48px}
+.al button{cursor:pointer;touch-action:manipulation;border:2px solid #9AA3AB;border-radius:12px;background:var(--card);font-weight:700;padding:4px 8px}
+.al button:disabled{cursor:default}
+.al button:focus-visible,.al input:focus-visible{outline:3px solid var(--info);outline-offset:2px}
+.al button[aria-pressed=true]{background:#FFF1B0;border-color:#8A6700;color:#1D2125}
+.al input{width:100%;min-width:0;border:2px solid #9AA3AB;border-radius:12px;background:var(--card);padding:4px 10px;font-size:20px;font-weight:700}
+.al-carte{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.al-question{border:3px solid #8A6700}
+.al-champ{display:flex;flex-direction:column;gap:4px;font-weight:600}
+.al-couloir{display:flex;flex-direction:column;gap:6px}
+.al-qte{display:grid;grid-template-columns:52px minmax(0,1fr) 52px 70px;gap:6px}
+.al .al-qte button{font-size:24px}
+.al .al-qte .al-rien{font-size:17px}
+.al-qte input{text-align:center}
+.al-unites{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.al .al-unites button{font-size:15px;padding:4px 1px}
+.al-kg{font-size:15px;font-weight:600}
+.al-heures{display:grid;grid-template-columns:60px 64px minmax(0,1fr) 64px;gap:8px;align-items:center}
+.al .al-heures button{font-size:26px;min-height:52px}
+.al-heures output{text-align:center;font-size:24px;font-weight:800}
+.al-env{font-size:20px;text-align:center}.al-env b{font-size:28px;white-space:nowrap}
+.al .al-juste{min-height:56px}
+.al-ok{font-weight:700;color:var(--ok);text-align:center}
+.al-faux{color:var(--actink);font-weight:700}
+.al .al-gros{min-height:64px;border:0;border-radius:14px;background:#1E6B45;color:#fff;font-size:20px;font-weight:800}
+.al .al-gros:disabled{background:#DDE1E5;color:#4A535B}
+.al-aide{text-align:center;font-weight:600}
+.al .al-lien{border:0;background:none;text-decoration:underline;font-weight:600}
+.al-note{display:flex;flex-direction:column;gap:6px;border-radius:12px;padding:12px 14px;background:#DDE1E5;color:#2B3238}
+.al-note.vert{background:#D9EFDC;color:#154D32}.al-note.orange{background:#FFE3C4;color:#6B2E05}.al-note.rouge{background:#FDE8EB;color:#8E0B20}
+.al [data-bloc]{display:flex;flex-direction:column;gap:8px}
