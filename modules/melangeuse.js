@@ -677,7 +677,7 @@ function semaineVL(V) {
     <div class="mg-mut">« Reste » = ration encore à l'auge juste avant la distribution. P = jour de Plémy et du prémix génisses (une seule mélangeuse VL).</div></div>`;
 }
 /* prépa arrêtée ou à la ration de Maguelo : le serveur donne « mode » ; sans « mode » (part sur la mélangeuse des vaches, ou ancien serveur) : rien ne change */
-const prepaArretTxt = pr => !pr || !pr.mode ? '' : pr.mode === 'maguelo' ? 'Prépa : ration de Maguelo, rien sur la mélangeuse des vaches' : 'Prépa arrêtée : rien sur la mélangeuse des vaches';
+const prepaArretTxt = pr => !pr || !pr.mode || pr.mode === 'vl' ? '' : pr.mode === 'maguelo' ? 'Prépa : ration de Maguelo, rien sur la mélangeuse des vaches' : 'Prépa arrêtée : rien sur la mélangeuse des vaches';
 function carteVLSemaine(P, t) {
   const V = P.vl, ap = V.appetit || {}, st = V.stock || {}, pr = V.prepa || {}, h = V.heures || {};
   if (E.ajustDate !== V.date || E.ajust === undefined) { E.ajust = Number(V.ajustH) || 0; E.ajustDate = V.date; }
@@ -685,7 +685,7 @@ function carteVLSemaine(P, t) {
   return `<div class="mg-carte mg-vl"><div class="mg-q">Ration VL d'aujourd'hui : ${kg(V.total)} kg${V.nb > 1 ? ' · ' + V.nb + ' mélangeuses' : ' · 1 mélangeuse'}</div>
     ${V.refus ? `<div class="mg-note ok">Refus notés par ${esc0(V.refus.prenom)} à ${hFr(V.refus.heure)}${V.refus.chauffe === 'oui' || V.refus.paille === 'oui' ? ' (refus jetés)' : ''} : il reste de la ration <b>${jusquaTxt(st.jusqua, st.joursPlus)}</b>. Planning recalculé.</div>`
       : `<div class="mg-note w"><b>Refus VL pas encore notés ce matin</b> : planning provisoire (${esc0(st.source || '')}). Ration à l'auge estimée ${jusquaTxt(st.jusqua, st.joursPlus)}.</div>`}
-    <div class="mg-kv">${mels}</div>${pr.mode ? `<div class="mg-mut" data-prepa-mode>${prepaArretTxt(pr)}</div>` : ''}
+    <div class="mg-kv">${mels}</div>${prepaArretTxt(pr) ? `<div class="mg-mut" data-prepa-mode>${prepaArretTxt(pr)}</div>` : pr.mode === 'vl' && !pr.manque ? `<div class="mg-mut" data-prepa-mode>Prépa : ${pr.vaches} vache${pr.vaches > 1 ? 's' : ''} (${esc0(pr.source)}). Pas le bon nombre ? Change-le dans « Avant la mélangeuse ».</div>` : ''}
     ${blocDeuxieme(V)}
     ${tableauVL(V, E.ajust, {aide: 'Le changement part avec « Préparer la mélangeuse » ; le reste de la semaine se recalcule.'})}
     ${semaineVL(V)}
@@ -696,7 +696,7 @@ function carteVLSemaine(P, t) {
       <span>Appétit</span><b>${esc0(ap.source || '')}</b>
       <span>Consommation avec ${n1v((V.marge || 0) * 100)} % de refus</span><b>${kg(V.C)} kg/h</b>
       <span>À l'auge maintenant</span><b>${kg(st.kg)} kg = ${n1f(st.heures)} h</b>
-      <span>Prépa vêlage</span><b>${pr.mode ? esc0(pr.source) : pr.vaches ? `${pr.vaches} vaches (${esc0(pr.source)}) × ${n1f(pr.kgBrutVache)} kg brut × ${pr.jours} j = ${kg(pr.kg)} kg, prochaine part le ${dateFr(pr.prochaine)}` : 'nombre de vaches inconnu'}</b>
+      <span>Prépa vêlage</span><b>${prepaArretTxt(pr) || pr.manque ? esc0(pr.source) : pr.vaches ? `${pr.vaches} vaches (${esc0(pr.source)}) × ${n1f(pr.kgBrutVache)} kg brut × ${pr.jours} j = ${kg(pr.kg)} kg, prochaine part le ${dateFr(pr.prochaine)}` : 'nombre de vaches inconnu'}</b>
       <span>Ration de base</span><b>${n1v(V.baseTotal)} kg brut/VL (Ration_100)</b>
       </div>
       <div class="mg-mut">Le moins de mélangeuses possible sur 7 jours (au plus ${kg(V.cap)} kg chacune ; jusqu'à ${kg(V.capMax)} kg seulement après une erreur de chargement), puis le moins de vieille ration à l'auge. Lundi, mercredi, vendredi : une seule mélangeuse VL. Heures de distribution entre 9 h 30 et 11 h 30. 2e mélangeuse : à la suite le matin ou le soir (Kevin choisit).</div></details>
@@ -752,7 +752,7 @@ function avantCalcul(e) {
   const v = Math.max(0, n(e.vaches)), marge = Math.max(0, n(e.margePct)) / 100, C = Math.max(0, n(e.cvH)) * v * (1 + marge);
   const cap = n(e.cap) > 0 ? n(e.cap) : 10000, hD = n(e.hD), tRef = n(e.tRef);
   const resteD = Math.max(0, n(e.stockKg) - C * Math.max(0, hD - tRef) / 60);
-  const prepaKg = e.prepaAujourdhui ? Math.round(Math.max(0, n(e.prepaVaches)) * n(e.prepaKgVache) * Math.max(1, n(e.prepaJours) || 1)) : 0;
+  const prepaKg = e.prepaAujourdhui ? e.prepaBox ? Math.max(0, n(e.prepaKgBase)) : Math.round(Math.max(0, n(e.prepaVaches)) * n(e.prepaKgVache) * Math.max(1, n(e.prepaJours) || 1)) : 0;
   let K = e.cible === 'heures' ? Math.max(0, n(e.heures)) * C : Math.max(0, C * (n(e.jusqua) - hD) / 60 - resteD);
   K = Math.round(K);
   const H = C > 0 ? K / C : 0, fin = C > 0 ? hD + (resteD + K) / C * 60 : hD;
@@ -825,7 +825,7 @@ function avantInitial(P) {
   const e = {date: V.date || aujourdhui(), deja, vaches: Number(V.vaches) || 0, vachesHorizon: V.vachesHorizon || V.vaches, vachesSource: V.vachesHorizonSource || V.vachesSource || '',
     cvH: Number(ap.kgVacheH) || (Number(ap.kgVacheJour) || 0) / 24, margePct: Math.round((Number(V.marge) || 0) * 1000) / 10,
     stockKg: Number(st.kg) || 0, tRef: minutesDe(V.heure) ?? nowMin, hD,
-    prepaVaches: Number(pr.vaches) || 0, prepaKgVache: Number(pr.kgBrutVacheExact) || Number(pr.kgBrutVache) || 0, prepaJours: Number(pr.jours) || 2,
+    prepaVaches: Number(pr.vaches) || 0, prepaKgVache: Number(pr.kgBrutVacheExact) || Number(pr.kgBrutVache) || 0, prepaJours: Number(pr.jours) || 2, prepaBox: pr.box || 0, prepaKgBase: Number(pr.kg) || 0,
     prepaAujourdhui: (Number(V.prepaJour) || 0) > 0, prepaProchaine: pr.prochaine || '',
     nb: Math.max(1, Math.min(2, restants.length || 1)), cap: Number(V.cap) || s.cap, capMax: Number(V.capMax) || s.capMax,
     hSoir: minutesDe(d2.heureChoisie), hMin: minutesDe(V.heureMin || s.heureMin), quand: d2.quand || '', cible: 'heures', heures: 0, jusqua: 0};
@@ -843,7 +843,7 @@ function avantChange(e) {
   return e.vaches !== R.vaches || e.margePct !== R.margePct || e.prepaVaches !== R.prepaVaches || e.nb !== R.nb || e.hD !== R.hD || Math.abs(r.K - R.K) > 5 || (e.quand || '') !== (R.quand || '') || (e.quand === 'soir' && (e.hSoir ?? null) !== (R.hSoir ?? null));
 }
 function valeursAvant(e) {
-  const r = avantCalcul(e), o = {avant: 1, vaches: e.vaches, margePct: e.margePct, prepaVaches: e.prepaVaches, heures: Math.round(r.H * 100) / 100,
+  const r = avantCalcul(e), o = {avant: 1, vaches: e.vaches, margePct: e.margePct, ...(e.prepaBox ? {} : {prepaVaches: e.prepaVaches}), heures: Math.round(r.H * 100) / 100,
     jusqua: isoPlusMin(e.date, r.fin), nb: Math.min(3, e.deja + e.nb)};
   o[e.deja ? 'mel2' : 'mel1'] = hhmmMin(e.hD);
   if (e.nb >= 2 && peutChoisirMel2(CTX)) {
@@ -876,9 +876,12 @@ function tourneeVL(P, t, totalKg, prepaKg, titre) {
     repartition: p && total > 0 ? {VL_BREHAND: Math.round((total - p) / total * 10000) / 10000, PREPA: Math.round(p / total * 10000) / 10000} : {VL_BREHAND: 1},
     animauxLots: p ? {VL_BREHAND: v, PREPA: pr.vaches || 0} : {VL_BREHAND: v},
     autreLot: p ? {code: 'PREPA', nom: 'Prépa vêlage', kg: Math.round(p), vaches: pr.vaches || 0, jours: pr.jours || 2} : null,
-    etapesFin: p ? ['Garder ' + Math.round(p) + ' kg pour la prépa vêlage', 'Distribuer le reste aux VL'] : ['Distribuer aux VL']});
+    etapesFin: p ? ['Garder ' + Math.round(p) + ' kg pour la prépa vêlage', 'Distribuer le reste aux VL'].concat(pr.etapes || []) : ['Distribuer aux VL'].concat(pr.note || [])});
   return x;
 }
+
+/* pour le bloc « Vaches dans chaque box » : le plan relu après un changement (modules/prepa.js) */
+A.melPont = {poserPlan(P) { if (P && P.tournees) poserPlan(P); return E.plan; }};
 
 /* --- la page --- */
 const CHAMPS_AV = {
@@ -905,7 +908,8 @@ function dessinerAvant(c) {
   else if (E.avV !== V) {
     const n0 = avantInitial(P);
     if (!E.av.touche) E.av = n0;
-    else ['stockKg', 'tRef', 'cvH', 'prepaKgVache', 'prepaJours', 'prepaAujourdhui', 'prepaProchaine', 'cap', 'capMax', 'hSoir', 'hMin', 'deja', 'vachesHorizon', 'vachesSource', 'ref'].forEach(k => { E.av[k] = n0[k]; });
+    else ['stockKg', 'tRef', 'cvH', 'prepaKgVache', 'prepaJours', 'prepaBox', 'prepaKgBase', 'prepaAujourdhui', 'prepaProchaine', 'cap', 'capMax', 'hSoir', 'hMin', 'deja', 'vachesHorizon', 'vachesSource', 'ref'].forEach(k => { E.av[k] = n0[k]; });
+    if (n0.prepaBox) E.av.prepaVaches = n0.prepaVaches;
     E.avV = V;
   }
   const e = E.av, st = V.stock || {}, d2 = V.deuxieme || {}, enCours = E.ch && !E.ch.fini;
@@ -927,7 +931,7 @@ function dessinerAvant(c) {
           <input id="av-fin" class="mg-champ av-in" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="La ration tiendra jusqu'à (heure)">
           <button class="av-b" type="button" data-pas="fin" data-sens="1" aria-label="Jusqu'à : plus">+</button></div></div>
       ${champAv('marge', '')}
-      ${(V.prepa || {}).mode ? `<div class="mg-mut" data-prepa-mode>${prepaArretTxt(V.prepa)}</div>` : champAv('prepa', '<span id="av-ph"></span>')}
+      ${(V.prepa || {}).mode ? `<div class="mg-mut" data-prepa-mode>${prepaArretTxt(V.prepa) || `Prépa box 3 : ${V.prepa.manque ? esc0(V.prepa.alerte) : `${V.prepa.vaches} vache${V.prepa.vaches > 1 ? 's' : ''} <small id="av-ph"></small>`}`}</div>${V.prepa.mode === 'vl' && A.prepaBox ? '<div data-prepabox></div>' : ''}` : champAv('prepa', '<span id="av-ph"></span>')}
     </div>
     <div class="av-res" id="av-res" aria-live="polite"></div>
     ${msAlerteHtml((E.plan || {}).ms_alerte, kevin(CTX), true)}
@@ -936,6 +940,8 @@ function dessinerAvant(c) {
     <button class="mg-lien2" id="av-auto" type="button">Remettre le calcul de l'appli</button>
     <div id="mg-msg"></div>`;
   avantMaj(c);
+  const zp = c.querySelector('[data-prepabox]');   // box 3 en prépa : vaches de chaque box, vues quand et par qui, à corriger là
+  if (zp) try { A.prepaBox.rendre(zp, CTX, P, true); } catch (x) { console.error('prépa :', x); zp.innerHTML = '<div class="mg-note w">Les vaches des box ne s\'affichent pas ici : regarde « Prépa box 3 ».</div>'; }
   const lire = (k, x) => {
     if (CHAMPS_AV[k].heure) return lireHeure(x);
     const v = nombre(x); return v === null || v < 0 ? null : v;
@@ -1018,6 +1024,7 @@ const heuresTxtAv = h => { const m = Math.round(h * 60 / 5) * 5; return Math.flo
 async function avantPreparer() {
   const P = E.plan, e = E.av; if (!P || !e) return;
   if (E.ch && !E.ch.fini) { msg('Finis d\'abord le chargement en cours (' + E.ch.tournee + ').', 'w'); return; }
+  const reste = A.prepaBox ? A.prepaBox.aEnregistrer() : ''; if (reste) { msg(reste, 'w'); return; }
   const r = avantCalcul(e), t = prochaineVL(P), change = avantChange(e);
   const tt = !change && t ? t : tourneeVL(P, t, r.mels[0], r.prepaKg, null);
   E.onglet = 'chargement'; E.tournee = tt.id;
@@ -1030,6 +1037,7 @@ async function avantPreparer() {
 async function lancerDix(depuisAvant) {
   const P = E.plan, V = P && P.vl; if (!V || V.mode !== 'semaine') return;
   if (E.ch && !E.ch.fini) { msg('Finis d\'abord le chargement en cours (' + E.ch.tournee + ').', 'w'); return; }
+  const reste = depuisAvant && A.prepaBox ? A.prepaBox.aEnregistrer() : ''; if (reste) { msg(reste, 'w'); return; }
   const e = depuisAvant && E.av && E.av.date === V.date ? E.av : avantInitial(P), r = avantCalcul(e), t = prochaineVL(P);
   if (!confirm(`Lancer une mélangeuse de ${kg(e.cap)} kg ?`)) return;   // v0.6.3 : rien ne part (ni ne change) avant ce oui
   const tt = tourneeVL(P, t, e.cap, r.prepaKg, 'mélangeuse de ' + tonnes(e.cap));
