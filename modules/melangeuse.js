@@ -708,7 +708,7 @@ function semaineVL(V) {
 const prepaArretTxt = pr => !pr || !pr.mode || pr.mode === 'vl' ? '' : pr.mode === 'maguelo' ? 'Prépa : ration de Maguelo, rien sur la mélangeuse des vaches' : 'Prépa arrêtée : rien sur la mélangeuse des vaches';
 function carteVLSemaine(P, t) {
   const V = P.vl, ap = V.appetit || {}, st = V.stock || {}, pr = V.prepa || {}, h = V.heures || {};
-  if (E.ajustDate !== V.date || E.ajust === undefined) { E.ajust = Number(V.ajustH) || 0; E.ajustDate = V.date; }
+  if (E.ajustDate !== V.date || E.ajust === undefined || E.ajustSrv !== (Number(V.ajustH) || 0)) { E.ajust = E.ajustSrv = Number(V.ajustH) || 0; E.ajustDate = V.date; }
   const mels = (V.melangeuses || []).map(m => `<span>Mélangeuse ${m.num}${m.heure ? ' · distribution ' + hFr(m.heure) : ''}</span><b>${kg(m.total)} kg${m.prepaKg ? ' (dont ' + kg(m.prepaKg) + ' prépa)' : ''}${m.fait ? (m.source === 'feuille' ? ' ✓ ancienne feuille' : ' ✓') : ''}</b>`).join('');
   return `<div class="mg-carte mg-vl"><div class="mg-q">Ration VL d'aujourd'hui : ${kg(V.total)} kg${V.nb > 1 ? ' · ' + V.nb + ' mélangeuses' : ' · 1 mélangeuse'}</div>
     ${V.refus ? `<div class="mg-note ok">Refus notés par ${esc0(V.refus.prenom)} à ${hFr(V.refus.heure)}${V.refus.chauffe === 'oui' || V.refus.paille === 'oui' ? ' (refus jetés)' : ''} : il reste de la ration <b>${jusquaTxt(st.jusqua, st.joursPlus)}</b>. Planning recalculé.</div>`
