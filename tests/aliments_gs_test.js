@@ -112,12 +112,14 @@ function parcours(api) {
     let r = g.dire(K, 'aliments.ms', envoi);
     ok(r.ok && !!alim(r, 'A906'), 'aliments.ms (Kevin) : répond comme etat', 'P2-01', r.erreur);
     g.entetes(m, COL_MS, 'P2-01');
-    const l = g.objets(m)[0] || {};
-    ok(n(m) === 1 && l.id === 'MSRETENUE1' && l.code === 'A906' && l.type === 'retenue' && l.motif === 'silo humide' && l.auteur === 'Kevin', 'une ligne : id, code, type, motif, auteur', 'P2-01', l);
+    /* la 1re écriture de Kevin (aliments.ecrire) a d'abord noté l'analyse de la feuille : une ligne à part, sans correction */
+    const a0 = g.objets(m)[0] || {}, l = g.objets(m)[1] || {};
+    ok(a0.id === 'AN-A906-20270220-3700' && a0.auteur === 'feuille' && a0.motif === 'nouvelle analyse' && a0.type === 'retenue' && a0.du === "'2027-02-20" && a0.ms_analyse_pct === 37 && a0.correction_pts === 0 && a0.ms_retenue_pct === 37, 'analyse de la feuille notée à part : 37, du 20/02, correction 0, auteur « feuille »', 'P2-b03', a0);
+    ok(n(m) === 2 && l.id === 'MSRETENUE1' && l.code === 'A906' && l.type === 'retenue' && l.motif === 'silo humide' && l.auteur === 'Kevin', 'une ligne : id, code, type, motif, auteur', 'P2-01', l);
     ok(H.estDate(l.saisi_le) && l.du === "'2027-03-01" && l.ms_analyse_pct === 37 && sans(l.date_analyse) === '2027-02-20' && l.correction_pts === -2 && l.ms_retenue_pct === 35, 'types : analyse 37 du \'2027-02-20, correction -2, retenue 35, en nombres', 'P2-01', l);
     ok(g.journalDit('aliments.ms', '→') && g.journalDit('aliments.ms', '35'), 'journal avant → après pour aliments.ms', 'P2-01', g.dernierJournal('aliments.ms'));
     g.dire(K, 'aliments.ms', envoi); g.vider(); g.dire(K, 'aliments.ms', envoi);
-    ok(n(m) === 1, 'même id renvoyé (même après 6 h) : une seule ligne', 'P2-01', n(m));
+    ok(n(m) === 2 && g.objets(m).filter(o => o.id === 'MSRETENUE1').length === 1, 'même id renvoyé (même après 6 h) : une seule ligne', 'P2-01', g.objets(m).map(o => o.id));
     x = msF('A906', '2027-03-01') || {};
     ok(x.ms === 35, 'MS retenue : 37 - 2 = 35', 'P2-01', x);
     ok((msF('A906', '2027-02-28') || {}).ms === 37, 'la veille de « du » : encore 37', 'P2-01', msF('A906', '2027-02-28'));
@@ -129,8 +131,9 @@ function parcours(api) {
     ok(x.ms === 34 && x.source === 'nouvelle_analyse', 'nouvelle analyse 36 : même correction → 34, source nouvelle_analyse', 'P2-01', x);
     g.a('2027-03-10');
     r = g.dire(K, 'aliments.ms', {id: 'MSJOUR0001', code: 'A906', du: '2027-03-10', type: 'jour', correctionJour: -1, motif: 'pluie'});
-    const j = g.objets(m)[1] || {};
-    ok(r.ok && n(m) === 2 && j.type === 'jour' && j.correction_jour_pts === -1 && j.du === "'2027-03-10", 'ligne « jour » ajoutée : correction_jour_pts -1', 'P2-01', r.erreur || j);
+    const j = g.objets(m).find(o => o.id === 'MSJOUR0001') || {}, ids = g.objets(m).map(o => o.id).sort();
+    ok(JSON.stringify(ids) === JSON.stringify(['AN-A904-20270220-2500', 'AN-A906-20270220-3700', 'AN-A906-20270305-3600', 'MSJOUR0001', 'MSRETENUE1']), 'deux saisies de Kevin et une ligne par analyse reçue, pas plus', 'P2-b03', ids);
+    ok(r.ok && j.type === 'jour' && j.correction_jour_pts === -1 && j.du === "'2027-03-10", 'ligne « jour » ajoutée : correction_jour_pts -1', 'P2-01', r.erreur || j);
     ok((msF('A906', '2027-03-10') || {}).ms === 33, 'le jour mouillé : 33', 'P2-01', msF('A906', '2027-03-10'));
     ok((msF('A906', '2027-03-11') || {}).ms === 34, 'le lendemain : 34', 'P2-01', msF('A906', '2027-03-11'));
     e = msE('2027-03-10', 'A906');
@@ -140,6 +143,9 @@ function parcours(api) {
     g.refus(K, 'aliments.ms', {id: 'MSTROP0001', code: 'A906', du: '2027-03-12', type: 'retenue', correction: -16, motif: 'x'}, m, 'correction de -16 points', 'P2-01');
     g.refus(K, 'aliments.ms', {id: 'MSTROP0002', code: 'A906', du: '2027-03-12', type: 'retenue', correction: 16, motif: 'x'}, m, 'correction de +16 points', 'P2-01');
     g.analyses([['Maïs du haut inventé', 90, '2027-03-05', 'A907']]);
+    /* l'analyse 90 est notée avant le refus (et reste) : on la note d'abord, puis le refus ne doit ajouter AUCUNE ligne */
+    g.executer('REQ_API = null; aliments_noterAnalyses_()');
+    ok(g.objets(m).some(o => o.id === 'AN-A907-20270305-9000' && o.correction_pts === 0 && o.auteur === 'feuille'), 'analyse 90 du maïs du haut notée à part', 'P2-b03', g.objets(m).map(o => o.id));
     g.refus(K, 'aliments.ms', {id: 'MSTROP0003', code: 'A907', du: '2027-03-12', type: 'retenue', correction: 10, motif: 'x'}, m, 'MS retenue 100 % (90 + 10)', 'P2-01');
   });
 
@@ -156,13 +162,55 @@ function parcours(api) {
     const r = etat('2027-03-11');
     ok(r.ok && !!alim(r, 'A906'), 'aliments.etat répond quand même', 'P2-01', r.erreur);
     ok(/illisible|pas (pu )?(être )?lue?|impossible/i.test(JSON.stringify({...r, aliments: 0})) || /illisible/i.test(JSON.stringify(r.aliments)), '… et le dit', 'P2-01', Object.keys(r).join(','));
-    ok((msF('A906', '2027-03-11') || {}).ms === 35, '… la ligne saisie fait foi (analyse 37 notée, correction -2 → 35)', 'P2-01', msF('A906', '2027-03-11'));
+    ok((msF('A906', '2027-03-11') || {}).ms === 34, '… la dernière analyse notée reste (36, correction -2 → 34)', 'P2-b03', msF('A906', '2027-03-11'));
     ok((msF('A901', '2027-03-11') || {}).ms === 81, '… sans saisie : MS par défaut', 'P2-01', msF('A901', '2027-03-11'));
     g.props.MEL_SHEET_ID = id; g.vider();
   });
   g.rienEfface('P2-01');
 }
 
+/* P2-b04 : corrections de P2-b01 à b03, chacune sur une base neuve */
+function corrections() {
+  /* REQ_API = null : chaque lecture repart à neuf, comme une nouvelle exécution chez Google (sinon le faux garde l'ancienne feuille en mémoire) */
+  const msF = (g, date, code = 'A906') => JSON.parse(g.executer(`REQ_API = null; JSON.stringify(aliments_ms_("${code}", "${date}") || null)`)) || {};
+  const corriger = (g, id, du, correction) => g.dire(K, 'aliments.ms', {id, code: 'A906', du, type: 'retenue', correction, motif: 'essai'});
+  const analyse = (g, ms, date) => g.analyses([['Maïs du bas inventé', ms, date, 'A906']]);
+  essai('P2-b03', 'ordre des dates', () => {
+    const g = H.ferme();
+    corriger(g, 'MSDATE0010', '2027-03-10', -3); corriger(g, 'MSDATE0001', '2027-03-01', -1);
+    ok(msF(g, '2027-03-12').ms === 34 && msF(g, '2027-03-05').ms === 36, 'ligne du 10/03 écrite AVANT celle du 01/03 : 34 le 12/03 (celle du 10/03), 36 le 05/03', 'P2-b03', [msF(g, '2027-03-12'), msF(g, '2027-03-05')]);
+  });
+  essai('P2-b03', 'analyse corrigée le même jour', () => {
+    const g = H.ferme();
+    corriger(g, 'MSMEME0001', '2027-03-01', -2); analyse(g, 39, '2027-02-20');
+    const x = msF(g, '2027-03-02');
+    ok(x.ms === 37 && x.correction === -2 && x.source === 'nouvelle_analyse', 'même date, valeur 37 → 39 : suivie, correction -2 gardée → 37', 'P2-b03', x);
+  });
+  essai('P2-b03', 'chaque analyse gardée', () => {
+    const g = H.ferme(), noter = () => g.executer('REQ_API = null; aliments_noterAnalyses_()'), n = () => g.lignes('MS_retenue').length;
+    /* sans fiche (ni code de départ) un fourrage n'est pas noté : la fiche d'abord */
+    g.dire(K, 'aliments.ecrire', {code: 'A906', nom: 'Maïs du bas inventé', categorie: 'fourrage', msDefaut: 30, du: '2027-01-01'});
+    g.a('2027-03-10'); corriger(g, 'MSSUITE001', '2027-03-10', -3);
+    g.a('2027-03-15'); analyse(g, 36, '2027-03-14'); noter();
+    g.a('2027-03-25'); analyse(g, 30, '2027-03-24'); noter();
+    const lus = ['2027-03-12', '2027-03-16', '2027-03-25'].map(d => msF(g, d).ms);
+    ok(JSON.stringify(lus) === '[34,33,27]', 'deux analyses de suite : 34 le 12/03, 33 le 16/03, 27 le 25/03', 'P2-b03', lus);
+    const avant = n(); noter(); g.vider(); noter();
+    ok(n() === avant, 'deux passages de plus : aucune ligne en plus', 'P2-b03', [avant, n()]);
+  });
+  essai('P2-b03', 'lectures', () => {
+    const g = H.ferme(), codes = ['A901', 'A902', 'A903', 'A904', 'A905', 'A906', 'A907'], lus = {};
+    codes.forEach(code => g.dire(K, 'aliments.ecrire', {code, nom: 'Aliment inventé ' + code, categorie: 'fourrage', msDefaut: 50, du: '2027-01-01'}));
+    corriger(g, 'MSLECT0001', '2027-03-01', -1);
+    ['Referentiel_aliments', 'MS_retenue'].forEach(t => { const sh = g.G.SpreadsheetApp.getActive().getSheetByName(t), plage = sh.getRange; lus[t] = 0; sh.getRange = (r, ...z) => { if (r === 2) lus[t]++; return plage(r, ...z); }; });
+    const compter = (action, d) => { Object.keys(lus).forEach(t => { lus[t] = 0; }); g.vider(); const r = g.appel(K, action, d); return [r.ok || r.erreur, lus.Referentiel_aliments, lus.MS_retenue]; };
+    for (const [action, d] of [['rationref.essayer', {lot: 'VL_BREHAND', lignes: codes.map(code => ({code, aliment: 'Aliment inventé ' + code, valeur: 1}))}], ['aliments.etat', {}]]) {
+      const x = compter(action, d); ok(JSON.stringify(x) === '[true,1,1]', `${action} : chaque onglet de matière sèche lu une seule fois`, 'P2-b03', x);
+    }
+  });
+}
+
 parcours('refonte');
+corrections();
 if (process.env.API_MAIN !== 'non') { console.log('--- avec l\'Api.gs de main ---'); parcours('main'); }
 H.fin();
