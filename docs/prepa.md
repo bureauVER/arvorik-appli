@@ -10,23 +10,23 @@ Bloc de la page « Avant la mélangeuse ». Fichiers : `modules/prepa.js`, `modu
 ## Calcul (vaches = N)
 - Ration : N × 10 ÷ (MS de la ration du jour) × 2, arrondi au kilo, même formule que `mel_vlPrepa_`. MS du jour = kg MS ÷ kg brut de `plan.vl.base`.
 - Paille : N × 2 × 2. ZeoBooster : N × dose × 2. Nombre de sacs : seulement si `poids_sac_kg` du ZeoBooster (code A123) est rempli dans les stocks.
-- Un chiffre qui manque s'affiche « à remplir ». Rien n'est deviné. Le nombre donné par Horizon est montré, jamais compté tout seul.
+- Un chiffre qui manque s'affiche « à remplir ». Rien n'est deviné. Le nombre vient de l'onglet `Effectifs_jour` : le passage du matin, ou tapé à la main (la main passe devant).
 
 ## Action `prepa.box`
 | Envoi | Qui | Effet |
 |---|---|---|
 | `{}` | salarié, chauffeur, Kevin | lit les cartes |
-| `{box: 2 ou 3, vaches}` | Kevin et le responsable (`equipe.responsables`) | une ligne ; même nombre = recompté aujourd'hui |
+| `{box: 2, 3 ou velage, vaches}` | tout le monde | une ligne « main » dans `Effectifs_jour` ; même nombre = recompté aujourd'hui |
 | `{box: 3, zeo, depuis, revoir}` | Kevin seul | `zeo` = kg par vache et par jour, 0 = arrêté ; sans `depuis` : aujourd'hui |
 
 Réponse : `{date, cartes: [{box, nom, ration, vaches (null = à remplir), vuLe, vuPar, horizon, zeo: {kg, depuis, revoir, par}}], vide, regles, sacZeoKg, derniere: {date, jours, kg, vaches, jusqua}, droits}`.
-Le box vêlage a une carte seulement si l'export Horizon a une colonne « Box vêlage ».
+Le box vêlage a une carte seulement si son nombre est connu (`Effectifs_jour`, sinon la case du passage du matin).
 
 ## Onglet `Prepa_box`
 `horodatage, saisi_le, prenom, box, vaches, zeo_kg_vache, zeo_depuis, zeo_revoir`. Une ligne par changement, jamais effacée ; case vide = pas changé. Le geste le plus récent gagne (`saisi_le`), pas le dernier arrivé. Plus de 5 kg de ZeoBooster : refusé (virgule oubliée ; ce n'est pas une règle de ration).
 
 ## Dans le plan de la mélangeuse
-- **Le nombre de vaches vient seulement de l'onglet `Prepa_box`** (carte « Box 3 », Kevin ou le responsable). Ni la feuille, ni les réglages, ni Horizon, ni la page « Avant » : ils peuvent compter le box 2.
+- **Le nombre de vaches vient de `Effectifs_jour`** (`Effectifs.gs` : à la main, sinon le passage du matin, 3 jours au plus), sinon de la case du passage (`Réglages génisses`), sinon rien : 0 kg et une alerte. Plus de 60 vaches : pas cru, 0 kg et une alerte.
 - **Pas rempli** : 0 kg gardé, aucun chiffre deviné. C'est écrit sur la carte, sur l'écran de chargement, sur « Ta mélangeuse est prête » et dans l'étape de distribution. Kevin reçoit un message par jour. Box vide : taper 0.
 - **Il date** (compté il y a 2 jours ou plus, la durée d'une prépa) : le dernier nombre compte encore, l'appli demande de recompter. Le jour d'une nouvelle prépa, Kevin reçoit un message.
 - **Une matière sèche manque** : la ration à garder n'est pas calculée (pas de 40 % par défaut), et c'est dit.

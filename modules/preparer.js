@@ -348,7 +348,7 @@ function calculer() {
   let cumul = 0;
   lignes = lignes.filter(l => l.kg > 0).map(l => ({cle: String(cles[l.code] || l.code), code: l.code, nom: l.nom, kg: l.kg, ms: ms[l.code], etat: l.etat, cumul: cumul += l.kg}));
   tot = Math.round((tot || cumul) * 10) / 10;
-  const plan = {ok: true, R, r, total: tot, lignes, prepaKg: prepa, fin: p.fin, manqueMin: p.manqueMin, nb: p.nb, alertes, mineralMax: minMax,
+  const plan = {ok: true, R, r, total: tot, lignes, prepaKg: prepa, prepaMin: p.prepaMin, fin: p.fin, manqueMin: p.manqueMin, nb: p.nb, alertes, mineralMax: minMax,
     vaches24: v && typeof m.consoHeure === 'function' ? Math.max(0, tot - prepa) / (m.consoHeure(R, {vaches: 1, margePct}) * 24) : null,
     aChoisir: propositions.length && !S.choix ? propositions : null, propositions, plafondPrevu: prevu};
   /* nord et sud : la ration des vaches seulement (part du box 3 enlevée d'abord) */
@@ -518,7 +518,7 @@ function htmlResultat(p) {
     <table><thead><tr><th>Dans cet ordre</th><th>kg</th><th>Cumul</th></tr></thead><tbody>${p.lignes.map(l => `<tr data-cle="${esc(l.cle)}"${l.etat && l.etat !== 'a_charger' ? ' class="change"' : ''}><td>${esc(l.nom)}</td><td data-kg="${l.kg}">${kg(l.kg)}</td><td data-cumul="${l.cumul}">${kg(l.cumul)}</td></tr>`).join('')}</tbody></table>
     ${p.fin ? `<p class="pp-pt">Tient jusqu'<b>${esc(jusqua(p.fin))}</b>.</p>` : ''}
     ${p.vaches24 ? `<p class="pp-pt">Nourrit ${Math.round(p.vaches24)} vaches pendant 24 h.</p>` : ''}
-    ${p.prepaKg ? `<p class="pp-pt">Dont ${kg(p.prepaKg)} kg pour le box 3.</p>` : ''}
+    ${p.prepaKg ? `<p class="pp-pt">Dont ${kg(p.prepaKg)} kg pour le box 3${p.prepaMin > 0 ? ` : −${Math.round(p.prepaMin)} min pour les vaches` : ''}.</p>` : ''}
     ${p.manqueMin > 0 ? `<p class="pp-pt">Il manque environ ${Math.round(p.manqueMin / 60 * 10) / 10} h pour faire 24 h.</p>` : ''}</div>`;
   h += p.alertes.map(a => note(a.niveau === 'rouge' ? 'rouge' : 'orange', a.texte)).join('');
   if (p.mineralMax !== null) h += `<p class="pp-n rouge-bord">Minéral : pas plus de ${kg(p.mineralMax)} kg.</p>`;
