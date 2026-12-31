@@ -192,6 +192,9 @@ partie('dates passées', () => {
   x = poser(g, K, evt('jete', 'sud', 1, 'kg', { date: '2027-03-08', heure: '07:00' }));
   ok(x.r.ok && x.ligne && sans(x.ligne.date) === '2027-03-08' && x.ligne.source === 'rattrapage' && x.ligne.auteur === 'Kevin', 'date passée par Kevin : source « rattrapage »', x.r.erreur || x.ligne);
   const s = x.ligne && x.ligne.saisi_le;
+  { const y = poser(g, K, evt('jete', 'sud', 1, 'm3', { date: '2027-03-08' })), n = g.rangs().length;
+    ok(y.r.ok && y.ligne && y.ligne.heure === '' && (y.r.evenements.find(e => e.id === y.ligne.id) || {}).heure === '', 'date passée sans heure : heure vide, pas l\'heure de la saisie', y.r.erreur || y.ligne);
+    const z = g.ecrire(K, 'auge.nettoyage', nettoyage({ date: '2027-03-08', heure: '' })); ok(!z.ok && g.rangs().length === n, 'nettoyage passé sans heure : l\'heure est demandée', z.erreur); }
   ok(!vide(s) && (typeof s === 'object' ? s.getDate() === 9 : /2027-03-09|09\/03\/2027/.test(String(s))), 'saisi_le = le jour de la saisie, pas la date donnée', String(s));
   const r = g.ecrire(K, 'auge.nettoyage', nettoyage({ date: '2027-03-08' }));
   const l = g.rangs().filter(y => y.type === 'nettoyage');
@@ -202,6 +205,9 @@ partie('saisie arrivée en retard', () => {
   const g = base({ maintenant: '2027-03-08T10:00' });
   let x = poser(g, T, evt('jete', 'sud', 1, 'kg', { _cree: g.ms('2027-03-08T07:30'), _envoi: g.ms('2027-03-08T10:00') }));
   ok(x.r.ok && x.ligne && sans(x.ligne.heure) === '07:30' && sans(x.ligne.date) === '2027-03-08', 'geste 7 h 30, arrivé à 10 h : noté 7 h 30', x.r.erreur || x.ligne);
+  { const n = g.rangs().length; for (const h of ['10:30', '23:30']) { const r = g.ecrire(T, 'auge.evenement', evt('jete', 'sud', 1, 'kg', { heure: h })); ok(!r.ok && g.rangs().length === n && /pas encore passée/.test(r.erreur), 'à 10 h, heure future ' + h + ' : refusée', r.erreur); }
+    const y = poser(g, T, evt('jete', 'sud', 1, 'kg', { heure: '10:05' })); ok(y.r.ok, 'horloge du téléphone en avance de 5 minutes : accepté', y.r.erreur);
+    const f = g.executer('augev_case_'); ok(['=1', ' +1', '\u00a0-1', '\u200b=1', '\ufeff@a', '\u2060\t=1'].every(t => f(t) === "'" + t) && ['1/2', 'Tom', 3].every(t => f(t) === t), 'texte qui commence comme une formule, même après un caractère invisible : protégé'); }
   g.heure('2027-03-09T06:00');
   x = poser(g, T, evt('jete', 'sud', 1, 'kg', { _cree: g.ms('2027-03-08T18:15'), _envoi: g.ms('2027-03-09T06:00') }));
   ok(x.r.ok && x.ligne && sans(x.ligne.date) === '2027-03-08' && sans(x.ligne.heure) === '18:15', 'geste d\'hier 18 h 15, envoyé ce matin par un salarié : accepté, rangé à hier', x.r.erreur || x.ligne);

@@ -215,7 +215,7 @@ function ligne(e) {
   const bouton = !peut ? '' : F.annuler === e.id
     ? `<div class="aj-oui"><button type="button" class="aj-b" data-a="annuler-oui" data-id="${esc(e.id)}">${e.groupe ? 'Oui, tout le nettoyage' : 'Oui, annuler'}</button><button type="button" class="aj-b" data-a="annuler-non">Non</button></div>`
     : `<button type="button" class="aj-b aj-annuler" data-a="annuler" data-id="${esc(e.id)}">Annuler</button>`;
-  return `<li class="aj-ligne" data-ev="${esc(e.id)}"><div><b>${esc(jjmm(date))}${e.heure ? ' à ' + esc(hFr(e.heure)) : ''} · ${esc(COULOIRS[e.couloir] || e.couloir || '')}</b>
+  return `<li class="aj-ligne" data-ev="${esc(e.id)}"><div><b>${esc(jjmm(date))}${e.heure ? ' à ' + esc(hFr(e.heure)) : ', heure non notée'} · ${esc(COULOIRS[e.couloir] || e.couloir || '')}</b>
     <span>${esc(quoi)}</span><small>${esc([poids, e.auteur, etat].filter(Boolean).join(' · '))}</small></div>${bouton}</li>`;
 }
 function htmlListe() {
@@ -360,7 +360,7 @@ function brancher() {
     lundi: {date: '', fait: true, demanderReste: false, borne: null}, droits: {passe: estKevin()}}));
   D.etat = etat;
   D.evenement = d => {
-    if (!S.evenements.some(e => e.id === d.id)) { const m = new Date(Number(d._cree) || Date.now()); S.evenements.push({id: d.id, date: d.date || iso(m), heure: d.heure || hm(m), type: d.type, couloir: d.couloir, valeur: d.valeur, unite: d.unite, motif: d.motif, chauffe: d.chauffe, auteur: moi()}); }
+    if (!S.evenements.some(e => e.id === d.id)) { const m = new Date(Number(d._cree) || Date.now()); S.evenements.push({id: d.id, date: d.date || iso(m), heure: d.heure || (d.date && d.date < iso(m) ? '' : hm(m)), type: d.type, couloir: d.couloir, valeur: d.valeur, unite: d.unite, motif: d.motif, chauffe: d.chauffe, auteur: moi()}); }
     return etat();
   };
   D.annuler = d => { const e = S.evenements.find(x => x.id === d.id); if (e) e.annule_le = iso(new Date()); return etat(); };

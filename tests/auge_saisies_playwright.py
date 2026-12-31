@@ -352,6 +352,17 @@ def main():
                 k.c.close()
             scenario('5', p5)
 
+            # 5 bis. Kevin note un jeté d'un jour passé sans dire l'heure : jamais l'heure de la saisie
+            def p5b():
+                A.heure('2027-03-08T22:40:00'); k = Tel(KEVIN, A); k.ouvrir(JETE); n0 = len(A.ev())
+                k.m.locator('[data-p="date"]').first.click(); k.p.wait_for_timeout(200)
+                d = k.m.locator('input[type=date]').first; d.fill('2027-03-03'); d.dispatch_event('change'); k.p.wait_for_timeout(300)
+                jeter(k, 'sud'); attendre_base(k, lambda: len(A.ev()) > n0); x = A.ev()[-1]
+                note(x.get('date') == '2027-03-03' and x.get('heure') == '', f'5 bis. la base : 03/03, heure vide {(x.get("date"), x.get("heure"))}')
+                note(k.attendre(r'03/03, heure non notée') and not re.search(r'03/03 à 22', k.texte()), f'5 bis. l\'écran dit « heure non notée » : {k.texte()[-260:]}')
+                k.capture('8b-heure-non-notee.png'); k.c.close()
+            scenario('5 bis', p5b)
+
             # 6. Annuler : la sienne le jour même ; Kevin : toutes
             def p6():
                 B = neuve('2027-03-10T06:00:00')
