@@ -15,8 +15,13 @@ AVANT = '34d3d70'   # 0.6.7
 ENDROITS = ['Couloir sud, entrée (est)', 'Couloir sud, fond (ouest)', 'Couloir nord, entrée (est)', 'Couloir nord, fond (ouest)']
 
 
+def box3(s):
+    """box 3 en prépa, recette INVENTÉE 20 / 4 / 1,5 : dans la base, comme en ligne depuis la 0.6.6"""
+    s.appel(KEVIN, 'prepa.recette', du='2026-12-01', ration_vl=20, paille=4, zeo=1.5); s.appel(KEVIN, 'prepa.mode', id='MODEBOX3TEST', box='box3', mode='vl', du='2026-12-01')
+
+
 def matin(M):
-    s = M.serveur(LOT2_DEBUT='2026-12-22T05:50:00', LOT2_JOURNEE='1'); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); s.appel(KEVIN, 'prepa.box', box='3', vaches=14); P0 = s.plan(); du = P0['vl']['prepa']['kg']; l = M.tel(s, LEA); p = l.p
+    s = M.serveur(LOT2_DEBUT='2026-12-22T05:50:00', LOT2_JOURNEE='1'); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); box3(s); s.appel(KEVIN, 'prepa.box', box='3', vaches=14); P0 = s.plan(); du = P0['vl']['prepa']['kg']; l = M.tel(s, LEA); p = l.p
     part = lambda P: sum((t.get('autreLot') or {}).get('kg', 0) for t in P['tournees'])
     p.wait_for_selector('text=Auge 6 h'); l.image('1_accueil'); l.aller('m/journee'); p.wait_for_selector('.view:not(.hide) >> text=Auge 6 h'); T = lisse(p.inner_text('.view:not(.hide)')); l.image('2_ma_journee')
     note(T.index('Auge 6 h') < T.index('Chargements de la mélangeuse') if 'Chargements de la mélangeuse' in T else 'Auge 6 h' in T, '« Auge 6 h » est dans « Ma journée », devant la mélangeuse')
@@ -52,7 +57,7 @@ def touchers(M):
     for nom, vaches in (('sans prépa', 0), ('jour de prépa, 14 vaches', 14)):
         R = {}
         for quoi, vieux in (('0.6.7', True), ('0.6.8', False)):
-            s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); s.appel(KEVIN, 'prepa.box', box='3', vaches=vaches); s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x')
+            s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); box3(s); s.appel(KEVIN, 'prepa.box', box='3', vaches=vaches); s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x')
             l = M.tel(s, LEA, vieux); l.carte(); l.touchers(); T = lambda: l.p.evaluate('window.__t'); l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste'); d = T(); b = [rond(x['cible']) for x in l.ch()['t']['lignes']]; pr = (l.ch()['t'].get('autreLot') or {}).get('kg', 0)
             for i, x in enumerate(b): l.photo(x); l.pesees(i + 1)
             l.p.wait_for_selector('#mg-melok'); m = T(); l.finir(); f = T(); F = lambda: s.feuille('Chargements'); note(l.attendre(lambda: len(F()) == len(b) + 1) and F()[-1]['pese_net_kg'] == sum(b) and (pr > 0) == (vaches > 0), f'{nom}, {quoi} : chargement complet, {sum(b)} kg, {pr} kg gardés'); R[quoi] = (d, m - d, f - m, f)
