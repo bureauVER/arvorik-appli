@@ -31,6 +31,7 @@ const isoNow = () => auj() + 'T' + hNow();
 const hFr = s => { const m = /(\d{1,2}):(\d\d)\s*$/.exec(String(s || '')); return m ? Number(m[1]) + ' h ' + m[2] : '—'; };
 const jjmm = d => String(d).slice(8, 10) + '/' + String(d).slice(5, 7);
 const quand = iso => { if (!iso) return ''; const d = String(iso).slice(0, 10); return (d === auj() ? "aujourd'hui" : d === plusJours(1) ? 'demain' : 'le ' + jjmm(d)) + ' à ' + hFr(iso); };
+const jusqua = iso => quand(iso).startsWith('le ') ? 'au ' + quand(iso).slice(3) : 'à ' + quand(iso);
 const nid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 /* « 10:00 » ou « 2027-03-10T10:00 » → date et heure complètes d'aujourd'hui ; autre jour ou illisible : '' */
 const isoDuJour = t => { const s = String(t || '').trim(); let m = /^(\d{1,2}):(\d\d)/.exec(s); if (m) return auj() + 'T' + pad(m[1]) + ':' + m[2]; m = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d)/.exec(s); return m && m[1] === auj() ? m[1] + 'T' + m[2] : ''; };
@@ -501,12 +502,12 @@ function htmlResultat(p) {
   let h = '';
   if (p.propositions.length) {
     const x = p.propositions.find(y => y.type === 'plusieurs'), y = p.propositions.find(z => z.type === 'plafond');
-    h += `<div class="pp-carte pp-trop"><b>Trop pour une seule mélangeuse. Tu choisis :</b>${x ? b('choix', x.nb + ' mélangeuses de ' + kg(x.kgChacune) + ' kg', {v: 'plusieurs', on: S.choix === 'plusieurs'}) : ''}${y ? b('choix', '1 seule de ' + kg(y.kg) + ' kg : jusqu\'à ' + esc(quand(y.fin)), {v: 'plafond', on: S.choix === 'plafond'}) : ''}</div>`;
+    h += `<div class="pp-carte pp-trop"><b>Trop pour une seule mélangeuse. Tu choisis :</b>${x ? b('choix', x.nb + ' mélangeuses de ' + kg(x.kgChacune) + ' kg', {v: 'plusieurs', on: S.choix === 'plusieurs'}) : ''}${y ? b('choix', '1 seule de ' + kg(y.kg) + ' kg : jusqu\'' + esc(jusqua(y.fin)), {v: 'plafond', on: S.choix === 'plafond'}) : ''}</div>`;
   }
   if (p.aChoisir) return h;
   h += `<div class="pp-carte pp-res"><div class="pp-tot"><h3>${tete}</h3><b class="pp-gros" data-total="${p.total}">${kg(p.total)} kg</b></div>
     <table><thead><tr><th>Dans cet ordre</th><th>kg</th><th>Cumul</th></tr></thead><tbody>${p.lignes.map(l => `<tr data-cle="${esc(l.cle)}"${l.etat && l.etat !== 'a_charger' ? ' class="change"' : ''}><td>${esc(l.nom)}</td><td data-kg="${l.kg}">${kg(l.kg)}</td><td data-cumul="${l.cumul}">${kg(l.cumul)}</td></tr>`).join('')}</tbody></table>
-    ${p.fin ? `<p class="pp-pt">Tient jusqu'à <b>${esc(quand(p.fin))}</b>.</p>` : ''}
+    ${p.fin ? `<p class="pp-pt">Tient jusqu'<b>${esc(jusqua(p.fin))}</b>.</p>` : ''}
     ${p.vaches24 ? `<p class="pp-pt">Nourrit ${Math.round(p.vaches24)} vaches pendant 24 h.</p>` : ''}
     ${p.prepaKg ? `<p class="pp-pt">Dont ${kg(p.prepaKg)} kg pour le box 3.</p>` : ''}
     ${p.manqueMin > 0 ? `<p class="pp-pt">Il manque environ ${Math.round(p.manqueMin / 60 * 10) / 10} h pour faire 24 h.</p>` : ''}</div>`;
