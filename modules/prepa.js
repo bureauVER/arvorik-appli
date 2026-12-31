@@ -324,7 +324,7 @@ function rendre(zone, ctx, plan, court) {
 }
 /* un nombre changé à l'écran « Avant la mélangeuse » mais pas enregistré : la mélangeuse partirait avec l'ancien */
 function aEnregistrer() {
-  if (!COURT || !EL || !EL.isConnected || !S.R) return '';
+  if (!S.R) return '';
   const b = ['3', '2'].find(x => carte(x) && change(x));
   return b ? `Box ${b} : enregistre d'abord le nombre de vaches (ou remets ${carte(b).vaches ?? 'la case vide'}).` : '';
 }

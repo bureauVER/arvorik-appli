@@ -184,6 +184,7 @@ function prepa_pourPlan_(auj) {
     return x;
   }
   var c = prepa_compte_("BOX3", auj), recette = prepa_recetteDuBox_(e, auj);
+  if (c.vaches > 60) c.vaches = null;
   x.source = "box 3, " + c.source;
   if (c.vaches === 0) return x;
   if (c.vaches !== null) { x.vaches = c.vaches; x.age = c.le ? Math.max(0, prepa_jours_(c.le, auj)) : null; x.vieux = x.age !== null && x.age >= Math.max(PREPA_JOURS, jours); }

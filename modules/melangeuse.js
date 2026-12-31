@@ -507,6 +507,7 @@ function dessinerChargement(c) {
     zone.querySelector('#mg-avant')?.addEventListener('click', () => { E.onglet = 'avant'; E.av = null; dessiner(); window.scrollTo(0, 0); });
     zone.querySelector('#mg-10t')?.addEventListener('click', () => lancerDix(false));
     zone.querySelector('#mg-go').addEventListener('click', async ev => {
+      const reste = semaine && !fait && A.prepaBox ? A.prepaBox.aEnregistrer() : ''; if (reste) { msg(reste, 'w'); return; }
       if (fait && !confirm(`${t.court || t.titre} : déjà faite${fait.fin ? ' à ' + hFr(fait.fin) : ''}. Recommencer un chargement ? Il sera compté en plus.`)) return;
       if (E.ordreEdit) enregistrerOrdre(t);
       let tt = t, fac = fr && s.ajusterRefus === 'oui' ? fr.facteur : (E.frChoix === 'oui' ? E.frFacteur : 1), note = fr ? (s.ajusterRefus === 'oui' || E.frChoix === 'oui' ? 'ajusté aux refus' : 'mélangeuse gardée') : (appli ? 'calculée par l\'appli (refus ' + ((P.vl || {}).refus ? 'notés' : 'pas encore notés') + ')' : '');
@@ -1037,7 +1038,7 @@ async function avantPreparer() {
 async function lancerDix(depuisAvant) {
   const P = E.plan, V = P && P.vl; if (!V || V.mode !== 'semaine') return;
   if (E.ch && !E.ch.fini) { msg('Finis d\'abord le chargement en cours (' + E.ch.tournee + ').', 'w'); return; }
-  const reste = depuisAvant && A.prepaBox ? A.prepaBox.aEnregistrer() : ''; if (reste) { msg(reste, 'w'); return; }
+  const reste = A.prepaBox ? A.prepaBox.aEnregistrer() : ''; if (reste) { msg(reste, 'w'); return; }
   const e = depuisAvant && E.av && E.av.date === V.date ? E.av : avantInitial(P), r = avantCalcul(e), t = prochaineVL(P);
   if (!confirm(`Lancer une mélangeuse de ${kg(e.cap)} kg ?`)) return;   // v0.6.3 : rien ne part (ni ne change) avant ce oui
   const tt = tourneeVL(P, t, e.cap, r.prepaKg, 'mélangeuse de ' + tonnes(e.cap));
