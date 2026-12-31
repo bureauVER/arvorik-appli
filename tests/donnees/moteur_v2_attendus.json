@@ -1,0 +1,3349 @@
+{
+ "note": "Vague 2, chiffres INVENTÉS. Peut être recopié dans tests/donnees/.",
+ "RATION": [
+  {
+   "code": "A901",
+   "nom": "Foin inventé",
+   "ordre": 1,
+   "kgMS": 2,
+   "ms": 80
+  },
+  {
+   "code": "A902",
+   "nom": "Orge inventée",
+   "ordre": 2,
+   "kgMS": 1.8,
+   "ms": 90
+  },
+  {
+   "code": "A903",
+   "nom": "Minéral inventé",
+   "ordre": 3,
+   "kgMS": 0.9,
+   "ms": 90
+  },
+  {
+   "code": "A904",
+   "nom": "Herbe inventée",
+   "ordre": 4,
+   "kgMS": 5,
+   "ms": 25
+  },
+  {
+   "code": "A905",
+   "nom": "Soja inventé",
+   "ordre": 5,
+   "kgMS": 1.8,
+   "ms": 90
+  },
+  {
+   "code": "A906",
+   "nom": "Maïs du bas inventé",
+   "ordre": 6,
+   "kgMS": 5.6,
+   "ms": 35,
+   "maxBrut": 16,
+   "compensePar": "A907"
+  },
+  {
+   "code": "A907",
+   "nom": "Maïs du haut inventé",
+   "ordre": 7,
+   "kgMS": 2.6,
+   "ms": 40
+  }
+ ],
+ "cas": [
+  {
+   "nom": "K1 sans contrainte = recalculer (C3)",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 530
+     },
+     {
+      "code": "A902",
+      "kg": 420
+     },
+     {
+      "code": "A903",
+      "kg": 264
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1.32,
+    "kApplique": 1.0955,
+    "limitePar": null,
+    "chargeKg": 1214,
+    "total": 11000,
+    "vachesJour": 220,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 530,
+      "aCharger": 18,
+      "complement": true,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A902",
+      "charge": 420,
+      "aCharger": 18,
+      "complement": true,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 264,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 44.898,
+      "ecartKgVache": 0.2041,
+      "etat": "exces"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "aCharger": 4380,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "aCharger": 440,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "aCharger": 3505,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "aCharger": 1425,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "MINERAL",
+     "PLAFOND_ATTEINT",
+     "EXCES_RESTANT",
+     "COMPLEMENT_PROPOSE"
+    ]
+   }
+  },
+  {
+   "nom": "K2 foin pas complétable : la fibre limite la montée",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 500
+     },
+     {
+      "code": "A902",
+      "kg": 400
+     },
+     {
+      "code": "A903",
+      "kg": 200
+     },
+     {
+      "code": "A904",
+      "kg": 4000
+     },
+     {
+      "code": "A905",
+      "kg": 460
+     }
+    ],
+    "nonCompletables": [
+     "A901",
+     "A902"
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1.15,
+    "kApplique": 1.0526,
+    "limitePar": "A901",
+    "chargeKg": 5560,
+    "total": 10520.5,
+    "vachesJour": 210.41,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 500,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": -26.3158,
+      "ecartKgVache": -0.1251,
+      "etat": "manque"
+     },
+     {
+      "code": "A902",
+      "charge": 400,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": -21.0526,
+      "ecartKgVache": -0.1001,
+      "etat": "manque"
+     },
+     {
+      "code": "A903",
+      "charge": 200,
+      "aCharger": 10.5,
+      "complement": true,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 4000,
+      "aCharger": 210,
+      "complement": true,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 460,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 38.9474,
+      "ecartKgVache": 0.1851,
+      "etat": "exces"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "aCharger": 3370,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "aCharger": 1370,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "FIBRE_MANQUE",
+     "CONTRAINTE",
+     "EXCES_RESTANT",
+     "MANQUE_RESTANT",
+     "COMPLEMENT_PROPOSE"
+    ]
+   }
+  },
+  {
+   "nom": "K3 foin complétable : on monte plus",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 500
+     },
+     {
+      "code": "A902",
+      "kg": 400
+     },
+     {
+      "code": "A903",
+      "kg": 200
+     },
+     {
+      "code": "A904",
+      "kg": 4000
+     },
+     {
+      "code": "A905",
+      "kg": 460
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1.15,
+    "kApplique": 1.0979,
+    "limitePar": null,
+    "chargeKg": 5560,
+    "total": 10997.5,
+    "vachesJour": 219.95,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 500,
+      "aCharger": 49,
+      "complement": true,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A902",
+      "charge": 400,
+      "aCharger": 39,
+      "complement": true,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 200,
+      "aCharger": 19.5,
+      "complement": true,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 4000,
+      "aCharger": 390,
+      "complement": true,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 460,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 20.8333,
+      "ecartKgVache": 0.0947,
+      "etat": "exces"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "aCharger": 3515,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "aCharger": 1425,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "PLAFOND_ATTEINT",
+     "EXCES_RESTANT",
+     "COMPLEMENT_PROPOSE"
+    ]
+   }
+  },
+  {
+   "nom": "K4 stock limité, rien de trop : les autres gardés",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 500
+     },
+     {
+      "code": "A902",
+      "kg": 400
+     },
+     {
+      "code": "A903",
+      "kg": 200
+     }
+    ],
+    "stocks": {
+     "A905": 360
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1,
+    "kApplique": 1,
+    "limitePar": null,
+    "chargeKg": 1100,
+    "total": 9960,
+    "vachesJour": 199.2,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 500,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 400,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A903",
+      "charge": 200,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "aCharger": 4000,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "aCharger": 360,
+      "complement": false,
+      "ecartKg": -40,
+      "ecartKgVache": -0.2008,
+      "etat": "manque"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "aCharger": 3200,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "aCharger": 1300,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "MANQUE_RESTANT"
+    ]
+   }
+  },
+  {
+   "nom": "K5 maïs du bas court : le maïs du haut compense à MS égale",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 500
+     },
+     {
+      "code": "A902",
+      "kg": 400
+     },
+     {
+      "code": "A903",
+      "kg": 200
+     },
+     {
+      "code": "A904",
+      "kg": 4000
+     },
+     {
+      "code": "A905",
+      "kg": 400
+     },
+     {
+      "code": "A906",
+      "kg": 3000
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1,
+    "kApplique": 1,
+    "limitePar": null,
+    "chargeKg": 8500,
+    "total": 9975,
+    "vachesJour": 199.5,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 500,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 400,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A903",
+      "charge": 200,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A904",
+      "charge": 4000,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A905",
+      "charge": 400,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A906",
+      "charge": 3000,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": -200,
+      "ecartKgVache": -1.0025,
+      "etat": "compense"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "aCharger": 1475,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "COMPENSE"
+    ]
+   }
+  },
+  {
+   "nom": "K6 maïs du bas court, maïs du haut déjà chargé : complément proposé",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 500
+     },
+     {
+      "code": "A902",
+      "kg": 400
+     },
+     {
+      "code": "A903",
+      "kg": 200
+     },
+     {
+      "code": "A904",
+      "kg": 4000
+     },
+     {
+      "code": "A905",
+      "kg": 400
+     },
+     {
+      "code": "A907",
+      "kg": 1300
+     },
+     {
+      "code": "A906",
+      "kg": 3000
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1,
+    "kApplique": 1,
+    "limitePar": null,
+    "chargeKg": 9800,
+    "total": 10000,
+    "vachesJour": 200,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 500,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 400,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A903",
+      "charge": 200,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A904",
+      "charge": 4000,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A905",
+      "charge": 400,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A906",
+      "charge": 3000,
+      "aCharger": 200,
+      "complement": true,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 1300,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     }
+    ],
+    "alertes": [
+     "COMPLEMENT_PROPOSE"
+    ]
+   }
+  },
+  {
+   "nom": "K7 stock de maïs du bas limité : le maïs du haut compense",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 500
+     }
+    ],
+    "stocks": {
+     "A906": 2600
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1,
+    "kApplique": 1,
+    "limitePar": null,
+    "chargeKg": 500,
+    "total": 9925,
+    "vachesJour": 198.5,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 500,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 0,
+      "aCharger": 400,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 0,
+      "aCharger": 200,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "aCharger": 4000,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "aCharger": 400,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "aCharger": 2600,
+      "complement": false,
+      "ecartKg": -600,
+      "ecartKgVache": -3.0227,
+      "etat": "compense"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "aCharger": 1825,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "COMPENSE"
+    ]
+   }
+  },
+  {
+   "nom": "K8 minéral à + 5 % juste : pas d'alerte",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A903",
+      "kg": 210
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1,
+    "kApplique": 1,
+    "limitePar": null,
+    "chargeKg": 210,
+    "total": 10010,
+    "vachesJour": 200.2,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 0,
+      "aCharger": 500,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A902",
+      "charge": 0,
+      "aCharger": 400,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 210,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 10,
+      "ecartKgVache": 0.05,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "aCharger": 4000,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "aCharger": 400,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "aCharger": 3200,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "aCharger": 1300,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "K9 minéral à + 10 %, tout est chargé : alerte rouge",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 500
+     },
+     {
+      "code": "A902",
+      "kg": 400
+     },
+     {
+      "code": "A903",
+      "kg": 220
+     },
+     {
+      "code": "A904",
+      "kg": 4000
+     },
+     {
+      "code": "A905",
+      "kg": 400
+     },
+     {
+      "code": "A906",
+      "kg": 3200
+     },
+     {
+      "code": "A907",
+      "kg": 1300
+     }
+    ],
+    "sansComplement": true
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1.1,
+    "kApplique": 1,
+    "limitePar": null,
+    "chargeKg": 10020,
+    "total": 10020,
+    "vachesJour": 200.4,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 500,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A902",
+      "charge": 400,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A903",
+      "charge": 220,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 20,
+      "ecartKgVache": 0.0998,
+      "etat": "exces"
+     },
+     {
+      "code": "A904",
+      "charge": 4000,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A905",
+      "charge": 400,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A906",
+      "charge": 3200,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     },
+     {
+      "code": "A907",
+      "charge": 1300,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "negligeable"
+     }
+    ],
+    "alertes": [
+     "MINERAL",
+     "EXCES_RESTANT"
+    ]
+   }
+  },
+  {
+   "nom": "K10 plafond 11 000 et foin pas complétable",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 530
+     },
+     {
+      "code": "A902",
+      "kg": 420
+     },
+     {
+      "code": "A903",
+      "kg": 264
+     }
+    ],
+    "nonCompletables": [
+     "A901"
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1.32,
+    "kApplique": 1.0974,
+    "limitePar": "A901",
+    "chargeKg": 1214,
+    "total": 10998,
+    "vachesJour": 219.96,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 530,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": -18.7097,
+      "ecartKgVache": -0.0851,
+      "etat": "manque"
+     },
+     {
+      "code": "A902",
+      "charge": 420,
+      "aCharger": 19,
+      "complement": true,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 264,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 44.5161,
+      "ecartKgVache": 0.2024,
+      "etat": "exces"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "aCharger": 4390,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "aCharger": 440,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "aCharger": 3510,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "aCharger": 1425,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "MINERAL",
+     "FIBRE_MANQUE",
+     "PLAFOND_ATTEINT",
+     "CONTRAINTE",
+     "EXCES_RESTANT",
+     "MANQUE_RESTANT",
+     "COMPLEMENT_PROPOSE"
+    ]
+   }
+  },
+  {
+   "nom": "K11 foin trop court, plus de foin : manque de fibre dit",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A901",
+      "kg": 430
+     }
+    ],
+    "nonCompletables": [
+     "A901"
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 1,
+    "kApplique": 1,
+    "limitePar": null,
+    "chargeKg": 430,
+    "total": 9930,
+    "vachesJour": 198.6,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 430,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": -70,
+      "ecartKgVache": -0.3525,
+      "etat": "manque"
+     },
+     {
+      "code": "A902",
+      "charge": 0,
+      "aCharger": 400,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 0,
+      "aCharger": 200,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 0,
+      "aCharger": 4000,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "aCharger": 400,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "aCharger": 3200,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "aCharger": 1300,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "FIBRE_MANQUE",
+     "MANQUE_RESTANT"
+    ]
+   }
+  },
+  {
+   "nom": "K12 déjà au-dessus du plafond",
+   "fonction": "compromis",
+   "entree": {
+    "cibles": {
+     "A901": 500,
+     "A902": 400,
+     "A903": 200,
+     "A904": 4000,
+     "A905": 400,
+     "A906": 3200,
+     "A907": 1300
+    },
+    "plafondMax": 11000,
+    "seuilPct": 3,
+    "seuilMineralPct": 5,
+    "categories": {
+     "A901": "fibre",
+     "A903": "mineral"
+    },
+    "pesees": [
+     {
+      "code": "A904",
+      "kg": 11200
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M4",
+    "kBesoin": 2.8,
+    "kApplique": 0,
+    "limitePar": null,
+    "chargeKg": 11200,
+    "total": 11200,
+    "vachesJour": 224,
+    "lignes": [
+     {
+      "code": "A901",
+      "charge": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A902",
+      "charge": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A903",
+      "charge": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A904",
+      "charge": 11200,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 11200,
+      "ecartKgVache": 50,
+      "etat": "exces"
+     },
+     {
+      "code": "A905",
+      "charge": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A906",
+      "charge": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     },
+     {
+      "code": "A907",
+      "charge": 0,
+      "aCharger": 0,
+      "complement": false,
+      "ecartKg": 0,
+      "ecartKgVache": 0,
+      "etat": "a_charger"
+     }
+    ],
+    "alertes": [
+     "PLAFOND_ATTEINT",
+     "EXCES_RESTANT"
+    ]
+   }
+  },
+  {
+   "nom": "N1 auges vides",
+   "fonction": "nordSud",
+   "entree": {
+    "totalKg": 8000
+   },
+   "sortie": {
+    "ok": true,
+    "nordKg": 2800,
+    "sudKg": 5200,
+    "nordTotalKg": 2800,
+    "sudTotalKg": 5200,
+    "alertes": []
+   }
+  },
+  {
+   "nom": "N2 reste 300 au nord, 500 au sud",
+   "fonction": "nordSud",
+   "entree": {
+    "totalKg": 8000,
+    "resteNordKg": 300,
+    "resteSudKg": 500
+   },
+   "sortie": {
+    "ok": true,
+    "nordKg": 2800,
+    "sudKg": 5200,
+    "nordTotalKg": 3100,
+    "sudTotalKg": 5700,
+    "alertes": []
+   }
+  },
+  {
+   "nom": "N3 40 % au nord",
+   "fonction": "nordSud",
+   "entree": {
+    "totalKg": 8000,
+    "partNordPct": 40
+   },
+   "sortie": {
+    "ok": true,
+    "nordKg": 3200,
+    "sudKg": 4800,
+    "nordTotalKg": 3200,
+    "sudTotalKg": 4800,
+    "alertes": []
+   }
+  },
+  {
+   "nom": "N4 assez au nord",
+   "fonction": "nordSud",
+   "entree": {
+    "totalKg": 1000,
+    "resteNordKg": 900,
+    "resteSudKg": 0
+   },
+   "sortie": {
+    "ok": true,
+    "nordKg": 0,
+    "sudKg": 1000,
+    "nordTotalKg": 900,
+    "sudTotalKg": 1000,
+    "alertes": [
+     "NORD_ASSEZ"
+    ]
+   }
+  },
+  {
+   "nom": "N5 minéral 200 kg",
+   "fonction": "mineralMax",
+   "entree": {
+    "cible": 200,
+    "seuilPct": 5
+   },
+   "sortie": 210
+  },
+  {
+   "nom": "N6 minéral 64 kg",
+   "fonction": "mineralMax",
+   "entree": {
+    "cible": 64,
+    "seuilPct": 5
+   },
+   "sortie": 67
+  },
+  {
+   "nom": "L1 trois lots, 2 jours, paille comprise",
+   "fonction": "premix",
+   "entree": {
+    "recette": [
+     {
+      "code": "A911",
+      "nom": "Paille broyée inventée",
+      "pctMS": 20,
+      "ms": 80,
+      "ordre": 1,
+      "compensePar": "A913"
+     },
+     {
+      "code": "A912",
+      "nom": "Soja inventé",
+      "pctMS": 10,
+      "ms": 90,
+      "ordre": 2
+     },
+     {
+      "code": "A913",
+      "nom": "Herbe inventée",
+      "pctMS": 20,
+      "ms": 25,
+      "ordre": 4
+     },
+     {
+      "code": "A914",
+      "nom": "Maïs inventé",
+      "pctMS": 50,
+      "ms": 40,
+      "ordre": 5
+     }
+    ],
+    "mineraux": [
+     {
+      "code": "A915",
+      "nom": "Minéral jeune inventé",
+      "ms": 95,
+      "gTete": 60,
+      "ordre": 3
+     },
+     {
+      "code": "A916",
+      "nom": "Minéral tarie inventé",
+      "ms": 95,
+      "gTete": 40,
+      "ordre": 3.5
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_HANGAR",
+      "nom": "Hangar",
+      "effectif": 50,
+      "kgMS": 8
+     },
+     {
+      "code": "BOX2",
+      "nom": "Box 2",
+      "effectif": 8,
+      "kgMS": 11
+     },
+     {
+      "code": "TAR_MAGUELO",
+      "nom": "Maguelo",
+      "effectif": 20,
+      "kgMS": 10,
+      "pailleKg": 3,
+      "pailleComprise": true
+     }
+    ],
+    "pailleMs": 80,
+    "jours": 2,
+    "dureeMax": 2.5,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M8",
+    "jours": 2,
+    "total": 3060.5,
+    "kgMS": 1280,
+    "msPct": 41.7326,
+    "lignes": [
+     {
+      "code": "A911",
+      "kg": 315,
+      "cumul": 315
+     },
+     {
+      "code": "A912",
+      "kg": 140,
+      "cumul": 455
+     },
+     {
+      "code": "A915",
+      "kg": 9.5,
+      "cumul": 464.5
+     },
+     {
+      "code": "A916",
+      "kg": 6,
+      "cumul": 470.5
+     },
+     {
+      "code": "A913",
+      "kg": 1010,
+      "cumul": 1480.5
+     },
+     {
+      "code": "A914",
+      "kg": 1580,
+      "cumul": 3060.5
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_HANGAR",
+      "kgMSPremix": 8,
+      "kgMSPaille": 0,
+      "kgMSTotal": 8,
+      "kgPremix": 1915,
+      "kgPaille": 0
+     },
+     {
+      "code": "BOX2",
+      "kgMSPremix": 11,
+      "kgMSPaille": 0,
+      "kgMSTotal": 11,
+      "kgPremix": 420,
+      "kgPaille": 0
+     },
+     {
+      "code": "TAR_MAGUELO",
+      "kgMSPremix": 7.6,
+      "kgMSPaille": 2.4,
+      "kgMSTotal": 10,
+      "kgPremix": 725,
+      "kgPaille": 120
+     }
+    ],
+    "tournee": [
+     {
+      "etape": "distribuer",
+      "lot": "GEN_HANGAR",
+      "kg": 1915
+     },
+     {
+      "etape": "paille",
+      "kg": 120
+     },
+     {
+      "etape": "distribuer",
+      "lot": "BOX2",
+      "kg": 420
+     },
+     {
+      "etape": "distribuer",
+      "lot": "TAR_MAGUELO",
+      "kg": 845
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "L2 hors paille pour Maguelo",
+   "fonction": "premix",
+   "entree": {
+    "recette": [
+     {
+      "code": "A911",
+      "nom": "Paille broyée inventée",
+      "pctMS": 20,
+      "ms": 80,
+      "ordre": 1,
+      "compensePar": "A913"
+     },
+     {
+      "code": "A912",
+      "nom": "Soja inventé",
+      "pctMS": 10,
+      "ms": 90,
+      "ordre": 2
+     },
+     {
+      "code": "A913",
+      "nom": "Herbe inventée",
+      "pctMS": 20,
+      "ms": 25,
+      "ordre": 4
+     },
+     {
+      "code": "A914",
+      "nom": "Maïs inventé",
+      "pctMS": 50,
+      "ms": 40,
+      "ordre": 5
+     }
+    ],
+    "mineraux": [
+     {
+      "code": "A915",
+      "nom": "Minéral jeune inventé",
+      "ms": 95,
+      "gTete": 60,
+      "ordre": 3
+     },
+     {
+      "code": "A916",
+      "nom": "Minéral tarie inventé",
+      "ms": 95,
+      "gTete": 40,
+      "ordre": 3.5
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_HANGAR",
+      "nom": "Hangar",
+      "effectif": 50,
+      "kgMS": 8
+     },
+     {
+      "code": "BOX2",
+      "nom": "Box 2",
+      "effectif": 8,
+      "kgMS": 11
+     },
+     {
+      "code": "TAR_MAGUELO",
+      "nom": "Maguelo",
+      "effectif": 20,
+      "kgMS": 10,
+      "pailleKg": 3,
+      "pailleComprise": false
+     }
+    ],
+    "pailleMs": 80,
+    "jours": 2,
+    "dureeMax": 2.5,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M8",
+    "jours": 2,
+    "total": 3295.5,
+    "kgMS": 1376,
+    "msPct": 41.7,
+    "lignes": [
+     {
+      "code": "A911",
+      "kg": 340,
+      "cumul": 340
+     },
+     {
+      "code": "A912",
+      "kg": 150,
+      "cumul": 490
+     },
+     {
+      "code": "A915",
+      "kg": 9.5,
+      "cumul": 499.5
+     },
+     {
+      "code": "A916",
+      "kg": 6,
+      "cumul": 505.5
+     },
+     {
+      "code": "A913",
+      "kg": 1090,
+      "cumul": 1595.5
+     },
+     {
+      "code": "A914",
+      "kg": 1700,
+      "cumul": 3295.5
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_HANGAR",
+      "kgMSPremix": 8,
+      "kgMSPaille": 0,
+      "kgMSTotal": 8,
+      "kgPremix": 1915,
+      "kgPaille": 0
+     },
+     {
+      "code": "BOX2",
+      "kgMSPremix": 11,
+      "kgMSPaille": 0,
+      "kgMSTotal": 11,
+      "kgPremix": 420,
+      "kgPaille": 0
+     },
+     {
+      "code": "TAR_MAGUELO",
+      "kgMSPremix": 10,
+      "kgMSPaille": 2.4,
+      "kgMSTotal": 12.4,
+      "kgPremix": 960,
+      "kgPaille": 120
+     }
+    ],
+    "tournee": [
+     {
+      "etape": "distribuer",
+      "lot": "GEN_HANGAR",
+      "kg": 1915
+     },
+     {
+      "etape": "paille",
+      "kg": 120
+     },
+     {
+      "etape": "distribuer",
+      "lot": "BOX2",
+      "kg": 420
+     },
+     {
+      "etape": "distribuer",
+      "lot": "TAR_MAGUELO",
+      "kg": 1080
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "L3 trop de paille : l'herbe baisse",
+   "fonction": "premix",
+   "entree": {
+    "recette": [
+     {
+      "code": "A911",
+      "nom": "Paille broyée inventée",
+      "pctMS": 20,
+      "ms": 80,
+      "ordre": 1,
+      "compensePar": "A913"
+     },
+     {
+      "code": "A912",
+      "nom": "Soja inventé",
+      "pctMS": 10,
+      "ms": 90,
+      "ordre": 2
+     },
+     {
+      "code": "A913",
+      "nom": "Herbe inventée",
+      "pctMS": 20,
+      "ms": 25,
+      "ordre": 4
+     },
+     {
+      "code": "A914",
+      "nom": "Maïs inventé",
+      "pctMS": 50,
+      "ms": 40,
+      "ordre": 5
+     }
+    ],
+    "mineraux": [
+     {
+      "code": "A915",
+      "nom": "Minéral jeune inventé",
+      "ms": 95,
+      "gTete": 60,
+      "ordre": 3
+     },
+     {
+      "code": "A916",
+      "nom": "Minéral tarie inventé",
+      "ms": 95,
+      "gTete": 40,
+      "ordre": 3.5
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_HANGAR",
+      "nom": "Hangar",
+      "effectif": 50,
+      "kgMS": 8
+     },
+     {
+      "code": "BOX2",
+      "nom": "Box 2",
+      "effectif": 8,
+      "kgMS": 11
+     },
+     {
+      "code": "TAR_MAGUELO",
+      "nom": "Maguelo",
+      "effectif": 20,
+      "kgMS": 10,
+      "pailleKg": 3,
+      "pailleComprise": true
+     }
+    ],
+    "pailleMs": 80,
+    "jours": 2,
+    "dureeMax": 2.5,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    },
+    "pesees": [
+     {
+      "code": "A911",
+      "kg": 600
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M8",
+    "jours": 2,
+    "total": 2440.5,
+    "kgMS": 1280,
+    "msPct": 52.4063,
+    "lignes": [
+     {
+      "code": "A911",
+      "kg": 600,
+      "cumul": 600
+     },
+     {
+      "code": "A912",
+      "kg": 140,
+      "cumul": 740
+     },
+     {
+      "code": "A915",
+      "kg": 9.5,
+      "cumul": 749.5
+     },
+     {
+      "code": "A916",
+      "kg": 6,
+      "cumul": 755.5
+     },
+     {
+      "code": "A913",
+      "kg": 105,
+      "cumul": 860.5
+     },
+     {
+      "code": "A914",
+      "kg": 1580,
+      "cumul": 2440.5
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_HANGAR",
+      "kgMSPremix": 8,
+      "kgMSPaille": 0,
+      "kgMSTotal": 8,
+      "kgPremix": 1525,
+      "kgPaille": 0
+     },
+     {
+      "code": "BOX2",
+      "kgMSPremix": 11,
+      "kgMSPaille": 0,
+      "kgMSTotal": 11,
+      "kgPremix": 335,
+      "kgPaille": 0
+     },
+     {
+      "code": "TAR_MAGUELO",
+      "kgMSPremix": 7.6,
+      "kgMSPaille": 2.4,
+      "kgMSTotal": 10,
+      "kgPremix": 580,
+      "kgPaille": 120
+     }
+    ],
+    "tournee": [
+     {
+      "etape": "distribuer",
+      "lot": "GEN_HANGAR",
+      "kg": 1525
+     },
+     {
+      "etape": "paille",
+      "kg": 120
+     },
+     {
+      "etape": "distribuer",
+      "lot": "BOX2",
+      "kg": 335
+     },
+     {
+      "etape": "distribuer",
+      "lot": "TAR_MAGUELO",
+      "kg": 700
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "L4 reste 6 h au hangar",
+   "fonction": "premix",
+   "entree": {
+    "recette": [
+     {
+      "code": "A911",
+      "nom": "Paille broyée inventée",
+      "pctMS": 20,
+      "ms": 80,
+      "ordre": 1,
+      "compensePar": "A913"
+     },
+     {
+      "code": "A912",
+      "nom": "Soja inventé",
+      "pctMS": 10,
+      "ms": 90,
+      "ordre": 2
+     },
+     {
+      "code": "A913",
+      "nom": "Herbe inventée",
+      "pctMS": 20,
+      "ms": 25,
+      "ordre": 4
+     },
+     {
+      "code": "A914",
+      "nom": "Maïs inventé",
+      "pctMS": 50,
+      "ms": 40,
+      "ordre": 5
+     }
+    ],
+    "mineraux": [
+     {
+      "code": "A915",
+      "nom": "Minéral jeune inventé",
+      "ms": 95,
+      "gTete": 60,
+      "ordre": 3
+     },
+     {
+      "code": "A916",
+      "nom": "Minéral tarie inventé",
+      "ms": 95,
+      "gTete": 40,
+      "ordre": 3.5
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_HANGAR",
+      "nom": "Hangar",
+      "effectif": 50,
+      "kgMS": 8,
+      "resteH": 6
+     },
+     {
+      "code": "BOX2",
+      "nom": "Box 2",
+      "effectif": 8,
+      "kgMS": 11
+     },
+     {
+      "code": "TAR_MAGUELO",
+      "nom": "Maguelo",
+      "effectif": 20,
+      "kgMS": 10,
+      "pailleKg": 3,
+      "pailleComprise": true
+     }
+    ],
+    "pailleMs": 80,
+    "jours": 2,
+    "dureeMax": 2.5,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M8",
+    "jours": 2,
+    "total": 2829,
+    "kgMS": 1180,
+    "msPct": 41.7126,
+    "lignes": [
+     {
+      "code": "A911",
+      "kg": 290,
+      "cumul": 290
+     },
+     {
+      "code": "A912",
+      "kg": 130,
+      "cumul": 420
+     },
+     {
+      "code": "A915",
+      "kg": 8.5,
+      "cumul": 428.5
+     },
+     {
+      "code": "A916",
+      "kg": 5.5,
+      "cumul": 434
+     },
+     {
+      "code": "A913",
+      "kg": 935,
+      "cumul": 1369
+     },
+     {
+      "code": "A914",
+      "kg": 1460,
+      "cumul": 2829
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_HANGAR",
+      "kgMSPremix": 8,
+      "kgMSPaille": 0,
+      "kgMSTotal": 8,
+      "kgPremix": 1680,
+      "kgPaille": 0
+     },
+     {
+      "code": "BOX2",
+      "kgMSPremix": 11,
+      "kgMSPaille": 0,
+      "kgMSTotal": 11,
+      "kgPremix": 420,
+      "kgPaille": 0
+     },
+     {
+      "code": "TAR_MAGUELO",
+      "kgMSPremix": 7.6,
+      "kgMSPaille": 2.4,
+      "kgMSTotal": 10,
+      "kgPremix": 730,
+      "kgPaille": 120
+     }
+    ],
+    "tournee": [
+     {
+      "etape": "distribuer",
+      "lot": "GEN_HANGAR",
+      "kg": 1680
+     },
+     {
+      "etape": "paille",
+      "kg": 120
+     },
+     {
+      "etape": "distribuer",
+      "lot": "BOX2",
+      "kg": 420
+     },
+     {
+      "etape": "distribuer",
+      "lot": "TAR_MAGUELO",
+      "kg": 850
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "L5 3 jours : refusé",
+   "fonction": "premix",
+   "entree": {
+    "recette": [
+     {
+      "code": "A911",
+      "nom": "Paille broyée inventée",
+      "pctMS": 20,
+      "ms": 80,
+      "ordre": 1,
+      "compensePar": "A913"
+     },
+     {
+      "code": "A912",
+      "nom": "Soja inventé",
+      "pctMS": 10,
+      "ms": 90,
+      "ordre": 2
+     },
+     {
+      "code": "A913",
+      "nom": "Herbe inventée",
+      "pctMS": 20,
+      "ms": 25,
+      "ordre": 4
+     },
+     {
+      "code": "A914",
+      "nom": "Maïs inventé",
+      "pctMS": 50,
+      "ms": 40,
+      "ordre": 5
+     }
+    ],
+    "mineraux": [
+     {
+      "code": "A915",
+      "nom": "Minéral jeune inventé",
+      "ms": 95,
+      "gTete": 60,
+      "ordre": 3
+     },
+     {
+      "code": "A916",
+      "nom": "Minéral tarie inventé",
+      "ms": 95,
+      "gTete": 40,
+      "ordre": 3.5
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_HANGAR",
+      "nom": "Hangar",
+      "effectif": 50,
+      "kgMS": 8
+     },
+     {
+      "code": "BOX2",
+      "nom": "Box 2",
+      "effectif": 8,
+      "kgMS": 11
+     },
+     {
+      "code": "TAR_MAGUELO",
+      "nom": "Maguelo",
+      "effectif": 20,
+      "kgMS": 10,
+      "pailleKg": 3,
+      "pailleComprise": true
+     }
+    ],
+    "pailleMs": 80,
+    "jours": 3,
+    "dureeMax": 2.5,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": false,
+    "code": "DUREE_MAX"
+   }
+  },
+  {
+   "nom": "L6 trop lourd",
+   "fonction": "premix",
+   "entree": {
+    "recette": [
+     {
+      "code": "A911",
+      "nom": "Paille broyée inventée",
+      "pctMS": 20,
+      "ms": 80,
+      "ordre": 1,
+      "compensePar": "A913"
+     },
+     {
+      "code": "A912",
+      "nom": "Soja inventé",
+      "pctMS": 10,
+      "ms": 90,
+      "ordre": 2
+     },
+     {
+      "code": "A913",
+      "nom": "Herbe inventée",
+      "pctMS": 20,
+      "ms": 25,
+      "ordre": 4
+     },
+     {
+      "code": "A914",
+      "nom": "Maïs inventé",
+      "pctMS": 50,
+      "ms": 40,
+      "ordre": 5
+     }
+    ],
+    "mineraux": [
+     {
+      "code": "A915",
+      "nom": "Minéral jeune inventé",
+      "ms": 95,
+      "gTete": 60,
+      "ordre": 3
+     },
+     {
+      "code": "A916",
+      "nom": "Minéral tarie inventé",
+      "ms": 95,
+      "gTete": 40,
+      "ordre": 3.5
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_HANGAR",
+      "nom": "Hangar",
+      "effectif": 150,
+      "kgMS": 8
+     },
+     {
+      "code": "BOX2",
+      "nom": "Box 2",
+      "effectif": 24,
+      "kgMS": 11
+     },
+     {
+      "code": "TAR_MAGUELO",
+      "nom": "Maguelo",
+      "effectif": 60,
+      "kgMS": 10,
+      "pailleKg": 3,
+      "pailleComprise": true
+     }
+    ],
+    "pailleMs": 80,
+    "jours": 2.5,
+    "dureeMax": 2.5,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    }
+   },
+   "sortie": {
+    "ok": false,
+    "code": "PLAFOND_MAX"
+   }
+  },
+  {
+   "nom": "L7 Plémy 2,5 jours + 3 %",
+   "fonction": "premix",
+   "entree": {
+    "recette": [
+     {
+      "code": "A921",
+      "nom": "Foin inventé",
+      "pctMS": 60,
+      "ms": 85,
+      "ordre": 1
+     },
+     {
+      "code": "A922",
+      "nom": "Aliment inventé",
+      "pctMS": 10,
+      "ms": 90,
+      "ordre": 2
+     },
+     {
+      "code": "A923",
+      "nom": "Maïs inventé",
+      "pctMS": 30,
+      "ms": 35,
+      "ordre": 3
+     }
+    ],
+    "mineraux": [],
+    "lots": [
+     {
+      "code": "GEN_PLEMY",
+      "nom": "Plémy",
+      "effectif": 60,
+      "kgMS": 10
+     }
+    ],
+    "pailleMs": 80,
+    "jours": 2.5,
+    "dureeMax": 3,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    },
+    "margePct": 3
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M8",
+    "jours": 2.5,
+    "total": 2585,
+    "kgMS": 1545,
+    "msPct": 59.7002,
+    "lignes": [
+     {
+      "code": "A921",
+      "kg": 1090,
+      "cumul": 1090
+     },
+     {
+      "code": "A922",
+      "kg": 170,
+      "cumul": 1260
+     },
+     {
+      "code": "A923",
+      "kg": 1325,
+      "cumul": 2585
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_PLEMY",
+      "kgMSPremix": 10,
+      "kgMSPaille": 0,
+      "kgMSTotal": 10,
+      "kgPremix": 2585,
+      "kgPaille": 0
+     }
+    ],
+    "tournee": [
+     {
+      "etape": "distribuer",
+      "lot": "GEN_PLEMY",
+      "kg": 2585
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "L8 Plémy, foin limité à 900 : le maïs compense",
+   "fonction": "premix",
+   "entree": {
+    "recette": [
+     {
+      "code": "A921",
+      "nom": "Foin inventé",
+      "pctMS": 60,
+      "ms": 85,
+      "ordre": 1
+     },
+     {
+      "code": "A922",
+      "nom": "Aliment inventé",
+      "pctMS": 10,
+      "ms": 90,
+      "ordre": 2
+     },
+     {
+      "code": "A923",
+      "nom": "Maïs inventé",
+      "pctMS": 30,
+      "ms": 35,
+      "ordre": 3
+     }
+    ],
+    "mineraux": [],
+    "lots": [
+     {
+      "code": "GEN_PLEMY",
+      "nom": "Plémy",
+      "effectif": 60,
+      "kgMS": 10
+     }
+    ],
+    "pailleMs": 80,
+    "jours": 2.5,
+    "dureeMax": 3,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    },
+    "margePct": 3,
+    "stocks": {
+     "A921": 900
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "mode": "M8",
+    "jours": 2.5,
+    "total": 2855,
+    "kgMS": 1545,
+    "msPct": 54.0368,
+    "lignes": [
+     {
+      "code": "A921",
+      "kg": 900,
+      "cumul": 900
+     },
+     {
+      "code": "A922",
+      "kg": 170,
+      "cumul": 1070
+     },
+     {
+      "code": "A923",
+      "kg": 1785,
+      "cumul": 2855
+     }
+    ],
+    "lots": [
+     {
+      "code": "GEN_PLEMY",
+      "kgMSPremix": 10,
+      "kgMSPaille": 0,
+      "kgMSTotal": 10,
+      "kgPremix": 2855,
+      "kgPaille": 0
+     }
+    ],
+    "tournee": [
+     {
+      "etape": "distribuer",
+      "lot": "GEN_PLEMY",
+      "kg": 2855
+     }
+    ],
+    "alertes": []
+   }
+  },
+  {
+   "nom": "L9 1 000 kg de foin : combien de jours",
+   "fonction": "joursPour",
+   "entree": {
+    "recette": [
+     {
+      "code": "A921",
+      "nom": "Foin inventé",
+      "pctMS": 60,
+      "ms": 85,
+      "ordre": 1
+     },
+     {
+      "code": "A922",
+      "nom": "Aliment inventé",
+      "pctMS": 10,
+      "ms": 90,
+      "ordre": 2
+     },
+     {
+      "code": "A923",
+      "nom": "Maïs inventé",
+      "pctMS": 30,
+      "ms": 35,
+      "ordre": 3
+     }
+    ],
+    "mineraux": [],
+    "lots": [
+     {
+      "code": "GEN_PLEMY",
+      "nom": "Plémy",
+      "effectif": 60,
+      "kgMS": 10
+     }
+    ],
+    "margePct": 3,
+    "jours": 2.5,
+    "dureeMax": 3,
+    "plafonds": {
+     "prevu": 10000,
+     "max": 11000
+    },
+    "code": "A921",
+    "kg": 1000
+   },
+   "sortie": {
+    "ok": true,
+    "jours": 2.2923,
+    "kgParJour": 436.2353
+   }
+  },
+  {
+   "nom": "G1 vaches",
+   "fonction": "message",
+   "entree": {
+    "titre": "Mélangeuse des vaches",
+    "total": 8000,
+    "lignes": [
+     {
+      "nom": "Foin inventé",
+      "kg": 400,
+      "deja": true
+     },
+     {
+      "nom": "Minéral inventé",
+      "kg": 160
+     },
+     {
+      "nom": "Maïs inventé",
+      "kg": 7440
+     }
+    ],
+    "mineral": {
+     "max": 165
+    },
+    "nordKg": 2800,
+    "sudKg": 5200,
+    "lien": "https://exemple.fr/#m/melangeuse"
+   },
+   "sortie": {
+    "ok": true,
+    "texte": "Mélangeuse des vaches : 8 000 kg\nKilos nets, dans cet ordre :\n1. Foin inventé : 400 kg (déjà chargé)\n2. Minéral inventé : 160 kg\n3. Maïs inventé : 7 440 kg\nMinéral : pas plus de 165 kg.\nDistribution : nord 2 800 kg, sud 5 200 kg.\nCharge dans l'appli, avec la photo de la balance. https://exemple.fr/#m/melangeuse\nTu te trompes ? Arrête, et envoie ce que tu as chargé.\nÀ la fin, renvoie : kilos chargés, heure, kilos au nord."
+   }
+  },
+  {
+   "nom": "G2 tournée",
+   "fonction": "message",
+   "entree": {
+    "titre": "Prémix génisses, box, Maguelo",
+    "total": 3050,
+    "lignes": [
+     {
+      "nom": "Paille",
+      "kg": 450
+     },
+     {
+      "nom": "Minéral jeune",
+      "kg": 9.5
+     },
+     {
+      "nom": "Maïs",
+      "kg": 2590.5
+     }
+    ],
+    "tournee": [
+     {
+      "etape": "distribuer",
+      "nom": "hangar",
+      "kg": 1900
+     },
+     {
+      "etape": "paille",
+      "kg": 120
+     },
+     {
+      "etape": "distribuer",
+      "nom": "box 2",
+      "kg": 450
+     },
+     {
+      "etape": "distribuer",
+      "nom": "Maguelo",
+      "kg": 820
+     }
+    ]
+   },
+   "sortie": {
+    "ok": true,
+    "texte": "Prémix génisses, box, Maguelo : 3 050 kg\nKilos nets, dans cet ordre :\n1. Paille : 450 kg\n2. Minéral jeune : 9,5 kg\n3. Maïs : 2 591 kg\nTournée : hangar 1 900 kg, puis recharge 120 kg de paille, puis box 2 450 kg, puis Maguelo 820 kg.\nCharge dans l'appli, avec la photo de la balance.\nTu te trompes ? Arrête, et envoie ce que tu as chargé.\nÀ la fin, renvoie : kilos chargés, heure."
+   }
+  },
+  {
+   "nom": "D1 taille",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "fais-moi une mélangeuse de 9 tonnes",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "preparer",
+    "lot": "VL_BREHAND",
+    "mode": "taille",
+    "totalKg": 9000
+   }
+  },
+  {
+   "nom": "D2 jusqu'à",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "il reste 2 h de ration, je veux être tranquille jusqu'à demain 8 h",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "preparer",
+    "lot": "VL_BREHAND",
+    "mode": "jusqua",
+    "nordH": 2,
+    "sudH": 2,
+    "cible": "2027-03-11T08:00"
+   }
+  },
+  {
+   "nom": "D3 couloirs",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "il reste 3 heures au nord et 1 heure au sud, assez jusqu'à demain 15 h",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "preparer",
+    "mode": "jusqua",
+    "nordH": 3,
+    "sudH": 1,
+    "cible": "2027-03-11T15:00"
+   }
+  },
+  {
+   "nom": "D4 reste en kg",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "fais 10 000 kg, il reste 200 kg au nord et 700 kg au sud",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "preparer",
+    "mode": "taille",
+    "totalKg": 10000,
+    "resteNordKg": 200,
+    "resteSudKg": 700
+   }
+  },
+  {
+   "nom": "D5 stock limité",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "fais 9500 kilos, il ne me reste que 1 240 kg de maïs Plémi",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "preparer",
+    "lot": "VL_BREHAND",
+    "mode": "taille",
+    "totalKg": 9500,
+    "stocks": [
+     {
+      "code": "A906",
+      "kg": 1240
+     }
+    ]
+   }
+  },
+  {
+   "nom": "D6 prémix",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "prémix gargenis et Magello pour deux jours",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "preparer",
+    "lot": "PREMIX",
+    "mode": "jours",
+    "jours": 2
+   }
+  },
+  {
+   "nom": "D7 Plémy",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "mélangeuse de plein midi pour 2 jours et demi",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "preparer",
+    "lot": "GEN_PLEMY",
+    "mode": "jours",
+    "jours": 2.5
+   }
+  },
+  {
+   "nom": "D8 un poids chargé : photo",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "j'ai mis 640 kg de soja, actualise le reste",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "poids_refuse"
+   }
+  },
+  {
+   "nom": "D9 histoire",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "qu'est-ce que j'ai distribué lundi à Plémy ?",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "historique",
+    "lot": "GEN_PLEMY",
+    "du": "2027-03-08",
+    "au": "2027-03-08"
+   }
+  },
+  {
+   "nom": "D10 inverse",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "avec 8 tonnes ça tient jusqu'à quand",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "preparer",
+    "mode": "inverse",
+    "totalKg": 8000
+   }
+  },
+  {
+   "nom": "D11 pas compris",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "bonjour",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "inconnu"
+   }
+  },
+  {
+   "nom": "D12 deux tailles : pas sûr",
+   "fonction": "comprendre",
+   "entree": {
+    "texte": "fais 9 tonnes ou 10 tonnes",
+    "contexte": {
+     "maintenant": "2027-03-10T10:00",
+     "aliments": [
+      {
+       "code": "A901",
+       "nom": "Foin inventé",
+       "alias": [
+        "foin"
+       ]
+      },
+      {
+       "code": "A905",
+       "nom": "Soja inventé",
+       "alias": [
+        "soja"
+       ]
+      },
+      {
+       "code": "A906",
+       "nom": "Maïs du bas inventé",
+       "alias": [
+        "mais du bas",
+        "mais plemy",
+        "plemy"
+       ]
+      },
+      {
+       "code": "A907",
+       "nom": "Maïs du haut inventé",
+       "alias": [
+        "mais du haut",
+        "silo 4"
+       ]
+      }
+     ]
+    }
+   },
+   "sortie": {
+    "ok": true,
+    "type": "preparer",
+    "mode": "taille",
+    "totalKg": null,
+    "incertains": [
+     "totalKg"
+    ]
+   }
+  }
+ ]
+}
