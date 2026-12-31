@@ -849,6 +849,8 @@ function semaineVL(V) {
     <div class="vs${large ? ' large' : ''}">${tete.map((h, i) => `<div class="vt-h${i ? ' d' : ''}">${esc0(h)}</div>`).join('')}${lignes}</div>
     <div class="mg-mut">« Reste » = ration encore à l'auge juste avant la distribution. P = jour de Plémy et du prémix génisses (une seule mélangeuse VL).</div></div>`;
 }
+/* prépa arrêtée ou à la ration de Maguelo : le serveur donne « mode » ; sans « mode » (part sur la mélangeuse des vaches, ou ancien serveur) : rien ne change */
+const prepaArretTxt = pr => !pr || !pr.mode || pr.mode === 'vl' ? '' : pr.mode === 'maguelo' ? 'Prépa : ration de Maguelo, rien sur la mélangeuse des vaches' : 'Prépa arrêtée : rien sur la mélangeuse des vaches';
 function carteVLSemaine(P, t) {
   const V = P.vl, ap = V.appetit || {}, st = V.stock || {}, pr = V.prepa || {}, h = V.heures || {};
   if (E.ajustDate !== V.date || E.ajust === undefined) { E.ajust = Number(V.ajustH) || 0; E.ajustDate = V.date; }
@@ -856,7 +858,7 @@ function carteVLSemaine(P, t) {
   return `<div class="mg-carte mg-vl"><div class="mg-q">Ration VL d'aujourd'hui : ${kg(V.total)} kg${V.nb > 1 ? ' · ' + V.nb + ' mélangeuses' : ' · 1 mélangeuse'}</div>
     ${V.refus ? `<div class="mg-note ok">Refus notés par ${esc0(V.refus.prenom)} à ${hFr(V.refus.heure)}${V.refus.chauffe === 'oui' || V.refus.paille === 'oui' ? ' (refus jetés)' : ''} : il reste de la ration <b>${jusquaTxt(st.jusqua, st.joursPlus)}</b>. Planning recalculé.</div>`
       : `<div class="mg-note w"><b>Refus VL pas encore notés ce matin</b> : planning provisoire (${esc0(st.source || '')}). Ration à l'auge estimée ${jusquaTxt(st.jusqua, st.joursPlus)}.</div>`}
-    <div class="mg-kv">${mels}</div>
+    <div class="mg-kv">${mels}</div>${prepaArretTxt(pr) ? `<div class="mg-mut" data-prepa-mode>${prepaArretTxt(pr)}</div>` : ''}
     ${blocDeuxieme(V)}
     ${tableauVL(V, E.ajust, {aide: 'Le changement part avec « Préparer la mélangeuse » ; le reste de la semaine se recalcule.'})}
     ${semaineVL(V)}
