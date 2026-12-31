@@ -1,4 +1,6 @@
 /* v0.6.4 (Kevin, 25/12/2026) – LA RÈGLE DES 10 500 KG. Usage : node tests/regle_10500_test.js
+   V2 (décisions 1, 2 et 16) : le téléphone recalcule maintenant par le moteur (recalcul.js) : voir la DERNIÈRE partie. Tout ce qui précède
+   joue l'ancien calcul, qui ne sert plus que de SECOURS si recalcul.js ou le moteur manquent (il dit encore « Appelle Kevin »).
    Trop d'un aliment : on garde les proportions, le reste monte, 10 500 kg au plus ; petit écart ou manque : rien ne bouge.
    Cas a à e : mélangeuse du 22/12 (cahier des charges, test 3), chiffres attendus à 1 kg près. */
 'use strict';
@@ -25,7 +27,7 @@ const verifier = (nom, o, attendu, total) => {
   Object.keys(attendu).forEach(k => proche(o[k], attendu[k], `${nom}, ${NOMS[k]}`)); proche(o.r.total, total, nom + ', total');
   console.log(`${nom} : ${Object.keys(attendu).map(k => k + ' ' + Math.round(o[k]) + '/' + attendu[k]).join(', ')}, total ${Math.round(o.r.total)}/${total}`);
 };
-egal(base.reduce((x, y) => x + y, 0), 10000, 'plan de départ'); egal(s.capMax, 10500, 'plafond par défaut');
+egal(base.reduce((x, y) => x + y, 0), 10000, 'plan de départ'); egal(s.capMax, 11000, 'plafond par défaut (décision 1 de Kevin, 28/12 : 11 000 ; avant 10 500)');
 
 /* a. trop d'orge */
 const A = [['foin', 360], ['orge', 235]];
@@ -120,4 +122,25 @@ for (let n = 0; n < 2000; n++) {
 }
 vrai(compte.toleres > 1000 && compte.trops > 1000 && compte.appelle > 100 && compte.auDessus > 100, 'le tirage passe bien par tous les cas');
 console.log('2 000 tirages : ' + JSON.stringify(compte));
+/* ---------- V2 : le vrai chemin du téléphone (melangeuse.js + recalcul.js + moteur). Attentes calculées depuis le contrat V2 § b :
+   k = (11 000 − fixes) ÷ cibles des libres ; jamais de report ; jamais « Appelle Kevin » ; écart ≤ tolérance = rien ne bouge ---------- */
+const v = {localStorage: c.localStorage, console}; v.window = v; vm.createContext(v);
+['calculs/moteur.js', 'modules/recalcul.js', 'modules/melangeuse.js'].forEach(f => vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), v, {filename: f}));
+const M2 = v.ARVORIK.modules.melangeuse, s2 = M2.reglagesDe(null);
+const MS = {foin: 85, orge: 87, mineral: 95, herbe: 25, soja: 89, plemy: 34, silo4: 39};
+const T3 = {calcul: 'appli', plafondMax: 11000, lignes: CLES.map((k, i) => ({code: 'A80' + i, aliment: NOMS[k], cible: PLAN[k], ms: MS[k]}))};
+const neuf = pesees => { const lignes = CLES.map(() => null); pesees.forEach(([k, net], n) => { lignes[CLES.indexOf(k)] = {net, seq: n + 1}; });
+  const r = M2.compenser(T3, {lignes}, base, s2), o = {r}; CLES.forEach((k, i) => { o[k] = r.cibles[i]; }); return o; };
+vrai(neuf(A).r.m4, 'V2 : le recalcul passe par le moteur');
+const libre = CLES.filter(k => k !== 'orge').reduce((x, k) => x + PLAN[k], 0), kA = (11000 - 235) / libre;
+let n = neuf(A);
+['mineral', 'herbe', 'soja', 'plemy', 'silo4'].forEach(k => vrai(Math.abs(n[k] - PLAN[k] * kA) <= 5.05, `trop d'orge, ${NOMS[k]} : ${n[k]} au lieu de ${Math.round(PLAN[k] * kA)}`));
+vrai(n.r.total <= 11000 && n.r.total >= 10990, 'trop d\'orge : la mélangeuse monte à 11 000 kg (arrondis de 5 kg), jamais au-dessus : ' + n.r.total); vrai(!n.r.appelle, 'jamais « Appelle Kevin »');
+const lg = k => n.r.compromis.lignes.find(x => x.code === 'A80' + CLES.indexOf(k));
+egal(lg('orge').aCharger, 0, 'orge : rien à rajouter'); egal(lg('orge').etat, 'exces', 'orge : excès dit'); proche(lg('orge').ecartKg, 235 - 164 * kA, 'orge : excès restant en kg');
+vrai(Math.abs(lg('foin').aCharger - (358 * kA - 360)) <= 5.05, 'foin déjà chargé : on propose d\'en rajouter (écart de plus de 3 %) : ' + lg('foin').aCharger);
+for (const net of [164, 170]) { n = neuf([['foin', 360], ['orge', net]]); CLES.filter(k => k !== 'foin' && k !== 'orge').forEach(k => proche(n[k], PLAN[k], `orge ${net} (dans la tolérance) : ${NOMS[k]} ne bouge pas`)); }
+const kP = (11000 - 4718) / (10000 - 3218); n = neuf([['plemy', 4718]]);
+['foin', 'orge', 'mineral', 'herbe', 'soja', 'silo4'].forEach(k => vrai(Math.abs(n[k] - PLAN[k] * kP) <= 5.05, `Plémy + 1 500 : ${NOMS[k]} recalculé, ${n[k]} au lieu de ${Math.round(PLAN[k] * kP)}`));
+vrai(!n.r.appelle && n.r.total <= 11000 && n.r.total >= 10990, 'Plémy + 1 500 : 11 000 kg, pas « Appelle Kevin »');
 console.log('regle_10500_test : ' + ok + ' vérifications OK');

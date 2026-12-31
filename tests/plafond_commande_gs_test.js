@@ -1,6 +1,8 @@
 /* v0.6.7 – règle de Kevin : jamais plus de 10 000 kg dans une mélangeuse, même après une petite commande (contrôle B1).
    Commande tirée au hasard (1 500 à 9 000 kg, aliments à ± 15 %), 1 ou 2 distributions ou libre, 4 heures de la journée, 3 jours, 150 à 240 vaches.
-   Aucune mélangeuse au-dessus de 10 000 kg ; la somme du jour = le besoin du jour à 1 kg près par aliment, ou l'écart est écrit.
+   Aucune mélangeuse au-dessus de 10 000 kg ; le TOTAL du jour = le besoin du jour, ou le manque est écrit.
+   V2 (décision 2 de Kevin, 28/12 : jamais de report) : avant, on exigeait le jour juste ALIMENT PAR ALIMENT ; maintenant la mélangeuse de
+   Kevin garde ses kilos et chaque autre mélangeuse a les proportions de la ration (à 5 kg près par aliment).
    Données INVENTÉES. Usage : node tests/plafond_commande_gs_test.js (N=300 : nombre de tirages ; AVANT=<commit> : serveur d'avant) */
 'use strict';
 process.env.TZ = 'Europe/Paris';
@@ -34,12 +36,13 @@ for (let i = 0; i < N; i++) {
   ecrire(g, 'commander', {id: 'c' + i, lignes, total}); const Q = plan(g); ecrire(g, 'commander', {id: 'c' + i, annule: true});
   const M = vl(Q), max = Math.max(...M.map(poids), ...Q.vl.semaine.flatMap(x => x.mels)); pire = Math.max(pire, max); if (max > 10000.05) lourdes++;
   ok(max <= 10000.05, `#${i} ${titre}, commande de ${total} kg : ${M.map(t => Math.round(poids(t))).join(' + ')}`);
-  const besoin = Object.fromEntries(base.map(b => [b.cle, P.vl.total * b.kgBrut / B])), donne = parAl(M), dit = Q.vl.avertissements.find(x => /^Il manque \d+ kg pour les vaches aujourd'hui/.test(x)), manque = Object.keys(besoin).filter(k => besoin[k] - (donne[k] || 0) > 1.05), trop = Object.keys(besoin).filter(k => (donne[k] || 0) - besoin[k] > 1.05);
-  const vrai = somme(Object.values(besoin)) - somme(Object.values(donne));
+  const besoin = Object.fromEntries(base.map(b => [b.cle, P.vl.total * b.kgBrut / B])), dit = Q.vl.avertissements.find(x => /^Il manque \d+ kg aujourd'hui : prépares-en une autre, ou une plus grosse/.test(x)), autres = M.filter(t => !t.commande), faux = autres.flatMap(t => base.filter(b => Math.abs((parAl([t])[b.cle] || 0) - b.kgBrut / B * poids(t)) > 5.05).map(b => b.cle + ' ' + parAl([t])[b.cle] + ' au lieu de ' + Math.round(b.kgBrut / B * poids(t))));
+  const sienne = M.filter(t => t.commande), vrai = somme(Object.values(besoin)) - somme(M.map(poids));
+  ok(sienne.length === 1 && lignes.every(l => Math.abs((parAl(sienne)[l.cle] || 0) - l.kg) <= 0.05), `#${i} ${titre} : la mélangeuse de Kevin garde ses kilos`);
+  ok(!faux.length, `#${i} ${titre}, commande de ${total} kg : autres mélangeuses aux proportions de la ration ${faux.join(', ')}`);
   if (dit) ecrits++; else justes++;
   if (dit) ok(Math.abs(Number(/\d+/.exec(dit)[0]) - vrai) <= 6, `#${i} ${titre} : le manque écrit est le bon (${dit.slice(0, 60)}… ; compté ${Math.round(vrai)})`);
-  else ok(M.length === 1 ? vrai < 2 : !manque.length && (!trop.length || biais),   // une seule mélangeuse : les kilos par aliment sont ceux de Kevin
-    `#${i} ${titre}, ${total} kg : jour juste par aliment ${manque.concat(trop).map(k => k + ' ' + donne[k] + ' au lieu de ' + besoin[k]).join(', ')}`);
+  else ok(M.length === 1 ? vrai < 2 : Math.abs(vrai) <= 10, `#${i} ${titre}, ${total} kg, ${M.length} mélangeuses : total du jour juste (écart ${Math.round(vrai)} kg)`);
 }
 ok(!lourdes, `${N} commandes : ${lourdes} plan(s) au-dessus de 10 000 kg (la plus grosse : ${Math.round(pire)} kg)`);
 ok(process.env.AVANT || (ecrits > N / 20 && justes > N / 20), `jour juste au kilo : ${justes} ; manque écrit : ${ecrits}`);

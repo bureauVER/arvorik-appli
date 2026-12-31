@@ -74,8 +74,9 @@ g = base(); env(g, K, 'commander', {id: 'cmd-9', annule: true}); env(g, K, 'comm
 g = base();
 refus(env(g, L, 'commander', cmd()), /Seul Kevin/, 'un chauffeur ne commande pas'); refus(env(g, P, 'commander', cmd()), /Seul Kevin/, 'un salarié non plus');
 refus(env(g, P, 'commander', {id: 'cmd-1', annule: true}), /Seul Kevin/, 'un salarié n\'annule pas');
-const gros = LG(212, 6563.7, 2509.7, 656, 58.7); refus(env(g, K, 'commander', cmd({lignes: gros, total: tot(gros)})), /Trop lourd.*10000/, tot(gros) + ' kg : refusé');
-g.executer(`ecrireReglageApi_(${KEV}, "melangeuse.vl_max_kg", "10500", "", "melangeuse")`); refus(env(g, K, 'commander', cmd({lignes: gros, total: tot(gros)})), /Trop lourd.*10000/, 'même avec un réglage à 10 500');
+/* V2 (décision 1 du 28/12) : une commande passe jusqu'à 11 000 kg (réglage vl_max_ajuste_kg), plus 10 000 */
+const gros = LG(212, 7563.7, 2509.7, 656, 58.7); refus(env(g, K, 'commander', cmd({lignes: gros, total: tot(gros)})), /Trop lourd.*11000/, tot(gros) + ' kg : refusé');
+g.executer(`ecrireReglageApi_(${KEV}, "melangeuse.vl_max_kg", "10500", "", "melangeuse")`); refus(env(g, K, 'commander', cmd({lignes: gros, total: tot(gros)})), /Trop lourd.*11000/, 'le réglage « préparer » (10 500) ne change pas le maximum');
 g.executer(`ecrireReglageApi_(${KEV}, "melangeuse.vl_max_kg", "10000", "", "melangeuse")`);
 refus(env(g, K, 'commander', cmd({total: 3500})), /Le total ne va pas/, 'total faux'); refus(env(g, K, 'commander', cmd({total: undefined})), /Total/, 'sans total');
 refus(env(g, K, 'commander', cmd({lignes: C1.concat({cle: 'X', aliment: 'Betterave', kg: 0, ms: 20})})), /Aliment inconnu : Betterave/, 'aliment inconnu');
@@ -84,7 +85,7 @@ refus(env(g, K, 'commander', cmd({lignes: [], total: 0})), /Aucun aliment/, 'vid
 refus(env(g, K, 'commander', cmd({id: ''})), /sans numéro/, 'sans id'); refus(env(g, K, 'commander', cmd({id: 'a#b'})), /sans numéro/, 'id avec #');
 refus(env(g, K, 'commander', cmd({date: iso(DEBUT - JOUR)})), /aujourd'hui/, 'pour hier'); refus(env(g, K, 'commander', cmd({date: '2026-13-45'})), /illisible/, 'date fausse');
 ok(!g.feuilles.Commandes_melangeuse, 'rien d\'écrit');
-{ const l = LG(212, 6563.3, 2509.7, 656, 59); egal([tot(l), env(g, K, 'commander', cmd({lignes: l, total: 10000})).ok], [10000, true], '10 000 kg juste : accepté'); }
+{ const l = LG(212, 7563.3, 2509.7, 656, 59); egal([tot(l), env(g, K, 'commander', cmd({lignes: l, total: 11000})).ok], [11000, true], '11 000 kg juste : accepté'); }
 /* remplaçant hors de la ration des vaches, mais connu de la ferme (foin de la ration des génisses) */
 { g = base(); const l = LG(0, 2160, 826, 216, 19.1).concat({cle: 'A907', code: 'A907', aliment: 'n\'importe quel nom', kg: 70, ms: 88}); r = env(g, K, 'commander', cmd({lignes: l})); t = vl(plan(g))[0];
   egal([r.ok, t.lignes.find(x => x.code === 'A907').aliment, t.lignes.some(x => x.code === 'A901')], [true, 'Foin', false], 'paille remplacée par du foin : accepté, nom de la ferme'); }
@@ -193,7 +194,7 @@ refus(env(g, L, 'vljour', {nb: 2, portee: 'toujours'}), /C'est Kevin/, 'un chauf
 
 /* feuilles à la largeur maximale : VL_jour d'avant (20 colonnes sur 20), Chargements 39 sur 39 */
 g = base({nuit: false}); { const sh = g.G.SpreadsheetApp.getActive().insertSheet('VL_jour').largeur(20); sh.appendRow(g.executer('MEL_ENT_VLJOUR.slice(0, 20)')); r = env(g, K, 'vljour', {augeVide: '10:00', nb: 2, portee: 'toujours'}); egal([r.ok, sh.d[0].slice(-2), sh.d[1].length], [true, ['auge_vide', 'portee'], 22], 'VL_jour pleine : agrandie avant les 2 colonnes');
-  const c = g.G.SpreadsheetApp.getActive().insertSheet('Chargements').largeur(39); c.appendRow(g.executer('MEL_ENT_CHARG.slice(0, 39)')); a('10:00'); r = env(g, L, 'declarer', dec); egal([r.ok, c.d.length, c.d[0].length], [true, 7, 47], 'Chargements pleine (39 sur 39) : déclarée quand même'); }
+  const c = g.G.SpreadsheetApp.getActive().insertSheet('Chargements').largeur(39); c.appendRow(g.executer('MEL_ENT_CHARG.slice(0, 39)')); a('10:00'); r = env(g, L, 'declarer', dec); egal([r.ok, c.d.length, c.d[0].length], [true, 7, 66], 'Chargements pleine (39 sur 39) : déclarée quand même'); }
 /* réglages coupés, fichier absent */
 g = base(); g.executer(`ecrireReglageApi_(${KEV}, "melangeuse.vl_planning", "jour", "", "melangeuse")`); refus(env(g, K, 'commander', cmd()), /planning de la semaine est coupé/, 'mode « jour » : refusé au lieu d\'être perdu');
 g = base({sansFichier: true}); Q = plan(g); ok(Q.ok && Q.vl.mode === 'semaine' && !Q.vl.reperes, 'Commande.gs pas encore copié : le plan marche comme avant'); refus(env(g, K, 'commander', cmd()), /Action inconnue/, 'et la commande dit « Action inconnue »');
@@ -249,7 +250,10 @@ ok(true, '7 jours de la semaine × 4 commandes, de 1 066 à 10 000 kg'); T0 = DE
   s = deux(); a('09:20'); s.executer(`(function () { for (var i = 0; i < 450; i++) mel_ajouter_(CMD_ONGLET, CMD_ENT, {horodatage: new Date(), date: "'${iso(DEBUT)}", heure: "'09:20", prenom: "Paul", id: "zzz", type: "faite", id_chargement: "Z" + i}); })()`);
   egal(ids(s), ['kj', 'kd'], '450 fausses lignes « faite » : les commandes ne sortent pas de la lecture'); }
 
-/* ---------- 9. téléphone 0.6.4 : 100 appels normaux, mêmes réponses qu'avant (sauf vl.reperes, nouveau) ---------- */
+/* ---------- 9. téléphone 0.6.4 : 100 appels normaux, mêmes réponses qu'avant (sauf vl.reperes, nouveau) ----------
+   V2 : deux différences voulues, et elles seules. (a) Plus de report (décision 2 : la mélangeuse suivante garde les proportions de la
+   ration) : les kg par aliment des tournées VL changent, leur somme non (à 10 kg près), les totaux à 5 kg près. (b) « BOX2 » et « BOX3 »
+   ajoutés aux lots de ration.ms (contrat V2 § c). */
 let v = null; try { v = base({version: AVANT}); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec ' + AVANT + ' : ' + String(e.message).split('\n')[0]); }
 if (v) {
   const n = base(); n.executer(`ecrireReglageApi_(${KEV}, "melangeuse.vl_max_ajuste_kg", "10500", "", "melangeuse")`); let gr = 20261226, diff = 0, nb = 0; const al = () => { gr = (gr * 1103515245 + 12345) % 2147483648; return gr / 2147483648; }, un = l => l[Math.floor(al() * l.length)];
@@ -261,9 +265,21 @@ if (v) {
       [j, '08:40', L, 'melangeuse.fin', {id, tournee: 'VL', date: iso(DEBUT + j * JOUR), debut: '08:00', finChargement: '08:10', fin: '08:40', debutDistribution: '08:20', repartition: {VL_BREHAND: 1}, animauxLots: {VL_BREHAND: 100}, lignes: l.map(x => ({code: x.code, aliment: x.aliment, net: x.kg, ms: x.ms})), autreLot: j % 2 ? null : {code: 'PREPA', kg: 300}, origine: 'pesée', augeAvant: 'vide'}],
       [j, '08:45', K, 'melangeuse.plan', {}], [j, '09:00', K, 'melangeuse.vljour', un([{mel2Quand: 'soir', mel2Heure: '17:00', nb: 2}, {nb: 'auto', ajustH: 'auto'}, {pctForce: 105}])], [j, '09:05', K, 'melangeuse.ordre', {ordre: ['A902', 'A901']}], [j, '09:10', L, 'refus.jour', {avecVL: true}], [j, '09:15', K, 'melangeuse.semaine', {}],
       [j, '09:20', L, 'melangeuse.bouses', {niveau: un(['liquides', 'normales']), raison: 'x'}], [j, '09:30', K, 'ration.ms', {code: 'A903', fourrage: 'Herbe', ms: un([29, 30, 31]), msVigueur: 30}], [j, '10:00', K, 'melangeuse.plan', {}]); }
-  etapes.forEach(([j, h, cle, act, d], i) => { a(h, j); const e = act.split('.')[1], q = /plan|jour$|semaine/.test(e) && e !== 'vljour' ? d : {_ecriture: true, _id: 'n' + i, _cree: T0, _envoi: T0, ...d}, x = net(v.appel(cle, act, q)), y = net(n.appel(cle, act, q)); nb++;
+  const sommeVL = y => (y.tournees || []).filter(t => /^VL/.test(t.id)).map(t => t.lignes.reduce((z, l) => z + l.cible, 0));
+  const voulu = (y, z) => { if (y.lots && !Array.isArray(y.lots)) { delete y.lots.BOX2; delete y.lots.BOX3; }
+    const s = [sommeVL(y), sommeVL(z)]; let bon = s[0].length === s[1].length && s[0].every((v, k) => Math.abs(v - s[1][k]) <= 10);
+    const pres = (p, q, t) => p && q && Math.abs(p[t] - q[t]) <= 5 && (q[t] = p[t], true);
+    (y.tournees || []).forEach((t, k) => { const u = (z.tournees || [])[k]; if (!u || !/^VL/.test(t.id) || t.lignes.length !== u.lignes.length) return; if (Math.abs(t.pct - u.pct) <= 0.002) u.pct = t.pct; u.lignes.forEach((l, m) => { if (l.code === t.lignes[m].code) l.cible = t.lignes[m].cible; }); });
+    if (y.vl && z.vl) { if (y.vl.deuxieme) pres(y.vl.deuxieme, z.vl.deuxieme, 'kg'); (y.vl.melangeuses || []).forEach((m, k) => pres(m, (z.vl.melangeuses || [])[k], 'total')); }
+    return bon; };
+  let sommes = 0;
+  etapes.forEach(([j, h, cle, act, d], i) => { a(h, j); const e = act.split('.')[1], q = /plan|jour$|semaine/.test(e) && e !== 'vljour' ? d : {_ecriture: true, _id: 'n' + i, _cree: T0, _envoi: T0, ...d}, rv = v.appel(cle, act, q), rn = n.appel(cle, act, q); nb++;
+    if (rn.lots && !Array.isArray(rn.lots)) { delete rn.lots.BOX2; delete rn.lots.BOX3; }
+    if (!voulu(rv, rn)) sommes++;
+    const x = net(rv), y = net(rn);
     if (x !== y) { diff++; if (diff < 4) { let k = 0; while (x[k] === y[k]) k++; console.log('  écart ' + i + ' ' + act + ' : ' + x.slice(k - 60, k + 80) + '\n     neuf : ' + y.slice(k - 60, k + 80)); } } });
-  ok(nb >= 100 && diff === 0, `téléphone 0.6.4 : ${nb} appels sur 5 jours, ${diff} réponse différente`);
+  ok(nb >= 100 && diff === 0, `téléphone 0.6.4 : ${nb} appels sur 5 jours, ${diff} réponse différente (hors report et BOX2 / BOX3)`);
+  egal(sommes, 0, 'kilos VL à charger : même somme qu\'avant, à 10 kg près');
   const sans = (s, nom) => JSON.stringify(s.feuilles[nom].d.map(l => l.slice(0, {VL_jour: 20, Chargements: 43}[nom]))); ['Chargements', 'Consommations_jour', 'VL_jour', 'Refus'].forEach(x => egal(sans(n, x) === sans(v, x), true, 'base identique : ' + x));
   ok(!n.feuilles.Commandes_melangeuse && !n.feuilles.MS_pluie, 'aucun onglet neuf tant que personne ne s\'en sert');
 }

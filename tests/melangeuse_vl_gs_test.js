@@ -154,7 +154,8 @@ vrai(tot(v1) <= 5500 && tot(v2) <= 5500, 'chaque mélangeuse sous le plafond');
 const pm = v1.lignes.find(l => /maïs/.test(l.aliment)).cible / tot(v1);
 proche(pm, 34 / BASE_KG, 0.002, 'proportions de la ration de base gardées');
 
-/* 3. mélangeuse 1 faite dans l'ANCIENNE feuille (Historique rations) → mélangeuse 2 = besoin − déjà chargé, aliment par aliment */
+/* 3. mélangeuse 1 faite dans l'ANCIENNE feuille (Historique rations) → V2, décision 2 de Kevin (plus de report) : la mélangeuse 2 a les
+   proportions de la ration ; seul son TOTAL tient compte de ce qui est déjà chargé (avant : besoin − déjà chargé, aliment par aliment) */
 const fait1 = {'Paille': 80, 'Ensilage de maïs': 2300, "Ensilage d'herbe": 800, 'Correcteur azoté': 220, 'Minéral': 25};
 Object.keys(fait1).forEach(a => hr.push([fr(auj), '07:40', 'Vaches laitieres', '1', 'Aliment', a, '', String(fait1[a]).replace(/\B(?=(\d{3})+(?!\d))/g, ' '), '', 'Paul', '100', '1', auj + '|994265344|1', '07:30']));
 hr.push([fr(auj), '07:40', 'Vaches laitieres', '1', 'TOTAL', 'Total charge', '', '3 425', '', 'Paul', '100', '1', auj + '|994265344|1', '']);
@@ -164,8 +165,8 @@ const w1 = P.tournees.find(t => t.id === 'VL1'), w2 = P.tournees.find(t => t.id 
 vrai(w1 && w1.faitAilleurs && w1.faitAilleurs.source === 'feuille' && !w1.lignes.length, 'VL1 faite dans l\'ancienne feuille');
 egal(P.faits.VL1.source, 'feuille'); egal(P.faits.VL1.total, 3425);
 egal(P.vl.dejaCharge, 3425);
-const reste = a => { const part = {'Paille': 1.1, 'Ensilage de maïs': 34, "Ensilage d'herbe": 13, 'Correcteur azoté': 3.4, 'Minéral': 0.3}[a] / BASE_KG * P.vl.total - fait1[a]; return reste >= 100 ? Math.round(reste) : Math.round(reste * 10) / 10; };
-w2.lignes.forEach(l => { const att = {'Paille': 1.1, 'Ensilage de maïs': 34, "Ensilage d'herbe": 13, 'Correcteur azoté': 3.4, 'Minéral': 0.3}[l.aliment] / BASE_KG * P.vl.total - fait1[l.aliment]; proche(l.cible, att, 0.6, 'mélangeuse 2 · ' + l.aliment); });
+w2.lignes.forEach(l => { const att = {'Paille': 1.1, 'Ensilage de maïs': 34, "Ensilage d'herbe": 13, 'Correcteur azoté': 3.4, 'Minéral': 0.3}[l.aliment] / BASE_KG * (P.vl.total - 3425); proche(l.cible, att, 0.6, 'mélangeuse 2 · ' + l.aliment); });
+egal(w2.lignes.length, 5, 'les 5 aliments'); proche(tot(w2), P.vl.total - 3425, 3, 'mélangeuse 2 : total = total du jour − déjà chargé');
 egal(P.vl.heures.mel1, '07:40', 'heure de la mélangeuse 1 = celle faite');
 
 /* 4. ordre de chargement : choisi sur le téléphone, repris la fois suivante */
