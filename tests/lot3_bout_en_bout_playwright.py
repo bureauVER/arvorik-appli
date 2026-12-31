@@ -45,7 +45,7 @@ def matin(M):
     p.click('#preteOuvrir'); p.wait_for_selector('.mg-mode .mg-liste'); note(kilos(l.ch()['t']) == arrondi(vus) and l.ch()['t']['autreLot']['kg'] == du2, 'Léa charge les mêmes kilos, avec la même part')
     b = [rond(x['cible']) for x in l.ch()['t']['lignes']]
     for i, x in enumerate(b): l.photo(x); l.pesees(i + 1)
-    p.click('#mg-melok'); p.wait_for_selector('[data-auge=vide]'); t = lisse(p.inner_text('.mg-corps')); l.image('5_distribution'); note(f'Garder {du2} kg' in t and 'Ajouter 80 kg de paille et 64 kg de ZeoBooster' in t, 'avant de distribuer : garder, puis paille et ZeoBooster (20 vaches, 2 jours)')
+    p.click('#mg-melok'); p.wait_for_selector('[data-auge=vide]'); t = lisse(p.inner_text('.mg-corps')); l.image('5_distribution'); note(f'Garder {du2} kg' in t and 'Ajouter 160 kg de paille et 60 kg de ZeoBooster' in t, 'avant de distribuer : garder, puis paille et ZeoBooster (20 vaches, 2 jours)')
     p.click('[data-auge=vide]'); p.wait_for_selector('#mg-fin'); t = lisse(p.inner_text('.mg-corps')); l.image('6_pendant'); note(f'{mille(du2)} kg gardés pour' in t and 'Après les vaches' in t, 'pendant la distribution : la part gardée et la suite restent à l\'écran'); l.forme('distribution'); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv')
     note(l.attendre(lambda: any(x['type'] == 'fin' for x in s.feuille('Chargements'))), 'fin partie'); C = s.feuille('Consommations_jour'); g = lambda c: round(sum(float(x['kg_brut_charge'] or 0) for x in C if x['code_lot'] == c)); note(abs(g('PREPA') - du2) <= 1 and abs(g('VL_BREHAND') - (sum(b) - du2)) <= 1, f"compté : {g('PREPA')} kg au box 3, {g('VL_BREHAND')} kg aux vaches, {sum(b)} kg pesés")
     # lendemain
