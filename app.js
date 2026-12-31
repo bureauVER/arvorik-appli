@@ -293,9 +293,11 @@ const LECTURES_GARDEES = new Set(['jour', 'socle.messages', 'kpi.tuiles', 'kpi.s
   /* v0.6.0 : santé v6 (affichage immédiat des soins à continuer, de la santé du troupeau et de la partie direction) */
   'sante.v6_en_cours', 'troupeau.etat', 'sante_direction.etat', 'auge.etat',
   /* v0.6.5 : écran « La semaine » (Kevin et responsables), relu sans réseau */
-  'melangeuse.semaine', 'socle.urgents']);
+  'melangeuse.semaine', 'socle.urgents',
+  /* refonte V2 : préparer, effectifs, lots, historique, bilan */
+  'prepa.box', 'aliments.etat', 'rationref.etat', 'preparer.etat', 'effectifs.jour', 'lots.etat', 'historique.jour', 'bilan.semaine']);
 /* chiffres sensibles (marges, coûts, prix) : sur le téléphone de Kevin seulement (choix de Kevin du 12/12/2026) */
-const LECTURES_KEVIN = /^(kevin|ration|stocks)\./;
+const LECTURES_KEVIN = /^(kevin|ration|rationref|stocks)\./;
 const FRAIS_MS = 20000;              // une réponse de moins de 20 s n'est pas redemandée
 const MEMO = new Map();              // clé → {t, r} (mémoire de l'appli ouverte)
 const EN_COURS = new Map();          // clé → promesse (même lecture demandée deux fois : un seul appel)
@@ -1200,6 +1202,20 @@ function aller(nom, params) {
 function montrerVue(id) {
   $$('.view').forEach(s => s.classList.toggle('hide', s.id !== id));
   scrollTo(0, 0);
+  entreePreparer(id);
+}
+/* refonte V2 : la carte « Préparer » (modules/preparer.js) sur les 2 accueils, « Ma journée » et les chiffres (kpi) ; ailleurs, zone vide.
+   Une erreur de la carte ne bloque jamais l'écran. */
+function entreePreparer(vue) {
+  const z = $('#entreePreparer'); if (!z) return;
+  const accueil = vue === 'v-accueil' || (vue === 'v-module' && moduleCourant === 'kpi');
+  z.innerHTML = '';
+  const rate = e => { console.warn('Préparer :', e); z.innerHTML = ''; };
+  try {
+    if (!accueil || !U.prenom || !A.preparer || typeof A.preparer.entree !== 'function' || !voit('preparer')) return;
+    const r = A.preparer.entree(z, ctxPour('preparer'));
+    if (r && typeof r.then === 'function') r.then(null, rate);
+  } catch (e) { rate(e); }
 }
 function sousNav(g, actif, titre) {
   const sn = $('#sousNav');
