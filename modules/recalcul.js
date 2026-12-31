@@ -4,6 +4,7 @@
    A.recalcul.calculer(t, ch, reglages)
      t : la tournée ({lignes: [{code, aliment, cible, ms, compensePar?, categorie?, lot?}], plafondMax, categories?, brutVache?, animaux, pct, jours, autreLot?})
      ch : le chargement ({lignes: [null | {net, raison}], facteur?, nonCompletables?: [codes], stocks?: {code: kg qui restent}, recalculVu?})
+     (ch.sansComplement : plus rien à rajouter, p. ex. mélange déjà fait)
      reglages : {capMax, seuilPct?, mineralPct?, codesFibre?, brutVache? (kg bruts par vache et par jour : à donner si on l'a)}
      rend null si le moteur manque ou refuse (l'appelant garde alors son ancien calcul), sinon
      {cibles: [kg, dans l'ordre de t.lignes], charge, total, ouvrir, compromis, cle, …ce que l'écran demande}
@@ -23,7 +24,7 @@ const fr = (x, d = 1) => Number(x).toLocaleString('fr-FR', {maximumFractionDigit
 /* kilos d'un écart : au kilo près à partir de 10 kg */
 const ecartTxt = x => fr(Math.abs(x), Math.abs(x) >= 10 ? 0 : 1) + ' kg';
 const parVache = x => Math.abs(x) < 0.005 ? 'moins de 0,01 kg par vache' : Math.abs(x).toLocaleString('fr-FR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' kg par vache';
-const minus = n => /^\S[a-zà-ÿ]+(\s|$)/.test(n) ? n.charAt(0).toLowerCase() + n.slice(1) : n;
+const minus = n => /^\S[a-zà-ÿ]+([\s-]|$)/.test(n) ? n.charAt(0).toLowerCase() + n.slice(1) : n;
 const de = n => (/^[aeiouyàâéèêëîïôöûüœh]/i.test(n) ? 'd’' : 'de ') + minus(n);
 
 const codeDe = (l, i) => String(l.code || '') || 'L' + i;
@@ -84,7 +85,7 @@ function calculer(t, ch, reglages) {
   const seuil = num(r.seuilPct) ?? 3;
   const plafond = Math.max(num(t.plafondMax) || num(r.capMax) || 11000, prevu);
   const c = M.compromis(R, {cibles, pesees, plafondMax: plafond, seuilPct: seuil, seuilMineralPct: num(r.mineralPct) ?? 5,
-    categories, nonCompletables, stocks});
+    categories, nonCompletables, stocks, sansComplement: !!ch.sansComplement});
   if (!c || c.ok === false || !Array.isArray(c.lignes)) return null;
 
   const par = {};
@@ -129,7 +130,7 @@ function phrase(d) {
 const estMineral = (d, code) => categorie(d.t, d.t.lignes[d.rangs[code][0]], code, d.reglages) === 'mineral';
 
 function ligneReste(d, x) {
-  const vache = d.sansVache ? '' : ' : ' + parVache(x.ecartKgVache);
+  const vache = d.sansVache ? '' : ' · ' + parVache(x.ecartKgVache);
   if (x.etat === 'compense') return (!d.sansVache && x.texte) || `${x.nom} : ${ecartTxt(x.ecartKg)} de moins, remplacé.`;
   return `${x.nom} : ${ecartTxt(x.ecartKg)} ${x.ecartKg > 0 ? 'en trop' : 'en moins'}${vache}.`;
 }
@@ -148,14 +149,13 @@ function ecran(zone, donnees, actions) {
   });
   html += `<div class="rc-phrase">${esc(phrase(d))}</div>`;
 
-  (c.alertes || []).filter(a => a.code === 'PLAFOND_ATTEINT' || a.code === 'FIBRE_MANQUE' || a.code === 'CONTRAINTE')
-    .filter((a, k, l) => !(a.code === 'CONTRAINTE' && l.some(b => b.code === 'FIBRE_MANQUE')))
+  (c.alertes || []).filter(a => a.code === 'PLAFOND_ATTEINT' || a.code === 'CONTRAINTE')   // les autres alertes : redites par les lignes d'écart
     .forEach(a => { html += `<div class="rc-avis">${esc(a.texte)}</div>`; });
 
   c.lignes.filter(x => x.complement).forEach(x => {
     html += `<div class="rc-rajout" data-code="${esc(x.code)}"><div class="rc-q">Rajoute ${fr(x.aCharger)} kg ${esc(de(x.nom))}</div>
-      <div class="rc-2"><button type="button" class="rc-btn rc-oui" data-rajoute="${esc(x.code)}">Je le rajoute</button>
-      <button type="button" class="rc-btn" data-plus="${esc(x.code)}">On ne peut plus en rajouter</button></div></div>`;
+      <button type="button" class="rc-btn rc-oui" data-rajoute="${esc(x.code)}">Je le rajoute</button>
+      <button type="button" class="rc-btn" data-plus="${esc(x.code)}">On ne peut plus en rajouter</button></div>`;
   });
 
   const aFaire = c.lignes.filter(x => !x.complement && d.rangs[x.code].some(i => !(d.ch.lignes || [])[i]));
