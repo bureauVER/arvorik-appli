@@ -201,12 +201,15 @@ function rationref_perime_(a) {
   err.donnees = { perime: true, version: a ? a.version : 0 };
   return err;
 }
-/* la ration de l'ancienne feuille (vaches seulement), lue, jamais écrite */
+/* la ration de l'ancienne feuille (vaches seulement), lue, jamais écrite ; source = ce que la mélangeuse charge aujourd'hui */
 function rationref_feuille_() {
   if (typeof mel_lireFeuille_ !== "function") return { lignes: [], erreur: "Ancienne feuille pas reliée." };
   try {
-    return { lignes: (mel_lireFeuille_().ration100 || []).filter(function (a) { return a.kgMS || a.kgBrut; })
-      .map(function (a) { return { code: a.code, aliment: a.aliment, kgMS: a.kgMS, kgBrut: a.kgBrut, ms: a.ms }; }), erreur: "" };
+    /* ration100Feuille : la vraie feuille quand MelSource.gs a mis la ration de l'appli dans ration100 */
+    var f = mel_lireFeuille_();
+    return { lignes: (f.ration100Feuille || f.ration100 || []).filter(function (a) { return a.kgMS || a.kgBrut; })
+      .map(function (a) { return { code: a.code, aliment: a.aliment, kgMS: a.kgMS, kgBrut: a.kgBrut, ms: a.ms }; }), erreur: "",
+      source: f.sourceRation === "appli" ? "appli" : "feuille" };
   } catch (e) { return { lignes: [], erreur: String(e.message || e).slice(0, 200) }; }
 }
 function mod_rationref_etat_(u, p) {
@@ -219,6 +222,7 @@ function mod_rationref_etat_(u, p) {
   var out = { lot: lot, date: date, active: a ? { version: a.version, du: a.du, lignes: a.lignes } : null, historique: versions.slice().reverse(),
     source: a ? "appli" : "feuille", feuille: f.lignes, calcul: calcul };
   if (f.erreur) out.feuilleErreur = f.erreur;
+  if (f.source) out.mel_source = f.source;
   return out;
 }
 /* « AAAA-MM-JJ » d'un jour qui existe, sinon refus */

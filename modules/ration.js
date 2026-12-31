@@ -11,7 +11,7 @@ const A = window.ARVORIK = window.ARVORIK || {};
 A.modules = A.modules || {};
 const ANCIEN = A.modules.ration && A.modules.ration.rendre ? A.modules.ration : null;   // l'ancien écran, chargé avant ce fichier
 
-const BRANCHEE = false;          // vague 2 : true quand la mélangeuse lira la ration de l'appli
+const BRANCHEE = () => !!(E && E.ref && E.ref.mel_source === 'appli');   // le serveur dit que la mélangeuse lit la ration de l'appli
 const LOT = 'VL_BREHAND', PAS = 0.5, CORR_MAX = 15;
 const CATEGORIES = {fourrage: 'Fourrage', concentre: 'Concentré', mineral: 'Minéral', additif: 'Additif', eau: 'Eau'};
 const MIENNES = /^(rationref\.enregistrer|aliments\.(ms|ecrire))$/;
@@ -207,7 +207,7 @@ function dessiner() {
   }
   const onglets = [['ration', 'Ration'], ['ms', 'Matière sèche'], ['aliments', 'Aliments']]
     .map(([k, t]) => `<button type="button" role="tab" data-o="${k}" aria-selected="${ONGLET === k}">${t}</button>`).join('');
-  const feuille = !BRANCHEE || (E && E.ref && E.ref.source === 'feuille');
+  const feuille = !BRANCHEE() || (E && E.ref && E.ref.source === 'feuille');
   let corps;
   if (!E) corps = `<div class="card">${ERREUR ? `<div class="alert b">${esc(ERREUR)}</div><button type="button" class="btn" data-a="relire">Réessayer</button>` : '<p class="mut">Lecture de la ration…</p>'}</div>`;
   else if (APERCU) corps = htmlApercu();
