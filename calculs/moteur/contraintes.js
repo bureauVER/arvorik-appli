@@ -3,7 +3,8 @@
    compromis(R, {cibles, pesees, plafondMax, seuilPct = 3, seuilMineralPct = 5, categories: {code: 'fibre'|'mineral'|…},
                  nonCompletables: [codes], stocks: {code: kg encore disponibles}, manqueMaxPct: {fibre: 5, autre: 10}, sansComplement})
    C'est recalculer, plus : aliment qu'on ne peut plus compléter, stock limité, fibre d'abord, remplaçant à matière sèche égale,
-   alerte minéral. On corrige toujours sur la mélangeuse en cours : rien n'est reporté sur la suivante. */
+   alerte minéral,
+   alerte d'un aliment au-dessus de son maximum par vache (maxBrut de la ligne de ration ; les kilos ne sont pas baissés). On corrige toujours sur la mélangeuse en cours : rien n'est reporté sur la suivante. */
 (function (g) {
 'use strict';
 var M = g.ARV_MOTEUR = g.ARV_MOTEUR || {};
@@ -103,7 +104,9 @@ function compromis(R, o) {
     var fixes = somme(A, a => a.libre ? 0 : a.charge), libres = somme(A, a => a.libre ? a.cible : 0), c = k;
     if (libres > 0 && fixes + k * libres > plafond + EPS) { plafonne = true; c = Math.max(0, (plafond - fixes) / libres); }
     if (!libres && maitre) {
-      var autres = A.filter(a => a !== maitre && a.cible > 0);
+      // un aliment parti que celui-ci va remplacer ne compte pas : sinon son manque ferait passer les autres pour du trop
+      var parti = a => (a.ferme || (a.stock !== null && a.stock < 0.5)) && a.compensePar === maitre.code && !o.sansComplement && !maitre.ferme && maitre.categorie !== 'mineral';
+      var autres = A.filter(a => a !== maitre && a.cible > 0 && !parti(a));
       if (autres.length) c = Math.min(k, somme(autres, a => a.charge) / somme(autres, a => a.cible));
     }
     return A.reduce((m, a) => Math.min(m, limiteFixe(a)), c);
@@ -127,11 +130,14 @@ function compromis(R, o) {
     gros.aCharger = Math.max(0, gros.aCharger - 5);
   }
 
-  // 5. ce qui manque et ne peut plus venir : le remplaçant pas encore pesé, à matière sèche égale
+  // 5. ce qui manque et ne peut plus venir : le remplaçant, à matière sèche égale. Pas encore pesé : ses kilos grossissent ;
+  //    déjà pesé : on propose d'en rajouter (aliment fermé ou stock épuisé seulement). Jamais le minéral.
   var demandes = Object.create(null);
   A.forEach(a => {
     var manque = kApp * a.cible - a.charge - a.aCharger, r = a.rempl;
-    if (!r || (a.libre && !a.court) || !trop(a, kApp, manque) || (ligne[r.code] && ligne[r.code].charge > 0)) return;
+    if (!r || (a.libre && !a.court) || !trop(a, kApp, manque) || categories[r.code] === 'mineral') return;
+    var pese = ligne[r.code] && ligne[r.code].charge > 0;
+    if (pese && (o.sansComplement || ligne[r.code].ferme || !(a.ferme || a.court || (a.stock !== null && a.stock < 0.5)))) return;
     if (!(a.ms > 0 && r.ms > 0)) return;
     (demandes[r.code] = demandes[r.code] || []).push({a: a, manque: manque, kg: manque * a.ms / r.ms});
   });
@@ -141,12 +147,13 @@ function compromis(R, o) {
     var r = ligne[l.code];
     if (!r) { r = ligne[l.code] = faire(l.code, 0, A.length); r.libre = true; A.push(r); }
     var voulu = somme(d, x => x.kg), prevu = kApp * r.cible, avant = r.aCharger;
-    var nouveau = M.arrondi(prevu) + M.arrondi(voulu), place = plafond - (total() - avant), coupe = false;   // ce qui remplace s'ajoute à ses kilos
-    if (nouveau > place + EPS) { nouveau = enDessous(place); plafonne = coupe = true; }
+    var nouveau = r.charge > 0 ? Math.max(0, M.arrondi(prevu + voulu - r.charge)) : M.arrondi(prevu) + M.arrondi(voulu), place = plafond - (total() - avant), coupe = false;   // ce qui remplace s'ajoute à ses kilos
+    if (nouveau > place + EPS) { nouveau = Math.max(0, enDessous(place)); plafonne = coupe = true; }
     if (r.stock !== null && nouveau > r.stock + EPS) { nouveau = enDessous(r.stock); r.court = coupe = true; }
     r.aCharger = Math.max(avant, nouveau);
     r.coupe = coupe;
-    r.recu = coupe ? Math.min(voulu, Math.max(0, r.aCharger - prevu)) : voulu;
+    if (r.aCharger > 0) r.libre = true;   // déjà pesé et fixe : il redevient à charger
+    r.recu = coupe ? Math.min(voulu, Math.max(0, r.charge + r.aCharger - prevu)) : voulu;
     d.forEach(x => {
       var part = r.recu / voulu;
       x.a.rempl = r;
@@ -159,7 +166,7 @@ function compromis(R, o) {
   var totalKg = total(), vaches = totalKg / R.brutVache;
   var lignes = A.map(a => {
     var ecart = 0, etat = 'a_charger', voulu = kApp * a.cible;
-    if (!a.libre) ecart = a.charge - voulu;
+    if (!a.libre) ecart = a.charge - voulu - a.recu;   // ce qu'il a en trop et qui remplace un autre n'est plus en trop
     else if (a.court || a.coupe) ecart = Math.min(0, a.charge + a.aCharger - voulu);
     if (Math.abs(ecart) < 1e-6) ecart = 0;
     if (!a.libre) etat = !trop(a, kApp, Math.abs(ecart)) ? 'negligeable' : ecart > 0 ? 'exces' : 'manque';
@@ -191,6 +198,12 @@ function compromis(R, o) {
       ' Je m\'arrête à ' + milliers(Math.floor(totalKg + EPS)) + ' kg pour ' +
       (limitePar.categorie === 'fibre' ? 'garder la fibre.' : 'ne pas trop manquer ' + de(limitePar.nom) + '.'));
   }
+  // maximum par vache : le total a pu baisser (un autre aliment court), la part de celui-ci monte
+  dire('PLAFOND_ALIMENT', 'orange', A.map(a => {
+    var max = M.nombre(parCode[a.code].maxBrut), x = lignes.find(l => l.code === a.code);
+    var kgVache = vaches > 0 ? (x.charge + x.aCharger) / vaches : 0;
+    return max > 0 && kgVache > max * (1 + seuil / 100) + EPS ? a.nom + ' : ' + virgule(kgVache) + ' kg par vache, ' + virgule(max) + ' au plus.' : '';
+  }).filter(Boolean).join(' '));
   dire('EXCES_RESTANT', 'orange', textes(lignes.filter(x => x.etat === 'exces')));
   dire('MANQUE_RESTANT', 'orange', textes(manques));
   dire('COMPENSE', 'orange', textes(lignes.filter((x, i) => A[i].donne > 0)));
