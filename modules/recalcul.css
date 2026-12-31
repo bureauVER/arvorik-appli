@@ -1,0 +1,31 @@
+/* Écran du recalcul : lu en 5 secondes sur un tracteur. Boutons ≥ 52 px, couleur ET mots. */
+.rc{display:flex;flex-direction:column;gap:8px;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#17211B}
+.rc *{box-sizing:border-box}
+.rc-mineral{background:#B91C1C;color:#fff;border-radius:14px;padding:10px 14px;display:flex;flex-direction:column;font-size:17px;font-weight:700;line-height:1.3}
+.rc-mineral b{font-size:21px;font-weight:800}
+.rc-phrase{font-size:19px;font-weight:800;line-height:1.25}
+.rc-avis{background:#FFF1DE;color:#6B2E05;border-radius:10px;padding:6px 10px;font-size:14px;line-height:1.3}
+.rc-rajout{background:#FFF1DE;border:2px solid #B45309;border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:6px}
+.rc-q{font-size:18px;font-weight:800;color:#6B2E05;line-height:1.2}
+.rc-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.rc-btn{min-height:52px;padding:4px 10px;border-radius:12px;border:1px solid #1E6B45;background:#fff;color:#154D32;font:700 15px/1.2 Inter,system-ui,sans-serif;cursor:pointer}
+.rc-btn.rc-oui{background:#1E6B45;color:#fff}
+.rc-btn[aria-pressed=true]{border-width:3px;background:#E3F1E8}
+.rc-carte{background:#fff;color:#17211B;border:1px solid #D5DBD6;border-radius:12px;padding:6px 10px}
+.rc-tab{width:100%;border-collapse:collapse;font-size:15px;line-height:1.25}
+.rc-tab caption{text-align:left;font-weight:700;font-size:15px}
+.rc-tab th{font-size:12px;font-weight:400;color:#4A5650;text-align:right;padding:0 0 0 8px}
+.rc-tab td{padding:2px 0 2px 8px;border-top:1px solid #E1E6E2;text-align:right;white-space:nowrap}
+.rc-tab th:first-child,.rc-tab td:first-child{text-align:left;padding-left:0;white-space:normal}
+.rc-total{display:flex;justify-content:space-between;gap:8px;font-size:18px;font-weight:800;padding-top:4px}
+.rc-ecart{border-radius:10px;padding:5px 10px;font-size:15px;font-weight:700;line-height:1.3;background:#FFF1DE;color:#6B2E05}
+.rc-manque{background:#FDEAEA;color:#8F1414}
+.rc-compense{background:#E6EEF9;color:#123A66}
+.rc-petit{font-size:13px;line-height:1.3;color:#5F6B64;background:#EEF0EE;border-radius:10px;padding:5px 10px}
+.rc-stock{display:flex;flex-direction:column;gap:8px}
+.rc-stock[hidden]{display:none}
+.rc-choix{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.rc-stock input{min-height:56px;border-radius:12px;border:1px solid #B8C2BB;padding:0 14px;font:700 22px Inter,system-ui,sans-serif;width:100%;background:#fff;color:#17211B}
+.rc-msg{font-size:14px;font-weight:700;color:#B91C1C}
+.rc-msg:empty{display:none}
+.rc-continue{min-height:60px;border-radius:14px;background:#1E6B45;color:#fff;border:0;font:800 18px Inter,system-ui,sans-serif;cursor:pointer;width:100%}
