@@ -261,3 +261,9 @@ body.mg-plein .mg-onglets{display:none}
 .mg-regarde{font-size:22px;font-weight:800;margin-top:4px}
 .mg-declph{display:block;max-width:100%;max-height:220px;object-fit:contain;border-radius:10px;margin:8px 0}
 textarea.mg-champ{width:100%;font-size:18px;line-height:1.35;resize:vertical}
+/* refonte : avant de commencer (effectifs, minéral, Partager), nord / sud */
+#mg-depart{display:flex;flex-direction:column;gap:8px}
+#mg-depart>div:empty{display:none}
+.mg-carte.pp-eff,#mg-depart [data-eff].mg-carte{padding:8px 16px;gap:0}
+.mg-ns{align-items:end}.mg-ns .mg-champ{min-width:0}
+.mg-cours .mg-minmax{background:#FFF1DE;color:#6B2E05;border-radius:10px;padding:6px 10px}

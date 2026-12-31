@@ -62,6 +62,7 @@ function calculer(t, ch, reglages) {
       categories[code] = categorie(t, l, code, r);
       const ligne = {code, nom: l.aliment, ordre: R.lignes.length + 1, ms: num(l.ms) || 0};
       if (l.compensePar && ligne.ms > 0) ligne.compensePar = l.compensePar;
+      if (l.maxBrut > 0) ligne.maxBrut = l.maxBrut;   // le moteur dit s'il est dépassé
       R.lignes.push(ligne);
     }
     rangs[code].push(i);
