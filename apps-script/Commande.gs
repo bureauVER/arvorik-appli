@@ -3,8 +3,10 @@
    Contrat complet pour l'écran : docs/commande.md.
    Actions (socle : « melangeuse.<action> ») :
      commander → la mélangeuse voulue par Kevin, gardée ici ; elle devient la prochaine mélangeuse VL pas encore faite
-     declarer  → une mélangeuse faite hors appli : une ligne par aliment, la ligne « fin » (origine « déclarée ») et Consommations_jour
-     pluie     → baisse de matière sèche d'un maïs, AUJOURD'HUI seulement (jamais dans MS_fourrages)
+     declarer  → une mélangeuse FINIE faite hors appli (vaches, prémix ou Plémy) : une ligne par aliment, la ligne « fin »
+                 (origine « déclarée ») et Consommations_jour ; une date passée : Kevin seul
+     pluie     → baisse de matière sèche d'un maïs, AUJOURD'HUI seulement (jamais dans MS_fourrages). Avec la ration de
+                 l'appli : écrite comme correction du jour (aliments.ms), pas dans MS_pluie
    Onglets écrits : Commandes_melangeuse, MS_pluie (neufs) ; Chargements et Consommations_jour pour « declarer ».
    On ajoute des lignes, on n'en change ni n'en efface aucune. Le calcul est fait par le téléphone (calculs/ration_depart.js) :
    ici on vérifie le total, les aliments et le plafond.
@@ -12,9 +14,12 @@
    ===================================================================== */
 var CMD_ONGLET = "Commandes_melangeuse", CMD_PLUIE = "MS_pluie";
 /* type : « commande », « annulée » (même id que la commande) ou « faite » (id_chargement = la mélangeuse qui l'a chargée) */
-var CMD_ENT = ["horodatage", "date", "heure", "prenom", "id", "type", "depart", "lignes_json", "total_kg", "prepa_kg", "equilibre", "resume", "id_chargement"];
+var CMD_ENT = ["horodatage", "date", "heure", "prenom", "id", "type", "depart", "lignes_json", "total_kg", "prepa_kg", "equilibre", "resume", "id_chargement",
+  "nord_kg", "sud_kg", "demande_json"];   // toujours à la fin
 var CMD_ENT_PLUIE = ["horodatage", "date", "heure", "prenom", "code_ferme", "aliment", "baisse_points", "ms_avant_pct"];
-var CMD_MAX_KG = 10000;            // jamais plus pour une commande, même si le réglage melangeuse.vl_max_kg est plus haut
+/* les lots qu'on peut déclarer, hors vaches : leur tournée et les codes servis */
+var CMD_LOTS = { PREMIX: { tournee: "PREMIX", codes: ["GEN_HANGAR", "BOX2", "BOX3", "TAR_MAGUELO"] }, GEN_PLEMY: { tournee: "PLEMY", codes: ["GEN_PLEMY"] } };
+var CMD_JOURS_MAX = 7;
 var CMD_DECLAREE_MAX_KG = 12000;   // au-dessus, une mélangeuse déclarée est une faute de frappe
 var CMD_OUBLI_MIN = 45;            // comme mel_vlFaitsJour_ : chargement sans « fini » et sans pesée depuis 45 min = fait
 
@@ -53,23 +58,42 @@ function cmd_connus_() {
     return (c && par[c]) || (cle && (par[cle.toUpperCase()] || par[mel_norm_(cle)])) || par[mel_norm_(x.aliment || x.nom)] || null;
   };
 }
-/* Lignes reçues → [{cle, code, aliment, kg, ms}] : tout est vérifié avant la première écriture. */
-function cmd_lignesRecues_(lignes) {
+/* Lignes reçues → [{cle, code, aliment, kg, ms, lot?}] : tout est vérifié avant la première écriture.
+   o (mélangeuse déclarée) : {codes: lots permis sur une ligne, date : la MS de ce jour-là quand la ligne n'en a pas}. */
+function cmd_lignesRecues_(lignes, o) {
+  o = o || {};
   if (Object.prototype.toString.call(lignes) !== "[object Array]" || !lignes.length) throw new Error("Aucun aliment.");
   if (lignes.length > 30) throw new Error("Trop d'aliments (30 au plus).");
   var connu = cmd_connus_(), vus = Object.create(null), out = [];
   lignes.forEach(function (l) {
     l = l || {};
-    var nom = String(l.aliment || l.nom || l.cle || l.code || "?").slice(0, 80), a = connu(l);
+    var nom = String(l.aliment || l.nom || l.cle || l.code || "?").slice(0, 80), a = connu(l) || cmd_fiche_(l.code);
     if (!a) throw new Error("Aliment inconnu : " + nom + ".");
     var kg = Math.round(mel_nombre_(l.kg, 0, 20000, a.aliment + " (kg)") * 10) / 10;
-    if (vus[a.cle]) throw new Error("Aliment donné deux fois : " + a.aliment + ".");
-    vus[a.cle] = true;
-    var ms = cmd_vide_(l.ms) ? a.ms : mel_nombre_(l.ms, 5, 100, a.aliment + " (matière sèche, %)");
-    if (kg > 0) out.push({ cle: a.cle, code: a.code, aliment: a.aliment, kg: kg, ms: ms });
+    var lot = o.codes && !cmd_vide_(l.lot) ? String(l.lot) : "";   // la paille d'un prémix : une ligne par lot
+    if (lot && o.codes.indexOf(lot) < 0) throw new Error("Lot inconnu : " + lot.slice(0, 30) + ".");
+    if (vus[a.cle + "|" + lot]) throw new Error("Aliment donné deux fois : " + a.aliment + ".");
+    vus[a.cle + "|" + lot] = true;
+    var ms = !cmd_vide_(l.ms) ? mel_nombre_(l.ms, 5, 100, a.aliment + " (matière sèche, %)") : cmd_msDu_(a, o.date);
+    if (kg > 0) { var x = { cle: a.cle, code: a.code, aliment: a.aliment, kg: kg, ms: ms }; if (lot) x.lot = lot; out.push(x); }
   });
   if (!out.length) throw new Error("Aucun aliment avec un poids.");
   return out;
+}
+/* un aliment des recettes de lots (minéral…) n'est pas toujours dans la feuille : sa fiche suffit */
+function cmd_fiche_(code) {
+  if (typeof aliments_fiche_ !== "function" || cmd_vide_(code)) return null;
+  try {
+    var f = aliments_fiche_(code), c = String(code).trim().toUpperCase();
+    return f && f.nom ? { code: c, aliment: String(f.nom), ms: Number(f.msDefaut) || "", cle: c } : null;
+  } catch (e) { return null; }
+}
+/* date : un jour passé → la MS de ce jour-là ; sinon (ou inconnue) la MS d'aujourd'hui */
+function cmd_msDu_(a, date) {
+  if (date && a.code && typeof aliments_ms_ === "function") {
+    try { var r = aliments_ms_(a.code, date); if (r && Number(r.ms) > 0) return Number(r.ms); } catch (e) {}
+  }
+  return a.ms;
 }
 function cmd_total_(l) { return Math.round(l.reduce(function (a, x) { return a + x.kg; }, 0) * 10) / 10; }
 /* Plusieurs lignes d'un coup (une seule écriture), feuille agrandie avant une colonne en plus. */
@@ -103,19 +127,35 @@ function mod_melangeuse_commander_(u, p) {
   }
   if (!cmd_iso_(date)) throw new Error("Date de la mélangeuse illisible.");
   if (date < jourG || date > mel_isoPlus_(jourG, 7)) throw new Error("La mélangeuse se prépare pour aujourd'hui, ou pour les 7 jours qui viennent.");
-  var l = cmd_lignesRecues_(p.lignes), total = cmd_total_(l), max = Math.min(CMD_MAX_KG, mel_vlCaps_().cap);
+  var l = cmd_lignesRecues_(p.lignes), total = cmd_total_(l), caps = mel_vlCaps_(), max = caps.capMax;
   if (total > max) throw new Error("Trop lourd : " + Math.round(total) + " kg. " + max + " kg au plus par mélangeuse.");
   var dit = mel_nombre_(p.total, 0, 100000, "Total");
   if (Math.abs(dit - total) > 1) throw new Error("Le total ne va pas : " + dit + " kg annoncés, " + total + " kg en additionnant les aliments. Rien n'est enregistré.");
   var pk = cmd_vide_(p.prepaKg) ? "" : Math.round(mel_nombre_(p.prepaKg, 0, 20000, "Part de la prépa (kg)"));
   if (pk !== "" && pk > total) throw new Error("La part de la prépa est plus grande que la mélangeuse.");
+  /* nord et sud : la ration des vaches seulement (la part de la prépa enlevée) ; les deux ou aucun */
+  var ns = cmd_nordSud_(p, total - (pk || 0));
+  if (ns) { o.nord_kg = ns.nord; o.sud_kg = ns.sud; }
   var texte = function (x, n) { var s = cmd_vide_(x) ? "" : typeof x === "string" ? x : JSON.stringify(x); return s.length > n ? "" : s; };   // trop long : pas gardé (jamais coupé au milieu)
   o.depart = texte(p.depart, 1000); o.equilibre = texte(p.equilibre, 3000);
   o.lignes_json = JSON.stringify(l); o.total_kg = total; o.prepa_kg = pk;
+  o.demande_json = texte(p.demande, 2000);
   o.resume = l.map(function (x) { return x.aliment + " " + x.kg; }).join(" · ").slice(0, 500);
   mel_ajouter_(CMD_ONGLET, CMD_ENT, o);
-  mel_journal_(u, "mélangeuse préparée", Math.round(total) + " kg" + (date === jourG ? "" : " pour le " + date) + " (" + id + ")");
-  return cmd_reponse_(u, p, false);
+  var dit = total > caps.cap ? cmd_auDessus_(total, caps) : "";
+  mel_journal_(u, "mélangeuse préparée", Math.round(total) + " kg" + (date === jourG ? "" : " pour le " + date) + (dit ? ", au-dessus de " + caps.cap + " kg" : "") + " (" + id + ")");
+  var r = cmd_reponse_(u, p, false);
+  if (dit) r.dit = dit;
+  return r;
+}
+function cmd_auDessus_(total, caps) { return "La mélangeuse préparée par Kevin fait " + Math.round(total) + " kg : plus que les " + caps.cap + " kg habituels (" + caps.capMax + " kg au plus)."; }
+/* nordKg + sudKg = part des vaches, à 1 kg près → {nord, sud}, ou null si rien n'est donné */
+function cmd_nordSud_(p, attendu) {
+  if (cmd_vide_(p.nordKg) && cmd_vide_(p.sudKg)) return null;
+  if (cmd_vide_(p.nordKg) || cmd_vide_(p.sudKg)) throw new Error("Nord et sud : il faut les deux chiffres.");
+  var n = mel_nombre_(p.nordKg, 0, 20000, "Nord (kg)"), s = mel_nombre_(p.sudKg, 0, 20000, "Sud (kg)");
+  if (Math.abs(n + s - attendu) > 1.0001) throw new Error("Nord et sud font " + Math.round(n + s) + " kg, la ration des vaches " + Math.round(attendu) + " kg. Rien n'est enregistré.");
+  return { nord: n, sud: s };
 }
 /* La mélangeuse qui vient d'être finie (ou déclarée) était cette commande : une ligne « faite » en plus. Jamais bloquant.
    Pas reliée (et noté au journal) : moins de la moitié des kilos de la commande, ou commande d'un autre jour : elle reste à charger. */
@@ -157,6 +197,8 @@ function cmd_jour_(tz, auj) {
     par[d] = { id: String(o.id), date: d, heure: h, par: String(o.prenom || ""), depart: cmd_lire_(o.depart, null), lignes: lg, total: Number(o.total_kg) || 0,
       prepaKg: cmd_vide_(o.prepa_kg) ? null : Number(o.prepa_kg), equilibre: cmd_lire_(o.equilibre, null),
       des: o.horodatage instanceof Date && Utilities.formatDate(o.horodatage, tz, "yyyy-MM-dd") < d ? 0 : mel_min_(h) || 0 };
+    if (!cmd_vide_(o.nord_kg) && !cmd_vide_(o.sud_kg)) { par[d].nordKg = Number(o.nord_kg); par[d].sudKg = Number(o.sud_kg); }
+    if (!cmd_vide_(o.demande_json)) par[d].demande = cmd_lire_(o.demande_json, null);
   });
   Object.keys(par).forEach(function (d) { var c = par[d]; if (annulees[c.id] || faites[c.id] || !Array.isArray(c.lignes) || !c.lignes.length) delete par[d]; else n++; });
   if (!n) return null;
@@ -174,7 +216,7 @@ function cmd_jour_(tz, auj) {
    → {cmd, rang (place parmi les mélangeuses qui restent aujourd'hui), prepa: [kg par place]} */
 /* Les kilos des vaches aujourd'hui SANS la commande. Ce calcul est long : retenu 10 min tant que rien ne bouge (cle : ration à l'auge, appétit) ; inutile pour une mélangeuse pleine. */
 function cmd_besoin_(c, j, planifier, cle) {
-  if (c.total >= CMD_MAX_KG - 10) return 0;
+  if (c.total >= mel_vlCaps_().cap - 10) return 0;
   var cache = CacheService.getScriptCache(), k = ["cmdb", c.id, c.date, cle, j.deja || 0, j.forceNb || "", j.forceHeure || "", j.soir || "", Math.round(j.ajoutKg || 0), j.prepaKg || 0, (j.kgFixes || []).join("+")].join("|").slice(0, 240), v = null;
   try { v = cache.get(k); } catch (e) {}
   if (v !== null && v !== undefined && v !== "") return Number(v) || 0;
@@ -198,7 +240,7 @@ function cmd_poser_(K, jours, planifier, prepa, base, avert, cle) {
       out.besoin = cmd_besoin_(c, j, planifier, cle);
       var av = j.kgFixes, reste = av ? av.reduce(function (a, x) { return a + (Number(x) || 0); }, 0) - T : 0;
       j.kgFixes = [T];
-      if (av && av.length > 1 && reste >= 1) j.kgFixes = [T, Math.min(CMD_MAX_KG, Math.round(reste))];   // page « Avant » : le reste des heures demandées
+      if (av && av.length > 1 && reste >= 1) j.kgFixes = [T, Math.min(mel_vlCaps_().cap, Math.round(reste))];   // page « Avant » : le reste des heures demandées
       if (av && j.trouOk) j.forceNb = deja + j.kgFixes.length;
       if (deja) j.forceNb = Math.max(j.forceNb || 0, deja + 1);
       j.prepaKg = sienne; out.jours.push(j); out.prepa = [sienne];
@@ -213,10 +255,10 @@ function cmd_poser_(K, jours, planifier, prepa, base, avert, cle) {
   /* les kilos de Kevin sont suivis même s'ils laissent l'auge vide un moment : le planning le dit, il n'ajoute rien de force. Cherché
      seulement s'il n'y a pas de semaine sans trou (ce calcul-là est plus long). */
   if (out.jours.length) { out.plan = planifier(); if (out.plan.sansSolution) { out.jours.forEach(function (j) { j.trouOk = true; if (!j.premix && !j.forceNb) j.forceNb = 2; }); out.plan = planifier(); } }
-  /* v0.6.7 : jamais plus de 10 000 kg par mélangeuse : ce qui ne tient pas dans la journée est dit, pas ajouté à la suivante */
-  var jr = out.cmd && out.plan.jours[0], donne = jr ? jr.kg : 0, manque = jr ? out.besoin - donne : 0;
-  if (manque > 1) avert.push("Il manque " + manque + " kg pour les vaches aujourd'hui : " + donne + " kg prévus avec la mélangeuse préparée par Kevin, au lieu de " + out.besoin + " kg. " +
-    (out.plan.avert.some(function (x) { return /kg donnés à la main/.test(x); }) ? "Kevin : refais-la plus grosse, ou prépares-en une autre après." : "Le planning les rattrape les jours suivants."));
+  /* ce qui ne tient pas dans la journée est dit, jamais ajouté à la mélangeuse suivante */
+  var jr = out.cmd && out.plan.jours[0], manque = jr ? out.besoin - jr.kg : 0, caps = mel_vlCaps_();
+  if (jr && out.cmd.total > caps.cap) avert.push(cmd_auDessus_(out.cmd.total, caps));
+  if (manque > 1) avert.push("Il manque " + manque + " kg aujourd'hui : prépares-en une autre, ou une plus grosse.");
   if (dites.sans) avert.push("Prépa vêlage : à donner aujourd'hui (" + dites.sans + " kg), mais la mélangeuse préparée par Kevin n'a pas de part pour elle.");
   if (dites.autre) avert.push("Prépa vêlage : la mélangeuse préparée par Kevin garde " + dites.autre[0] + " kg pour le box 3, il en faut maintenant " + dites.autre[1] + " kg. Kevin doit la refaire.");
   if (dites.deux) avert.push("Prépa vêlage : une part est déjà prévue ou donnée aujourd'hui, et la mélangeuse préparée par Kevin en a une aussi. Vérifie.");
@@ -224,38 +266,105 @@ function cmd_poser_(K, jours, planifier, prepa, base, avert, cle) {
   return out;
 }
 
-/* ---------- déclarer une mélangeuse faite hors appli ---------- */
+/* ---------- déclarer une mélangeuse faite hors appli ----------
+   Seulement une mélangeuse FINIE : jamais un poids d'une mélangeuse en cours. */
 function mod_melangeuse_declarer_(u, p) {
   var tz = mel_tz_(), m = new Date(), quand = mel_quandGeste_(p, m), id = cmd_id_(p.id, "Mélangeuse"), auj = Utilities.formatDate(m, tz, "yyyy-MM-dd");
   if (mel_existe_(MEL_CHARG, id + "#fin")) return cmd_reponse_(u, p, true);
-  var date = cmd_vide_(p.date) ? Utilities.formatDate(quand, tz, "yyyy-MM-dd") : String(p.date), hm = mel_min_(p.heure);
+  var jourG = Utilities.formatDate(quand, tz, "yyyy-MM-dd"), date = cmd_vide_(p.date) ? jourG : String(p.date), hm = mel_min_(p.heure);
   if (!cmd_iso_(date)) throw new Error("Date de la mélangeuse illisible.");
   if (date > auj || date < mel_isoPlus_(auj, -31)) throw new Error("Une mélangeuse déjà faite : aujourd'hui, ou dans les 31 derniers jours.");
+  if (date < jourG && !mel_estKevin_(u)) throw new Error("Seul Kevin note une mélangeuse d'un autre jour.");   // jour du geste : une saisie d'hier gardée sans réseau passe
   if (hm === null || hm >= 1440) throw new Error("À quelle heure a-t-elle été distribuée ?");
   if (date === auj && hm > mel_min_(Utilities.formatDate(m, tz, "HH:mm")) + 15) throw new Error("Cette heure n'est pas encore passée.");
   if (!cmd_vide_(p.auge) && ["vide", "un_peu", "beaucoup"].indexOf(p.auge) < 0) throw new Error("Auge : vide, un peu ou beaucoup.");
-  var l = cmd_lignesRecues_(p.lignes), total = cmd_total_(l), h = mel_hhmm_(hm);
+  var lot = cmd_vide_(p.lot) || p.lot === "VL_BREHAND" ? "VL" : String(p.lot), G = CMD_LOTS.hasOwnProperty(lot) ? CMD_LOTS[lot] : null;
+  if (lot !== "VL" && !G) throw new Error("Lot inconnu : les vaches, le prémix ou Plémy.");
+  var origine = cmd_vide_(p.origine) ? "estimé" : String(p.origine);   // rien dit (vieux téléphone) : des kilos prévus
+  if (origine !== "confirmé" && origine !== "estimé") throw new Error("Kilos : confirmés ou estimés.");
+  var he = cmd_vide_(p.heureEstimee) ? "" : p.heureEstimee === true || p.heureEstimee === "true" || p.heureEstimee === "oui" ? "oui" : "non";
+  var l = cmd_lignesRecues_(p.lignes, { codes: G && G.codes, date: date < jourG ? date : "" }), total = cmd_total_(l), h = mel_hhmm_(hm);
   if (total > CMD_DECLAREE_MAX_KG) throw new Error("Trop lourd : " + Math.round(total) + " kg. Vérifie les poids.");
   if (!cmd_vide_(p.total) && Math.abs(mel_nombre_(p.total, 0, 100000, "Total") - total) > 1) throw new Error("Le total ne va pas : " + p.total + " kg annoncés, " + total + " kg en additionnant les aliments. Rien n'est enregistré.");
-  /* part de la prépa : celle dite, sinon celle de la commande de Kevin */
+  /* une mélangeuse commencée avec ses photos garde ses pesées : on ne la finit pas ici */
+  if (mel_lignes_(MEL_CHARG, 500).some(function (o) { return String(o.id_chargement).indexOf(id + "#") === 0 && String(o.origine) !== "déclarée"; }))
+    throw new Error("Cette mélangeuse est en cours dans l'appli : termine-la avec ses photos.");
+  var F = G ? cmd_declareLot_(lot, G, p, l, date, total) : cmd_declareVL_(u, p, tz, date, total);
+  var ent = ongletApi_(MEL_CONSO, MEL_ENT_CONSO).getRange(1, 1, 1, MEL_ENT_CONSO.length).getValues()[0];
+  if (ent.join("|") !== MEL_ENT_CONSO.join("|")) throw new Error("Onglet Consommations_jour : en-têtes inattendus, rien n'est écrit.");
+  /* une ligne par aliment, en une écriture ; après une coupure, seules celles qui manquent */
+  cmd_ajouterBloc_(MEL_CHARG, MEL_ENT_CHARG, l.map(function (x, i) {
+    return { horodatage: m, date: "'" + date, heure: "'" + h, type: "aliment", id_chargement: id + "#" + (i + 1), tournee: F.tournee, chauffeur: u.prenom, ordre: i + 1,
+      code_ferme: x.code, aliment: x.aliment, code_lot: x.lot || "", saisi_kg: x.kg, pese_net_kg: x.kg, hors_tolerance: "non", corrige: "non", raison_sans_photo: "déclarée après coup", ration: "déclarée", origine: "déclarée",
+      origine_norme: origine, heure_estimee: he, date_saisie_reelle: "'" + jourG, ms_figee_pct: x.ms, auteur: u.prenom };
+  }).filter(function (o) { return !mel_existe_(MEL_CHARG, o.id_chargement); }));
+  var fin = { id: id, tournee: F.tournee, date: date, lignes: l.map(function (x) { return { code: x.code, aliment: x.aliment, net: x.kg, ms: x.ms, lot: x.lot }; }),
+    repartition: F.repartition, animauxLots: F.animauxLots, jours: F.jours, joursLots: F.joursLots, autreLot: F.autreLot, fin: h, debutDistribution: h, ration: "déclarée", origine: "déclarée",
+    augeAvant: p.auge, augeChauffe: p.chauffe, commande: F.commande,
+    origineNorme: origine, heureEstimee: he === "" ? "" : he === "oui", dateSaisieReelle: jourG };
+  if (F.ns) { fin.nordKg = F.ns.nord; fin.sudKg = F.ns.sud; }
+  mod_melangeuse_fin_(u, fin);
+  return cmd_reponse_(u, p, false);
+}
+/* les vaches : numéro de la mélangeuse du jour, effectif, part de la prépa (celle dite, sinon celle de la commande de Kevin) */
+function cmd_declareVL_(u, p, tz, date, total) {
   var cmd = null;
   if (!cmd_vide_(p.commande)) mel_lignes_(CMD_ONGLET, 1000).forEach(function (o) { if (String(o.id) === String(p.commande) && String(o.type) === "commande") cmd = o; });
   var pk = !cmd_vide_(p.prepaKg) ? mel_nombre_(p.prepaKg, 0, 20000, "Part de la prépa (kg)") : cmd ? Number(cmd.prepa_kg) || 0 : 0;
   if (pk > total) throw new Error("La part de la prépa est plus grande que la mélangeuse.");
-  var ent = ongletApi_(MEL_CONSO, MEL_ENT_CONSO).getRange(1, 1, 1, MEL_ENT_CONSO.length).getValues()[0];
-  if (ent.join("|") !== MEL_ENT_CONSO.join("|")) throw new Error("Onglet Consommations_jour : en-têtes inattendus, rien n'est écrit.");
-  /* numéro de la mélangeuse du jour ; vaches */
+  var ns = cmd_nordSud_(p, total - pk);
   var n = 1; mel_lignes_(MEL_CHARG, 1500).forEach(function (o) { if (String(o.type) === "fin" && /^VL/.test(String(o.tournee)) && mel_dateStr_(o.date, tz) === date) n++; });
-  var tournee = n > 1 ? "VL" + n : "VL", f = mel_lireFeuille_(), anim = { VL_BREHAND: mel_vlVaches_(f, date).v || "" }, pr = null;
+  var f = mel_lireFeuille_(), anim = { VL_BREHAND: mel_vlVaches_(f, date).v || "" }, pr = null;
   if (pk > 0) { pr = mel_vlPrepa_(f, tz, date, f.ration100 || []); anim.PREPA = pr.vaches || ""; }
-  /* une ligne par aliment, en une écriture ; après une coupure, seules celles qui manquent */
-  cmd_ajouterBloc_(MEL_CHARG, MEL_ENT_CHARG, l.map(function (x, i) {
-    return { horodatage: m, date: "'" + date, heure: "'" + h, type: "aliment", id_chargement: id + "#" + (i + 1), tournee: tournee, chauffeur: u.prenom, ordre: i + 1,
-      code_ferme: x.code, aliment: x.aliment, saisi_kg: x.kg, pese_net_kg: x.kg, hors_tolerance: "non", corrige: "non", raison_sans_photo: "déclarée après coup", ration: "déclarée", origine: "déclarée" };
-  }).filter(function (o) { return !mel_existe_(MEL_CHARG, o.id_chargement); }));
-  mod_melangeuse_fin_(u, { id: id, tournee: tournee, date: date, lignes: l.map(function (x) { return { code: x.code, aliment: x.aliment, net: x.kg, ms: x.ms }; }), repartition: { VL_BREHAND: 1 }, animauxLots: anim, jours: 1,
-    joursLots: pr ? { PREPA: pr.jours } : {}, autreLot: pr ? { code: "PREPA", kg: pk } : null, fin: h, debutDistribution: h, ration: "déclarée", origine: "déclarée", augeAvant: p.auge, augeChauffe: p.chauffe, commande: cmd ? String(p.commande) : "" });
-  return cmd_reponse_(u, p, false);
+  return { tournee: n > 1 ? "VL" + n : "VL", repartition: { VL_BREHAND: 1 }, animauxLots: anim, jours: 1, joursLots: pr ? { PREPA: pr.jours } : {},
+    autreLot: pr ? { code: "PREPA", kg: pk } : null, commande: cmd ? String(p.commande) : "", ns: ns };
+}
+/* prémix, Plémy : la part de chaque lot, les têtes, les jours. Dits par le téléphone, sinon ceux de la commande de ce jour-là. */
+function cmd_declareLot_(lot, G, p, l, date, total) {
+  var sansLot = l.some(function (x) { return !x.lot; }), rep = cmd_parts_(p.repartition, G.codes), c = null;
+  if (!rep && sansLot && G.codes.length === 1) { rep = {}; rep[G.codes[0]] = 1; }
+  if ((!rep && sansLot) || cmd_vide_(p.jours)) c = cmd_commandeLot_(lot, date, p.commande);
+  if (!rep && sansLot) rep = c && cmd_parts_(c.repartition, G.codes);
+  if (!rep && sansLot) throw new Error("Comment le prémix a-t-il été partagé entre les lots ? Rien n'est enregistré.");
+  var jours = !cmd_vide_(p.jours) ? mel_nombre_(p.jours, 0.25, CMD_JOURS_MAX, "Nombre de jours") : c && c.jours > 0 ? c.jours : 1;
+  var joursLots = {}, anim = {}, dits = p.animauxLots || {}, jl = p.joursLots || (cmd_vide_(p.jours) && c && c.joursLots) || {};
+  G.codes.forEach(function (code) {
+    if (!(rep && rep[code] > 0) && !l.some(function (x) { return x.lot === code; })) return;
+    if (!MEL_LOTS[code]) throw new Error("Ce lot n'est pas encore connu de la mélangeuse (" + code + ") : rien n'est enregistré.");   // fin perdrait ses kilos sans rien dire
+    if (Number(jl[code]) > 0) joursLots[code] = Number(jl[code]);
+    var n = Number(dits[code]) || (c && c.animauxLots && Number(c.animauxLots[code])) || 0;
+    if (!n && typeof effectifs_lot_ === "function") { try { var e = effectifs_lot_(code, date); n = e ? Number(e.effectif) || 0 : 0; } catch (x) {} }
+    if (n > 0) anim[code] = n;
+  });
+  return { tournee: G.tournee, repartition: rep || {}, animauxLots: anim, jours: jours, joursLots: joursLots, autreLot: null, commande: "", ns: null };
+}
+/* {CODE: part} dont la somme fait 1, ou null */
+function cmd_parts_(x, codes) {
+  if (!x || typeof x !== "object") return null;
+  var out = {}, s = 0;
+  Object.keys(x).forEach(function (k) {
+    var v = Number(x[k]);
+    if (codes.indexOf(k) < 0 || !(v >= 0)) throw new Error("Partage entre les lots illisible (" + String(k).slice(0, 30) + ").");
+    if (v > 0) { out[k] = v; s += v; }
+  });
+  if (!(s > 0)) return null;
+  for (var k in out) out[k] = out[k] / s;
+  return out;
+}
+/* la commande de prémix ou de Plémy (Lots.gs) de ce jour-là, ou celle donnée par son numéro : {jours, repartition, animauxLots, joursLots} ou null */
+function cmd_commandeLot_(lot, date, idCmd) {
+  if (typeof lots_tournee_ !== "function" || typeof LOTS_CMD === "undefined") return null;
+  try {
+    var annulees = Object.create(null), o = null;
+    mel_lignes_(LOTS_CMD, 500).forEach(function (r) {
+      if (String(r.type) === "annulée") { annulees[String(r.id)] = true; return; }
+      if (String(r.type) === "commande" && String(r.lot) === lot && (cmd_vide_(idCmd) ? mel_dateStr_(r.date, mel_tz_()) === date : String(r.id) === String(idCmd))) o = r;
+    });
+    if (!o || annulees[String(o.id)]) return null;
+    var jours = Number(o.jours) || 0, t = lots_tournee_(lot, { id: String(o.id), date: date, heure: "", par: "", jours: jours, total: Number(o.total_kg) || 0,
+      lignes: cmd_lire_(o.lignes_json, []), tournee: cmd_lire_(o.tournee_json, []), entree: cmd_lire_(o.entree_json, null) });
+    return t ? { jours: jours, repartition: t.repartition, animauxLots: t.animauxLots, joursLots: t.joursLots } : { jours: jours };
+  } catch (e) { return null; }
 }
 
 /* ---------- pluie : baisse d'un maïs, aujourd'hui seulement ---------- */
@@ -274,20 +383,33 @@ function mod_melangeuse_pluie_(u, p) {
   cmd_modeOk_();
   var b = mel_num_(cmd_vide_(p.baisse) ? "x" : p.baisse), tz = mel_tz_(), m = new Date(), quand = mel_quandGeste_(p, m), code = String(p.code || p.cle || "").trim(), a = null;
   if ([0, 0.5, 1, 2].indexOf(b) < 0) throw new Error("Baisse : 0,5, 1 ou 2 points (0 pour revenir à l'analyse).");
-  var base = mel_appliquerRemplacements_((mel_lireFeuille_().ration100 || []).filter(function (x) { return x.kgBrut > 0.001; }));
+  var appli = cmd_rationAppli_(), lus = (mel_lireFeuille_().ration100 || []).filter(function (x) { return x.kgBrut > 0.001; });
+  var base = appli ? lus : mel_appliquerRemplacements_(lus);   // ration de l'appli : les remplacements de l'ancienne feuille ne la renomment pas
   base.forEach(function (x) { if (code && (mel_cleAliment_(x) === code.toUpperCase() || mel_cleAliment_(x) === mel_norm_(code))) a = x; });
   if (!a) throw new Error("Cet aliment n'est pas dans la ration des vaches.");
   if (!cmd_estMais_(a.aliment)) throw new Error("La baisse « pluie » est seulement pour les maïs.");
+  if (appli) return cmd_pluieAppli_(u, p, a, b, Utilities.formatDate(quand, tz, "yyyy-MM-dd"));
   var date = Utilities.formatDate(quand, tz, "yyyy-MM-dd"), avant = cmd_pluieJour_(tz, date)[mel_cleAliment_(a)];
   if ((avant ? avant.baisse : 0) === b) return cmd_reponse_(u, p, true);
   mel_ajouter_(CMD_PLUIE, CMD_ENT_PLUIE, { horodatage: m, date: "'" + date, heure: "'" + Utilities.formatDate(quand, tz, "HH:mm"), prenom: u.prenom, code_ferme: a.code || "", aliment: a.aliment, baisse_points: b, ms_avant_pct: a.ms });
   mel_journal_(u, "pluie", a.aliment + " : " + (b ? "−" + String(b).replace(".", ",") + " points aujourd'hui" : "retour à l'analyse"));
   return cmd_reponse_(u, p, false);
 }
+function cmd_rationAppli_() { return mel_lireFeuille_().sourceRation === "appli"; }
+/* Ration de l'appli : la baisse est la correction « ce jour-là » de la MS (aliments.ms), avec le numéro reçu du téléphone. 0 l'enlève. */
+function cmd_pluieAppli_(u, p, a, b, date) {
+  if (typeof mod_aliments_ms_ !== "function" || typeof aliments_ms_ !== "function") throw new Error("La matière sèche ne peut pas être corrigée ici : rien n'est enregistré.");
+  var code = String(a.code || "").toUpperCase();
+  if (!code) throw new Error(a.aliment + " n'a pas de code : la baisse ne peut pas être notée.");
+  if ((Number(aliments_ms_(code, date).correctionJour) || 0) === -b) return cmd_reponse_(u, p, true);
+  var id = [p.id, p._id].map(function (x) { return String(x || ""); }).filter(function (x) { return /^[A-Za-z0-9_-]{6,60}$/.test(x); })[0] || Utilities.getUuid();
+  mod_aliments_ms_({ prenom: u.prenom, role: "kevin" }, { _ecriture: true, id: id, code: code, du: date, type: "jour", correctionJour: -b, motif: "pluie" });
+  return cmd_reponse_(u, p, false);
+}
 /* La ration de base avec la baisse du jour : mêmes kg de matière sèche, kilos bruts recalculés. */
 function cmd_pluieAppliquer_(base, tz, auj, avert) {
   var B = cmd_pluieJour_(tz, auj), liste = [], v = function (x) { return String(x).replace(".", ","); };
-  if (!Object.keys(B).length) return { base: base, liste: liste };
+  if (!Object.keys(B).length || cmd_rationAppli_()) return { base: base, liste: liste };   // ration de l'appli : la baisse est déjà dans sa MS
   return { liste: liste, base: base.map(function (a) {
     var x = B[mel_cleAliment_(a)], kgMS = a.kgMS > 0 ? a.kgMS : a.kgBrut * (a.ms || 0) / 100, ms = x ? Math.round((a.ms - x.baisse) * 10) / 10 : 0;
     if (!(ms >= 5) || !(kgMS > 0)) return a;
@@ -334,7 +456,8 @@ function cmd_rendre_(vl, o) {
   if (!o.K) return;
   var c = o.KS.cmd, l = Object.keys(o.K.parDate).sort().map(function (d) {
     var x = o.K.parDate[d];
-    return { id: x.id, date: x.date, heure: x.heure, par: x.par, depart: x.depart, lignes: x.lignes, total: x.total, prepaKg: x.prepaKg, equilibre: x.equilibre, tournee: x === c ? o.KS.tournee || "" : "", attend: x === c && o.K.enCours };
+    return { id: x.id, date: x.date, heure: x.heure, par: x.par, depart: x.depart, lignes: x.lignes, total: x.total, prepaKg: x.prepaKg, equilibre: x.equilibre, tournee: x === c ? o.KS.tournee || "" : "", attend: x === c && o.K.enCours,
+      nordKg: x.nordKg, sudKg: x.sudKg, demande: x.demande };
   });
   vl.commande = l.filter(function (x) { return x.date === o.auj; })[0] || null;
   vl.commandes = l;
