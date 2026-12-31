@@ -234,7 +234,10 @@ function lireStocks(r, s, Q, A) {
     if ((m = /^(?:de |d'|du )?(?:la |le |l')?<([a-j]+)>/.exec(c.apres))) {
       var apres = c.apres.slice(m[0].length).trim();
       if (limite.test(c.avant) || /^(en stock|restants?|max|maximum|au maximum|au plus|disponibles?|qui restent?|seulement)\b/.test(apres)) noter(q, rang(m[1]), sur);
-    } else if ((m = /<([a-j]+)>( limite(e)? (a|de)| :| max| maximum| pas plus de| en stock| il (ne )?(me )?reste( que)?| plus que)$/.exec(c.avant))) noter(q, rang(m[1]), sur);
+    }
+    /* « silo 4 : il en reste 800 kg » ; mais « silo 4 il reste 700 kg au sud » parle de l'auge, pas du stock */
+    else if ((m = /<([a-j]+)>(?: ?[:,])?( limite(e)? (a|de)| max| maximum| pas plus de| en stock| il (?:n'|ne |m'|me |nous )?(?:en )?(?:reste|restera)( plus)?( que)?( environ)?| plus que)$/.exec(c.avant) || /<([a-j]+)> :$/.exec(c.avant)) &&
+      !/^(de ration\b|de reste\b|d'avance\b|(au |cote |a )?(nord|sud)\b|a l'auge\b)/.test(c.apres)) noter(q, rang(m[1]), sur);
   });
   /* « plus de soja », « soja limité » sans kilos : on ne devine pas */
   if (/(plus de|manque de|rupture de|pas de|pas assez de|peu de) <[a-j]+>/.test(s.replace(/\{[a-j]+\} de /g, ''))) douter(r, 'stocks');
@@ -432,7 +435,7 @@ var POIDS = 'Un poids de la mélangeuse se prend en photo.';
 
 function comprendre(texte, contexte) {
   var c = contexte || {}, now = lireDate(c.maintenant);
-  if (typeof texte !== 'string') return {ok: false, code: 'TEXTE', message: 'Je n\'ai rien reçu à comprendre.'};
+  if (typeof texte !== 'string' || !texte.trim()) return {ok: false, code: 'TEXTE', message: 'Je n\'ai rien reçu à comprendre.'};
   if (!now) return {ok: false, code: 'DATE', message: 'Date et heure du jour illisibles.'};
   var A = [], Q = [];
   var s = quantites(lettresEnChiffres(reperer(normer(texte.slice(0, 600)), c.aliments, A)), Q);
