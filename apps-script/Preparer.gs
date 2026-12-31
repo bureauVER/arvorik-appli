@@ -307,6 +307,7 @@ function preparer_simple_(texte) {
 /* → {kg: [], h: [], j: []} : les quantités lues, chacune une fois */
 function preparer_chiffres_(texte) {
   var t = " " + preparer_simple_(texte) + " ", out = { kg: [], h: [], j: [] };
+  t = t.replace(/\d+(\.\d+)? ?(kgs?|kilos?|tonnes?|t|h|heures?|jours?)? ou \d+(\.\d+)? ?(kgs?|kilos?|tonnes?|t|h|heures?|jours?)?(?![a-z0-9])/g, " # ");   // « 9 000 ou 10 000 » : aucun des deux n'est sûr
   var prendre = function (re, liste, f) { t = t.replace(re, function () { var v = f.apply(null, arguments); if (v !== null) liste.push(v); return " # "; }); };
   prendre(/(\d+(?:\.\d+)?) ?(?:tonnes?|t)\b( et demie?)?(?: (\d{3})\b)?/g, out.kg, function (m, n, d, reste) { return Math.round(Number(n) * 1000 + (d ? 500 : 0) + Number(reste || 0)); });
   prendre(/(\d+(?:\.\d+)?) ?(?:kgs?|kilos?)\b/g, out.kg, function (m, n) { return Number(n); });
@@ -487,10 +488,11 @@ function preparer_reunir_(regles, lu, texte, aliments, maintenant) {
     var bon = typeof v === "number" && isFinite(v) && v >= c[2] && v <= c[3];
     if (bon && !retirer(dispo[liste], v)) bon = !!paire && chaqueCote && cote[paire] === v;
     if (bon) { out[champ] = v; leve(champ); if (paire) cote[paire] = v; }
-    else { out[champ] = null; douter(champ); }
+    /* un champ qui ne sert pas à ce mode : on ne le signale pas */
+    else { out[champ] = null; if (champ === "totalKg" ? out.mode !== "jusqua" && out.mode !== "jours" : champ !== "jours" || out.mode === "jours") douter(champ); }
   });
 
-  if (!sur("cible")) {
+  if (out.mode === "jusqua" && !sur("cible")) {
     var h = typeof lu.heureCible === "string" ? /^([01]\d|2[0-3]):[0-5]\d$/.exec(lu.heureCible) : null;
     if (h) {
       var cible = preparer_horloges_(texte).indexOf(h[0]) >= 0 ? preparer_cible_(texte, h[0], maintenant) : null;
@@ -522,7 +524,8 @@ function mod_preparer_comprendre_(u, p) {
   if (!comprendre) return { ok: false, code: "MOTEUR", message: "Lecture de la demande pas disponible : remplis l'écran.", par: "appli" };
   /* api_ protège les textes reçus (apostrophe, marque invisible) : enlevées ici */
   var texte = String((p && p.texte) || "").replace(/[\u200b-\u200f\u2060-\u2064\ufeff]/g, "").replace(/^'/, "").trim().slice(0, PREPARER_TEXTE_MAX);
-  var maintenant = Utilities.formatDate(new Date(), preparer_tz_(), "yyyy-MM-dd'T'HH:mm"), aliments = preparer_aliments_();
+  var m = new Date(), tz = preparer_tz_(), aliments = preparer_aliments_();
+  var maintenant = Utilities.formatDate(m, tz, "yyyy-MM-dd") + "T" + Utilities.formatDate(m, tz, "HH:mm");
   var regles = comprendre(texte, { maintenant: maintenant, aliments: aliments });
   var rendre = function (r, par) { var o = {}; for (var k in r) o[k] = r[k]; o.par = par; return o; };
   if (!regles || !texte || regles.type === "poids_refuse") return rendre(regles || { ok: true, type: "inconnu", incertains: [] }, "appli");
