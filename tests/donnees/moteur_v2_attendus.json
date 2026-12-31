@@ -2948,7 +2948,7 @@
    "nom": "D5 stock limité",
    "fonction": "comprendre",
    "entree": {
-    "texte": "fais 9500 kilos, il ne me reste que 1 125 kg de maïs Plémi",
+    "texte": "fais 9500 kilos, il ne me reste que 1 240 kg de maïs Plémi",
     "contexte": {
      "maintenant": "2027-03-10T10:00",
      "aliments": [
@@ -2995,7 +2995,7 @@
     "stocks": [
      {
       "code": "A906",
-      "kg": 1125
+      "kg": 1240
      }
     ]
    }
@@ -3104,7 +3104,7 @@
    "nom": "D8 un poids chargé : photo",
    "fonction": "comprendre",
    "entree": {
-    "texte": "j'ai mis 780 kg de soja, actualise le reste",
+    "texte": "j'ai mis 640 kg de soja, actualise le reste",
     "contexte": {
      "maintenant": "2027-03-10T10:00",
      "aliments": [

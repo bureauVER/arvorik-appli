@@ -252,7 +252,7 @@ const PHRASES = [
   ['la mélangeuse de plein midi pour un jour', jours('GEN_PLEMY', 1)],
   ['j\'ai chargé 300 kg de foin', REFUS],
   ['j\'ai mis 2 340 de Plémy', REFUS],
-  ['j\'ai mis 185 kilos de minéral', REFUS],
+  ['j\'ai mis 140 kilos de minéral', REFUS],
   ['qu\'est-ce que j\'ai distribué hier ?', histo(null, '2027-03-09')],
   ['qu\'est-ce que j\'ai distribué lundi ?', histo(null, '2027-03-08')],
   ['combien de kilos lundi à Plémy ?', histo('GEN_PLEMY', '2027-03-08')],
@@ -297,6 +297,23 @@ PIEGES.forEach(([t, f]) => test('comprendre, piège « ' + t + ' »', () => {
   assert.ok(!m, m);
 }));
 
+/* le numéro d'un box ou d'un silo n'est ni un poids, ni un reste, ni une durée : tout est lu, rien d'incertain */
+const propre = (t, att) => test('comprendre, numéros et stock « ' + t + ' »', () => {
+  const r = appel('comprendre', t, CTX), m = ecart(r, att, 'sortie');
+  assert.ok(!m, m);
+  assert.deepStrictEqual(r.incertains, att.incertains || [], 'incertains');
+  if (!att.stocks) assert.deepStrictEqual(r.stocks, [], 'stocks');
+});
+propre('mélangeuse de 10 tonnes avec le box 3', taille(10000));
+propre('mélangeuse des vaches et des box 2 et 3, 9 tonnes', taille(9000));
+propre('il reste 2 h, box 3 compris, fais 9 tonnes', P({mode: 'taille', totalKg: 9000, nordH: 2, sudH: 2}));
+propre('box 2 et 3 en prémix pour 2 jours', jours('PREMIX', 2));
+const RESTE4 = kg => P({mode: 'taille', totalKg: 9000, resteNordKg: null, resteSudKg: null, stocks: [{code: 'A907', kg}]});
+propre('silo 4, il m\'en reste 800 kg, fais 9 tonnes', RESTE4(800));
+propre('silo 4 il n\'en reste que 800 kg, fais 9 tonnes', RESTE4(800));
+propre('fais 10 tonnes avec le silo 4 il reste 700 kg au sud', P({mode: 'taille', totalKg: 10000, resteSudKg: 700, resteNordKg: null, incertains: ['resteNordKg']}));
+propre('silo 4 : 700 kg au sud et 200 kg au nord il reste, fais 9 tonnes', P({mode: 'taille', totalKg: 9000}));
+
 /* =================== 5. entrées fausses =================== */
 const refuse = (nom, f) => test('entrée fausse : ' + nom, () => {
   const r = f();
@@ -323,11 +340,17 @@ refuse('nordSud vide', () => appel('nordSud', {}));
   refuse('nordSud, reste nord ' + json(v), () => appel('nordSud', {totalKg: 8000, resteNordKg: v}));
   refuse('nordSud, reste sud ' + json(v), () => appel('nordSud', {totalKg: 8000, resteSudKg: v}));
 });
-['', 'abc', -200].forEach(v => refuse('mineralMax, cible ' + json(v), () => appel('mineralMax', v, 5)));
+/* une fonction qui rend un seul nombre rend null si la saisie est fausse (règle de base.js, lot 1) : jamais un objet, jamais 0 */
+['', 'abc', -200, null].forEach(v => test('entrée fausse : mineralMax, cible ' + json(v) + ' → null', () => assert.strictEqual(appel('mineralMax', v, 5), null)));
+test('entrée fausse : un minéral au plus illisible ne part jamais dans le message', () => {
+  const r = appel('message', {titre: 'Essai', total: 100, lignes: [{nom: 'Foin inventé', kg: 100}], mineral: {max: null}});
+  assert.strictEqual(r.ok, false, json(r)); assert.ok(!r.texte);
+});
 refuse('message vide', () => appel('message', {}));
 refuse('message, ligne négative', () => appel('message', {titre: 'Essai', total: 100, lignes: [{nom: 'Foin inventé', kg: -100}]}));
 refuse('message, kg en texte', () => appel('message', {titre: 'Essai', total: 100, lignes: [{nom: 'Foin inventé', kg: 'abc'}]}));
 refuse('comprendre, texte vide', () => appel('comprendre', '', CTX));
+refuse('comprendre, que des espaces', () => appel('comprendre', '  \u00a0 ', CTX));
 refuse('comprendre, pas un texte', () => appel('comprendre', null, CTX));
 test('entrée fausse : comprendre sans contexte, pas d\'exception', () => { appel('comprendre', 'fais 9 tonnes'); });
 refuse('premix vide', () => appel('premix', {}));
