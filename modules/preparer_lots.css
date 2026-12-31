@@ -1,0 +1,10 @@
+/* Onglets Prémix et Plémy. Le reste vient de preparer.css (classes .pp). */
+.pl .pp-eff .pp-lot b{font-size:21px}
+.pl-ms{font-weight:800;font-size:18px}
+.pl-garde{display:flex;flex-direction:column;gap:8px}.pl-garde:empty,.pl .pl-jp:empty{display:none}
+.pl-jp{display:flex;flex-direction:column;gap:8px}
+.pl td small{font-weight:600;white-space:normal}
+.pl-tour,.pl-parts{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:8px}
+.pl-tour li{font-size:19px;font-weight:600}.pl-tour b{font-weight:800;white-space:nowrap}
+.pl-parts{font-size:15px;color:var(--mut)}
+#pl-res,#pl-envoi{display:flex;flex-direction:column;gap:12px}#pl-envoi:empty,#pl-partage:empty{display:none}
