@@ -3,7 +3,7 @@
    - Le passage du matin écrit les lignes DIRECTEMENT dans la feuille (source « horizon ») : date en texte ou en vraie date,
      nombre en texte, ligne sans id, lot en minuscules sont acceptés. Lot inconnu ou nombre illisible : ligne ignorée, dit à Kevin.
    - Effectif d'un jour = la dernière ligne « main » du jour ; sinon la PREMIÈRE ligne « horizon » du jour ; sinon la dernière
-     connue de 3 jours au plus (ancien) ; sinon l'ancien chemin (export, saisie, feuille) ; sinon null. Jamais 0 à la place d'inconnu.
+     connue de 3 jours au plus (ancien) ; sinon l'ancien chemin (box : case du passage du matin ; autres lots : export, feuille) ; sinon null. Jamais 0 à la place d'inconnu.
    - On ajoute des lignes, on n'en modifie et on n'en efface aucune. Aucun effectif écrit dans ce fichier.
    ===================================================================== */
 var EFFECTIFS_ONGLET = "Effectifs_jour";
@@ -18,7 +18,7 @@ function mod_effectifs_roles_() { return ["salarie", "chauffeur", "kevin"]; }
 /* ---------- lire une case ---------- */
 function effectifs_nom_(code) { var l = EFFECTIFS_LOTS.filter(function (x) { return x[0] === code; })[0]; return l ? l[1] : ""; }
 function effectifs_code_(v) {
-  var s = String(v === null || v === undefined ? "" : v).replace(/[\u2060']/g, "").trim().toUpperCase().replace(/[\s-]+/g, "_");
+  var s = String(v === null || v === undefined ? "" : v).replace(/[\u2060']/g, "").trim().toUpperCase().replace(/[\s-]+/g, "_").replace(/^BOX_(\d)$/, "BOX$1");   // « Box 3 » = BOX3
   return effectifs_nom_(s) ? s : "";
 }
 /* entier de 0 à 1 000, ou null */
@@ -34,12 +34,13 @@ function effectifs_estDate_(v) { return Object.prototype.toString.call(v) === "[
 /* « AAAA-MM-JJ » (vraie date ou texte), ou "" */
 function effectifs_jour_(v) {
   if (effectifs_estDate_(v)) return jourIsoApi_(v);
-  var s = String(v === null || v === undefined ? "" : v).replace(/[\u2060']/g, "").trim().slice(0, 10), d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + "T12:00:00Z") : null;
+  var s = String(v === null || v === undefined ? "" : v).replace(/[\u2060']/g, "").trim().slice(0, 10).replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, "$3-$2-$1"), d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + "T12:00:00Z") : null;
   return d && !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : "";
 }
 function effectifs_plus_(iso, n) { return new Date(Date.parse(iso + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10); }
 function effectifs_jj_(iso) { return iso.slice(8, 10) + "/" + iso.slice(5, 7); }
-function effectifs_entete_(v) { return String(v).trim().toLowerCase(); }
+/* « Saisi le » → « saisi_le » : un onglet créé par le passage du matin peut avoir des titres écrits autrement */
+function effectifs_entete_(v) { return String(v).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""); }
 
 /* les lignes lisibles : [{date, code, effectif, source (main|horizon), t, i, auteur, id}] ; les autres sont dites à Kevin */
 function effectifs_lignes_() {
@@ -87,20 +88,22 @@ function effectifs_duJour_(lignes, code, dateIso) {
   var main = L.filter(function (l) { return l.source === "main"; }).sort(function (a, b) { return a.t - b.t || a.i - b.i; });
   return main.length ? main[main.length - 1] : L[0] || null;
 }
-/* l'ancien chemin : export Horizon, saisie de la prépa, feuille de la mélangeuse. {effectif, source, le, par} ou null */
+/* cases du classeur de l'appli remplies chaque matin par le passage (sans date) : la case, ou null si vide, pas un nombre, ou ligne d'un autre box */
+var EFFECTIFS_CASES = { BOX2: ["Réglages génisses", 10], BOX3: ["Réglages génisses", 11], BOX_VELAGE: ["Réglages génisses", 12] };
+function effectifs_caseBox_(code) {
+  var c = EFFECTIFS_CASES[code], sh = SpreadsheetApp.getActive().getSheetByName(c[0]);
+  if (!sh || sh.getLastRow() < c[1]) return null;
+  var v = sh.getRange(c[1], 1, 1, 2).getValues()[0], dit = /(^|_)box_?(\d)/.exec(effectifs_entete_(v[0]));
+  if (dit && "BOX" + dit[2] !== code) return null;   // la feuille a bougé : rien plutôt que le nombre d'un autre box
+  return effectifs_nombre_(v[1]);
+}
+/* l'ancien chemin : box = case du passage du matin ; autres lots = export Horizon, feuille de la mélangeuse. {effectif, source, le, par} ou null */
 function effectifs_ancienChemin_(code, dateIso) {
   var auj = jourIsoApi_(new Date());
   try {
-    if (code === "BOX2" || code === "BOX3") {
-      if (typeof prepa_compteSaisie_ !== "function") return null;
-      var n = code.slice(-1), e = prepa_etat_()[n];
-      if (e.vuLe > dateIso) e = { vaches: null, vuLe: "", vuPar: "" };
-      var c = prepa_compteSaisie_(e, prepa_horizon_(dateIso)[n]);
-      return c.vaches === null ? null : { effectif: c.vaches, source: c.source, le: c.le, par: c.par };
-    }
-    if (code === "BOX_VELAGE") {
-      var h = typeof prepa_horizon_ === "function" ? prepa_horizon_(dateIso).velage : null;
-      return h ? { effectif: Math.round(h.vaches), source: "Horizon du " + effectifs_jj_(h.date), le: h.date, par: "Horizon" } : null;
+    if (EFFECTIFS_CASES[code]) {
+      var n = dateIso < auj ? null : effectifs_caseBox_(code);   // pas de date : ne dit rien d'un jour passé
+      return n === null ? null : { effectif: n, source: "passage Horizon, date inconnue", le: "", par: "passage Horizon" };
     }
     if (code === "VL_BREHAND" && typeof stocksEffectifsHorizon_ === "function") {
       var eff = stocksEffectifsHorizon_(), col = String(typeof mel_reglage_ === "function" ? mel_reglage_("melangeuse.effectif_colonne", "Bréhand – Vache en lait") : "Bréhand – Vache en lait");
@@ -163,16 +166,6 @@ function effectifs_quand_(p, m) {
   return c > 0 && age >= 0 && age < 30 * 864e5 ? new Date(m.getTime() - age) : m;
 }
 function effectifs_ligne_(u, code, n, jour, quand, id) { return { date: "'" + jour, code_lot: code, effectif: n, source: "main", saisi_le: quand, auteur: u.prenom, id: id }; }
-/* un nombre compté ailleurs dans l'appli (carte de la prépa) : noté s'il n'y a rien pour ce jour, ou autre chose */
-function effectifs_noter_(u, code, n, jour, quand, id) {
-  var c = effectifs_code_(code), v = effectifs_nombre_(n);
-  if (!c || v === null) return false;
-  var l = effectifs_duJour_(effectifs_lignes_(), c, jour);
-  if (l && l.effectif === v) return false;
-  effectifs_ajouter_([effectifs_ligne_(u, c, v, jour, quand, id || Utilities.getUuid())]);
-  return true;
-}
-
 /* effectifs.jour {date?} → {date, lots: [{code, nom, effectif, source, le, par, ancien}]} */
 function mod_effectifs_jour_(u, p) {
   var vide = p.date === undefined || p.date === null || p.date === "", jour = vide ? jourIsoApi_(new Date()) : effectifs_jour_(p.date);

@@ -64,7 +64,7 @@ function mod_auge_evenement_(u, p) {
   if (type === "reste" && !augev_vide_(p.kgConfirme)) o.kg_confirme = augev_nombre_(p.kgConfirme, 0, 50000, "Poids du reste");
   augev_ajouter_(AUGEV_ONGLET, AUGEV_ENTETES, o);
   augev_semerConversions_();
-  augev_journal_(u, "auge.evenement", "rien → " + type + " " + couloir + " " + (valeur === "" ? "" : valeur + " " + unite) + (o.kg_confirme === "" ? "" : " (" + o.kg_confirme + " kg confirmés)") + " le " + q.date + " à " + q.heure);
+  augev_journal_(u, "auge.evenement", "rien → " + type + " " + couloir + " " + (valeur === "" ? "" : valeur + " " + unite) + (o.kg_confirme === "" ? "" : " (" + o.kg_confirme + " kg confirmés)") + " le " + q.date + (q.heure ? " à " + q.heure : ", heure non notée"));
   return mod_auge_etat_(u, {});
 }
 
@@ -89,6 +89,7 @@ function mod_auge_nettoyage_(u, p) {
     part.sud = augev_arrondi_(confirme - part.nord);
   }
   var q = augev_quand_(u, p), t = augev_taux_(q.date);
+  if (!q.heure) throw new Error("Donne l'heure du nettoyage.");   // la semaine commence à cette heure-là
   var commun = function (suffixe, couloir, type, valeur, unite) {
     return augev_ligne_(u, q, t, { id: id + suffixe, groupe: id, couloir: couloir, type: type, valeur: valeur, unite: unite, motif: "lundi", chauffe: "non" });
   };
@@ -206,7 +207,7 @@ function augev_id_(v) {
 /* un texte reste un texte dans la feuille, avec l'Api.gs d'aujourd'hui comme avec celui de la 0.6.4 */
 function augev_case_(v) {
   if (typeof caseApi_ === "function") return caseApi_(v);
-  return typeof v === "string" && /^\s*[=+\-@]/.test(v) ? "'" + v : v;
+  return typeof v === "string" && /^[\s\u200b-\u200f\u2060\ufeff]*[=+\-@]/.test(v) ? "'" + v : v;
 }
 function augev_journal_(u, action, detail) {
   if (typeof journalApi_ === "function") { try { journalApi_(u, action, detail); } catch (e) {} }
@@ -248,8 +249,10 @@ function augev_quand_(u, p) {
   if (!augev_vide_(p.heure)) {
     heure = augev_heure_(p.heure, tz);
     if (!heure || heure > "23:59" || heure.slice(3) > "59") throw new Error("Heure illisible.");
+    /* 10 minutes de marge : l'horloge du téléphone et celle du serveur ne sont pas à la seconde */
+    if (date === auj && date === augev_jour_(new Date(m.getTime() + 6e5), tz) && heure > Utilities.formatDate(new Date(m.getTime() + 6e5), tz, "HH:mm")) throw new Error("Cette heure n'est pas encore passée.");
   }
-  return { date: date, heure: heure || Utilities.formatDate(geste, tz, "HH:mm"), estimee: heure ? "non" : "oui", source: passe ? "rattrapage" : "appli", saisi: m };
+  return { date: date, heure: heure || (passe ? "" : Utilities.formatDate(geste, tz, "HH:mm")), estimee: heure ? "non" : "oui", source: passe ? "rattrapage" : "appli", saisi: m };
 }
 
 /* « 1 h de ration » de tout le troupeau = vaches × kg brut par vache ÷ 24, sans marge. kg = "" si on ne sait pas. */
@@ -360,7 +363,7 @@ function augev_calcul_(x, conv) {
 
 function augev_ligne_(u, q, t, e) {
   var o = {
-    id: augev_case_(e.id), groupe: augev_case_(e.groupe), saisi_le: q.saisi, date: "'" + q.date, heure: "'" + q.heure, heure_estimee: q.estimee,
+    id: augev_case_(e.id), groupe: augev_case_(e.groupe), saisi_le: q.saisi, date: "'" + q.date, heure: q.heure ? "'" + q.heure : "", heure_estimee: q.estimee,
     code_lot: AUGEV_LOT, couloir: e.couloir, type: e.type, valeur: e.valeur, unite: e.unite, kg_confirme: "", kg_heure: t.kg, vaches: t.vaches,
     age_ration_j: q.age === undefined ? (q.age = augev_age_(q.date, q.heure)) : q.age, chauffe: e.chauffe, motif: e.motif, source: q.source, auteur: augev_case_(u.prenom), annule_le: "", annule_par: ""
   };

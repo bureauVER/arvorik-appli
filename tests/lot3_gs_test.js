@@ -16,7 +16,7 @@ const INV = [['A601', 'Foin inventé', 86, 1.5], ['A602', 'Orge inventée', 87, 
 function ferme({vaches = 150, ration = INV, hier = 1.1} = {}) {
   a('05:50'); const g = F.creer({colonnes: 26}), V = vm.runInContext('Date', g.G), D = function (...z) { return z.length ? new V(...z) : new V(T0); };
   D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; g.G.Date = D;
-  g.charger(['Api', 'Refus', 'Moteur', 'Aliments', 'RationRef', 'Melangeuse', 'Commande', 'Prepa', 'Journee'].map(x => 'apps-script/' + x + '.gs').filter(f => fs.existsSync(path.join(F.RACINE, f))));
+  g.charger(['Api', 'Refus', 'Moteur', 'Aliments', 'RationRef', 'Melangeuse', 'Commande', 'Effectifs', 'Prepa', 'Journee'].map(x => 'apps-script/' + x + '.gs').filter(f => fs.existsSync(path.join(F.RACINE, f))));
   g.props.API_CLES = JSON.stringify({[K]: {prenom: 'Kevin', role: 'kevin', actif: true}, [L]: {prenom: 'Léa', role: 'chauffeur', actif: true}, [P]: {prenom: 'Paul', role: 'salarie', actif: true}});
   g.personnes([{prenom: 'Kevin', role: 'kevin'}, {prenom: 'Léa', role: 'chauffeur'}, {prenom: 'Paul', role: 'salarie'}]);
   g.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces"); ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "melangeuse.vl_heures_1", "09:30,11:00", "", "melangeuse")');   // 2 heures au lieu de 3 : même calcul, test plus rapide
@@ -76,7 +76,7 @@ if (process.env.ARVORIK_RATION_REF) { const R = JSON.parse(fs.readFileSync(proce
   commander(g, 500); let p = g.plan(); ok(part(p) === 500 && dit(new RegExp(`garde 500 kg pour le box 3, il en faut maintenant ${due} kg. Kevin doit la refaire`)), 'commande plus petite que la part du box 3 : c\'est dit à Kevin et au chauffeur');
   commander(g, 6000, 'CMDLOT3002'); box(g, 20); p = g.plan(); ok(somme(vl(p)[0]) === 6000 && part(p) === due && dit(/Kevin doit la refaire/), 'box 3 recompté (20) après la commande : la commande ne bouge pas, et c\'est dit');
   commander(g, 6000, 'CMDLOT3003'); p = g.plan(); ok(part(p) === p.vl.prepa.kg && part(p) > due && !dit(/Kevin doit la refaire/), `Kevin la refait : la part suit (${part(p)} kg pour 20 vaches), plus rien à dire`); }
-{ const g = ferme(); auge(g, 'beaucoup'); const p = g.plan(); ok(part(p) === 0 && p.vl.prepa.manque && vl(p).every(t => t.etapesFin.includes('Box 3 : nombre de vaches pas rempli. Appelle Kevin.')) && (g.feuilles.Messages || {d: []}).d.filter(l => new VD(l[1]).getDate() === 22 && l.some(x => /Box 3 : nombre de vaches pas rempli/.test(String(x)))).length === 1, 'box 3 pas rempli, auge « beaucoup » : 0 kg gardé, dit au chauffeur, Kevin a un message (un seul ce jour-là)');
+{ const g = ferme(); auge(g, 'beaucoup'); const p = g.plan(); ok(part(p) === 0 && p.vl.prepa.manque && vl(p).every(t => t.etapesFin.some(e => /^Box 3 : nombre de vaches pas rempli, 0 kg gardé/.test(e))) && (g.feuilles.Messages || {d: []}).d.filter(l => new VD(l[1]).getDate() === 22 && l.some(x => /Box 3 : nombre de vaches pas rempli/.test(String(x)))).length === 1, 'box 3 pas rempli, auge « beaucoup » : 0 kg gardé, dit au chauffeur, Kevin a un message (un seul ce jour-là)');
   commander(g, 6000); box(g, 14); ok(part(g.plan()) === 0 && g.plan().vl.avertissements.some(x => /n'a pas de part pour elle/.test(x)), 'commande faite avant de compter le box 3 : « pas de part pour elle », dit'); }
 
 /* ---------- 3. balayage : toutes les réponses de l'auge, box 3 vide ou plein, troupeau petit ou grand, avec et sans commande ---------- */

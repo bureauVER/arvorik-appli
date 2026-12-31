@@ -24,7 +24,7 @@ const T = process.argv[2], F = require(path.join(T, 'faux_google'));
 const g = F.creer({colonnes: 26}), G = g.G; let decalage = 0;
 const V = vm.runInContext('Date', G), D = function (...a) { return a.length ? new V(...a) : new V(Date.now() + decalage); };
 D.prototype = V.prototype; D.now = () => Date.now() + decalage; D.parse = V.parse; D.UTC = V.UTC; G.Date = D;
-['Api', 'Moteur', 'Aliments', 'RationRef', 'Assistant', 'Refus', 'Melangeuse', 'Commande', 'Lecteur', 'Prepa', 'Auge'].forEach(n => {
+['Api', 'Moteur', 'Aliments', 'RationRef', 'Assistant', 'Refus', 'Melangeuse', 'Commande', 'Lecteur', 'Effectifs', 'Prepa', 'Auge'].forEach(n => {
   if (fs.existsSync(path.join(T, '..', 'apps-script', n + '.gs'))) g.charger(['apps-script/' + n + '.gs']);
 });
 g.props.API_CLES = JSON.stringify({KEVINTESTANCIENLIEN1: {prenom: 'Kevin', role: 'kevin', actif: true}, LEATESTANCIENLIEN01: {prenom: 'Léa', role: 'chauffeur', actif: true}, TOMTESTANCIENLIEN01: {prenom: 'Tom', role: 'salarie', actif: true}});
@@ -351,6 +351,17 @@ def main():
                      f'5. Kevin note le lundi 01/03 à 7 h : 5 lignes « rattrapage » {[(x.get("date"), x.get("heure"), x.get("source")) for x in L][:5]}')
                 k.c.close()
             scenario('5', p5)
+
+            # 5 bis. Kevin note un jeté d'un jour passé sans dire l'heure : jamais l'heure de la saisie
+            def p5b():
+                A.heure('2027-03-08T22:40:00'); k = Tel(KEVIN, A); k.ouvrir(JETE); n0 = len(A.ev())
+                k.m.locator('[data-p="date"]').first.click(); k.p.wait_for_timeout(200)
+                d = k.m.locator('input[type=date]').first; d.fill('2027-03-03'); d.dispatch_event('change'); k.p.wait_for_timeout(300)
+                jeter(k, 'sud'); attendre_base(k, lambda: len(A.ev()) > n0); x = A.ev()[-1]
+                note(x.get('date') == '2027-03-03' and x.get('heure') == '', f'5 bis. la base : 03/03, heure vide {(x.get("date"), x.get("heure"))}')
+                note(k.attendre(r'03/03, heure non notée') and not re.search(r'03/03 à 22', k.texte()), f'5 bis. l\'écran dit « heure non notée » : {k.texte()[-260:]}')
+                k.capture('8b-heure-non-notee.png'); k.c.close()
+            scenario('5 bis', p5b)
 
             # 6. Annuler : la sienne le jour même ; Kevin : toutes
             def p6():

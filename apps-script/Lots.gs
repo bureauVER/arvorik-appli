@@ -318,6 +318,7 @@ function lots_etat_(groupe, date) {
       }
     }
     var e = typeof effectifs_lot_ === "function" ? lots_essai_(function () { return effectifs_lot_(code, date); }, null) : null;
+    if (box && e && e.effectif > (typeof PREPA_BOX_MAX === "number" ? PREPA_BOX_MAX : 60)) e = null;   // plus de 60 dans un box : ligne d'un autre lot, pas crue
     var c = cibles[code] || null;
     if (!e) manque.push(nom + " : nombre d'animaux inconnu.");
     if (!c) manque.push(nom + " : kg de MS par tête pas réglés.");

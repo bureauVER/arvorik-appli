@@ -94,7 +94,7 @@ function origine(x) {
   if (x.refus) return ['rouge', 'refusé : ' + x.refus];
   if (x.attend) return ['orange', x.attend === 'envoi' ? "j'envoie…" : 'à la main, pas encore parti'];
   if (x.effectif === null) return ['orange', 'nombre pas connu : à remplir'];
-  if (x.ancien) return ['orange', 'ancien, du ' + (x.le ? jjmm(x.le) : '?')];
+  if (x.ancien && x.le) return ['orange', 'ancien, du ' + jjmm(x.le)];
   if (x.source === 'horizon') return ['', 'Horizon ce matin'];
   if (x.source === 'main') return ['', 'à la main' + (x.par ? ' (' + x.par + ')' : '')];
   return ['orange', x.source ? 'source : ' + x.source : 'source inconnue'];
@@ -135,6 +135,12 @@ async function effectifs(el, ctx, codes, o = {}) {
   if (!o.donnees) { zone.innerHTML = '<p>Je cherche les effectifs…</p>'; try { donnees = await ctx.api('effectifs.jour', {}); } catch (e) { msg = 'Effectifs pas lus : ' + (e.message || e); } }
   await verifierEff(ctx);
   dessiner();
+}
+/* un nombre tapé dans une ligne « Modifier » mais pas validé par OK, ou changé dans « Prépa box 3 » et pas enregistré : rien ne part avec l'ancien */
+function aEnregistrer() {
+  const i = [...document.querySelectorAll('.pp-lot-saisie input')].find(x => x.value.trim() !== x.defaultValue.trim());
+  if (i) return `${i.getAttribute('aria-label')} : touche d'abord OK (ou remets ${i.defaultValue || 'la case vide'}).`;
+  return A.prepaBox && A.prepaBox.aEnregistrer ? A.prepaBox.aEnregistrer() : '';
 }
 async function verifierEff(ctx) {
   if (!ctx.saisiesGardees) return;
@@ -430,6 +436,9 @@ async function noterReste(p) {
 }
 async function commander() {
   const p = PLAN; if (occupe || !estKevin(CTX) || bloque(p)) return;
+  const reste = aEnregistrer(), ze = EL && EL.querySelector('#pp-envoi');
+  if (ze) ze.querySelectorAll('[data-pasgarde]').forEach(x => x.remove());
+  if (reste) { if (ze) ze.insertAdjacentHTML('afterbegin', note('orange', reste, ' data-pasgarde')); return; }
   const m = mem(), id = 'K' + nid(), sig = signature(p);
   const lignes = p.lignes.map(l => ({cle: l.cle, code: l.code, aliment: l.nom, kg: l.kg, ms: l.ms}));
   const d = {id, date: auj(), depart: {type: 'preparer', mode: S.mode}, lignes, total: Math.round(lignes.reduce((a, l) => a + l.kg, 0) * 10) / 10, prepaKg: p.prepaKg, equilibre: null, plafondMax: p.plafondPrevu,
@@ -646,6 +655,6 @@ async function rendre(zone, ctx) {
   } catch (e) { panne(e); }
 }
 
-A.preparer = {titre: 'Préparer', groupe: 'alim', responsables: true, rendre, entree, effectifs, _test: {depuisDemande, lotsDe}};
+A.preparer = {titre: 'Préparer', groupe: 'alim', responsables: true, rendre, entree, effectifs, aEnregistrer, _test: {depuisDemande, lotsDe}};
 (A.modules = A.modules || {}).preparer = A.preparer;
 })();

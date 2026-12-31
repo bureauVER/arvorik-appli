@@ -8,7 +8,7 @@
 'use strict';
 process.env.TZ = 'Europe/Paris';
 const http = require('http'), fs = require('fs'), vm = require('vm'), cp = require('child_process'), F = require('./faux_google');
-const COMMIT = process.argv[2] || '', FICH = ['Api.gs', 'Assistant.gs', 'Refus.gs', 'Melangeuse.gs', 'Commande.gs', 'Lecteur.gs', 'Prepa.gs', ...(process.env.LOT2_JOURNEE ? ['Journee.gs'] : [])];
+const COMMIT = process.argv[2] || '', FICH = ['Api.gs', 'Assistant.gs', 'Refus.gs', 'Melangeuse.gs', 'Commande.gs', 'Lecteur.gs', 'Moteur.gs', 'Aliments.gs', 'RationRef.gs', 'Effectifs.gs', 'Prepa.gs', ...(process.env.LOT2_JOURNEE ? ['Journee.gs'] : [])];
 const g = F.creer({colonnes: 26}), G = g.G; let decalage = new Date(process.env.LOT2_DEBUT || '2026-12-22T08:10:00').getTime() - Date.now();
 const V = vm.runInContext('Date', G), D = function (...a) { return a.length ? new V(...a) : new V(Date.now() + decalage); };
 D.prototype = V.prototype; D.now = () => Date.now() + decalage; D.parse = V.parse; D.UTC = V.UTC; G.Date = D;

@@ -133,7 +133,8 @@ def inverse(T, s):
 def donne(T, s):
     compter(s); t = T(qui='Tom')
     note(not t.boutons(r'Changer le mode'), '3. chauffeur : pas de « Changer le mode »')
-    note(not t.boutons(r'^\+$|^[−-]$', '3'), '3. chauffeur : ne change pas le nombre de vaches')
+    t.toucher(r'^[−-]$', '3'); t.toucher(r'^Enregistrer : 11 vaches', '3'); note(t.attendre(lambda: [x['effectif'] for x in s.lignes('Effectifs_jour') if x['code_lot'] == 'BOX3'][-1] == 11), '3. chauffeur : corrige le nombre de vaches', s.lignes('Effectifs_jour'))
+    t.toucher(r'^\+$', '3'); t.toucher(r'^Enregistrer : 12 vaches', '3'); note(t.voit(r'à la main, Tom'), '3. et l\'écran dit qui et quand', t.carte('3'))
     note(t.attendre(lambda: kilos(t.carte('3'), '240', '48', '18')), '3. chauffeur : lit les kilos', t.carte('3'))
     t.toucher(r"C.est donné", '3'); note(t.attendre(lambda: len(s.lignes('Ajouts_hors_melangeuse')) == 2), '3. « C\'est donné », un seul toucher : paille et Zeo écrits', s.lignes('Ajouts_hors_melangeuse'))
     e = t.envois('prepa.donnee'); note(len(e) == 1 and e[0].get('paille') == 48 and e[0].get('zeo') == 18 and e[0].get('vaches') == 12 and e[0].get('jours') == 1 and e[0].get('_ecriture'), '3. un envoi prepa.donnee : 12 vaches, 1 jour, 48, 18', e)
@@ -171,9 +172,29 @@ def sans_recette(T, s):
 
 
 def page_avant(T, s):
-    compter(s); t = T(ecran='m/melangeuse'); t.p.click('[data-o=avant]')
-    note(t.attendre(lambda: kilos(t.carte('3'), '240', '48', '18')), '7. page « Avant la mélangeuse » : le bloc prépa est toujours là', t.carte('3'))
+    s.horloge('2027-03-10T08:00:00')
+    for b, n in (('3', 12), ('2', 9)): r = s.appel('Kevin', 'prepa.box', box=b, vaches=n); assert r['ok'], r
+    t = T(qui='Tom', ecran='m/melangeuse'); t.p.click('[data-o=avant]')
+    note(t.voit(r'12 ?vaches|vaches') and t.p.input_value('[data-n="3"]') == '12' and t.voit(r'vu le 10/03 · à la main, Kevin'), '7. page « Avant » : box 3, son nombre, la date, la source', t.carte('3'))
+    note(t.p.input_value('[data-n="2"]') == '9' and t.voit(r'vu le 10/03', '2') and t.voit(r'Ration de Maguelo', '2'), '7. page « Avant » : box 2 aussi', t.carte('2'))
+    note(kilos(t.carte('3'), '480', '96', '36') and re.search(r'480 kg gardés', t.tout()), '7. 2 jours par défaut : 480 kg, 96 de paille, 36 de Zeo', t.carte('3'))
+    note(not t.boutons(r'Enregistrer|Recompté'), '7. rien à toucher si le nombre est juste')
+    t.photo('avant.png'); t.mise_en_page('7. page Avant')
+    t.p.click('[data-o=chargement]'); note(t.attendre(lambda: re.search(r'Prépa : 12 vaches \(box 3, à la main le 10/03 par Kevin\)', t.tout())), '7. onglet « Chargement » : le nombre et sa source y sont aussi', t.tout()[:600]); t.p.click('[data-o=avant]'); t.p.wait_for_timeout(400)
+    t.toucher(r'^[−-]$', '3'); t.p.click('#av-go'); t.p.wait_for_timeout(300)
+    note(re.search(r"Box 3 : enregistre d.abord", t.tout()) and t.p.locator('#av-go').count() == 1, '7. nombre changé, pas enregistré : la mélangeuse ne part pas avec l\'ancien', t.tout()[-300:])
+    t.toucher(r'^Enregistrer : 11 vaches', '3'); note(t.attendre(lambda: re.search(r'440 kg gardés', t.tout()) and re.search(r'11 vaches', t.tout())), '7. enregistré : le plan suit tout de suite (440 kg)', t.tout()[:900])
+    t.p.click('#av-go'); t.p.wait_for_timeout(700)
+    ch = t.p.evaluate("Object.keys(localStorage).map(k => localStorage.getItem(k)).filter(v => /etapesFin/.test(v)).join(' ')")
+    note(re.search(r'"code":"PREPA"[^}]*"kg":440', ch) and 'Garder 440 kg' in ch, '7. le chargement garde 440 kg', ch[:300])
     note(not t.err, '7. aucune erreur de page', t.err[:2])
+
+
+def sans_prepa(T, s):
+    """box 3 en ration de Maguelo : la page « Avant » est celle d'avant, sans bloc ni toucher de plus"""
+    s.horloge('2027-03-09T08:00:00'); t = T(qui='Tom', quand=(9, 8), ecran='m/melangeuse'); t.p.click('[data-o=avant]'); t.p.wait_for_timeout(500)
+    note(t.p.locator('[data-prepabox], [data-carte]').count() == 0 and re.search('ration de Maguelo, rien sur la mélangeuse des vaches', t.tout()), '8. sans prépa : une ligne, pas de bloc', t.tout()[:500])
+    t.p.click('#av-go'); t.p.wait_for_timeout(500); note(t.p.locator('#av-go').count() == 0 and not t.err, '8. sans prépa : « Préparer » part au premier toucher', t.err[:2])
 
 
 def main():
@@ -181,7 +202,7 @@ def main():
     note(MOTEUR_CHARGE and 'calculs/moteur.js' in (RACINE / 'sw.js').read_text(encoding='utf8'), '0. index.html et sw.js chargent calculs/moteur.js (à la fusion)')
     with sync_playwright() as pw:
         nav = pw.chromium.launch(executable_path=os.environ.get('CHROME') or None)
-        for f in (ecran_vl, inverse, donne, reseau, modes, sans_recette, page_avant):
+        for f in (ecran_vl, inverse, donne, reseau, modes, sans_recette, page_avant, sans_prepa):
             s, ts = None, []
             def T(**o): ts.append(Tel(nav, base, s, **o)); return ts[-1]
             try:

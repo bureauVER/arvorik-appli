@@ -2098,10 +2098,9 @@ function mel_lirePrepa_(ss) {
 function mel_vlPrepa_(f, tz, auj, base) {
   var kgMs = mel_num_(mel_reglage_("melangeuse.prepa_kg_ms_vache", 10)) || 10, J = Math.max(1, Math.round(mel_num_(mel_reglage_("melangeuse.prepa_jours", 2)) || 2));
   var n = 0, src = "";
-  /* v0.6.8 (Kevin, 24 au 26/12) : box 3 SEULEMENT, compté par Kevin ou Xavier (Prepa.gs), même à 0 vache. Pas rempli : 0 kg et une alerte,
-     jamais un nombre pris ailleurs (la feuille compte aussi le box 2). Sans Prepa.gs : exactement comme avant. */
+  /* box 3 seulement, mode daté et recette de la base (Prepa.gs) ; sans Prepa.gs : comme avant */
   var bx = typeof prepa_pourPlan_ === "function" ? prepa_pourPlan_(auj) : null;
-  if (bx) { n = bx.vaches; src = bx.source; kgMs = bx.kgMs; J = bx.jours; }
+  if (bx) { n = bx.vaches; src = bx.source; J = bx.jours; }
   if (!bx) try {
     var eff = typeof stocksEffectifsHorizon_ === "function" ? stocksEffectifsHorizon_() : null;
     var cols = mel_liste_(mel_reglage_("melangeuse.prepa_colonnes", ""), "");
@@ -2205,10 +2204,8 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   faits.forEach(function (x) { if (x.pasFini && x.source === "appli") stock.kg += x.total; });   // chargement sans « fini » : compté à l'auge
   var prepa = mel_vlPrepa_(f, tz, auj, base);
   var pvMain = P.prepa_vaches === undefined || P.prepa_vaches === "" ? null : mel_num_(P.prepa_vaches);   // v0.6.1 : vaches en prépa données à la main
-  if (prepa.box) {   // v0.6.8 : le nombre du box 3 passe avant celui de la page « Avant » (peut-être encore box 2 compris)
-    if (prepa.alerte) avert.push(prepa.alerte);
-    if (pvMain > 0 && pvMain !== prepa.vaches) avert.push("Prépa : " + (prepa.manque ? "" : prepa.vaches + " vache" + (prepa.vaches > 1 ? "s" : "") + ", ") + prepa.source + ". Le nombre " + pvMain + ", donné sur la page « Avant la mélangeuse », n'est pas pris : Kevin ou Xavier le change sur la carte du box 3.");
-  } else if (!prepa.mode && pvMain !== null && pvMain >= 0) { prepa.vachesSource = prepa.source; prepa.vaches = pvMain; prepa.source = "donné dans l'appli"; prepa.kg = Math.round(pvMain * prepa.kgBrutVacheExact * prepa.jours); }
+  if (prepa.box && prepa.alerte) avert.push(prepa.alerte);
+  if (!prepa.box && !prepa.mode && pvMain !== null && pvMain >= 0) { prepa.vachesSource = prepa.source; prepa.vaches = pvMain; prepa.source = "donné dans l'appli"; prepa.kg = Math.round(pvMain * prepa.kgBrutVacheExact * prepa.jours); }
 
   /* jours du planning */
   var joursPremix = mel_liste_(mel_reglage_("melangeuse.jours_premix", ""), "1,3,5").map(Number);

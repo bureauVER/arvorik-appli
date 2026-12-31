@@ -1,7 +1,7 @@
-/* La prépa par box, refonte (lot 1) : acceptation écrite à partir du contrat. Vrais .gs sur faux Google, horloge décalée, ration et recette INVENTÉES
+/* La prépa par box : acceptation. Vrais .gs sur faux Google, horloge décalée, ration et recette INVENTÉES
    (recette 20 / 4 / 1,5 écrite dans « Ration_reference » par le test). Usage : node tests/prepa_gs_test.js
    « node tests/prepa_gs_test.js --serveur » : le même monde en serveur HTTP, pour tests/prepa_playwright.py (pas un test).
-   1. scénario 9-12 mars ; 2. durées ; 3. recette, prémix, mélangeuse ; 4. droits et saisies ; 5. « c'est donné », Horizon ; 6. tirages. */
+   1. scénario 9-12 mars ; 2. durées ; 3. recette, prémix, mélangeuse ; 4. droits et saisies ; 5. « c'est donné », effectifs ; 6. tirages ; 7. recette ; 8. textes et formules. */
 'use strict';
 process.env.TZ = 'Europe/Paris';
 const fs = require('fs'), path = require('path'), vm = require('vm'), F = require('./faux_google'), fic = require('./alim_feuille_fictive');
@@ -16,7 +16,7 @@ const ENT_MODES = ['id', 'saisi_le', 'box', 'mode', 'du', 'motif', 'auteur'];
 const ENT_AJOUTS = ['id', 'saisi_le', 'date', 'heure', 'box', 'code_lot', 'code', 'aliment', 'kg', 'jours', 'vaches', 'origine', 'id_chargement', 'auteur'];
 const RECETTE = [['A908', 'Ration VL (inventée)', 20, 'ration_vl'], ['A909', 'Paille inventée', 4, 'paille'], ['A910', 'Zeo inventé', 1.5, 'zeo']];
 const INV = [['A601', 'Foin inventé', 86, 1.5], ['A602', 'Orge inventée', 87, 1], ['A603', 'Minéral inventé', 96, 0.9], ['A604', 'Herbe inventée', 25, 4], ['A605', 'Soja inventé', 89, 3], ['A606', 'Maïs du haut', 34, 6], ['A607', 'Maïs du bas', 38, 5]];
-const FICHIERS = ['Api', 'Stocks', 'Refus', 'Moteur', 'Aliments', 'RationRef', 'Melangeuse', 'Commande', 'Prepa'].map(x => 'apps-script/' + x + '.gs');
+const FICHIERS = ['Api', 'Stocks', 'Refus', 'Moteur', 'Aliments', 'RationRef', 'Effectifs', 'MelSource', 'Melangeuse', 'Commande', 'Prepa'].map(x => 'apps-script/' + x + '.gs');
 const manquants = FICHIERS.filter(f => !fs.existsSync(path.join(F.RACINE, f)));
 
 let T0 = 0, nid = 0;
@@ -45,6 +45,8 @@ function monde({vaches = 100, recette = true, depart = 9} = {}) {
     lignes: INV.map(x => ({code: x[0], aliment: x[1], net: Math.round(x[3] * 100 / x[2] * vaches * 1.05), ms: x[2]}))});
   return g;
 }
+/* Api.gs marque un texte reçu qui commence comme une formule (U+2060 après l'apostrophe) : invisible à l'écran */
+const vu = t => String(t).replace(/\u2060/g, '');
 /* les deux boxes comme dans l'ordre : box 3 Maguelo au 1er, pris sur les VL au 10 ; box 2 Maguelo */
 function modes(g) { a(8, '10:00'); g.fait(K, 'prepa.mode', {id: 'MODEBOX3A1', box: '3', mode: 'maguelo', du: J(1)}); g.fait(K, 'prepa.mode', {id: 'MODEBOX3B1', box: '3', mode: 'vl', du: J(10)}); g.fait(K, 'prepa.mode', {id: 'MODEBOX2A1', box: '2', mode: 'maguelo', du: J(1)}); }
 const vl = p => p.tournees.filter(t => /^VL/.test(t.id) && !t.faitAilleurs);
@@ -157,7 +159,7 @@ partie('3. réglage « melangeuse.prepa_mode » à arret, Prepa.gs présent', ()
 });
 partie('3. box 2, et box 3 pas rempli', () => {
   const g = monde({depart: 10}); modes(g); a(10); let p = g.plan();
-  ok(p.vl.prepa.kg === 0 && p.vl.prepa.manque && alertes(p).some(x => /nombre de vaches pas rempli/i.test(x)) && /Appelle Kevin/.test(etapes(p)), 'box 3 « vl » sans nombre : 0 kg, dit au chauffeur (la feuille dit 16 : pas pris)', {kg: p.vl.prepa.kg, al: alertes(p)});
+  ok(p.vl.prepa.kg === 0 && p.vl.prepa.manque && alertes(p).some(x => /nombre de vaches pas rempli/i.test(x)) && /0 kg gardé/.test(etapes(p)), 'box 3 « vl » sans nombre : 0 kg, dit au chauffeur (la feuille dit 16 : pas pris)', {kg: p.vl.prepa.kg, al: alertes(p)});
   g.fait(X, 'prepa.box', {box: '2', vaches: 9}); p = g.plan(); ok(p.vl.prepa.kg === 0 && p.vl.prepa.vaches === 0, 'les vaches du box 2 ne comptent jamais', p.vl.prepa);
   const n = g.lignes('Lots_modes').length, r = g.dire(K, 'prepa.mode', {id: 'MODEBOX2VL', box: '2', mode: 'vl', du: J(10)});
   ok(r.ok === false && g.lignes('Lots_modes').length === n, 'box 2 en mode « vl » : refusé, rien d\'écrit', r);
@@ -181,21 +183,23 @@ partie('4. prepa.mode : le box écrit « box3 », comme dans la table', () => {
   ok(r.ok === true && g.lignes('Lots_modes').length === 1 && g.lignes('Lots_modes')[0].box === 'box3', 'box « box3 » accepté, écrit « box3 »', r.erreur);
 });
 partie('4. droits et saisies : prepa.box', () => {
-  const g = monde({depart: 10}); modes(g); a(10); const n = () => g.lignes('Prepa_box').length;
-  for (const [qui, cle] of [['salarié', L], ['chauffeur', C]]) { ok(g.dire(cle, 'prepa.box', {box: '3', vaches: 6, jours: 1}).ok === false, qui + ' : ne change ni le nombre ni la durée'); ok(g.dire(cle, 'prepa.box', {box: '3', zeo: 1}).ok === false, qui + ' : ne change pas le ZeoBooster'); }
+  const g = monde({depart: 10}); modes(g); a(10); const n = () => g.lignes('Prepa_box').length, nE = () => g.lignes('Effectifs_jour').length;
+  for (const [qui, cle] of [['salarié', L], ['chauffeur', C]]) { ok(g.dire(cle, 'prepa.box', {box: '3', vaches: 6, jours: 1}).ok === false && nE() === 0, qui + ' : ne change pas la durée (et rien n\'est écrit à moitié)'); ok(g.dire(cle, 'prepa.box', {box: '3', zeo: 1}).ok === false, qui + ' : ne change pas le ZeoBooster'); }
   ok(n() === 0, 'refusé : aucune ligne', n()); ok(g.appel(C, 'prepa.box', {}).ok === true, 'un chauffeur lit les cartes');
+  { const r = g.dire(C, 'prepa.box', {box: '3', vaches: 5}), l = g.lignes('Effectifs_jour'); ok(r.ok && r.cartes.find(c => c.box === '3').vaches === 5 && l.length === 1 && l[0].code_lot === 'BOX3' && l[0].effectif === 5 && l[0].source === 'main' && l[0].auteur === 'Tom' && String(l[0].date).replace(/^'/, '') === J(10), 'le chauffeur corrige le nombre : une ligne « main » dans Effectifs_jour', r.erreur || l); }
   for (const jours of [3, 0, 0.75, -1, 'deux']) ok(g.dire(X, 'prepa.box', {box: '3', vaches: 6, jours}).ok === false && n() === 0, 'durée refusée : ' + jours);
-  for (const v of [-1, 6.5, 201, 'six', '=6']) ok(g.dire(K, 'prepa.box', {box: '3', vaches: v}).ok === false && n() === 0, 'nombre refusé : ' + v);
+  for (const v of [-1, 6.5, 201, 'six', '=6']) ok(g.dire(K, 'prepa.box', {box: '3', vaches: v}).ok === false && nE() === 1, 'nombre refusé : ' + v);
   for (const jours of [0.5, 1, 1.5, 2]) ok(g.dire(X, 'prepa.box', {box: '3', vaches: 6, jours}).ok === true, 'responsable : durée acceptée ' + jours);
-  ok(g.feuilles.Prepa_box.d[0][8] === 'jours' && g.lignes('Prepa_box').map(l => l.jours).join() === '0.5,1,1.5,2', 'colonne « jours » à la fin, en nombres', g.lignes('Prepa_box').map(l => l.jours));
+  ok(g.feuilles.Prepa_box.d[0][7] === 'jours' && g.lignes('Prepa_box').map(l => l.jours).join() === '0.5,1,1.5,2', 'colonne « jours » à la fin, en nombres', g.lignes('Prepa_box').map(l => l.jours));
   ok(g.dire(X, 'prepa.box', {box: '3', zeo: 1}).ok === false, 'responsable : ne change pas le ZeoBooster');
-  const d = {box: '3', vaches: 8, jours: 1, _id: 'meme'}, avant = n(); g.dire(X, 'prepa.box', d); g.dire(X, 'prepa.box', d); ok(n() === avant + 1, 'même envoi reçu deux fois : une seule ligne', n() - avant);
-  const r = g.dire(K, 'prepa.box', {box: '3', vaches: 3, _cree: T0 - 26 * 36e5}); ok(r.ok && r.cartes.find(c => c.box === '3').vaches === 8 && n() === avant + 2, 'comptage d\'hier resté sans réseau : écrit, mais ne passe pas devant celui d\'aujourd\'hui', r.erreur);
+  const d = {box: '3', vaches: 8, jours: 1, _id: 'meme'}, avant = nE(); g.dire(X, 'prepa.box', d); g.dire(X, 'prepa.box', d); ok(nE() === avant + 1, 'même envoi reçu deux fois : une seule ligne', nE() - avant);
+  const r = g.dire(K, 'prepa.box', {box: '3', vaches: 3, _cree: T0 - 26 * 36e5}); ok(r.ok && r.cartes.find(c => c.box === '3').vaches === 8 && nE() === avant + 2, 'comptage d\'hier resté sans réseau : écrit, mais ne passe pas devant celui d\'aujourd\'hui', r.erreur);
 });
-partie('4. ancien onglet Prepa_box de 8 colonnes', () => {
-  const g = monde({depart: 10}); modes(g); const sh = g.onglet('Prepa_box', ['horodatage', 'saisi_le', 'prenom', 'box', 'vaches', 'zeo_kg_vache', 'zeo_depuis', 'zeo_revoir']); sh.largeur(8); sh.d.push([new g.D(), new g.D(), 'Kevin', '3', 12, '', '', '']);
-  a(10); let p = g.plan(); ok(part(p) === 480, 'ligne sans durée : 2 jours', part(p));
-  g.fait(X, 'prepa.box', {box: '3', vaches: 12, jours: 1}); ok(sh.d[0].length === 9 && sh.d[0][8] === 'jours' && sh.d[1][4] === 12, 'feuille agrandie puis en-tête ; rien d\'effacé', sh.d[0]);
+partie('4. onglet Effectifs_jour créé par le passage du matin, 5 colonnes, titres écrits autrement', () => {
+  const g = monde({depart: 10}); modes(g); const sh = g.onglet('Effectifs_jour', ['Date', 'Code lot', 'Effectif', 'Source', 'Saisi le']); sh.largeur(5); sh.d.push(['10/03/2027', 'Box 3', '12', 'Horizon', '10/03/2027 05:41']);
+  a(10); let p = g.plan(); ok(part(p) === 480 && /Horizon du 10\/03/.test(p.vl.prepa.source), 'lu quand même ; durée pas donnée : 2 jours', {part: part(p), s: p.vl.prepa.source});
+  g.fait(X, 'prepa.box', {box: '3', vaches: 11, jours: 1}); ok(sh.d[0].length === 7 && sh.d[0].slice(5).join() === 'auteur,id' && sh.d[1][2] === '12' && sh.d[2][1] === 'BOX3' && sh.d[2][2] === 11, 'feuille agrandie, deux colonnes au bout, rien d\'effacé', sh.d);
+  p = g.plan(); ok(part(p) === 220, 'le nombre tapé à la main passe devant', part(p));
 });
 partie('4. ce que la carte montre', () => {
   const g = monde({depart: 10}); modes(g); compter(g, 1); a(10); const r = g.appel(C, 'prepa.box', {}), c = r.cartes.find(x => x.box === '3'), b2 = r.cartes.find(x => x.box === '2');
@@ -214,18 +218,18 @@ partie('4. ZeoBooster de Kevin, saisies refusées', () => {
   let r = g.fait(K, 'prepa.box', {box: '3', zeo: 0, depuis: J(8), revoir: J(20)}); ok(carte(r).zeo.kg === 0 && carte(r).zeo.depuis === J(8) && carte(r).zeo.revoir === J(20) && carte(r).vaches === 12, 'arrêté depuis…, à revoir le… ; le nombre reste', carte(r).zeo);
   let p = g.plan(); ok(p.vl.prepa.zeo === 0 && part(p) === 240 && /48 kg de paille \(pas de ZeoBooster\)/.test(etapes(p)), 'ZeoBooster arrêté : dit au chauffeur, la ration ne change pas', etapes(p));
   r = g.fait(X, 'prepa.box', {box: '3', vaches: 11}); ok(carte(r).zeo.kg === 0, 'le responsable change le nombre : le ZeoBooster reste arrêté');
-  const n = g.lignes('Prepa_box').length;
-  for (const d of [{box: '4', vaches: 1}, {box: 'velage', vaches: 1}, {box: ['3'], vaches: 1}, {box: '3'}, {box: '3', zeo: 16}, {box: '3', zeo: -1}, {box: '3', zeo: 'oui'}, {box: '3', revoir: J(14)}, {box: '3', zeo: 0, depuis: J(11)}, {box: '3', zeo: 0, depuis: '2027-02-30'}, {box: '3', zeo: 0, depuis: J(10), revoir: J(9)}, {box: '3', zeo: 1.5, revoir: J(14)}])
-    ok(g.dire(K, 'prepa.box', d).ok === false && g.lignes('Prepa_box').length === n, 'refusé, rien d\'écrit : ' + JSON.stringify(d));
-  ok(g.appel(K, 'prepa.box', {box: '3', vaches: 2}).ok === false && g.lignes('Prepa_box').length === n, 'sans _ecriture : refusé');
-  g.feuilles.Prepa_box.d[0][3] = 'boite'; ok(g.dire(K, 'prepa.box', {box: '3', vaches: 2}).ok === false && g.lignes('Prepa_box').length === n, 'en-têtes changés : rien n\'est écrit');
+  const nb = () => g.lignes('Prepa_box').length + g.lignes('Effectifs_jour').length, n = nb();
+  for (const d of [{box: '4', vaches: 1}, {box: 'velage', zeo: 1}, {box: 'velage', jours: 1}, {box: ['3'], vaches: 1}, {box: '3'}, {box: '3', zeo: 16}, {box: '3', zeo: -1}, {box: '3', zeo: 'oui'}, {box: '3', revoir: J(14)}, {box: '3', zeo: 0, depuis: J(11)}, {box: '3', zeo: 0, depuis: '2027-02-30'}, {box: '3', zeo: 0, depuis: J(10), revoir: J(9)}, {box: '3', zeo: 1.5, revoir: J(14)}])
+    ok(g.dire(K, 'prepa.box', d).ok === false && nb() === n, 'refusé, rien d\'écrit : ' + JSON.stringify(d));
+  ok(g.appel(K, 'prepa.box', {box: '3', vaches: 2}).ok === false && nb() === n, 'sans _ecriture : refusé');
+  ok(g.fait(C, 'prepa.box', {box: 'velage', vaches: 4}).cartes.find(c => c.box === 'velage').vaches === 4 && carte(g.appel(C, 'prepa.box', {})).vaches === 11, 'box vêlage : son nombre se change aussi, sans toucher au box 3');
 });
 partie('4. Kevin prévenu une seule fois ; vieux comptage', () => {
   let g = monde({depart: 10}); modes(g); a(10);
   const aKevin = () => g.lignes('Messages').filter(l => Object.values(l).some(x => /Box 3 :/.test(String(x)))).length;
   g.plan(); g.plan(); g.plan(K); ok(aKevin() === 1, 'nombre pas rempli, 3 lectures du plan : un seul message', aKevin());
-  g = monde({depart: 10}); modes(g); compter(g, 2, 5); a(10); const p = g.plan();
-  ok(p.vl.prepa.vaches === 12 && part(p) === 480 && alertes(p).some(x => /compté il y a 5 jours/.test(x)), 'compté il y a 5 jours : le nombre compte encore, et c\'est dit', alertes(p));
+  g = monde({depart: 10}); modes(g); compter(g, 2, 7); a(10); const p = g.plan();
+  ok(p.vl.prepa.vaches === 12 && part(p) === 480 && alertes(p).some(x => /compté il y a 3 jours/.test(x)), 'compté il y a 3 jours : le nombre compte encore, et c\'est dit', alertes(p));
 });
 
 /* ---------- 5. « C'est donné », export Horizon ---------- */
@@ -238,12 +242,42 @@ partie('5. prepa.donnee', () => {
   const s = g.dire(L, 'prepa.donnee', {...d, id: 'DONNE00002'}); ok(s.ok === true && lire().length === 4, 'un salarié aussi', s.erreur);
   ok(g.appel(K, 'prepa.donnee', {...d, id: 'DONNE00003'}).ok === false && lire().length === 4, 'sans _ecriture : refusé');
 });
-partie('5. export Horizon ou saisie : le plus récent', () => {
-  const g = monde({depart: 10}); modes(g);
-  const horizon = (j, n) => { g.executer(`stocksEffectifsHorizon_ = function () { return {date: "${J(j)}", valeurs: {"Ferme – Box 3": ${n}}}; }`); Object.keys(g.cache).forEach(k => delete g.cache[k]); };
-  compter(g, 1, 8); horizon(9, 7); a(10); let p = g.plan(); ok(p.vl.prepa.vaches === 7 && part(p) === 140 && /horizon/i.test(p.vl.prepa.source), 'export du 9, saisie du 8 : 7 vaches, source dite', {v: p.vl.prepa.vaches, s: p.vl.prepa.source});
-  compter(g, 1, 10); a(10); p = g.plan(); ok(p.vl.prepa.vaches === 12 && !/horizon/i.test(p.vl.prepa.source), 'saisie du 10, export du 9 : 12 vaches', {v: p.vl.prepa.vaches, s: p.vl.prepa.source});
-  horizon(5, 7); p = g.plan(); ok(p.vl.prepa.vaches === 12, 'export de plus de 3 jours : pas pris', p.vl.prepa.vaches);
+const passage = (g, j, lot, n, src = 'horizon') => g.onglet('Effectifs_jour', ['date', 'code_lot', 'effectif', 'source', 'saisi_le', 'auteur', 'id']).appendRow([J(j), lot, n, src, new VD(J(j) + 'T05:30:00'), 'passage du matin', '']);
+partie('5. passage du matin ou nombre tapé : le plus récent, et la main devant le jour même', () => {
+  const g = monde({depart: 10}); modes(g); const lire = () => { a(10); return g.plan().vl.prepa; };
+  compter(g, 1, 8); passage(g, 9, 'BOX3', 7); let p = lire(); ok(p.vaches === 7 && p.kg === 140 && /Horizon du 09\/03/.test(p.source), 'passage du 9, saisie du 8 : 7 vaches, source et date dites', p);
+  passage(g, 10, 'BOX3', 9); compter(g, 1, 10); p = lire(); ok(p.vaches === 12 && /à la main le 10\/03 par Xavier/.test(p.source), 'le 10 : 12 à la main passe devant 9', p.source);
+  passage(g, 10, 'BOX3', 8); p = lire(); ok(p.vaches === 12, 'passage relancé plus tard le même jour : la main reste devant', p.vaches);
+  passage(g, 11, 'BOX3', 5); passage(g, 9, 'BOX2', 10); passage(g, 9, 'VL_BREHAND', 201); p = lire(); ok(p.vaches === 12, 'ligne d\'un jour à venir, d\'un autre lot : pas prises', p.vaches);
+  const c = g.appel(C, 'prepa.box', {}).cartes, b3 = c.find(x => x.box === '3'), b2 = c.find(x => x.box === '2');
+  ok(b3.main === true && b3.horizon.vaches === 9 && b3.ancien === false && b2.ancien === true && b2.vaches === 10 && b2.vuLe === J(9) && b2.vuPar === 'Horizon' && b2.source === 'Horizon du 09/03', 'cartes : box 3 à la main (le premier passage disait 9), box 2 du passage de la veille : « ancien », avec date et source', {b3, b2});
+  a(11); ok(g.plan().vl.prepa.vaches === 5, 'le lendemain, le nouveau passage passe devant');
+  passage(g, 11, 'BOX3', 4); ok(g.plan().vl.prepa.vaches === 5, 'passage relancé : la PREMIÈRE ligne du jour reste');
+  for (const n of ['', 'six', -1, 6.5]) passage(g, 11, 'BOX3', n); ok(g.plan().vl.prepa.vaches === 5, 'ligne illisible : sautée, jamais 0');
+  a(14); ok(g.plan().vl.prepa.vaches === 5, '3 jours après : compte encore'); a(15); p = g.plan(); ok(p.vl === undefined ? false : p.vl.prepa.manque === true && part(p) === 0, '4 jours après : plus pris, 0 kg et c\'est dit');
+});
+partie('5. pas de ligne dans Effectifs_jour : les cases du passage du matin', () => {
+  const g = monde({depart: 10}); modes(g); const sh = g.G.SpreadsheetApp.getActive().insertSheet('Réglages génisses'); for (let i = 1; i <= 12; i++) sh.d.push(['', '']);
+  sh.d[9] = ['Box 2', 10]; sh.d[10] = ['Box 3', 6]; a(10); let p = g.plan().vl.prepa;
+  ok(p.vaches === 6 && p.kg === 240 && /passage Horizon, date inconnue/.test(p.source), 'box 3 : 6 vaches, « date inconnue » dit', p);
+  let c = g.appel(C, 'prepa.box', {}).cartes; ok(c.find(x => x.box === '2').vaches === 10 && c.find(x => x.box === '2').source === 'passage Horizon, date inconnue' && !c.find(x => x.box === 'velage'), 'box 2 : 10 ; box vêlage : case vide, pas montré', c);
+  g.fait(C, 'prepa.box', {box: '3', vaches: 5}); ok(g.plan().vl.prepa.vaches === 5, 'corrigé à la main : 5');
+  g.feuilles.Effectifs_jour.d.splice(1); sh.d[10] = ['Box 2', 6]; ok(g.plan().vl.prepa.manque === true && part(g.plan()) === 0, 'la feuille a bougé (la ligne dit « Box 2 ») : pas pris, 0 kg');
+  sh.d[10] = ['Box 3', '']; ok(g.plan().vl.prepa.manque === true && part(g.plan()) === 0 && /pas rempli/.test(etapes(g.plan())), 'case vide : 0 kg et c\'est dit');
+  sh.d[10] = ['Box 3', 0]; ok(g.plan().vl.prepa.manque === false && part(g.plan()) === 0, 'case à 0 : box vide, pas d\'alerte');
+});
+
+/* ---------- 5 ter. la base telle qu'elle est en ligne depuis la 0.6.6 ---------- */
+partie('5. onglets créés par la version 0.6.6 : lus et complétés tels quels', () => {
+  const g = monde({depart: 10}); modes(g); a(10);
+  const E66 = ['horodatage', 'saisi_le', 'prenom', 'box', 'zeo_kg_vache', 'zeo_depuis', 'zeo_revoir', 'jours'], pb = g.onglet('Prepa_box', E66); pb.d.push([new g.D(), new VD(T0 - 6e4), 'Kevin', '3', 1, "'" + J(10), '', 1]);
+  passage(g, 10, 'BOX3', 12); let p = g.plan(); ok(part(p) === 240 && p.vl.prepa.zeo === 12, 'Prepa_box de la 0.6.6 (sans colonne « vaches ») : durée 1 jour et 1 kg de ZeoBooster lus', p.vl.prepa);
+  g.fait(X, 'prepa.box', {box: '3', jours: 2}); ok(pb.d[0].join() === E66.join() && pb.d.length === 3 && part(g.plan()) === 480, 'durée changée : même onglet, mêmes colonnes, une ligne de plus', pb.d);
+});
+partie('5. nombre absurde écrit par le passage du matin', () => {
+  const g = monde({depart: 10}); modes(g); passage(g, 9, 'BOX3', 6); passage(g, 10, 'BOX3', 202); a(10); let p = g.plan();
+  ok(p.vl.prepa.manque === true && part(p) === 0 && /pas rempli/.test(etapes(p)), '202 vaches au box 3 : pas cru, 0 kg et c\'est dit', p.vl.prepa);
+  g.fait(C, 'prepa.box', {box: '3', vaches: 6}); ok(part(g.plan()) === 240, 'corrigé à la main : 6 vaches, 2 jours, 240 kg');
 });
 
 /* ---------- 6. tirages : calcul écrit à part (20 / 4 / 1,5 par vache et par jour) ---------- */
@@ -253,11 +287,31 @@ partie('6. 200 tirages', () => {
   const base = INV.map(x => ({aliment: x[1], ms: x[2], kgBrut: x[3] * 100 / x[2]}));
   for (let i = 0; i < 200; i++) {
     const n = i % 21, j = [0.5, 1, 1.5, 2][hasard(4)];
-    g.feuilles.Prepa_box.d.push([new g.D(), new VD(T0 + 1000 + i), 'Kevin', '3', n, '', '', '', j]);
+    g.feuilles.Prepa_box.d.push([new g.D(), new VD(T0 + 1000 + i), 'Kevin', '3', '', '', '', j]); g.feuilles.Effectifs_jour.d.push([J(10), 'BOX3', n, 'main', new VD(T0 + 1000 + i), 'Kevin', '']);
     const s = g.executer(`prepa_pourPlan_("${J(10)}")`); if (s.vaches !== n || s.jours !== j || Math.abs(s.paille - n * 4 * j) > (n * 4 * j >= 100 ? 2.5 : 0.5) /* 5 kg près à partir de 100 kg (décision 10) */ || Math.abs(s.zeo - n * 1.5 * j) > 0.5) srv++;
     const p = g.executer('mel_vlPrepa_')({prepa: {vaches: 16}}, 'Europe/Paris', J(10), base); if (p.vaches !== n || p.kg !== n * 20 * j) plan++;
   }
   ok(srv === 0, `prepa_pourPlan_ : ${srv} écart`); ok(plan === 0, `mel_vlPrepa_, ration à garder : ${plan} écart`);
+});
+/* ---------- 7. la recette, écrite par l'action ---------- */
+partie('7. prepa.recette', () => {
+  const g = monde({depart: 10, recette: false}); modes(g); compter(g, 1); a(10); const n = () => g.lignes('Ration_reference').length, d = {id: 'RECETTE001', du: J(10), ration_vl: 20, paille: 4, zeo: '1,5', code_paille: 'A901', code_zeo: 'a902', motif: '=test'};
+  for (const [qui, cle] of [['chauffeur', C], ['responsable', X]]) ok(g.dire(cle, 'prepa.recette', d).ok === false && n() === 0, qui + ' : refusé');
+  ok(g.appel(K, 'prepa.recette', d).ok === false && n() === 0, 'sans _ecriture : refusé');
+  for (const f of [{du: '2027-02-30'}, {du: ''}, {ration_vl: 0}, {ration_vl: 220}, {ration_vl: ''}, {paille: -1}, {zeo: 15}, {zeo: 'x'}, {code_paille: '=A1'}]) ok(g.dire(K, 'prepa.recette', {...d, ...f}).ok === false && n() === 0, 'refusé, rien d\'écrit : ' + JSON.stringify(f));
+  ok(part(g.plan()) === 0, 'avant : 0 kg'); const r = g.fait(K, 'prepa.recette', d), l = g.lignes('Ration_reference');
+  ok(g.feuilles.Ration_reference.d[0].join() === ENT_RATION.join() && l.length === 3 && l.map(x => [x.version, x.code_lot, x.ordre, x.code, x.type_valeur, x.valeur, x.role].join('/')).join() === '1/PREPA/1//kg_brut_vache/20/ration_vl,1/PREPA/2/A901/kg_brut_vache/4/paille,1/PREPA/3/A902/kg_brut_vache/1.5/zeo', '3 lignes, colonnes de la ration de référence', l);
+  ok(vu(l[0].motif) === "'=test", 'motif qui commence par = : gardé en texte', l[0].motif); ok(part(g.plan()) === 240 && r.recettes.length === 1 && r.recettes[0].du === J(10), 'après : 240 kg, version rendue', r.recettes);
+  g.fait(K, 'prepa.recette', {...d, id: 'RECETTE002'}); ok(n() === 3, 'la même recette à la même date : rien de plus');
+  g.fait(K, 'prepa.recette', {...d, id: 'RECETTE003', du: J(12), ration_vl: 25}); ok(n() === 6 && part(g.plan()) === 240, 'recette à venir : ne change rien aujourd\'hui'); a(12); ok(part(g.plan()) === 300, 'le 12 : la nouvelle', part(g.plan()));
+  g.feuilles.Ration_reference.d.splice(6, 1); ok(part(g.plan()) === 0 && alertes(g.plan()).some(x => /Recette/.test(x)), 'version incomplète (sans ZeoBooster) : 0 kg et c\'est dit, l\'ancienne ne revient pas en silence');
+});
+/* ---------- 8. un texte ne devient jamais une formule ---------- */
+partie('8. textes et formules', () => {
+  const g = monde({depart: 10}); const f = g.executer('prepa_case_');
+  for (const t of ['=1+1', '+33', '-2', '@x', '  =1', '\u00a0+1', '\t-1', '\n@a']) ok(f(t) === "'" + t, 'protégé : ' + JSON.stringify(t), f(t));
+  for (const v of ['Kevin', 'a=b', "'2027-03-10", '', 12, -1]) ok(f(v) === v, 'pas changé : ' + JSON.stringify(v), f(v));
+  a(10); g.fait(K, 'prepa.mode', {id: 'MODEFORMUL', box: '3', mode: 'vl', du: J(10), motif: ' =IMPORTXML("x")'}); ok(vu(g.lignes('Lots_modes')[0].motif) === '\' =IMPORTXML("x")', 'motif du mode : gardé en texte', g.lignes('Lots_modes')[0].motif);
 });
 console.log(`prepa_gs_test : ${nOk} OK, ${nKo} échec(s)`);
 process.exit(nKo ? 1 : 0);
