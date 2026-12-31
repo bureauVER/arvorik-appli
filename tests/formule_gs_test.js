@@ -1,4 +1,4 @@
-/* v0.6.6 – Un texte reçu reste un texte dans la feuille, une valeur reste une valeur. Vrais fichiers .gs, faux Google, données INVENTÉES.
+/* v0.6.7 – Un texte reçu reste un texte dans la feuille, une valeur reste une valeur. Vrais fichiers .gs, faux Google, données INVENTÉES.
    1. Relecture du code : chaque écriture des fichiers apps-script/*.gs passe par celluleApi_ / caseApi_, ou figure dans la liste ci-dessous.
    2. Un jeu d'actions normales (toutes les pages de l'appli) écrit exactement les mêmes cases avec et sans la protection.
    3. Les mêmes actions, puis TOUTES les actions de l'API, avec un texte piégé dans chaque champ (texte, liste, objet, nom de champ, après un
