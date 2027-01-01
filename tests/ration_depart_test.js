@@ -18,6 +18,10 @@ const ration = (plemy, silo4) => [['foin', 'Foin broyé', 88], ['orge', 'Orge-fa
 /* la même chose calculée autrement : kilos bruts par vache, règle de trois */
 const brut = R => R.reduce((a, x) => a + x.kgMS * 100 / x.ms, 0), partDe = (R, c) => { const x = R.find(y => y.cle === c); return x.kgMS * 100 / x.ms / brut(R); };
 
+/* Attentes remises le 01/01/2027 sur les décisions de Kevin du 28/12 (consignes-refonte) :
+   D1 = on prépare à 10 000 kg, 11 000 au plus après une erreur, deux RÉGLAGES (avant : 10 500) ;
+   D2 = plus jamais « Appelle Kevin » : meilleur compromis, on ne dépasse pas le plafond, écart dit, pas de report (point 28).
+   Les cas à 10 500 sont gardés tels quels : 10 500 y est passé comme réglage. */
 /* ---------- 1. la règle des 10 500 kg est bien celle de l'appli ---------- */
 const c = {localStorage: {getItem: () => null, setItem() {}, removeItem() {}}, console}; c.window = c; vm.createContext(c);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'modules', 'melangeuse.js'), 'utf8'), c, {filename: 'melangeuse.js'});
@@ -27,7 +31,7 @@ const M = c.ARVORIK.modules.melangeuse, S = M.reglagesDe(null);
 ['toleranceKg', 'toleranceDe', 'estPetit'].forEach(f => egal(D._copie[f].toString(), M[f].toString(), f + ' : la copie de calculs/ration_depart.js n\'est plus celle de modules/melangeuse.js'));
 ['tolerance', 'tolerancePetits', 'petitsKg', 'cap'].forEach(k => egal(D.REGLAGES[k], S[k], 'réglage par défaut ' + k));
 egal(S.capMax, 11000, 'réglage par défaut capMax de l\'appli : 11 000 (décision 1)');
-egal(D.REGLAGES.capMax, 10500, 'capMax de l\'ancien calcul « Je pars de » : resté à 10 500 (contrat V2 § e : ration_depart.js pas touché)');
+egal(D.REGLAGES.capMax, 11000, 'capMax du calcul « Je pars de » : 11 000 aussi (décision 1 du 28/12 : préparée à 10 000, 11 000 au plus après une erreur, deux réglages)');
 
 /* ---------- 2. « Je pars de » un poids, un total ---------- */
 const R23 = ration(33.8, 39.1), regle = (R, total) => Object.fromEntries(R.map(x => [x.cle, total * partDe(R, x.cle)]));
@@ -50,7 +54,7 @@ const R20 = ration(31, 38.6);
 /* ---------- 4. test 3 : 22/12, mêmes cas que regle_10500_test.js, à 1 kg ---------- */
 const PLAN = {foin: 358, orge: 164, mineral: 315, herbe: 2948, soja: 670, plemy: 3218, silo4: 2327}, CLES = Object.keys(PLAN);
 const P22 = {plafond: 10000, lignes: R23.map(a => ({cle: a.cle, nom: a.nom, ms: a.ms, kg: PLAN[a.cle]}))}, pes = l => l.map(x => ({cle: x[0], kg: x[1]}));
-const charge = (l, o) => D.dejaCharge(P22, pes(l), o);
+const charge = (l, o) => D.dejaCharge(P22, pes(l), Object.assign({reglages: {capMax: 10500}}, o));   // le plafond après erreur est un réglage : les cas du 22/12 gardent 10 500
 verifier('mélangeuse pleine (B-03)', D.melangeusePleine(R23), regle(R23, 10000), 10000, 1); egal(D.melangeusePleine(R23).total, 10000);
 const A = [['foin', 360], ['orge', 235]], B = A.concat([['mineral', 255], ['herbe', 3000], ['plemy', 3350], ['soja', 650]]);
 p = charge(A); verifier('22/12 a', p, {mineral: 329, herbe: 3081, soja: 700, plemy: 3363, silo4: 2432}, 10500, 1);
@@ -60,10 +64,13 @@ p = charge([['foin', 360], ['orge', 164]]); verifier('22/12 c', p, {mineral: 315
 verifier('22/12 d', charge([['foin', 360], ['soja', 670], ['orge', 235]]), {mineral: 330, herbe: 3091, soja: 670, plemy: 3374, silo4: 2440}, 10500, 1);
 p = charge([['foin', 360], ['orge', 170]]); verifier('22/12 e', p, {mineral: 315, herbe: 2948, soja: 670, plemy: 3218, silo4: 2327}, 10008, 1); CLES.slice(2).forEach(k => egal(kg(p, k), PLAN[k], 'e : ' + k + ' ne bouge pas'));
 proche(charge([['orge', 235], ['foin', 360]]).total, 10486, 'orge avant foin : l\'ordre compte (le foin visait alors 374 kg)', 1);
-p = charge([['plemy', 4718]]); vrai(p.appelle && p.messages.some(m => /Appelle Kevin/.test(m)), 'trop qui ne tient pas : « Appelle Kevin »');
-p = charge([['plemy', 3370], ['herbe', 3145]]); egal([p.equilibre, p.appelle, p.trop, p.plafond, p.total > 10500, p.auDessusDuPlafondKg > 0], ['possible', false, ['plemy'], 10500, true, true], 'petit écart toléré qui passe 10 500 de quelques kilos : comme l\'appli, et affiché'); console.log('petit écart toléré : ' + p.total + ' kg');
+p = charge([['plemy', 4718]]); vrai(!p.appelle && !/Appelle/.test(p.messages.join()) && p.equilibre === 'impossible' && p.total <= 10500.01 && p.messages.some(m => /Maïs Plémy en trop/.test(m)), 'D2, trop qui ne tient pas : 10 500 tenus, les kilos de trop sont dits, pas « Appelle Kevin »');
+proche(p.total, 10500, 'D2 : la place qui reste est remplie', 1); proche(kg(p, 'foin'), 358 * (10500 - 4718) / (10000 - 3218), 'D2 : le reste est réduit, mêmes proportions', 1);
+p = charge([['plemy', 3370], ['herbe', 3145]]); egal([p.equilibre, p.appelle, p.trop, p.plafond, p.auDessusDuPlafondKg], ['impossible', false, ['plemy'], 10500, 0], 'D2, petit écart qui passerait 10 500 de quelques kilos : le reste baisse un peu, le plafond est tenu'); proche(p.total, 10500, 'petit écart : total', 1.5); console.log('petit écart : ' + p.total + ' kg');
+/* les mêmes cas avec les plafonds par défaut (D1) : 11 000 ; le reste monte de (11 000 − chargé) ÷ reste prévu */
+{ const q = D.dejaCharge(P22, pes(A)), f = (11000 - 595) / (10000 - 358 - 164), att = {}; CLES.slice(2).forEach(k => { att[k] = PLAN[k] * f; }); verifier('D1, 22/12 a, plafond par défaut', q, att, 11000, 1); egal([q.plafond, q.equilibre, q.appelle], [11000, 'impossible', false], 'D1 : 11 000 au plus, sans réglage'); }
 p = charge([['foin', 200], ['paille', 300]]); egal([p.horsPlan, kg(p, 'silo4'), p.total, p.appelle], [['paille'], 2327, 200 + 300 + 10000 - 358, false], 'aliment hors plan : compté, rien n\'est rattrapé');
-p = charge([['paille', 900]]); egal([p.equilibre, p.appelle], ['impossible', true], 'hors plan au-dessus de 10 500 : dit');
+p = charge([['paille', 900]]); egal([p.equilibre, p.appelle, p.total <= 10500.01, /10.500/.test(p.messages.join())], ['impossible', false, true, true], 'D2, hors plan au-dessus de 10 500 : plafond tenu et dit, pas « Appelle Kevin »');
 egal(kg(charge([['orge', 235]], {autreLot: true}), 'silo4'), 2327, 'autre lot : rien recalculé, comme dans l\'appli');
 
 /* ---------- 5. test 4 : volume ---------- */
@@ -95,7 +102,7 @@ egal(D.changerMS(R35, {plemy: 338}).code, 'MS'); egal(D.rationDepuisAppli([{cle:
 
 /* ---------- 8. plafond, durée, saisies fausses ---------- */
 p = D.jeParsDe(R23, {type: 'stock', cle: 'plemy', kg: 5000}); egal([p.total, p.equilibre, p.plafonne], [10000, 'possible', true], 'gros stock : 10 000 kg, le reste au silo'); p = D.jeParsDe(R23, {type: 'poids', cle: 'plemy', kg: 5000}); egal([p.total, p.equilibre], [10000, 'impossible'], 'poids imposé trop gros');
-egal([D.plafondPour(false), D.plafondPour(true)], [10000, 10500]);
+egal([D.plafondPour(false), D.plafondPour(true), D.plafondPour(true, {reglages: {capMax: 10500}})], [10000, 11000, 10500], 'D1 : 10 000, 11 000, et un réglage');
 const V = {vaches: 202, distribution: '2026-12-23T10:00'}; p = D.jeParsDe(R23, {type: 'jours', valeur: 0.5}, {conso: V}); proche(p.duree.heures, 12, 'demi-journée', 0.1); egal(p.duree.fin, '2026-12-23T22:00');
 p = D.jeParsDe(R23, {type: 'jours', valeur: 1}, {conso: V}); vrai(p.plafonne && p.total === 10000 && p.manqueKg > 1000 && p.duree.heures < 24, '1 jour pour 202 vaches : ne tient pas dans une mélangeuse, c\'est dit');
 egal(D.jeParsDe(R23, {type: 'fin', jusqua: '2026-12-24T04:00'}, {conso: V}).depart.heures, 18); egal(D.jeParsDe(R23, {type: 'fin', jusqua: '2026-12-24T04:00'}, {conso: Object.assign({augeVide: '2026-12-23T12:00'}, V)}).depart.heures, 16, 'auge vide à midi');
@@ -115,10 +122,10 @@ vrai(p.messages.findIndex(m => /Il m'en manque/.test(m)) < p.messages.findIndex(
 egal(D.dejaCharge(P22, [{cle: 'foin', kg: 358}, {cle: 'paille', nom: 'Paille', kg: 100, ms: 88}]).propositions, [], 'foin déjà chargé en entier : rien à proposer');
 egal(D.dejaCharge(P22, [{cle: 'colza', nom: 'Tourteau de colza', kg: 100, ms: 88}]).propositions, [], 'autre famille : rien à proposer');
 ['soja', 'mineral'].forEach(c => {
-  let z = D.choixManque(P22, c, {kg: 0}); egal([z.choix, z.appelle, /Appelle Kevin/.test(z.message)], [['enregistrer'], true, true], 'point 7 : ' + c + ' à 0 kg, « Appelle Kevin »');
+  let z = D.choixManque(P22, c, {kg: 0}); egal([z.choix, z.appelle, /Appelle/.test(z.message), /Je fais au mieux/.test(z.message)], [['enregistrer'], false, false, true], 'D2 : ' + c + ' à 0 kg, pas « Appelle Kevin »');
   z = D.choixManque(P22, c, {kg: 0, kevin: true}); egal([z.appelle, /À toi de décider/.test(z.message), /Appelle/.test(z.message)], [false, true, false], 'point 7 : c\'est Kevin, « À toi de décider »');
-  z = D.ilMenManque(P22, {cle: c, kg: 0, choix: 'enregistrer'}); egal([z.appelle, /Appelle Kevin/.test(z.messages.join())], [true, true]);
-  z = D.ilMenManque(P22, {cle: c, kg: 0, choix: 'enregistrer'}, {kevin: true}); egal([z.appelle, /À toi de décider/.test(z.messages.join())], [false, true]);
+  z = D.ilMenManque(P22, {cle: c, kg: 0, choix: 'enregistrer'}); egal([z.appelle, /Appelle/.test(z.messages.join()), /Je fais au mieux/.test(z.messages.join())], [false, false, true], 'D2 : ' + c + ' enregistré à 0 kg');
+  z = D.ilMenManque(P22, {cle: c, kg: 0, choix: 'enregistrer'}, {kevin: true}); egal([z.appelle, /À toi de décider/.test(z.messages.join())], [false, true], 'Kevin, ' + c);
 });
 egal([D.choixManque(P22, 'soja', {kg: 400}).appelle, D.choixManque(P22, 'orge', {kg: 0}).appelle, D.ilMenManque(P22, {cle: 'mineral', kg: 255, choix: 'enregistrer'}).appelle], [false, false, false], 'un peu de soja, orge à 0, minéral en partie : pas « Appelle Kevin »');
 egal([D.ajusterPlanMS(charge([['foin', 360]]), {plemy: 31}).code, D.ajusterPlanMS(P22, {plemy: 31}, {commence: true}).code, D.ajusterPlanMS(P22, {plemy: 31}).ok], ['CHARGEMENT', 'CHARGEMENT', true], 'point 9 : jamais pendant un chargement');
@@ -156,15 +163,18 @@ for (let n = 0; n < 500; n++) {
   /* déjà chargé : au hasard, avec des trops, des manques, et parfois un aliment hors plan */
   const ordre = CLES.slice().sort(() => alea() - 0.5).slice(0, 1 + Math.floor(alea() * 6)), l = ordre.map(x => ({cle: x, kg: Math.max(1, Math.round(kg(plein, x) * (alea() < 0.5 ? entre(0.97, 1.03) : entre(0.6, 1.6))))}));
   if (alea() < 0.15) l.push({cle: 'paille', nom: 'Paille', kg: Math.round(entre(50, 1500))});
-  const y = D.dejaCharge(plein, l); assert.ok(y.ok, y.message + dit); sain(y, dit); l.forEach(x => assert.strictEqual(kg(y, x.cle), x.kg, 'un poids chargé ne bouge jamais' + dit));
+  const y = D.dejaCharge(plein, l, {reglages: {capMax: 10500}}); assert.ok(y.ok, y.message + dit); sain(y, dit); l.forEach(x => assert.strictEqual(kg(y, x.cle), x.kg, 'un poids chargé ne bouge jamais' + dit));
   const base = plein.lignes.map(x => x.kgExact), ref = l.some(x => x.cle === 'paille') ? null : M.compenser({calcul: 'appli', plafondMax: 10500, lignes: plein.lignes.map(x => ({aliment: x.nom}))}, {lignes: plein.lignes.map(x => { const i = l.findIndex(w => w.cle === x.cle); return i < 0 ? null : {net: l[i].kg, seq: i + 1}; })}, base, S);
-  if (ref) { assert.ok(Math.abs(ref.total - y.lignes.reduce((a, x) => a + x.kgExact, 0)) < 1e-6 && y.lignes.every((x, i) => ordre.includes(x.cle) || Math.abs(x.kgExact - ref.cibles[i]) < 1e-9) && ref.equilibre === y.equilibre && (!ref.appelle || y.appelle), 'même résultat que le secours de l\'appli' + dit)   /* « appelle » : l'appli peut ne plus appeler Kevin (décision 2), jamais l'inverse */; note('comparé à l\'appli'); }
+  assert.ok(!y.appelle && !/Appelle/.test(y.messages.join()), 'D2 : jamais « Appelle Kevin »' + dit);
+  /* au-dessus du plafond, le calcul réduit ce qui reste (D2) : total tenu, sauf si le chargé le dépasse déjà tout seul */
+  if (ref && ref.total > 10500.5) { assert.ok(y.equilibre === 'impossible' && y.total <= Math.max(10500, l.reduce((a, x) => a + x.kg, 0)) + 1 && y.messages.length, 'D2 : plafond tenu et dit' + dit); note('réduit'); }
+  else if (ref) { assert.ok(Math.abs(ref.total - y.lignes.reduce((a, x) => a + x.kgExact, 0)) < 1e-6 && y.lignes.every((x, i) => ordre.includes(x.cle) || Math.abs(x.kgExact - ref.cibles[i]) < 1e-9) && ref.equilibre === y.equilibre && !ref.appelle, 'même résultat que le secours de l\'appli' + dit); note('comparé à l\'appli'); }
   if (y.total > 10500.5 && y.equilibre !== 'impossible' && !y.appelle) {   // seul cas : petits écarts tolérés par l'appli (règle 4), et c'est affiché
     const tol = l.reduce((a, x) => a + Math.max(10, x.kg * 0.05), 0); assert.ok(y.total - 10500 <= tol && y.auDessusDuPlafondKg > 0, 'au-dessus de 10 500 sans le dire' + dit); note('toléré');
   }
   if (!y.trop.length && !y.horsPlan.length) assert.ok(y.plafond === 10000, '10 500 seulement après un trop' + dit);
-  note(y.appelle ? 'appelle' : y.equilibre === 'impossible' ? 'équilibre pas possible' : 'équilibre possible'); ok++;
+  note(y.equilibre === 'impossible' ? 'équilibre pas possible' : 'équilibre possible'); ok++;
 }
-['plafonné', 'pas plafonné', 'remplacer', 'plus_petit', 'enregistrer', 'appelle', 'équilibre pas possible', 'équilibre possible', 'comparé à l\'appli'].forEach(k => vrai(vus[k] > 20, 'tirage trop rare : ' + k + ' ' + vus[k]));
+['plafonné', 'pas plafonné', 'remplacer', 'plus_petit', 'enregistrer', 'réduit', 'équilibre pas possible', 'équilibre possible', 'comparé à l\'appli'].forEach(k => vrai(vus[k] > 20, 'tirage trop rare : ' + k + ' ' + vus[k]));
 console.log('500 tirages : ' + JSON.stringify(vus));
 console.log('ration_depart_test : ' + ok + ' vérifications OK');
