@@ -85,8 +85,9 @@ partie('historique et rattrapage', () => {
   egal((x.aliments || []).map(y => y.kg).sort((p, q) => p - q), [90, 640], 'kilos par aliment');
   const l = (x.lots || [])[0] || {}; egal([l.code, l.kg, Math.round(l.kgParTete * 10) / 10], ['GEN_PLEMY', 730, 12.2], 'par lot et par tête (60 génisses)');
   egal(['id', 'lot', 'heure', 'heureEstimee', 'total', 'nordKg', 'sudKg', 'lots', 'aliments', 'origine', 'chauffeur', 'auteur'].filter(k => !(k in x)), [], 'les champs du contrat');
-  egal(g.appel(R, 'historique.jour', {du: LUNDI, au: LUNDI}).ok, true, 'historique.jour : responsable oui');
-  for (const [nom, cle] of [['salarié', S], ['chauffeur', C], ['nutritionniste', N]]) ok(g.appel(cle, 'historique.jour', {du: LUNDI, au: LUNDI}).ok === false, 'historique.jour : ' + nom + ' refusé');
+  /* lot 2 (décision de Kevin du 01/01) : « Ce qui a été distribué » est dans Ration pour tout le monde : salarié et chauffeur le lisent */
+  for (const [nom, cle] of [['responsable', R], ['salarié', S], ['chauffeur', C]]) egal(g.appel(cle, 'historique.jour', {du: LUNDI, au: LUNDI}).ok, true, 'historique.jour : ' + nom + ' oui');
+  ok(g.appel(N, 'historique.jour', {du: LUNDI, au: LUNDI}).ok === false, 'historique.jour : nutritionniste refusé');
   ok(g.appel(K, 'historique.jour', {du: plusJ(-60), au: AUJ}).ok === false, 'plus de 31 jours : refusé');
   const trous = () => { const t = g.appel(K, 'historique.trous'); if (!t.ok) throw new Error(t.erreur); return t.trous; };
   const de = (lot, jour) => trous().filter(t => t.date === jour && lot.test(t.lot));
