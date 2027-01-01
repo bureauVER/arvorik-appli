@@ -1595,7 +1595,7 @@ const box3Html = t => box3Txt(t) ? `<div class="mg-note b" id="mg-box3" role="al
 const infoHtml = () => E.info ? `<div class="mg-note ${E.info.n}" id="mg-info" role="status">${esc0(E.info.t)}</div>` : '';
 /* ce que le calcul a à dire, sans rien bloquer : les phrases viennent de recalcul.js ; « Compléter » rouvre l'aliment ; « Voir le calcul » */
 function recalculM4Html(comp) {
-  const avis = (comp.m4.avis || []).filter(a => comp.fini || a.n === 'b' || a.rajout || !a.code || a.code === comp.dernier);
+  const avis = (comp.m4.avis || []).filter(a => comp.fini || a.n === 'b' || a.rajout || !a.code || a.code === comp.dernier || comp.m4.parRang.some(x => x && x.code === a.code && x.charge === null));
   if (!avis.length) return '';
   return `<div id="mg-recalc" class="mg-avisrc">${avis.map(a => `<div class="mg-note ${a.n === 'b' ? 'b' : 'w'}"><b>${esc0(a.texte)}</b>${a.rajout && !(comp.fini) ? `<button class="mg-btn mg-voir" type="button" data-avis-raj="${Number(a.rajout.i)}" data-kg="${Number(a.rajout.kg)}">Compléter</button>` : ''}</div>`).join('')}
     ${comp.fini ? '' : '<button class="mg-lien2" type="button" data-voircalcul>Voir le calcul</button>'}</div>`;
