@@ -39,7 +39,7 @@ t('v0.4 : S1 silo 8 = 9 500 kg, S2 délais par fournisseur, silos n°2 et n°3 P
   for (const c of D.couloirs.filter(c => c.saisie_kevin)) for (const f of ['longueur_m', 'largeur_m', 'hauteur_m', 'densite_kg_ms_m3', 'ouverture']) assert.strictEqual(c[f], null, c.id + ' ' + f);
   const s4 = D.couloirs.find(c => c.id === 'silo4'), s2 = D.couloirs.find(c => c.id === 'silo2');
   assert.strictEqual(s4.longueur_m, 44); assert.strictEqual(s4.largeur_m, 9); assert.strictEqual(s4.recolte_estimee_t_ms, 292); assert.strictEqual(s4.ouverture, null);
-  assert.strictEqual(s2.longueur_m, null); assert.strictEqual(s2.densite_kg_ms_m3, null); assert.strictEqual(s2.ms_pct, 20);
+  assert.strictEqual(s2.longueur_m, null); assert.strictEqual(s2.densite_kg_ms_m3, null);
   const e = M.moteur.calculer({}, {}, '2026-12-09');
   assert(e.couloirs.find(c => c.id === 'silo2').manque.includes('date d\'ouverture'));
 });
@@ -262,5 +262,36 @@ t('Stocks.gs v0.5 : sans export des effectifs, inventaire Horizon (Etat de produ
   assert(/inventaire/.test(E2.source));
   extraFichiers.length = 0;
   assert(/Effectifs Horizon/.test(G('stocksEffectifsHorizon_()').erreur));
+});
+/* --- refonte lot 1 : la matière sèche vient de l'écran Ration (contrat § (c)), plus du code (ordre P2-04) --- */
+t('refonte : plus aucune MS de silo écrite dans le code (stocks.js et Stocks.gs)', () => {
+  for (const c of M.moteur.defauts.couloirs) assert(c.ms_pct === null && !c.analyse_date, c.id + ' a encore une MS ou une date d\'analyse');
+  for (const s of [js, gs]) assert(!/ms_pct: [0-9]/.test(bloc(s)), 'MS en dur dans le moteur');
+});
+t('refonte : silo contre atelier « minéral », A083 ; un code ajouté dans le réglage enregistré est pris', () => {
+  const s = M.moteur.defauts.silos.find(x => x.id === 'silo_atelier');
+  assert.strictEqual(s.nom, 'Silo contre atelier – minéral'); assert.deepStrictEqual(s.codes, ['A083']);
+  const R = M.moteur.fusionner({silos: [{id: 'silo_atelier', nom: s.nom, codes: ['A083', 'A999']}]});
+  assert.deepStrictEqual(R.silos.find(x => x.id === 'silo_atelier').codes, ['A083', 'A999']);
+});
+t('refonte : MS retenue (Aliments.gs) avant le vieux réglage ; sans Aliments.gs, comme avant', () => {
+  const R = JSON.parse(JSON.stringify(M.moteur.defauts)), S4 = R.couloirs.find(c => c.id === 'silo4');
+  S4.ms_pct = 40; props.STOCKS_REGLAGES = JSON.stringify(R);   // un vieux réglage, enregistré avant la refonte
+  const lire = () => G('mod_stocks_etat_(kev, {})').reglages.couloirs.find(c => c.id === 'silo4');
+  assert.strictEqual(lire().ms_pct, 40, 'sans Aliments.gs : le réglage enregistré');
+  G("var appelsMs = []; aliments_ms_ = function (code, d) { appelsMs.push([code, d]); return code === 'A130' ? {ms: 34, source: 'nouvelle_analyse'} : {ms: null, source: ''}; }");
+  const e = G('mod_stocks_etat_(kev, {})'), c = e.reglages.couloirs.find(x => x.id === 'silo4');
+  assert.strictEqual(c.ms_pct, 34, 'MS retenue 34 avant le réglage 40');
+  assert(G('appelsMs').some(x => x[0] === 'A130' && /^\d{4}-\d{2}-\d{2}$/.test(x[1])), 'aliments_ms_(code, date du jour)');
+  G('aliments_ms_ = function () { return {ms: null, source: ""}; }');
+  assert.strictEqual(lire().ms_pct, 40, 'rien trouvé : la valeur du réglage enregistré');
+  G('aliments_ms_ = function () { return {ms: 34, source: "retenue"}; }');
+  ctxGs.R = R; G('mod_stocks_reglages_(kev, {reglages: R})');
+  assert.strictEqual(JSON.parse(props.STOCKS_REGLAGES).couloirs.find(x => x.id === 'silo4').ms_pct, 40, 'enregistrer les réglages n\'efface pas la MS déjà enregistrée');
+  G('aliments_ms_ = undefined');
+});
+t('refonte : la MS retenue change les tonnes brutes du silo', () => {
+  const calc = ms => M.moteur.calculer({}, {silos: [], couloirs: [{id: 'h', nom: 'H', codes: ['A999'], type: 'herbe', ouverture: '2026-09-01', ms_pct: ms, recolte_estimee_t_ms: 100}]}, '2026-09-01').couloirs[0];
+  assert.notStrictEqual(JSON.stringify(calc(20)), JSON.stringify(calc(40)));
 });
 Promise.all(asynchrones).then(() => console.log(`\n${ok} tests OK`), e => { console.error(e); process.exitCode = 1; });

@@ -1,0 +1,36 @@
+/* Écran « Ration » (refonte) : préfixe rt-. Les kg bruts du jour en gros. */
+.rt{display:flex;flex-direction:column;gap:10px;min-width:0}
+.rt .card,.rt .alert,.rt h3,.rt p{margin:0}
+.rt .card{display:flex;flex-direction:column;gap:8px;min-width:0}
+.rt .btn{min-height:48px}
+#rt-msal:empty{display:none}
+.rt-onglets{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.rt-onglets button{min-height:48px;padding:4px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);font-weight:700;cursor:pointer}
+.rt-onglets button[aria-selected=true]{background:var(--ink);border-color:var(--ink);color:var(--card)}
+.rt-ligne{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.rt-ligne>div:first-child{display:flex;flex-direction:column;overflow-wrap:anywhere}
+.rt-bloque{grid-column:1/-1}
+.rt-brut{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap}
+.rt-brut b{font-size:26px;line-height:1.15;font-variant-numeric:tabular-nums}
+.rt-total{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rt-total span{display:flex;flex-direction:column}.rt-total b{font-size:26px}
+.rt-actions{display:grid;gap:10px}
+.rt-tete{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.rt label{margin:0;min-width:0}
+.rt fieldset{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px;margin:0;min-width:0}
+.rt summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.rt details[open]>label{display:block;margin-bottom:8px}
+.rt-pas{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;gap:8px;align-items:center}
+.rt-pas span{grid-column:1/-1;font-weight:600}
+.rt-pas input{text-align:center;font-size:22px;font-weight:700;min-width:0}
+.rt-pas .btn{font-size:26px;padding:0}
+.rt-kv{display:flex;justify-content:space-between;gap:10px;padding:4px 0;border-bottom:1px solid var(--line)}
+.rt-kv span{min-width:0;overflow-wrap:anywhere}.rt-kv b{text-align:right}
+.rt-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:15px}
+.rt-table th,.rt-table td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;overflow-wrap:anywhere;vertical-align:top}
+.rt-table th:first-child{text-align:left;width:46%}
+.rt-table td[colspan]{text-align:left}
+.rt-table .rt-change{background:var(--warnbg);color:var(--warnink)}
+.rt-table .rt-tot th,.rt-table .rt-tot td{border-top:2px solid var(--ink)}
+.rt .rt-ancien{font-weight:600}
+@media (min-width:1024px){.rt{max-width:760px}}

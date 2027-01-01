@@ -1,4 +1,4 @@
-/* v0.6.7 – Un texte reçu reste un texte dans la feuille, une valeur reste une valeur. Vrais fichiers .gs, faux Google, données INVENTÉES.
+/* v0.7.0 – Un texte reçu reste un texte dans la feuille, une valeur reste une valeur. Vrais fichiers .gs, faux Google, données INVENTÉES.
    1. Relecture du code : chaque écriture des fichiers apps-script/*.gs passe par celluleApi_ / caseApi_, ou figure dans la liste ci-dessous.
    2. Un jeu d'actions normales (toutes les pages de l'appli) écrit exactement les mêmes cases avec et sans la protection.
    3. Les mêmes actions, puis TOUTES les actions de l'API, avec un texte piégé dans chaque champ (texte, liste, objet, nom de champ, après un
@@ -21,13 +21,18 @@ const PERMIS = {
   'Api.gs': ['setValue(Number(net))', 'setValue(true)', 'setValue(bouses)', '"Porcherie (heures restantes)"])).appendRow(ligne)', 'setValues([entetes])', 'setValue(champs.actif ? "oui" : "non")',
     'setValue(voit === true ? "oui"', 'setValue("Visible dès")', 'ligne.push(visibleDes); ongletMessagesApi_().appendRow(ligne)', 'MESSAGES_ENTETES).appendRow(ligne)', 'setValues([JOURNAL_ENTETES])',
     'appendRow([mois, f.getId(), lignes.length, new Date()])'],
-  /* 0.6.6, relues une par une. Auge : date et heure du serveur ; prénom par augev_case_ ; en-têtes fixes ; rows = lignes d'augev_ligne_, de « Conversions » et du
-     m³ de départ : textes par augev_case_, dates avec leur apostrophe, listes fermées (couloir, type, unité, motif), nombres ; kg = nombre calculé.
-     Prépa : en-têtes fixes ; toutes les lignes par prepa_case_. Les actions elles-mêmes sont jouées piégées plus bas. */
-  'Auge.gs': ['setValue("\'" + augev_jour_(m, tz)', 'setValue(augev_case_(u.prenom))', 'setValues([manque])', 'appendRow(rows[0])', 'setValues(rows)', 'if (kg !== "") sh.getRange(o._ligne, col).setValue(kg)'],
-  'Prepa.gs': ['setValues([manque])', 'r.map(prepa_case_)'],
-  'Assistant.gs': ['setValue("annulée")', 'setValues([ent])'], 'Gnr.gs': ['setValues(l)', 'setValue(k)'], 'Images.gs': ['setValue(h)'], 'Melangeuse.gs': ['setValues([manque])'],
-  'Pharmacie.gs': ['setValues([entetes.slice(n)])', 'setValues([["reçue", "\'" + c.commandee, "\'" + pharmaAujourdhui_()]])'], 'Refus.gs': ['setValue("\'" + Utilities.formatDate', 'setValue(e)'],
+  'Assistant.gs': ['setValue("annulée")', 'setValues([ent])'], 'Commande.gs': ['setValues([manque])'], 'Gnr.gs': ['setValues(l)', 'setValue(k)'], 'Images.gs': ['setValue(h)'], 'Melangeuse.gs': ['setValues([manque])'], 'Prepa.gs': ['setValues([manque])', 'r.map(prepa_case_)'],
+  'Pharmacie.gs': ['setValues([entetes.slice(n)])', 'setValues([["reçue", "\'" + c.commandee, "\'" + pharmaAujourdhui_()]])'], 'Refus.gs': ['setValue("\'" + Utilities.formatDate', 'setValues([manque])'],
+  /* refonte, jugées une par une. En-têtes fixes du fichier : « setValues([manque]) ». Texte libre : protégé, prouvé au § 10 */
+  'Aliments.gs': ['setValues([manque])'],   // en-têtes fixes (les lignes passent par caseApi_)
+  'RationRef.gs': ['setValues([manque])',   // en-têtes fixes
+    'return cellule(o[e] === undefined ? "" : o[e]);'],   // cellule = caseApi_ : nom d'aliment, motif, auteur (§ 10)
+  'Auge.gs': ['setValues([manque])',   // en-têtes fixes
+    'setValue("\'" + augev_jour_(m, tz)',   // date et heure du serveur, déjà avec apostrophe
+    'setValue(augev_case_(u.prenom))',   // augev_case_ = caseApi_ (§ 10)
+    'appendRow(rows[0])', 'setValues(rows)',   // lignes de augev_ligne_ / conversion : textes par augev_case_, le reste listes fermées et nombres (§ 10)
+    'setValue(kg)'],   // nombre calculé (augev_calcul_)
+  'Effectifs.gs': ['setValues([manque])'],   // en-têtes fixes (les lignes passent par casesApi_)
   'Sante.gs': ['setValues([entetes.slice(n)])'], 'SanteAttention.gs': ['appendRow(ATTENTION_ENTETES)'], 'Stocks.gs': ['setValues([entetes])'], 'Veaux.gs': ['setValues([manque])']
 };
 let vues = 0; const nues = [];
@@ -49,10 +54,13 @@ const K = 'CLEKEVIN000000000001', L = 'CLELEA00000000000001', X = 'CLEXAVIER0000
 const T0 = new Date('2026-12-24T09:00:00').getTime(), p2 = x => String(x).padStart(2, '0');
 const isoJ = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
 const J = k => { const d = new Date(T0); d.setDate(d.getDate() + k); return isoJ(d); };
-const PHOTO = {base64: 'aGVsbG8=', type: 'image/jpeg'};
+const PHOTO = {base64: 'aGVsbG8=', type: 'image/jpeg'}, PHOTO_LUE = {base64: 'UklGR' + 'A'.repeat(203), type: 'image/webp'};   // 2e : assez grande pour partir au 2e lecteur
+const ALIMENTS_CMD = [{cle: 'A902', code: 'A902', aliment: 'Ensilage de maïs', kg: 2500, ms: 35}, {cle: 'A901', code: 'A901', aliment: 'Paille', kg: 100, ms: 88}];
 const nombreSigne = v => /^\s*[+-]\s*[\d\s]*[.,]?\d*\s*$/.test(v) && /\d/.test(v);
 /* tout ce qui ne se voit pas : blancs, contrôle (Cc), format (Cf), lettres vides, étiquettes ; liste du test, écrite à part de celle d'Api.gs */
-const INVISIBLES = [[0, 0x20], [0x7f, 0xa0], [0xad, 0xad], [0x61c, 0x61c], [0x115f, 0x1160], [0x180e, 0x180e], [0x200b, 0x200f], [0x2028, 0x202f], [0x2060, 0x206f], [0x3164, 0x3164], [0xfeff, 0xfeff], [0xffa0, 0xffa0], [0xfff9, 0xfffb], [0xe0001, 0xe007f]]
+const INVISIBLES = [[0, 0x20], [0x7f, 0xa0], [0xad, 0xad], [0x61c, 0x61c], [0x115f, 0x1160], [0x180e, 0x180e], [0x200b, 0x200f], [0x2028, 0x202f], [0x2060, 0x206f], [0x3164, 0x3164], [0xfeff, 0xfeff], [0xffa0, 0xffa0], [0xfff9, 0xfffb], [0xe0001, 0xe007f],
+  /* accents seuls, sélecteurs de variante, braille vide, usage privé, demi-caractères isolés, FFFE */
+  [0x300, 0x36f], [0x180b, 0x180d], [0x2800, 0x2800], [0xfe00, 0xfe0f], [0xe000, 0xe003], [0xd800, 0xd803], [0xdffc, 0xdfff], [0xfffe, 0xfffe], [0xe0100, 0xe01ef]]
   .flatMap(([a, b]) => Array.from({length: b - a + 1}, (_, i) => a + i));
 const INV = new Set(INVISIBLES.map(c => String.fromCodePoint(c))), sansBlancs = v => { const l = [...v.slice(0, 40)]; while (l.length && INV.has(l[0])) l.shift(); return l.join(''); };
 const danger = v => /^[=+\-@]/.test(sansBlancs(v)) && !nombreSigne(v);
@@ -131,11 +139,22 @@ const NORMALES = [
   [K, 'gnr.reprise', {source: 'carnet', pleins: [{id: 'r1', date: J(-9), chauffeur: 'KE', machine: '6R1', heures: 1700, litres_gnr: 90, index_cuve_apres: 5010, travail_avant: 'MEL', remarque: 'papier', statut: 'à vérifier'}]}],
   [K, 'kpi.regler', {salaries: ['ms_vache'], seuils: {mammites_pct: {orange: 3, rouge: 5}}, profils: {vaches: ['ms_vache']}, personnes: {'Léa': ['vaches']}}],
   [L, 'refus.enregistrer', {id: 'R1', lot: 'VL_BREHAND', nomLot: 'Vaches laitières', heure: '08:00', kgRestant: 125, consoKgH: 250, resteMin: 30, fin: '10:30', chauffe: 'non', paille: 'oui', gratte: 'oui', cas: 1, consigne: 'Nettoie toute l\'auge', impose: true, message: 'Il reste de la ration.', pasAvant: '10:00', typeChauffeur: 'maintenant', photos: {entree: PHOTO, fond: null}, raisons: {entree: '', fond: 'trop sombre'}, exemples: {entree: 'plein', fond: 'vide'}}],
+  [L, 'refus.auge6h', {id: 'Auge0001', heure: '06:05', reste: 'peu', chauffe: 'oui', consigne: 'Jette tout + lame orange (ça chauffe)'}],
+  [L, 'refus.auge_photo', {id: 'Auge0001', cote: '1', repere: 'Couloir sud, entrée (est)', prise_a: J(0) + ' 05:58', galerie: true, photo: PHOTO}], [K, 'refus.auge_vue', {id: 'Auge0001'}],
   [L, 'refus.fait', {id: 'R1', lot: 'VL_BREHAND', grattage: true}], [L, 'refus.grattage', {lot: 'VL_BREHAND', source: 'chauffeur', remarque: 'bien'}],
   [K, 'melangeuse.valider', {decision: 'Validée', commentaire: 'bon', proposition: 'pareil'}], [K, 'melangeuse.chauffeur', {prenom: 'Léa'}], [K, 'melangeuse.bouses', {niveau: 'normales'}], [K, 'melangeuse.vljour', {nb: 2}], [K, 'melangeuse.ordre', {ordre: ['Paille', 'Foin']}],
   [K, 'melangeuse.pesee', {id: 'CH1', tournee: 'VL', ordre: 1, code: 'A902', aliment: 'Ensilage de maïs', lot: '', cible: 3000, lu: 3010, saisi: '3010', net: 3010, ecart: -0.3, horsTolerance: false, tolerance: 2, lecture: 'net', corrige: false, heure: '07:15', photo: PHOTO, raison: 'sombre', exemple: 'poids lu', ration: 'auto', marque: 'tapé'}],
   [K, 'melangeuse.corriger', {id: 'CH1', tournee: 'VL', ordre: 1, code: 'A902', aliment: 'Ensilage de maïs', lot: '', cible: 3000, lu: 3010, saisi: 2400, net: 2400, ecart: 0.3, horsTolerance: false, tolerance: 2, lecture: 'net', heure: '07:16', raison: 'erreur', exemple: 'poids tapé', ration: 'auto', n: 1, annule: false, marque: 'tapé'}],
   [K, 'melangeuse.fin', {id: 'CH1', tournee: 'VL', date: J(0), debut: '07:10', finChargement: '07:40', fin: '08:00', debutDistribution: '07:50', dureeDistributionMin: 10, pauseMin: 5, horsTolerance: 0, ration: 'auto', repartition: {VL_BREHAND: 1}, animauxLots: {VL_BREHAND: 100}, jours: 1, lignes: [{code: 'A902', aliment: 'Ensilage de maïs', net: 3010, ms: 35}], etapes: [{etape: 'Distribuer aux VL', heure: '08:00'}], augeAvant: 'un_peu', augeChauffe: true, origine: 'déclarée', remarque: 'ok', commentaire: 'ok', message: 'ok'}],
+  /* v0.6.7 : Commande.gs et Lecteur.gs */
+  [K, 'melangeuse.pluie', {code: 'A902', baisse: 0.5}],
+  [K, 'melangeuse.commander', {id: 'K1', date: J(0), depart: {type: 'poids', cle: 'A902', kg: 2500}, lignes: ALIMENTS_CMD, total: 2600, prepaKg: 0, equilibre: {etat: 'vert', titre: 'Équilibre bon', messages: ['rien']}}],
+  [K, 'melangeuse.commander', {id: 'K1', annule: true}], [K, 'melangeuse.commander', {id: 'K2', date: J(0), depart: 'pleine', lignes: ALIMENTS_CMD, total: 2600, equilibre: 'vert'}],
+  [K, 'melangeuse.pesee', {id: 'CH2', tournee: 'VL2', ordre: 1, code: 'A902', aliment: 'Ensilage de maïs', cible: 2500, lu: 2500, saisi: 2500, net: 2500, ecart: 0, tolerance: 2, lecture: 'net', heure: '09:40', photo: PHOTO_LUE, ration: 'auto', marque: 'lu', confiance: 95, cas: 'A', luTel: 2500}],
+  [K, 'melangeuse.lire', {photo: PHOTO_LUE}], [K, 'melangeuse.controler', {id: 'CH2'}], [K, 'melangeuse.banc', {n: 5}],
+  [L, 'melangeuse.vljour', {augeVide: '08:30', debutVeille: '09:30', demain: '10:00'}], [K, 'melangeuse.vljour', {nb: 2, portee: 'toujours'}],
+  [K, 'melangeuse.declarer', {id: 'D1', date: J(0), heure: '09:30', lignes: ALIMENTS_CMD, total: 2600, auge: 'un_peu', chauffe: 'oui', prepaKg: 0, commande: 'K2'}],
+  [X, 'prepa.box', {box: '3', vaches: 6}], [K, 'prepa.box', {box: 3, zeo: 0, depuis: J(-1), revoir: J(10)}], [X, 'prepa.box', {box: '2', vaches: '9'}],
   [K, 'melangeuse.ms', {code: 'A902', fourrage: 'Maïs', vide: 100, frais: 600, sec: 275, photo: PHOTO, remarque: 'ok', raison: 'rien', exemple: 'balance', source: 'four'}],
   [K, 'ration.proposer', {lot: 'VL_BREHAND', aliments: [{code: 'A902', aliment: 'Ensilage de maïs', kgMS: 8.5}], commentaire: 'plus de maïs', raison: 'stock'}], [K, 'ration.decider', g => ({id: derniere(g, 'Propositions_ration', g.feuilles.Propositions_ration.d[0].indexOf('id')), decision: 'acceptée', commentaire: 'oui'})], [K, 'ration.ms', {code: 'A902', fourrage: 'Maïs', ms: 35, source: 'labo'}],
   [K, 'pharmacie.produit', {nom: 'Flacon FAUX', unite: 'flacon', contenance: 100, unite_contenance: 'ml', seuil: 1, vise: 3, alias: 'flacon demo', fournisseur: 'demo', remarque: 'frigo', categorie: 'autre'}],
@@ -173,7 +192,6 @@ const NORMALES = [
   [K, 'auge.nettoyage', {id: 'augeB1', date: J(-3), heure: '08:00', jete: {nord: {valeur: 1, unite: 'm3'}, sud: {}}, resteH: {nord: 2, sud: '1,5'}, resteConfirmeKg: 500}],
   [K, 'auge.conversion', {id: 'augeC1', unite: 'godet', kgParUnite: 180, du: J(-9), methode: 'pesé'}], [L, 'auge.annuler', {id: 'augeA2'}],
   [K, 'prepa.mode', {id: 'prepaA1', box: '3', mode: 'vl', du: J(0), motif: 'reprise'}], [K, 'prepa.recette', {du: J(0), ration_vl: 20, paille: 4, zeo: '1,5', code_paille: 'A901', code_zeo: 'A902', motif: 'essai'}],
-  [L, 'prepa.box', {box: '3', vaches: 6}], [K, 'prepa.box', {box: '3', jours: 1.5}], [K, 'prepa.box', {box: '3', zeo: 0, depuis: J(0), revoir: J(5)}], [L, 'prepa.donnee', {id: 'prepaB1', box: '3', date: J(0), heure: '08:30', vaches: 6, jours: 1, paille: 24, zeo: 0}]
 ];
 let nId = 0;
 const lancer = (g, [cle, action, d]) => g.appel(cle, action, {_ecriture: true, _id: 'n' + (++nId), _cree: T0, _envoi: T0, ...(typeof d === 'function' ? d(g) : d)});
@@ -198,13 +216,13 @@ const cs = avec.g.executer('[caseApi_(-5), caseApi_("-5"), caseApi_("+2,5"), cas
 ok(texte(cs) === texte([-5, '-5', '+2,5', "'=1", "' \t@a", "'08:00", "'-2+3", '', true, null]), 'caseApi_ : nombres, nombres signés et textes déjà protégés pas touchés ; le reste a son apostrophe');
 
 /* ---------- 3. textes piégés partout ---------- */
-const PIEGES = ['=', '+', '-', '@'].flatMap(s => ['', ' ', '\t', '\r', '\n', '\u00a0', '\u0000', '\u0001 ', '\u001f', '\u007f', '\u0085', '\u061c', '\u180e', '\u202e', '\u2066', '\u115f', '\u3164', '\uffa0', '\ufff9', '\u{e0001}', '\u{e007f}'].map(b => b + s + 'ZZ1'));
+const PIEGES = ['=', '+', '-', '@'].flatMap(s => ['', ' ', '\t', '\r', '\n', '\u00a0', '\u0000', '\u0001 ', '\u001f', '\u007f', '\u0085', '\u061c', '\u180e', '\u202e', '\u2066', '\u115f', '\u3164', '\uffa0', '\ufff9', '\u{e0001}', '\u{e007f}', '\u0301', '\u034f', '\ufe0f', '\u2800', '\u{e0100}', '\ufffe'].map(b => b + s + 'ZZ1'));
 const FORMES = [t => t, t => 'a;' + t, t => 'a,' + t, t => 'a | ' + t, t => 'a\n' + t, t => [t, t], t => ({[t]: t, texte: t, base64: t}), t => [{id: t, nom: t, texte: t}]];
 const feuillesTexte = (o, c = []) => o && typeof o === 'object' ? Object.keys(o).flatMap(k => feuillesTexte(o[k], c.concat(k))) : [c];
 const remplacer = (o, c, v) => { const n = JSON.parse(JSON.stringify(o)); let x = n; c.slice(0, -1).forEach(k => { x = x[k]; }); x[c[c.length - 1]] = v; return n; };
 const champs = {}; FICHIERS.forEach(f => { champs[f] = [...new Set([...SOURCES[f].matchAll(/\bp\.([a-zA-Z_]\w*)/g)].map(m => m[1]))].filter(c => !/^(action|_cle|cle|_ecriture)$/.test(c)); });
 const fichierDe = {}; FICHIERS.forEach(f => [...SOURCES[f].matchAll(/^function mod_(\w+)_\(/gm)].forEach(m => { fichierDe[m[1]] = f; }));
-const MODULES = ['sante_direction', 'vaches_voir', 'assistant', 'consignes', 'equipe', 'gnr', 'journee', 'kevin', 'kpi', 'ration', 'melangeuse', 'pharmacie', 'rapports', 'refus', 'repro', 'sante', 'troupeau', 'stocks', 'veaux'];
+const MODULES = ['sante_direction', 'vaches_voir', 'assistant', 'consignes', 'equipe', 'gnr', 'journee', 'kevin', 'kpi', 'ration', 'melangeuse', 'pharmacie', 'prepa', 'rapports', 'refus', 'repro', 'sante', 'troupeau', 'stocks', 'veaux', 'aliments', 'rationref', 'auge', 'effectifs', 'preparer', 'lots', 'historique', 'bilan'];
 /* l'état de la base est remis après chaque essai */
 const photo = g => ({f: Object.entries(g.feuilles).map(([n, s]) => [n, s.d.map(l => l.slice())]), c: {...g.cache}, p: {...g.props}});
 const remettre = (g, s) => { Object.keys(g.feuilles).forEach(n => { if (!s.f.some(x => x[0] === n)) delete g.feuilles[n]; }); s.f.forEach(([n, d]) => { const t = g.feuilles[n].d; t.length = 0; d.forEach(l => t.push(l.slice())); });
@@ -245,6 +263,49 @@ ok(!r.total, `sans la protection de l'entrée : chaque écriture se protège tou
 const t = pieger(false, true), cols = new Set(t.dangers.map(x => x.split(' : ')[0])), onglets = new Set([...cols].map(x => x.split(' / ')[0]));
 ok(cols.size >= 120 && onglets.size >= 25, `témoin : sans aucune protection, le même essai trouve ${cols.size} colonnes dangereuses dans ${onglets.size} onglets`);
 if (process.env.DETAIL) console.log([...onglets].join(', '));
+
+/* ---------- 10. ration, matière sèche, auge, effectifs : un texte libre venu d'une personne est protégé par l'écriture elle-même ---------- */
+const AVEC_EFFECTIFS = FICHIERS.includes('Effectifs.gs');
+/* nu : sans la protection de l'entrée ; temoin : sans aucune protection */
+function libres(temoin) {
+  const vus = {}, refus = [], dangers = []; let n = 0;
+  ['=', ' \u200b+', '\t@', '\u00a0-', '\u{e0001}='].forEach(signe => {
+    const g = monde(), T = signe + 'ZZ1', ID = x => '-ZZ1' + x + '000';   // un numéro de saisie ne peut commencer que par « - » ou « _ »
+    g.executer('textesRecusApi_ = function () {};');
+    if (temoin) g.executer('caseApi_ = celluleApi_ = function (v) { return v; };');
+    g.props.API_CLES = JSON.stringify({[K]: {prenom: T, role: 'kevin', actif: true}});
+    g.personnes([{prenom: T, role: 'kevin'}]); g.etat.dangers.length = 0;   // les cases posées par le test lui-même ne comptent pas
+    const dire = (action, d) => { const x = g.appel(K, action, {_ecriture: true, _id: 'q' + (++n), _cree: T0, _envoi: T0, ...d}); if (!x.ok) refus.push(action + ' : ' + x.erreur); };
+    dire('aliments.ecrire', {code: 'A901', nom: T, nomCourt: T, categorie: 'fourrage', emplacement: T, msDefaut: 80, du: J(-5), alias: [T, 'autre'], codeRationneur: T});
+    dire('aliments.ms', {id: ID('ms'), code: 'A901', type: 'retenue', correction: -2, motif: T});
+    dire('rationref.enregistrer', {id: ID('rr'), lot: 'VL_BREHAND', motif: T, du: J(0), confirme: true, lignes: [{code: 'A901', aliment: T, valeur: 2}]});
+    dire('auge.evenement', {id: ID('ev'), type: 'jete', couloir: 'nord', valeur: 1, unite: 'godet'});
+    dire('auge.nettoyage', {id: ID('net'), jete: {}, resteH: {nord: 1, sud: 1}});
+    dire('auge.annuler', {id: ID('ev')});
+    dire('auge.conversion', {id: ID('cv'), unite: 'godet', kgParUnite: 300, du: J(-1), methode: T});
+    if (AVEC_EFFECTIFS) dire('effectifs.ecrire', {id: ID('ef'), lots: [{code: 'BOX3', effectif: 7}]});
+    /* prémix et Plémy, historique, bilan, demande de Kevin : noms d'aliments, motifs, prénoms, lot d'une annulation */
+    dire('aliments.ecrire', {code: 'A902', nom: T, categorie: 'fourrage', msDefaut: 35, du: J(-5)});
+    dire('rationref.enregistrer', {id: ID('rp'), lot: 'GEN_PLEMY', motif: T, du: J(0), confirme: true, lignes: [{code: 'A902', aliment: T, valeur: 8}]});
+    dire('lots.regler', {id: ID('lr'), codeLot: 'GEN_PLEMY', kgMS: 8, pailleKg: 0, pailleComprise: false, du: J(0)});
+    dire('lots.commander', {id: ID('la'), annule: true, lot: T});
+    dire('historique.rien', {id: ID('hr'), date: J(-1), lot: 'VL_BREHAND', motif: T});
+    dire('bilan.garder', {id: ID('bi'), lundi: J(-10)});
+    dire('melangeuse.commander', {id: ID('mc'), date: J(0), depart: T, lignes: [{cle: 'A902', code: 'A902', aliment: T, kg: 2500, ms: 35}], total: 2500, equilibre: T, demande: {texte: T}, nordKg: 800, sudKg: 1700});
+    Object.entries(g.feuilles).forEach(([nom, f]) => (f.d[0] || []).forEach((e, j) => { if (f.d.slice(1).some(l => String(l[j]).includes('ZZ1'))) vus[nom + ' / ' + e] = 1; }));
+    dangers.push(...g.etat.dangers);
+  });
+  return {vus, refus, dangers};
+}
+const ATTENDUS = {Referentiel_aliments: ['nom', 'nom_court', 'emplacement', 'alias', 'code_rationneur', 'auteur'], MS_retenue: ['id', 'motif', 'auteur'], Ration_reference: ['aliment', 'motif', 'auteur'],
+  Auge_evenements: ['id', 'groupe', 'annule_par', 'auteur'], Conversions: ['id', 'methode', 'auteur'],
+  Lots_cibles: ['id', 'auteur'], Commandes_lots: ['id', 'lot', 'auteur'], Jours_sans: ['id', 'motif', 'auteur'], ...(AVEC_EFFECTIFS ? {Effectifs_jour: ['id', 'auteur']} : {})};
+const colonnes = Object.entries(ATTENDUS).flatMap(([o, l]) => l.map(c => o + ' / ' + c));
+const lib = libres(false), manquent = colonnes.filter(c => !lib.vus[c]);
+ok(!lib.refus.length && !manquent.length, `ration, MS, auge${AVEC_EFFECTIFS ? ', effectifs' : ''} : le texte libre arrive bien dans les ${colonnes.length} colonnes voulues` + (lib.refus.length || manquent.length ? ' ; refus : ' + lib.refus.join(' | ') + ' ; pas atteintes : ' + manquent.join(', ') : ''));
+ok(!lib.dangers.length, '… et chacune a son apostrophe, sans la protection de l\'entrée' + (lib.dangers.length ? ' : ' + [...new Set(lib.dangers)].slice(0, 8).join(' | ') : ''));
+const temoinLib = libres(true), vusNus = new Set(temoinLib.dangers.map(x => x.split(' : ')[0]));
+ok(vusNus.size >= colonnes.length - 1, `témoin : sans aucune protection, ${vusNus.size} colonnes dangereuses sur ces écritures`);
 
 /* ---------- 4. journal : actions mal écrites, codes d'entrée ---------- */
 const g = monde(), der = () => { vider(g); return g.feuilles['Journal appli'].d.slice(-1)[0].map(String); }, code = '482913';

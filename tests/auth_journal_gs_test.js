@@ -7,11 +7,19 @@
       archivage par mois sans perte.
    Usage : node tests/auth_journal_gs_test.js */
 'use strict';
+process.env.TZ = 'Europe/Paris';
+const vm = require('vm');
 const F = require('./faux_google');
+/* horloge figée : le test prenait « aujourd'hui » en heure UTC (la veille, entre minuit et 1 h à Paris). Autre heure : ARV_HEURE=2027-01-01T00:30:00 */
+const VraieDate = Date, T0 = new VraieDate(process.env.ARV_HEURE || '2026-12-22T10:00:00').getTime();
+function figer(V) { const D = function (...a) { return a.length ? new V(...a) : new V(T0); }; D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; return D; }
+Date = figer(VraieDate);   // eslint-disable-line no-global-assign
+const jourLocal = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 let nOk = 0, nKo = 0;
 const ok = (c, m) => { if (c) nOk++; else nKo++; console.log((c ? 'OK   ' : 'ECHEC ') + m); };
 
 const g = F.creer().charger(['apps-script/Api.gs']);
+g.G.Date = figer(vm.runInContext('Date', g.G));
 g.executer(`
 function mod_exemple_lire_(u, p) { return { vu: true }; }
 function mod_exemple_noter_(u, p) { journalApi_(u, "noté", "valeur " + p.valeur); return { note: true }; }
@@ -151,7 +159,7 @@ r = g.appel(jetonKevin, 'socle.historique', {prenom: 'Léa', module: 'gnr'});
 ok(r.ok && r.lignes.length >= 2 && r.lignes.every(l => l.prenom === 'Léa' && l.module === 'gnr'), 'historique : filtre personne + module');
 r = g.appel(jetonKevin, 'socle.historique', {type: 'connexion'});
 ok(r.ok && r.lignes.length >= 5 && r.lignes.every(l => l.type === 'connexion'), 'historique : filtre type « connexion »');
-const auj = new Date().toISOString().slice(0, 10);
+const auj = jourLocal(new Date());
 r = g.appel(jetonKevin, 'socle.historique', {du: auj, au: auj, max: 5});
 ok(r.ok && r.lignes.length === 5 && r.suite === true, 'historique : filtre date + page (« Plus ancien »)');
 r = g.appel(jetonKevin, 'socle.historique', {du: '2001-01-01', au: '2001-01-31'});
@@ -172,13 +180,14 @@ g.appel(jetonKevin, 'socle.reglage_ecrire', {cle: 'journal.archive_lignes', vale
 const res = g.executer('journalArchiver()');
 const archives = Object.values(g.classeurs);
 ok(/3 ligne/.test(res) && archives.length === 2 && g.feuilles['Historique archives'].d.length === 3, 'archivage : octobre et novembre rangés dans 2 classeurs (' + res + ')');
-const moisCourant = new Date().toISOString().slice(0, 7);
+const moisCourant = jourLocal(new Date()).slice(0, 7);
 ok(sh.d.length - 1 === total + 1 && sh.d.slice(1).every(l => g.executer('(function(d){return Utilities.formatDate(d, "", "yyyy-MM")})')(l[0]) >= moisCourant), 'archivage : seules les lignes du mois en cours restent dans l\'onglet');
 r = g.appel(jetonKevin, 'socle.historique', {du: '2026-10-01', au: '2026-10-31'});
 ok(r.ok && r.lignes.length === 2 && r.lignes.some(l => l.prenom === 'Léa'), 'historique : les mois archivés se lisent encore');
 
 /* ---------- 3. même personne malgré l'orthographe (onglet Personnes « Mathéo », ancien lien « Matteo ») ---------- */
 const g2 = F.creer().charger(['apps-script/Api.gs']);
+g2.G.Date = figer(vm.runInContext('Date', g2.G));
 g2.props.API_CLES = JSON.stringify({MATTEOANCIENLIEN01: {prenom: 'Matteo', role: 'salarie', actif: true}});
 g2.personnes([{prenom: 'Mathéo', role: 'chauffeur', mail: 'm@ferme-test.invalid'}]);
 g2.executer('ecrireReglageApi_({prenom: "Kevin", role: "kevin"}, "acces.semaine_test", "non", "", "acces")');

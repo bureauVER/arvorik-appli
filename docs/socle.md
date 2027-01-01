@@ -222,6 +222,7 @@ Un module peut se fermer pour une personne, **Kevin compris**. Deux endroits, m�
 | `ctx.bandeau(msg, niveau)` | message en haut ; niveau `b` (rouge, défaut), `w`, `o` (vert, s'efface), `i` |
 | `ctx.aller(nom, params)` | ouvre un module (ou `accueil`, `alim`, `veaux`, `sante`, `plus`, `messages`, `kevin`) |
 | `ctx.photo(input?)` | Promise `{base64, type:'image/jpeg', largeur, hauteur, dataUrl}` ; côté le plus long ≤ 1600 px. Sans argument : ouvre l'appareil photo. Accepte un `<input type=file>`, son évènement `change`, ou un `File`. `null` si annulé. |
+| `ctx.reduirePhoto(photo, largeur)` | v0.6.7 : la même photo moins large (JPEG), pour partir vite ; déjà assez petite ou illisible : rendue telle quelle |
 | `ctx.photoEtape(el, opts)` | composant standard (voir §3). Promise `{photo, raison, choixExemple, chiffreLu}` |
 | `ctx.photo` : `dataUrl` | aperçu lisible mais **non énumérable** : il ne part ni dans l'API ni dans la file (seul `base64` part). |
 | `ctx.images(categorie)` | Promise `[{id, titre, url, source, categorie, valeur, reponse, legende, licence}]` : images de comparaison (onglet Images, Drive), après la table de correspondance (§3 bis). `valeur` = réponse proposée (colonne Valeur) ; `reponse` = objet à remplir (ex. `{bouses: 'liquides'}`). Gardées sur le téléphone pour le hors réseau (pas de prix). |
@@ -265,7 +266,7 @@ const r = await ctx.photoEtape(zone, {
   categories: ['cmt_negatif', {id: 'cmt_2plus', titre: '++'}],   // facultatif : galerie par sous-catégorie
   raisons: ['Appareil en panne', 'Urgence', 'Autre'],              // facultatif : remplace le réglage photos.raisons
   surChange: etat => {},        // facultatif : appelé à chaque changement (photo, raison, image, chiffre), même forme que r
-  attendu: 2450                 // facultatif : chiffre attendu ; une lecture 10 fois trop grande ou trop petite est écartée
+  attendu: 2450                 // facultatif : chiffre attendu ; le lecteur ne le reçoit pas, la comparaison se fait après ; une lecture 10 fois trop grande ou trop petite est écartée
 });
 // r = {photo: {base64, type, largeur, hauteur, id (+ dataUrl non énumérable)} | null,
 //      raison: 'Animal dangereux' | 'Autre : …' | null,

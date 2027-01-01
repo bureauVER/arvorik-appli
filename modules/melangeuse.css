@@ -8,7 +8,7 @@
 .mg-tete h2{margin:0;font-size:21px;font-weight:800}
 .mg-mut{font-size:12px;color:#4A5650;line-height:1.4}
 .mg-puces{display:flex;gap:8px;flex-wrap:wrap}
-.mg-puce{min-height:36px;font-size:13px;color:#3D4A43;background:#EEF0EE;padding:7px 12px;border-radius:999px;border:0;cursor:pointer}
+.mg-puce{min-height:44px;font-size:13px;color:#3D4A43;background:#EEF0EE;padding:7px 12px;border-radius:999px;border:0;cursor:pointer}
 .mg-puce.on{font-weight:700;color:#fff;background:#1E6B45}
 .mg-puce.fait:not(.on){background:#E3F1E8;color:#154D32}
 .mg-chauffeur{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
@@ -249,3 +249,21 @@ body.mg-plein .mg-onglets{display:none}
 .mg-heure{display:grid;grid-template-columns:64px minmax(0,1fr) 64px;gap:8px;align-items:center;text-align:center;font-size:24px}
 .mg-heure .mg-btn{min-height:56px;font-size:26px}
 .mg-etiq{font-size:22px;font-weight:800}
+/* v0.6.7 – aliments déclarés */
+.mg .mg-decal{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;margin-top:8px;text-align:left}
+/* v0.6.7 – le poids gardé tout seul (en gros, avec « Corriger »), le désaccord après coup, « déjà chargé sans photo » */
+.mg-garde{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#E3F1E8;border:2px solid #1E6B45;border-radius:14px;padding:8px 12px;color:#154D32}
+.mg-garde>div{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+.mg-garde span{font-size:17px;font-weight:700}.mg-garde b{font-size:38px;line-height:1.05;font-variant-numeric:tabular-nums}.mg-garde small{font-size:14px}
+.mg-garde .mg-btn{min-height:60px;min-width:112px;font-size:18px;flex:none}
+#mg-desaccords{display:flex;flex-direction:column;gap:8px}#mg-desaccords:empty{display:none}
+.mg-des{font-size:18px}.mg-des .mg-btn{min-height:56px;font-size:18px;width:100%}
+.mg-regarde{font-size:22px;font-weight:800;margin-top:4px}
+.mg-declph{display:block;max-width:100%;max-height:220px;object-fit:contain;border-radius:10px;margin:8px 0}
+textarea.mg-champ{width:100%;font-size:18px;line-height:1.35;resize:vertical}
+/* refonte : avant de commencer (effectifs, minéral, Partager), nord / sud */
+#mg-depart{display:flex;flex-direction:column;gap:8px}
+#mg-depart>div:empty{display:none}
+.mg-carte.pp-eff,#mg-depart [data-eff].mg-carte{padding:8px 16px;gap:0}
+.mg-ns{align-items:end}.mg-ns .mg-champ{min-width:0}
+.mg-cours .mg-minmax{background:#FFF1DE;color:#6B2E05;border-radius:10px;padding:6px 10px}

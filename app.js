@@ -291,13 +291,13 @@ const LECTURES_GARDEES = new Set(['jour', 'socle.messages', 'kpi.tuiles', 'kpi.s
   'veaux.veau', 'stocks.etat', 'pharmacie.etat', 'pharmacie.alertes', 'pharmacie.consommation', 'repro.donnees', 'gnr.donnees', 'gnr.listes',
   'gnr.controle', 'rapports.liste', 'equipe.jour', 'equipe.a_valider', 'equipe.alertes', 'consignes.liste', 'consignes.alertes',
   /* v0.6.0 : santé v6 (affichage immédiat des soins à continuer, de la santé du troupeau et de la partie direction) */
-  'sante.v6_en_cours', 'troupeau.etat', 'sante_direction.etat',
+  'sante.v6_en_cours', 'troupeau.etat', 'sante_direction.etat', 'auge.etat',
   /* v0.6.5 : écran « La semaine » (Kevin et responsables), relu sans réseau */
   'melangeuse.semaine', 'socle.urgents',
-  /* v0.6.6 : écrans de l'auge et prépa du box 3 */
-  'auge.etat', 'prepa.box']);
+  /* refonte V2 : préparer, effectifs, lots, historique, bilan */
+  'prepa.box', 'aliments.etat', 'rationref.etat', 'preparer.etat', 'effectifs.jour', 'lots.etat', 'historique.jour', 'bilan.semaine']);
 /* chiffres sensibles (marges, coûts, prix) : sur le téléphone de Kevin seulement (choix de Kevin du 12/12/2026) */
-const LECTURES_KEVIN = /^(kevin|ration|stocks)\./;
+const LECTURES_KEVIN = /^(kevin|ration|rationref|stocks)\./;
 const FRAIS_MS = 20000;              // une réponse de moins de 20 s n'est pas redemandée
 const MEMO = new Map();              // clé → {t, r} (mémoire de l'appli ouverte)
 const EN_COURS = new Map();          // clé → promesse (même lecture demandée deux fois : un seul appel)
@@ -640,6 +640,7 @@ function ctxPour(nom, params) {
     bandeau: (msg, niveau) => bandeau(msg, niveau),
     aller: (n, p) => aller(n, p),
     photo: (src, max) => photo(src, max || 1600),
+    reduirePhoto: (ph, largeur) => reduirePhoto(ph, largeur),
     photoEtape: (el, opts) => photoEtape(el, opts || {}, nom),
     images: categorie => images(categorie),
     lireChiffre: (ph, o) => lireChiffre(ph, o),
@@ -870,6 +871,19 @@ async function photo(src, max = 1600) {
   const dataUrl = c.toDataURL('image/jpeg', 0.82);
   return avecApercu({base64: dataUrl.split(',')[1], type: 'image/jpeg', largeur: l, hauteur: h}, dataUrl);
 }
+/* v0.6.7 : ctx.reduirePhoto(photo, largeur) → la même photo, moins large, pour partir vite (2e lecteur). Déjà assez petite, ou illisible : rendue telle quelle.
+   La photo gardée et envoyée avec la pesée n'est pas touchée. */
+async function reduirePhoto(ph, largeur) {
+  if (!ph || !ph.base64) return ph;
+  const p = {base64: ph.base64, type: ph.type, largeur: ph.largeur, hauteur: ph.hauteur};
+  try {
+    const img = await chargerImage('data:' + (ph.type || 'image/jpeg') + ';base64,' + ph.base64);
+    if (img.naturalWidth <= largeur) return p;
+    const c = document.createElement('canvas'); c.width = largeur; c.height = Math.max(1, Math.round(img.naturalHeight * largeur / img.naturalWidth));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return {base64: c.toDataURL('image/jpeg', 0.82).split(',')[1], type: 'image/jpeg', largeur: c.width, hauteur: c.height};
+  } catch (e) { return p; }
+}
 /* dataUrl (aperçu) lisible mais NON énumérable : il ne part ni dans l'API ni dans la file (sinon la photo pèserait 2 fois plus) */
 function avecApercu(o, dataUrl) { Object.defineProperty(o, 'dataUrl', {value: dataUrl, enumerable: false, writable: true, configurable: true}); return o; }
 
@@ -906,12 +920,12 @@ async function lire7(src, o) {
   const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
   const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(img, 0, 0, c.width, c.height);
   await new Promise(r => setTimeout(r, 20));   // laisse s'afficher « Lecture du chiffre… »
-  const L = window.lireAfficheur7;
-  return L(L.reduire(g.getImageData(0, 0, c.width, c.height), 210000), {pas: o.pas, attendu: o.attendu});
+  const L = window.lireAfficheur7, fine = g.getImageData(0, 0, c.width, c.height);
+  return L(L.reduire(fine, 210000), {pas: o.pas, fine});   // v0.6.7 : fine = la photo entière, pour relire l'écran de près
 }
 /* ctx.lireChiffre(photo, opts) → {texte, nombre, confiance, methode} ; nombre = null si rien de lu (le salarié tape le chiffre).
    opts.afficheur = '7seg' : écran LCD à 7 segments (lecture7.js) ; opts.pas : pas de la balance (5 → unités 0 ou 5) ;
-   opts.attendu : chiffre attendu ; opts.secours : si l'écran 7 segments n'est pas lu, essayer quand même Tesseract
+   v0.6.7 : le lecteur ne connaît pas le poids attendu (celui qui appelle compare après) ; signe moins, point ou virgule vus = pas lu ; opts.secours : si l'écran 7 segments n'est pas lu, essayer quand même Tesseract
    (non pour la pesée de la mélangeuse : Tesseract y lisait presque toujours faux, mieux vaut taper le chiffre). */
 async function lireChiffre(ph, opts) {
   const o = opts || {};
@@ -920,9 +934,9 @@ async function lireChiffre(ph, opts) {
     if (!src) return {texte: '', nombre: null, confiance: 0, erreur: 'Pas de photo.'};
     if (o.afficheur === '7seg' && typeof window.lireAfficheur7 === 'function') {
       let r = null;
-      try { r = await lire7(src, {pas: Number(o.pas) > 0 ? Number(o.pas) : 1, attendu: Number(o.attendu) || 0}); } catch (e) { console.warn(e); }
+      try { r = await lire7(src, {pas: Number(o.pas) > 0 ? Number(o.pas) : 1}); } catch (e) { console.warn(e); }
       if (r && r.nombre !== null && r.confiance >= 20) return {texte: r.texte, nombre: r.nombre, confiance: r.confiance, methode: '7seg'};
-      if (!o.secours) return {texte: '', nombre: null, confiance: 0, methode: '7seg', erreur: 'Chiffre pas lu sur l\'écran : tape-le (et reprends la photo bien en face si tu veux).'};
+      if (!o.secours) return {texte: '', nombre: null, confiance: 0, methode: '7seg', negatif: !!(r && r.negatif), virgule: !!(r && r.virgule), erreur: 'Chiffre pas lu sur l\'écran : tape-le (et reprends la photo bien en face si tu veux).'};
     }
     const T = await chargerTesseract();
     if (!workerP) workerP = T.createWorker('eng', 1).then(async w => { await w.setParameters({tessedit_char_whitelist: '0123456789.,-'}); return w; }).catch(e => { workerP = null; throw e; });
@@ -1091,7 +1105,7 @@ function photoEtape(el, o, nomModule) {
       if (lireAuto) q('.pe-lu').textContent = 'Lecture du chiffre…';
       change();
       if (!lireAuto) return;
-      const r = await lireChiffre(p, {afficheur: o.afficheur, pas: o.pas, attendu: o.attendu, secours: o.secours});
+      const r = await lireChiffre(p, {afficheur: o.afficheur, pas: o.pas, secours: o.secours});
       if (n !== nLecture) return;
       if (r.nombre !== null && typeof o.attendu === 'number' && o.attendu > 0 && (r.nombre > o.attendu * 10 || r.nombre < o.attendu / 10)) { r.ecarte = r.nombre; r.nombre = null; }
       etat.lu = r; etat.lecture = r.nombre !== null ? 'lu' : 'pas_lu';
@@ -1188,6 +1202,20 @@ function aller(nom, params) {
 function montrerVue(id) {
   $$('.view').forEach(s => s.classList.toggle('hide', s.id !== id));
   scrollTo(0, 0);
+  entreePreparer(id);
+}
+/* refonte V2 : la carte « Préparer » (modules/preparer.js) sur les 2 accueils, « Ma journée » et les chiffres (kpi) ; ailleurs, zone vide.
+   Une erreur de la carte ne bloque jamais l'écran. */
+function entreePreparer(vue) {
+  const z = $('#entreePreparer'); if (!z) return;
+  const accueil = vue === 'v-accueil' || (vue === 'v-module' && moduleCourant === 'kpi');
+  z.innerHTML = '';
+  const rate = e => { console.warn('Préparer :', e); z.innerHTML = ''; };
+  try {
+    if (!accueil || !U.prenom || !A.preparer || typeof A.preparer.entree !== 'function' || !voit('preparer')) return;
+    const r = A.preparer.entree(z, ctxPour('preparer'));
+    if (r && typeof r.then === 'function') r.then(null, rate);
+  } catch (e) { rate(e); }
 }
 function sousNav(g, actif, titre) {
   const sn = $('#sousNav');
@@ -1872,14 +1900,17 @@ async function cartePrete(o = {}) {
   cartePreteMontrer(c);
   if (c && c.suite) c.suite.then(c2 => { if (n === preteVue && c2 !== undefined) cartePreteMontrer(c2); }).catch(() => {});
 }
+/* v0.6.7 : déjà commencée ailleurs, ou 2e mélangeuse (avec son heure) : le titre ne dit pas « prête » */
+const titrePrete = c => c.commencee ? 'Ta mélangeuse : déjà commencée' : c.deuxieme ? 'Ta 2e mélangeuse' + (c.prevue ? ' : prévue à ' + esc(c.prevue) : '') + (c.sure ? '' : ' (provisoire)')
+  : c.sure ? 'Ta mélangeuse est prête' : 'Ta mélangeuse : provisoire';
 function cartePreteMontrer(c) {
   const z = $('#cartePrete');
   if (!c || !Array.isArray(c.aliments) || !c.aliments.length || typeof c.ouvrir !== 'function' || nrmPrenom(c.pour) !== nrmPrenom(U.prenom)) { z.innerHTML = ''; return; }
-  z.innerHTML = `<div class="card prete${c.sure ? '' : ' provisoire'}"><h2>${c.sure ? 'Ta mélangeuse est prête' : 'Ta mélangeuse : provisoire'}</h2>
-    ${c.titre || c.tournee ? `<div class="mut">${esc(c.titre || c.tournee)}</div>` : ''}${c.sure ? '' : `<div class="alert w">${CAUSE_PRETE[c.cause] || 'Poids provisoires.'}</div>`}
+  z.innerHTML = `<div class="card prete${c.sure && !c.commencee ? '' : ' provisoire'}"><h2>${titrePrete(c)}</h2>
+    ${c.titre || c.tournee ? `<div class="mut">${esc(c.titre || c.tournee)}</div>` : ''}${c.commencee ? `<div class="alert w" data-commencee>${esc(c.commencee)}</div>` : ''}${c.sure ? '' : `<div class="alert w">${CAUSE_PRETE[c.cause] || 'Poids provisoires.'}</div>`}
     ${c.alerte ? `<div class="alert w" data-ms>${esc(c.alerte)}</div>` : ''}${c.aJour === false ? `<div class="alert w" data-vieux>Plan${c.heure ? ' de ' + esc(c.heure) : ''}, pas à jour.</div>` : ''}
     <div class="kv">${c.aliments.map(a => `<span>${esc(a.nom)}</span><b>${esc(fr(a.kg))} kg</b>`).join('')}<span class="tot">Total</span><b class="tot">${esc(fr(c.total))} kg</b></div>
-    <div class="btns deux"><button class="btn p" type="button" id="preteOuvrir">Commencer</button><button class="btn" type="button" id="preteFermer">Plus tard</button></div></div>`;
+    <div class="btns deux"><button class="btn p" type="button" id="preteOuvrir">${c.direct === false && (c.commencee || c.deuxieme) ? 'Voir' : 'Commencer'}</button><button class="btn" type="button" id="preteFermer">Plus tard</button></div></div>`;
   preteEcartee = false;
   $('#preteFermer').addEventListener('click', cartePreteFermer);
   $('#preteOuvrir').addEventListener('click', async () => { cartePreteFermer(); try { await c.ouvrir(); } catch (e) { bandeau(e.message); } });

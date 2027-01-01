@@ -24,7 +24,7 @@ const T = process.argv[2], F = require(path.join(T, 'faux_google'));
 const g = F.creer({colonnes: 26}), G = g.G; let decalage = 0;
 const V = vm.runInContext('Date', G), D = function (...a) { return a.length ? new V(...a) : new V(Date.now() + decalage); };
 D.prototype = V.prototype; D.now = () => Date.now() + decalage; D.parse = V.parse; D.UTC = V.UTC; G.Date = D;
-['Api', 'Moteur', 'Aliments', 'RationRef', 'Assistant', 'Refus', 'Melangeuse', 'Commande', 'Lecteur', 'Prepa', 'Auge'].forEach(n => {
+['Api', 'Moteur', 'Aliments', 'RationRef', 'Assistant', 'Refus', 'Melangeuse', 'Commande', 'Lecteur', 'Effectifs', 'Prepa', 'Auge'].forEach(n => {
   if (fs.existsSync(path.join(T, '..', 'apps-script', n + '.gs'))) g.charger(['apps-script/' + n + '.gs']);
 });
 g.props.API_CLES = JSON.stringify({KEVINTESTANCIENLIEN1: {prenom: 'Kevin', role: 'kevin', actif: true}, LEATESTANCIENLIEN01: {prenom: 'Léa', role: 'chauffeur', actif: true}, TOMTESTANCIENLIEN01: {prenom: 'Tom', role: 'salarie', actif: true}});

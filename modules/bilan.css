@@ -1,0 +1,19 @@
+/* « Bilan de la semaine » : une carte, gros chiffres, boutons de 48 px au moins, pas de défilement de côté à 390 px. */
+.bil{display:flex;flex-direction:column;gap:12px;font-size:17px;line-height:1.35}
+.bil h2,.bil h3,.bil p{margin:0}.bil h2{font-size:21px;font-weight:800}.bil h3{font-size:19px;font-weight:800}
+.bil small{display:block;font-size:14px;font-weight:600;color:var(--mut)}
+.bil-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bil-b{min-height:52px;width:100%;padding:6px 8px;border-radius:14px;border:2px solid #9AA3AB;background:var(--card);color:var(--ink);font:700 16px/1.2 Inter,system-ui,sans-serif;cursor:pointer;touch-action:manipulation}
+.bil-b.p{min-height:60px;background:#1E6B45;border-color:#1E6B45;color:#fff;font-size:19px;font-weight:800}
+.bil-b:disabled{opacity:.55;cursor:default}
+.bil-b:focus-visible{outline:3px solid var(--info);outline-offset:2px}
+.bil-carte{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.bil-gros b{display:block;font-size:40px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.bil-etat,.bil-n{border-radius:12px;padding:10px 12px;font-weight:700;overflow-wrap:anywhere}
+.bil .vert{background:var(--okbg);color:var(--ok)}.bil .orange{background:var(--warnbg);color:var(--warnink)}.bil .rouge{background:var(--badbg);color:var(--actink)}
+.bil table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.bil th,.bil td{padding:8px 2px;border-top:1px solid var(--line);text-align:left;font-weight:600}
+.bil td{text-align:right;font-weight:800;white-space:nowrap}
+.bil-trous{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.bil-trous li{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:8px;overflow-wrap:anywhere}
+@media (min-width:1024px){.bil{max-width:640px}}

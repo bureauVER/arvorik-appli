@@ -32,7 +32,7 @@
      besoin d'adresse mail. socle.urgents : qui a lu les messages urgents, qui n'a pas l'appli (Kevin et responsables).
    - v0.6.7 : toute écriture d'un texte reçu dans une feuille passe par caseApi_ / casesApi_ (tous les fichiers .gs) : un texte reste un texte.
    ===================================================================== */
-var API_VERSION = "0.6.7";
+var API_VERSION = "0.7.0";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";
@@ -162,7 +162,10 @@ function api_(e, body) {
 
 /* v0.6.1 : actions à part. droit = l'écran dont il faut le droit (sinon celui du module) ; sansVerrou = le module prend le verrou
    lui-même, seulement pour écrire (assistant.note appelle Claude par l'API : les autres écritures n'attendent pas la réponse). */
-var ACTIONS_PARTICULIERES_API = { "assistant.note": { droit: "sante", sansVerrou: true }, "assistant.relire": { sansVerrou: true } };
+var ACTIONS_PARTICULIERES_API = { "assistant.note": { droit: "sante", sansVerrou: true }, "assistant.relire": { sansVerrou: true },
+  "melangeuse.lire": { sansVerrou: true },        // v0.6.7 (Lecteur.gs) : Claude lit une photo de balance
+  "melangeuse.controler": { sansVerrou: true },
+  "melangeuse.banc": { sansVerrou: true } };
 /* « module.action » → socle ou mod_<module>_<action>_ ; une action sans point = action v0.2 */
 function routerApi_(u, a, p) {
   if (propreApi_(LEGACY_API, a)) return LEGACY_API[a](u, p);
@@ -554,10 +557,11 @@ var TEXTE_MARQUE_API = "\u2060";
 /* « blancs » = tout ce qui ne se voit pas devant un signe : espaces, caractères de contrôle (Cc) et de format (Cf : sens d'écriture, largeur nulle…),
    lettres vides du coréen, étiquettes U+E0001 à U+E007F. Le drapeau « u » des expressions en dépend. */
 var TEXTE_BLANCS_API = "\\s\\p{Cc}\\p{Cf}\\u115f\\u1160\\u2060-\\u206f\\u3164\\uffa0\\u{e0000}-\\u{e007f}'", TEXTE_SIGNES_API = "=+\\-@\\uff1d\\uff0b\\uff0d\\uff20";
-var TEXTE_SIGNE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + "]*[" + TEXTE_SIGNES_API + "]", "u"), TEXTE_VIDE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + TEXTE_SIGNES_API + "]*$", "u");
+/* devant un signe, en plus : tout le reste de la famille « C » (demi-caractères isolés, usage privé, FFFE), les accents seuls et sélecteurs de variante (M), le braille vide */
+var TEXTE_SIGNE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + "\\p{C}\\p{M}\\u2800]*[" + TEXTE_SIGNES_API + "]", "u"), TEXTE_VIDE_RE_API = new RegExp("^[" + TEXTE_BLANCS_API + TEXTE_SIGNES_API + "]*$", "u");
 var TEXTE_NOMBRE_RE_API = /^\s*[+-]\s*(\d[\d\s]*([.,]\d*)?|[.,]\d+)\s*$/;
 function celluleApi_(v) { return typeof v === "string" && v.charAt(0) !== "'" && TEXTE_SIGNE_RE_API.test(v) ? "'" + v : v; }
-/* v0.6.7 : TOUTE écriture d'un texte reçu, dans tous les fichiers .gs, passe par caseApi_ (une ligne : .map(caseApi_)) ou casesApi_ (plusieurs
+/* v0.6.6 : TOUTE écriture d'un texte reçu, dans tous les fichiers .gs, passe par caseApi_ (une ligne : .map(caseApi_)) ou casesApi_ (plusieurs
    lignes) = celluleApi_, sauf un nombre signé écrit en texte (« -5 »), qui reste un nombre dans la feuille. Nombres et dates : jamais touchés. */
 function caseApi_(v) { return typeof v === "string" && v.length < 40 && TEXTE_NOMBRE_RE_API.test(v) ? v : celluleApi_(v); }
 function casesApi_(lignes) { return lignes.map(function (r) { return r.map(caseApi_); }); }

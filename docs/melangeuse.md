@@ -1,19 +1,71 @@
-# Module Mélangeuse (v0.6.7)
+# Module Mélangeuse (v0.7.0)
 
 > **v0.6.4 (25/12/2026, décision de Kevin)** : le plafond après un aliment trop chargé passe de 11 000 à **10 500 kg** (`melangeuse.vl_max_ajuste_kg`, défaut du code et réglage de la base). Les proportions sont gardées, le reste monte ; un écart dans la tolérance (la plus grande de : le % de l'aliment, 10 kg ; ± 5 % pour les additifs) est seulement noté ; les autres aliments ne descendent jamais sous le plan de départ ; si un vrai trop ne tient pas sous 10 500 kg : « Appelle Kevin ». Une pesée se corrige ou s'annule jusqu'à « Terminé » (`melangeuse.corriger`, qui ajoute une ligne). Les mentions « 11 000 » plus bas décrivent l'état d'avant la v0.6.4.
 
-## v0.6.7 – « Ta mélangeuse est prête » et « La semaine »
+## v0.6.7 – la photo va plus vite et se trompe moins (téléphone)
+- **1 toucher par aliment** (la photo) au lieu de 2. Le poids sûr se garde tout seul (Kevin, 26/12 : « il se garde seul, je peux corriger »). Il est d'abord
+  peint à l'écran, puis gardé ; il reste affiché en gros, avec « Corriger », jusqu'à la photo suivante (`ch.vu`). Écran éteint : il attend d'être vu.
+- **Le lecteur (`lecture7.js`) ne connaît plus le poids prévu** : `lireAfficheur7(image, {pas, fine})`. On compare après. Il relit l'écran de près sur la photo
+  entière. Signe moins, point, virgule, ou bord gauche de l'écran collé au nombre : « pas lu ». De près un autre nombre : confiance 60 au plus.
+- **Règle des 4 cas** (`choisirLecture(lu, prevu, l2, prec)`, seule source, testée à part et utilisée par le banc) :
+
+| Cas | Quand | L'écran |
+|---|---|---|
+| A | confiance 80 ou plus, à moins de 25 % du prévu (10 kg au moins) | montré et gardé |
+| B | lu, mais moins sûr ou loin du prévu | « Je vérifie… », 2e lecteur (8 s au plus) ; même chiffre : montré et gardé |
+| C | pas lu, ou les deux pas d'accord | aucun chiffre, reprendre la photo ; au 2e échec, taper (photo gardée, « tapé ») |
+| D | cas B sans 2e lecteur (réseau, 8 s passées, serveur vieux, sans clé, crédit atteint) | reprendre ; 2 photos pareilles : montré, « Regarde bien la balance », « C'est bon » à toucher |
+
+  S'il en manque trop (hors tolérance), « Je complète / Je continue » reste demandé avant de garder. Photo déjà prise et aliment changé : le même chiffre est
+  comparé au poids prévu du bon aliment.
+- **Serveur** : `melangeuse.lire {photo}` → `{nombre | null, complet, negatif, plafond?, raison?}` : la photo seule, jamais le poids prévu.
+  `melangeuse.controler {id}` → `{relues, desaccords: [{ordre, retenu, relu}], restent?}` : demandé une fois quand tout est chargé et parti (pendant le mélange) ;
+  redemandé, 3 fois au plus, si le réseau a coupé ou si `restent` > 0. Désaccord : ligne orange « Orge : 235 noté, la photo semble dire 285. Regarde. » avec
+  « Corriger » ; après « Terminé » : « Déjà envoyé, préviens Kevin ». Aucun poids n'est changé tout seul.
+- `melangeuse.pesee` et `melangeuse.corriger` portent 3 champs de plus : `confiance`, `cas` (A à D), `luTel` (lu par le téléphone, même pas montré).
+  Un serveur qui ne les connaît pas les ignore.
+- **Réglages** : `melangeuse.garde_auto` (`non` = « C'est bon » revient), `melangeuse.lecteur2` (`non` = ni 2e lecture, ni contrôle).
+- **« J'ai déjà chargé des aliments sans photo »** (Kevin, 26/12) : une photo, un texte (ou un vocal, relu avant d'envoyer), et on touche les aliments déjà
+  dedans. L'appli compte les **kilos prévus**, une ligne par aliment (`melangeuse.pesee`, `marque` = « déclaré », `raison` = le texte), comme si l'aliment avait
+  été pesé au poids prévu : mêmes règles des 10 000 / 10 500 kg, « Corriger » et « Annuler » jusqu'à « Terminé ». La photo part par `photos.enregistrer`
+  (`cle` = `declare_<tournée>`, `ref` = id du chargement), Kevin a un seul message. Tout déclaré : la mélangeuse est « déclarée », jamais « pesée ».
+- Tests : `node tests/lecture_v066_test.js`, `node tests/lecture7_test.js`, `python3 tests/lecture_v066_playwright.py`, banc `tests/banc_photos/banc.py`.
+
+### Prises pour les autres fichiers (contrat ; sans eux, rien ne change à l'écran)
+| Prise | Forme | Effet |
+|---|---|---|
+| `A.commande` | `{rendre(el, ctx, plan), visible(ctx)?}` | onglet « Mélangeuse », en premier (`data-o="commande"`) ; Kevin arrive dessus, sauf s'il charge lui-même ou si le serveur n'est pas à jour. Sans `visible` : Kevin seulement. `rendre` est rappelé à chaque dessin de l'onglet ; `el` est un bloc neuf et vide à chaque fois |
+| `A.prepaBox` | `{rendre(el, ctx, plan)}` | bloc sur la page « Avant la mélangeuse », sous la prépa |
+| `A.melPont.demarrer(t, facteur, note)` | → `true` / `false` | ouvre « Je charge » avec la tournée `t`. `false` : chargement déjà en cours, ou écran de la mélangeuse pas ouvert |
+| `A.melPont.poserPlan(P)` | → plan affiché | remplace le plan par la réponse du serveur, avec les mélangeuses finies sur ce téléphone. Ne redessine pas |
+| `A.melPont.tourneeVL(P, t, totalKg, prepaKg, titre)`, `.avantCalcul(e)`, `.prochaineVL(P)` | fonctions de calcul, inchangées | `prochaineVL` : la prochaine mélangeuse des vaches pas faite, ou `null` |
+| `A.demoMel` | `{action: d => réponse}` | actions du mode démo (`commander`, `declarer`, `pluie`…), ajoutées avant ou après `melangeuse.js` ; elles passent devant celles du module. Celles du module : `A.modules.melangeuse.demoBase` |
+
+`A` = `window.ARVORIK`. Les prises sont lues au moment de dessiner : l'ordre des fichiers dans `index.html` ne compte pas. Une prise qui lève une erreur affiche
+« Cette partie ne s'ouvre pas » et ne casse pas le reste. Dans une réponse d'action de démo, ne pas oublier le plan (`A.modules.melangeuse.demoBase.plan()`).
+
+## v0.6.7 – la carte « Ta mélangeuse est prête » ne trompe plus
+- **« Commencer » redemande le plan** (`_frais`), 5 s au plus. Pareil (même mélangeuse, mêmes aliments, total à 1 % près) : ça démarre, avec les kilos du plan
+  neuf. Changé : la page s'ouvre et le dit, rien ne démarre. Pas de réponse : départ sur le plan gardé, « Plan de 7 h 10, pas à jour » ; si la réponse arrive
+  après, différente, avant la première photo : retour à la page.
+- **2e mélangeuse** (`VL2`…) : « Ta 2e mélangeuse : prévue à 18 h 00 », « Voir », jamais de départ en un toucher avant l'heure.
+- **Déjà commencée** : `prete.commencee = {id, par, heure}` (pesées d'aujourd'hui, pas finie, dernière de moins de 45 min) : « Léa a commencé cette mélangeuse
+  à 7 h 12. », sur la carte et sur la page. Sur le téléphone qui charge : pas de carte.
+
+## v0.6.6 – « Ta mélangeuse est prête » et « La semaine »
 - `melangeuse.plan` rend aussi `prete` : `{pour, tournee, sure, cause}` ou `null` : la prochaine mélangeuse des vaches laitières pas faite, pour le
   chauffeur du jour. `sure: false` = « provisoire » ; `cause` = `refus` (VL pas notés) ou `validation` (Kevin n'a pas encore validé), `null` sinon ; la carte dit la vraie raison. `null` : rien à charger, chauffeur
   inconnu, ration pas calculée, ou Kevin demande d'attendre.
 - Module : `await pret(ctx, {depuis})` → `null`, ou `{pour, tournee, titre, sure, cause, alerte, aJour, heure, suite, aliments: [{nom, kg}], total, ouvrir()}`.
   Demande toujours un plan neuf (`_frais`), 8 s au plus ; sinon, ou sans réseau, le plan gardé s'il est d'aujourd'hui, avec `aJour: false` (« pas à jour ») ;
   la carte se corrige seule si la réponse vient après (`suite`). `alerte` = analyses de matière sèche pas lues. `null` si un chargement est en cours sur ce téléphone.
-  Le socle la redemande au retour au premier plan et après les refus des vaches laitières. `ouvrir()` ouvre la page de ce chargement ;
-  rien ne démarre tout seul, même carte sûre : le plan a pu changer depuis la carte (kilos, chauffeur, mélangeuse déjà faite). Le chauffeur touche
-  « Préparer la mélangeuse ». Le départ direct (`direct: true`, `commencerDirect`) reste dans le module mais la carte ne le demande plus.
+  Le socle la redemande au retour au premier plan et après les refus des vaches laitières. `ouvrir()` ouvre ce chargement ;
+  carte sûre : il commence tout de suite (« Je charge »), par la même fonction que « Préparer la mélangeuse » (`preparer`). La page reste ouverte
+  si la carte est provisoire, si le plan n'est plus sûr ou n'a pas pu être lu, si la page attend une réponse, ou si l'ajustement ne s'enregistre pas.
 - `melangeuse.semaine {du, au}` (Kevin et responsables, 31 jours au plus, lecture seule) → `{jours: [{date, chargements: [{tournee, etiquette, par,
   heure, total, tapes}]}], compte}`. Étiquettes : pesée, déclarée, reprise, à vérifier.
+- v0.6.7 : `chargements[].id`, `declare: [{ordre, aliment, kg, n}]` (aliments déclarés, pas pesés) et `corriges`. Kevin corrige après « Terminé » : `melangeuse.corriger {apresFin: true, id, ordre, n, net}` → une ligne de plus dans Chargements (origine « après fin »), l'écart en plus ou en moins dans Consommations_jour. Kevin seul.
+- v0.6.7 : un poids lu n'est gardé tout seul que **vu** (écran visible) et **dans la tolérance**. Au-delà : « C'est bon » ou « Corriger » d'abord.
 - Écran « La semaine » (`modules/semaine.js`) : ces mélangeuses et les messages urgents (`socle.urgents`, voir `docs/socle.md`). Relu sans réseau.
 - Tests : `tests/semaine_gs_test.js`, `tests/semaine_playwright.py`, `tests/entree_prete_playwright.py` (de bout en bout, avec l'entrée par code).
 

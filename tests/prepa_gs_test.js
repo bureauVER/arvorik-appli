@@ -16,7 +16,7 @@ const ENT_MODES = ['id', 'saisi_le', 'box', 'mode', 'du', 'motif', 'auteur'];
 const ENT_AJOUTS = ['id', 'saisi_le', 'date', 'heure', 'box', 'code_lot', 'code', 'aliment', 'kg', 'jours', 'vaches', 'origine', 'id_chargement', 'auteur'];
 const RECETTE = [['A908', 'Ration VL (inventée)', 20, 'ration_vl'], ['A909', 'Paille inventée', 4, 'paille'], ['A910', 'Zeo inventé', 1.5, 'zeo']];
 const INV = [['A601', 'Foin inventé', 86, 1.5], ['A602', 'Orge inventée', 87, 1], ['A603', 'Minéral inventé', 96, 0.9], ['A604', 'Herbe inventée', 25, 4], ['A605', 'Soja inventé', 89, 3], ['A606', 'Maïs du haut', 34, 6], ['A607', 'Maïs du bas', 38, 5]];
-const FICHIERS = ['Api', 'Stocks', 'Refus', 'Moteur', 'Melangeuse', 'Prepa'].map(x => 'apps-script/' + x + '.gs');
+const FICHIERS = ['Api', 'Stocks', 'Refus', 'Moteur', 'Aliments', 'RationRef', 'Effectifs', 'MelSource', 'Melangeuse', 'Commande', 'Prepa'].map(x => 'apps-script/' + x + '.gs');
 const manquants = FICHIERS.filter(f => !fs.existsSync(path.join(F.RACINE, f)));
 
 let T0 = 0, nid = 0;
@@ -263,6 +263,19 @@ partie('5. pas de ligne dans Effectifs_jour : les cases du passage du matin', ()
   g.feuilles.Effectifs_jour.d.splice(1); sh.d[10] = ['Box 2', 6]; ok(g.plan().vl.prepa.manque === true && part(g.plan()) === 0, 'la feuille a bougé (la ligne dit « Box 2 ») : pas pris, 0 kg');
   sh.d[10] = ['Box 3', '']; ok(g.plan().vl.prepa.manque === true && part(g.plan()) === 0 && /pas rempli/.test(etapes(g.plan())), 'case vide : 0 kg et c\'est dit');
   sh.d[10] = ['Box 3', 0]; ok(g.plan().vl.prepa.manque === false && part(g.plan()) === 0, 'case à 0 : box vide, pas d\'alerte');
+});
+
+/* ---------- 5 ter. la base telle qu'elle est en ligne depuis la 0.6.6 ---------- */
+partie('5. onglets créés par la version 0.6.6 : lus et complétés tels quels', () => {
+  const g = monde({depart: 10}); modes(g); a(10);
+  const E66 = ['horodatage', 'saisi_le', 'prenom', 'box', 'zeo_kg_vache', 'zeo_depuis', 'zeo_revoir', 'jours'], pb = g.onglet('Prepa_box', E66); pb.d.push([new g.D(), new VD(T0 - 6e4), 'Kevin', '3', 1, "'" + J(10), '', 1]);
+  passage(g, 10, 'BOX3', 12); let p = g.plan(); ok(part(p) === 240 && p.vl.prepa.zeo === 12, 'Prepa_box de la 0.6.6 (sans colonne « vaches ») : durée 1 jour et 1 kg de ZeoBooster lus', p.vl.prepa);
+  g.fait(X, 'prepa.box', {box: '3', jours: 2}); ok(pb.d[0].join() === E66.join() && pb.d.length === 3 && part(g.plan()) === 480, 'durée changée : même onglet, mêmes colonnes, une ligne de plus', pb.d);
+});
+partie('5. nombre absurde écrit par le passage du matin', () => {
+  const g = monde({depart: 10}); modes(g); passage(g, 9, 'BOX3', 6); passage(g, 10, 'BOX3', 202); a(10); let p = g.plan();
+  ok(p.vl.prepa.manque === true && part(p) === 0 && /pas rempli/.test(etapes(p)), '202 vaches au box 3 : pas cru, 0 kg et c\'est dit', p.vl.prepa);
+  g.fait(C, 'prepa.box', {box: '3', vaches: 6}); ok(part(g.plan()) === 240, 'corrigé à la main : 6 vaches, 2 jours, 240 kg');
 });
 
 /* ---------- 6. tirages : calcul écrit à part (20 / 4 / 1,5 par vache et par jour) ---------- */
