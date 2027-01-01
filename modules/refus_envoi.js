@@ -41,6 +41,8 @@ const estKevin = ctx => /^(kevin|admin)$/.test(((ctx && ctx.utilisateur) || {}).
 const voit = (ctx, n) => !ctx || !ctx.voit || ctx.voit(n);
 const dateDe = F => F.date || auj();
 const passee = F => dateDe(F) < auj();
+/* un refus du jour ne part ni pour un jour passé, ni pour la réponse au « lundi oublié » (le reste d'avant la 1re mélangeuse) */
+const duJour = F => !passee(F) && !F.motifLundi;
 const lotDe = code => R().LOTS.find(l => l.code === code);
 const nouvelId = m => ('Q' + m.getTime().toString(36) + Math.random().toString(36).slice(2, 7)).slice(0, 20);
 
@@ -104,8 +106,8 @@ function manque(F, E, ctx) {
   if (F.lundi && rn === null) return 'Dis ce qui reste au nord et au sud (0 s\'il ne reste rien).';
   for (const {code, x} of lots) if (val(x.jete) > 0 && nombre(x.bon) === null) return lotDe(code).nom + ' : dis ce qui reste (0 s\'il ne reste rien).';
   if (faux(poids, 50000)) return 'Le poids écrit n\'est pas bon.';
-  if (rn !== null && rs !== null && !passee(F) && poids === null && (rn + rs) > 0 && !tauxDe(E)) return 'Écris le poids, à peu près.';
-  if (!passee(F)) {
+  if (rn !== null && rs !== null && duJour(F) && poids === null && (rn + rs) > 0 && !tauxDe(E)) return 'Écris le poids, à peu près.';
+  if (duJour(F)) {
     const s = R().reglagesDe(ctx);
     for (const {code, x} of lots)
       if (val(x.bon) > 0 && !consoDe(code, E, s) && nombre(x.kg) === null) return lotDe(code).nom + ' : écris les kg qui restent.';
@@ -150,7 +152,7 @@ function preparer(F, E, ctx) {
   }
   if (aJete(F) && F.etat === 'chauffe') chauffe = 'oui';
 
-  if (reste && !passee(F)) {
+  if (reste && duJour(F)) {
     const poids = val(F.poids);
     const x = {resteMin: Math.round(poids !== null && taux ? poids / taux * 60 : moy * 60), kg, consoH: taux || consoDe(VL, E, s) || 0, chauffe: 'non', paille: 'non', mangeable: 'oui'};
     if (aJete(F) && moy === 0) {
@@ -184,7 +186,7 @@ function preparer(F, E, ctx) {
     kg === null ? {} : {resteConfirmeKg: kg}, dater));
   }
 
-  if (!passee(F)) lotsRemplis(F).forEach(({code, x}) => {
+  if (duJour(F)) lotsRemplis(F).forEach(({code, x}) => {
     const bon = val(x.bon); if (bon === null) return;
     const jete = val(x.jete) || 0, conso = consoDe(code, E, s), toutJete = bon === 0 && jete > 0;
     const min = Math.round((toutJete ? jete : bon) * 60);
@@ -199,7 +201,7 @@ function preparer(F, E, ctx) {
   });
 
   const photos = COTES.filter(c => F.photos && F.photos[c] && F.photos[c].base64);
-  if (photos.length && reste && !passee(F) && voit(ctx, 'auge')) {
+  if (photos.length && reste && duJour(F) && voit(ctx, 'auge')) {
     const id = F.id + '-a';
     ajouter('refus.auge6h', id, {id, reste: moy < 0.5 ? 'vide' : moy < 2 ? 'peu' : moy < 4 ? 'beaucoup' : 'plus', chauffe, consigne: vl ? vl.consigneNotee : ''});
     const noms = (ctx && ctx.reglage && ctx.reglage('refus.auge_reperes', null)) || (A.modules.auge && A.modules.auge.REPERES) || [];
@@ -377,7 +379,7 @@ function texteDe(faits) {
   if (reste.length) parts.push(reste.every(x => x.kg !== null) ? 'bon ' + fr(reste.reduce((s, x) => s + x.kg, 0)) + ' kg' : 'bon ' + reste.map(x => x.couloir + ' ' + fr(x.valeur) + ' h').join(', '));
   else if (vl) parts.push(vl.chauffe === 'oui' || vl.paille === 'oui' ? 'jeté ' + fr(vl.resteMin / 60) + ' h' : 'bon ' + fr(vl.kg) + ' kg');
   if (jete.length) parts.push('jeté ' + jete.map(x => x.couloir + ' ' + fr(x.valeur) + ' ' + (UNITES[x.unite] ? UNITES[x.unite].mot(x.valeur) : x.unite)).join(', '));
-  lots.filter(x => x.lot !== VL && lotDe(x.lot)).forEach(x => parts.push(lotDe(x.lot).court + ' : ' + fr((x.resteMin || 0) / 60) + ' h' + (x.mangeable === 'non' ? ' (jeté)' : '')));
+  lots.filter(x => x.lot !== VL && lotDe(x.lot)).forEach(x => parts.push(lotDe(x.lot).court + ' : ' + fr((x.resteMin || 0) / 60) + ' h' + (x.mangeable === 'non' ? (x.chauffe === 'oui' || x.paille === 'oui' ? ' (jeté)' : ' (+ jeté)') : '')));
   if (auge && !parts.length) parts.push('auge 6 h : ' + (RESTE_AUGE[auge.reste] || 'photos'));
   return parts.join(' · ');
 }
