@@ -229,7 +229,11 @@ def h(M):
     b = M.base(); t = M.tel(b); t.ouvrir(); t.bon(2, 1); t.jete('sud'); t.pourquoi('vaches', 'chauffe'); t.envoyer(); avant = len(ev(b))
     b.heure(VEN + 'T06:40:00'); t.c.clock.set_system_time(datetime.datetime.fromisoformat(VEN + 'T06:40:00+01:00')); t.ouvrir(); t.p.click('[data-z=notes] [data-a=corriger]'); t.p.wait_for_timeout(300)
     note(t.p.get_attribute('[data-h="reste-nord"][data-v="2"]', 'aria-pressed') == 'true' and t.p.input_value('[data-jete=sud]') == '1', 'h. « Corriger » remplit la page')
-    t.h('reste-nord', 3); kg = kilos(b, 3, 1); t.envoyer(); t.p.wait_for_timeout(1500)
+    t.h('reste-nord', 3); kg = kilos(b, 3, 1)
+    if M.vieux_serveur:      # relecture R1 : avec le serveur 0.7.0, le bouton est éteint exprès tant que l'heure est celle d'avant
+        note(t.p.is_disabled('[data-a=envoyer]') and 'mets l\'heure de maintenant' in t.txt('[data-manque]') and len(vaches(b)) == 1, f"h. serveur 0.7.0 : corriger à l'ancienne heure est bloqué, la page dit quoi faire ({t.txt('[data-manque]')})")
+        t.p.click('[data-a=changer]'); t.p.fill('[data-champ=heure]', '06:40'); t.p.wait_for_timeout(200)
+    t.envoyer(); t.p.wait_for_timeout(1500)
     note(augev(b) == [('jete', 'sud', 1), ('reste', 'nord', 3), ('reste', 'sud', 1)] and len(ev(b, False)) == avant + 3, f'h. les anciennes lignes sont annulées (pas effacées), les neuves comptent ({augev(b)}, {len(ev(b, False))} lignes)')
     H = '06:40' if M.vieux_serveur else '06:10'      # serveur 0.7.0 : il note l'heure d'arrivée de la correction (limite connue)
     L = vaches(b); note(len(L) == 2 and nombre(L[-1]['reste_min']) == 120 and heure(L[-1]) == H, f"h. le planning prend la dernière : 120 min, à {H} ({[(x['reste_min'], x['heure']) for x in L]})")
@@ -414,9 +418,12 @@ def m(M):
     x = ' '.join(t.lignes()); note('Prépa vêlage : 1 h (jeté)' not in x, f'm. « Noté aujourd\'hui » ne dit pas « 1 h (jeté) » quand 1 h est le BON ({x})')
     note(not t.err, f'm. aucune erreur {t.err[:2]}')
     # heure changée
-    b = M.base(VEN + 'T09:00:00'); t = M.tel(b); t.ouvrir(); t.t('[data-a=changer]'); t.p.fill('[data-champ=heure]', '05:45'); t.bon(2, 1); t.envoyer()
-    H = '09:00' if M.vieux_serveur else '05:45'      # serveur 0.7.0 : l'heure choisie n'est prise que par l'auge
-    note(heure((vaches(b) or [{}])[0]) == H and all(heure(y) == '05:45' for y in ev(b)) and ev(b), f'm. « changer » l\'heure : 5 h 45 à l\'auge, {H} dans Refus ({[(y["heure"]) for y in ev(b)]})')
+    b = M.base(VEN + 'T09:00:00'); t = M.tel(b); t.ouvrir(); t.t('[data-a=changer]'); t.p.fill('[data-champ=heure]', '05:45'); t.bon(2, 1); H = '05:45'
+    if M.vieux_serveur:      # relecture R1 : le serveur 0.7.0 ne prendrait pas cette heure dans Refus : le bouton est éteint exprès
+        note(t.p.is_disabled('[data-a=envoyer]') and 'mets l\'heure de maintenant' in t.txt('[data-manque]') and not refus(b) and not ev(b), f"m. serveur 0.7.0 : une heure ancienne ne part pas ({t.txt('[data-manque]')})")
+        H = '09:00'; t.p.fill('[data-champ=heure]', H); t.p.wait_for_timeout(200)
+    t.envoyer()
+    note(heure((vaches(b) or [{}])[0]) == H and all(heure(y) == H for y in ev(b)) and ev(b), f'm. « changer » l\'heure : {H} partout ({[(y["heure"]) for y in ev(b)]})')
     # écran « Refus jetés » fermé à quelqu'un
     b = M.base(); urllib.request.urlopen(urllib.request.Request(b.url + '/exec', data=json.dumps({'_cle': KEVIN, 'action': 'socle.droit_ecrire', 'prenom': 'Tom', 'module': 'auge_jete', 'voit': False, '_ecriture': True, '_id': 'droit1'}).encode())).read()
     t = M.tel(b); t.ouvrir(); t.p.wait_for_timeout(1200); note(t.p.locator('[data-jete]').count() == 0, f'm. « Refus jetés » fermé à Tom : pas de jeté des vaches ({t.p.locator("[data-jete]").count()})')
