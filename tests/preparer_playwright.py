@@ -234,7 +234,7 @@ def modes(M):
     t.forme('J4, les 2 propositions'); t.photo('07_J4_trop_pour_une.png')
     t.toucher('choix', 'plusieurs'); note(t.total() == 5805, f'J4 « 2 mélangeuses » : {t.total()} kg')
     t.toucher('choix', 'plafond'); note(t.total() == 10000 and t.kilos() == [500, 400, 200, 4000, 400, 3200, 1300] and '11 h 15' in t.texte('.pp-res'), f'J4 « 1 seule » : {t.total()} kg jusqu\'à 11 h 15, {t.kilos()}')
-    note('Minéral : pas plus de 204 kg' in t.texte('.pp'), f"minéral 200 kg : pas plus de 204 kg ({re.findall(r'Minéral : [^.]*', t.texte('.pp'))})")
+    note('Minéral : pas plus de 204 kg' in t.texte('#v-module .pp'), f"minéral 200 kg : pas plus de 204 kg ({re.findall(r'Minéral : [^.]*', t.texte('#v-module .pp'))})")
     M.erreurs()
 
 
