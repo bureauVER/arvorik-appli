@@ -73,19 +73,27 @@ async function charger(c) {
 const taux = () => ETAT ? ETAT.tauxHeure : lireTel().taux;
 const conversions = () => ETAT ? (ETAT.conversions || []) : lireTel().conv;
 /* la conversion valable à la date ; sinon la première connue après */
-function conversion(unite, date) {
-  const l = (conversions() || []).filter(c => c.unite === unite && num(c.kg_par_unite ?? c.kgParUnite) > 0)
+const conversion = (unite, date) => conversionDe(conversions(), unite, date);
+function conversionDe(liste, unite, date) {
+  const l = (liste || []).filter(c => c.unite === unite && num(c.kg_par_unite ?? c.kgParUnite) > 0)
     .map((c, i) => ({kg: num(c.kg_par_unite ?? c.kgParUnite), du: String(c.du || '').slice(0, 10), methode: c.methode || '', i}))
     .sort((a, b) => a.du < b.du ? -1 : a.du > b.du ? 1 : a.i - b.i);
   const avant = l.filter(c => c.du <= date);
   return avant.length ? avant[avant.length - 1] : l[0] || null;
 }
-function kilos(q, unite, couloir, date) {
+const kilos = (q, unite, couloir, date) => kilosDe(q, unite, couloir, date, num((taux() || {}).kg), conversions());
+/* kg d'une quantité ; taux = kg de ration par heure pour tout le troupeau ; null = poids inconnu */
+function kilosDe(q, unite, couloir, date, taux, liste) {
   if (!(q >= 0)) return null;
   if (unite === 'kg') return q;
-  if (unite === 'heure') { const k = num((taux() || {}).kg); return k > 0 ? q * k / (couloir === 'tout' ? 1 : 2) : null; }
-  const c = conversion(unite, date);
+  if (unite === 'heure') return taux > 0 ? q * taux / (couloir === 'tout' ? 1 : 2) : null;
+  const c = conversionDe(liste, unite, date);
   return c ? q * c.kg : null;
+}
+/* le poids du reste partagé entre les couloirs, au prorata des heures (moitié-moitié si 0 h partout) ; le sud prend le solde */
+function parts(kg, nord, sud) {
+  const h = nord + sud, cent = x => Math.round(x * 100) / 100, n = cent(h > 0 ? kg * nord / h : kg / 2);
+  return {nord: n, sud: cent(kg - n)};
 }
 function phrasePoids(q, unite) {
   if (!(q > 0)) return '';
@@ -190,10 +198,7 @@ async function noterReste() {
   if (occupe || manqueReste()) return;
   const nord = heures('nord'), sud = heures('sud'), kg = confirme();
   const l = [['nord', nord], ['sud', sud]].map(([couloir, valeur]) => ({type: 'reste', couloir, valeur, unite: 'heure'}));
-  if (kg !== null) {   // sa part au prorata des heures, moitié-moitié si 0 h partout ; le sud prend ce qui manque au total
-    const h = nord + sud, cent = x => Math.round(x * 100) / 100;
-    l[0].kgConfirme = cent(h > 0 ? kg * nord / h : kg / 2); l[1].kgConfirme = cent(kg - l[0].kgConfirme);
-  }
+  if (kg !== null) { const p = parts(kg, nord, sud); l[0].kgConfirme = p.nord; l[1].kgConfirme = p.sud; }
   const garde = {reste: F.reste, pk: F.pk};
   F.panneau = ''; F.reste = {nord: '', sud: ''}; F.pk = null;
   const envoi = enregistrer(l, `Noté : reste à l'auge, nord ${fr(nord)} h, sud ${fr(sud)} h${kg === null ? ', kilos à préciser' : ', ' + fr(kg) + ' kg'}.`);
@@ -427,6 +432,8 @@ A.modules.auge_jete = {
   groupe: 'alim',
   roles: ['salarie', 'chauffeur', 'kevin'],
   saisies: [{titre: 'Refus jetés', sous: 'ce que j\'ai jeté à l\'auge'}],
-  tuile, rendre
+  tuile, rendre,
+  /* pour la page Refus (modules/refus_envoi.js) */
+  _calc: {arrondi, conversionDe, kilosDe, parts, brancher, recevoir, lireTel}
 };
 })();

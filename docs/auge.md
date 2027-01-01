@@ -52,3 +52,18 @@ Pour le planning des mélangeuses : `refus_augeObservation_(tz)` (0, 1, 3 ou 5 h
 
 ## Tests
 `node tests/auge_test.js` · `node tests/auge_gs_test.js` · `python3 tests/auge_playwright.py <dossier des captures>`
+
+## La page Refus (lot 2) : ce qui part (`modules/refus_envoi.js`)
+La page (`modules/refus_page.js`) remplit un formulaire `F` et appelle `A.refusEnvoi`. Les anciens écrans restent le secours sans elle.
+- `neuve` : formulaire vide. Le lundi, la case du nettoyage n'est **jamais** cochée d'avance.
+- `charger(ctx)` → `E` (`refus.jour` tout de suite, `auge.etat` dans `E.suite`). `E.lundi` : on est lundi. `E.lundiOublie` (Kevin) :
+  `{date, heure}` ou null. `E.vieux` : serveur pas à jour.
+- `estime`, `manque`, `actions` : aucun envoi. Chaque ligne rouge qui a une quantité demande « pourquoi » (vaches et autres lots).
+- `envoyer` → `{consigne, fin, lots, attente}` : `consigne` = la décision des vaches (`deciderLot`) ou null, `fin` = « HH:MM » ou ''
+  (tout jeté). `attente` : pas encore parti après 2,5 s au plus.
+- `lignes(E, ctx)` est **asynchrone** (elle lit la file du téléphone). Chaque ligne : `cle, date, heure, qui, texte, etat, erreur,
+  peutCorriger, photos, auge6h (la ligne « auge 6 h » de la base, ou null), vu, F` (formulaire rempli pour « Corriger », ou null).
+- `reprendre(ctx)`, `ancienBrouillon(ctx)` (`F.avis` : ce qui n'a pas pu être repris).
+- `A.modules.refus.reglesHtml(ctx, jour)` : le tableau de décision (styles de `refus.css`, dans un bloc `rf`).
+
+Le serveur (`refus.enregistrer`) note la date et l'heure **du geste**, pas celles de l'arrivée.

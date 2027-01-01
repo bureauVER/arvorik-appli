@@ -372,6 +372,8 @@ A.modules.auge = {
   },
   enAttendant: 'note les refus dans l\'écran « Refus ».',
   tuile, rendre,
+  /* pour la page Refus : finir les envois coupés (toujours avec le contexte et le coffre de l'auge), et la démo */
+  reprendre: expedier, _calc: {brancher: brancherDemo},
   /* pour les tests */
   consigneAuge, RESTES, REPERES
 };
