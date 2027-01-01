@@ -61,7 +61,7 @@ def main():
                     s.c.route('**/config.js', s.conf)
 
                 def conf(s, r):
-                    t = (ICI.parent / 'config.js').read_text(encoding='utf8').replace('"refus_page+css", ', '');   # lot 2 : l'ancien écran ; la page unique a son test
+                    t = (ICI.parent / 'config.js').read_text(encoding='utf8').replace('"refus_page+css", ', '').replace('"kpi+css", ', '');   # lot 2 : ancien écran ; sans les KPI, l'accueil garde les tuiles
                     t = re.sub(r'apiUrl: "[^"]*"', f'apiUrl: "{s.api}/exec"', t)
                     r.fulfill(content_type='application/javascript', body=t if '"auge+css"' in t else t.replace('"refus+css",', '"refus+css", "auge+css",'))
 
