@@ -1,0 +1,15 @@
+/* Administration › Réglages › « Chargement : consignes et écarts » */
+.rgch-ligne{border:0;border-top:1px solid var(--line);margin:0;padding:10px 0}
+.rgch-ligne legend{float:left;width:100%;padding:0 0 6px;font-weight:800;font-size:17px}
+.rgch-ligne legend+*{clear:both}
+.rgch-champ{display:block;margin:0 0 8px;font-size:14px}
+.rgch-champ input{display:block;margin-top:4px}
+.rgch-2{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end}
+.rgch-2 .rgch-champ{margin:0}
+.rgch input.rgch-faux{border:3px solid var(--rouge);background:var(--badbg)}
+.rgch-case{display:flex;align-items:center;gap:10px;min-height:48px;margin:0}
+.rgch-case input{width:44px;height:44px;flex:none;margin:0}
+.rgch .btn{display:block;width:100%;margin:0 0 8px}
+.rgch-etat{margin:0;font-weight:700}
+.rgch-etat.bon{color:var(--vert)}
+.rgch-etat.pas{color:var(--rouge)}

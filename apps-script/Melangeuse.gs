@@ -15,7 +15,7 @@
    v0.6.4 : une pesée se corrige ou s'annule (action corriger) : une ligne EN PLUS (type « correction » / « annulation »), la pesée
    d'origine reste telle quelle ; à la lecture, la plus grande version de chaque aliment compte seule (mel_vlFaitsJour_).
    ===================================================================== */
-var MEL_VERSION = "0.7.0";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
+var MEL_VERSION = "0.7.1";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
 /* Identifiant du Sheet en service (lecture seule) : propriété de script MEL_SHEET_ID (jamais dans le code : dépôt public). */
 var MEL_CHARG = "Chargements";
 var MEL_CONSO = "Consommations_jour";
@@ -767,14 +767,23 @@ function mel_vlOrdre_(f) {
   var l = (f.ration100 || []).slice().sort(function (a, b) { return (a.ordre || 0) - (b.ordre || 0); });
   return { enr: null, cles: l.map(mel_cleAliment_) };
 }
-/* le remplaçant d'un aliment (ration de l'appli) sur les lignes des vaches : le téléphone s'en sert quand on en manque */
+/* le remplaçant d'un aliment et son maximum brut par vache (ration de l'appli) sur les lignes des vaches : le téléphone s'en sert
+   quand on en manque, et pour ne jamais dépasser le maximum. Avec l'ancienne feuille : ni l'un ni l'autre. */
 function mel_poserRemplacants_(f, tournees) {
   var v = mel_rationVersion_(f); if (!v) return;
-  var par = Object.create(null);
-  v.lignes.forEach(function (l) { if (l.compense_par) par[String(l.code).toUpperCase()] = String(l.compense_par); });
+  var par = Object.create(null), max = Object.create(null);
+  v.lignes.forEach(function (l) {
+    var code = String(l.code).toUpperCase();
+    if (l.compense_par) par[code] = String(l.compense_par);
+    if (l.ou === "melangeuse" && Number(l.max_brut_kg) > 0) max[code] = Number(l.max_brut_kg);
+  });
   (tournees || []).forEach(function (t) {
     if (String(t.id).indexOf("VL") !== 0) return;
-    (t.lignes || []).forEach(function (l) { var c = par[String(l.code).toUpperCase()]; if (c) l.compensePar = c; });
+    (t.lignes || []).forEach(function (l) {
+      var code = String(l.code).toUpperCase();
+      if (par[code]) l.compensePar = par[code];
+      if (max[code]) l.maxBrut = max[code];
+    });
   });
 }
 function mel_valeurs_(ss, nom, lignes, cols) {
@@ -2179,7 +2188,7 @@ function mel_augeApres_(stockKg, C, nowMin, j0, mels, soir, ecart, T1) {
   for (var i = 0; i < livraisons.length && vide === null; i++) {
     var l = livraisons[i], reste = s - C * Math.max(0, l.t - t) / 60;
     // avant la 1re mélangeuse du jour, enlever des heures ne change rien à l'auge : ce vide-là n'est pas compté
-    if ((i > 0 || l.t === T1) && reste < C / 10) { vide = t + s / C * 60; suivante = l.t; }
+    if (i === livraisons.length - 1 && reste < C / 10) { vide = t + s / C * 60; suivante = l.t; }
     s = Math.max(0, reste) + l.kg; t = Math.max(t, l.t);
   }
   if (vide === null) return "il en restera moins à l'auge demain.";
@@ -2340,6 +2349,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
       }
     }
     var hR = Math.round((dem - retire + otes) / C * 10) / 10;
+    if (retire && !cmd0 && jours[0].kgFixes && !(hR > 0)) avert.push("Mélangeuse pleine choisie : − 1 h ne change rien.");
     if (hR > 0) {   // la suite de la phrase est calculée avec les kg d'avant et d'après : « il en restera moins » seulement s'il doit rester quelque chose
       var dem1 = plan.jours[1] || {}, T1 = dem1.heure === null || dem1.heure === undefined ? null : 1440 + dem1.heure;
       avert.push(String(hR).replace(".", ",") + " h de ration en moins aujourd'hui : " + mel_augeApres_(stock.kg, C, nowMin, j0, j0.mels, j0.soir, faits.length ? 0 : ecart2, T1));
