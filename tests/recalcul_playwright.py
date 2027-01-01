@@ -207,7 +207,7 @@ def refuse_apres(T):
     if t.rc(): t.continuer()
     p.click(f'.mg-liste [data-ligne="{SOJA}"] .mg-al'); p.wait_for_timeout(100)
     note(p.locator('#mg-corrajout').count() == 1, f"3. toucher l'aliment : le bouton « Rajouter » est là ({t.texte('#mg-action')[:100]!r})")
-    t.ouvrir('b'); p.wait_for_timeout(300)
+    t.bouton('Retour').last.click(); p.wait_for_timeout(200)
     t.voir(); note(list(t.rajouts()) == ['A905'], f'3. le calcul propose le rajout ({t.rajouts()})')
     t.plus('A905'); x = t.texte('.rc')
     note(not t.rajouts() and t.ch().get('nonCompletables') == ['A905'] and 'Soja inventé : 60 kg en moins, 0,30 kg par vache.' in x and t.total_rc() == 9940, f'3. « On ne peut plus » : manque dit, total 9 940 ({x[:250]!r})')
