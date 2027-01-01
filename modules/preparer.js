@@ -332,7 +332,10 @@ function calculer() {
   let lignes = p.lignes, tot = p.total;
   /* « minéral : pas plus de » : sur la cible du départ, avant tout recalcul */
   const cat = ETAT.categories || {}, cibleMin = p.lignes.filter(l => cat[l.code] === 'mineral').reduce((a, l) => a + l.kg, 0);
-  const minMax = cibleMin > 0 && typeof m.mineralMax === 'function' ? m.mineralMax(cibleMin, nombre(CTX.reglage ? CTX.reglage('melangeuse.mineral_alerte_pct', 5) : 5) ?? 5) : null;
+  /* même limite que dans l'écran de chargement (réglage de Kevin) ; moteur sans mineralPlus : ancien calcul */
+  const minMax = !(cibleMin > 0) ? null
+    : typeof m.mineralPlus === 'function' && typeof m.reglesChargement === 'function' ? m.mineralPlus(cibleMin, m.reglesChargement(CTX.reglage ? CTX.reglage('melangeuse.consignes_chargement', '') : ''))
+    : typeof m.mineralMax === 'function' ? m.mineralMax(cibleMin, nombre(CTX.reglage ? CTX.reglage('melangeuse.mineral_alerte_pct', 5) : 5) ?? 5) : null;
   const stocks = {}; S.stocks.forEach(x => { const n = nombre(x.kg); if (x.code && n !== null) stocks[x.code] = n; });
   if (Object.keys(stocks).length) {
     if (typeof m.compromis !== 'function') return {ok: false, message: 'Le recalcul « il ne me reste que » n\'est pas encore dans l\'appli.', r, R};

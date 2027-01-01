@@ -767,14 +767,23 @@ function mel_vlOrdre_(f) {
   var l = (f.ration100 || []).slice().sort(function (a, b) { return (a.ordre || 0) - (b.ordre || 0); });
   return { enr: null, cles: l.map(mel_cleAliment_) };
 }
-/* le remplaçant d'un aliment (ration de l'appli) sur les lignes des vaches : le téléphone s'en sert quand on en manque */
+/* le remplaçant d'un aliment et son maximum brut par vache (ration de l'appli) sur les lignes des vaches : le téléphone s'en sert
+   quand on en manque, et pour ne jamais dépasser le maximum. Avec l'ancienne feuille : ni l'un ni l'autre. */
 function mel_poserRemplacants_(f, tournees) {
   var v = mel_rationVersion_(f); if (!v) return;
-  var par = Object.create(null);
-  v.lignes.forEach(function (l) { if (l.compense_par) par[String(l.code).toUpperCase()] = String(l.compense_par); });
+  var par = Object.create(null), max = Object.create(null);
+  v.lignes.forEach(function (l) {
+    var code = String(l.code).toUpperCase();
+    if (l.compense_par) par[code] = String(l.compense_par);
+    if (l.ou === "melangeuse" && Number(l.max_brut_kg) > 0) max[code] = Number(l.max_brut_kg);
+  });
   (tournees || []).forEach(function (t) {
     if (String(t.id).indexOf("VL") !== 0) return;
-    (t.lignes || []).forEach(function (l) { var c = par[String(l.code).toUpperCase()]; if (c) l.compensePar = c; });
+    (t.lignes || []).forEach(function (l) {
+      var code = String(l.code).toUpperCase();
+      if (par[code]) l.compensePar = par[code];
+      if (max[code]) l.maxBrut = max[code];
+    });
   });
 }
 function mel_valeurs_(ss, nom, lignes, cols) {

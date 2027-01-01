@@ -1,5 +1,7 @@
 """« Préparer » et « Partager » (refonte rations, vague 2, ordre V2-T4). 390 × 844, VRAIS .gs sur les faux services Google, ration et personnes INVENTÉES.
    CHROME=/opt/pw-browsers/chromium python3 tests/preparer_playwright.py [dossier des captures]     SEULEMENT=accueil,modes pour une partie
+   « Minéral : pas plus de » = cible + 2 %, arrondi en dessous au kilo (décision de Kevin du 01/01/2027, avant : + 5 %).
+   Avant la fusion avec le moteur « chargement » : DOUBLURE=<fichier .js hors du dépôt> l'ajoute à calculs/moteur.js.
    Les attentes viennent du contrat V2, du contrat du lot 1 (cas T2, J1, J4) et des consignes ; jamais du code de l'écran.
    Seule l'adresse de l'appli est locale ; « l'API » est un petit serveur Node écrit dans un dossier temporaire."""
 import json, os, pathlib, re, subprocess, sys, tempfile, traceback, urllib.request, urllib.parse
@@ -13,6 +15,7 @@ CAPT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/preparer_capture
 KEVIN, XAVIER, LEA, RESP = 'KEVINTESTANCIENLIEN1', 'XAVIERTESTANCIENLIEN', 'LEATESTANCIENLIEN01', 'MARCTESTANCIENLIEN01'
 JOUR = '2027-03-10'
 ok, ko = [], []
+DOUBLURE = os.environ.get('DOUBLURE')
 
 SERVEUR_JS = r"""
 'use strict';
@@ -92,6 +95,8 @@ class Tel:
         self.appels, self.err, self.coupe, self.retenir = [], [], False, False
         self.ctx = c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', timezone_id='Europe/Paris', locale='fr-FR', has_touch=True)
         c.set_default_timeout(8000)
+        if DOUBLURE:   # essai avant la fusion : fonctions « chargement » ajoutées au moteur (fichier hors du dépôt)
+            c.route('**/calculs/moteur.js', lambda r: r.fulfill(content_type='application/javascript', body=(RACINE / 'calculs/moteur.js').read_text(encoding='utf8') + pathlib.Path(DOUBLURE).read_text(encoding='utf8')))
         conf = re.sub(r'apiUrl: "[^"]*"', f'apiUrl: "{API}"', (RACINE / 'config.js').read_text(encoding='utf8'), count=1)
         c.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body=conf))
 
@@ -199,7 +204,7 @@ def modes(M):
     note('demain à 8 h 31' in x, f"T2 : tient jusqu'à demain 8 h 31 ({re.findall(r'Tient jusqu[^.]*', x)})")
     note('Dont 300 kg' in x, 'T2 : la part du box 3 (300 kg) est dite')
     note(re.search(r'[−-] ?4[67] min', x) is not None, 'T2 / M1 : « −47 min pour les VL » affiché (contrat lot 1 prepaMin 46,6 ; prompt M7)')
-    note('Minéral : pas plus de 185 kg' in x, f"T2 : minéral au plus 185 kg ({re.findall(r'Minéral : [^.]*', x)})")
+    note('Minéral : pas plus de 183 kg' in x, f"T2 : minéral au plus 183 kg ({re.findall(r'Minéral : [^.]*', x)})")
     note(t.val('nordKg') == '3050' and t.val('sudKg') == '5650', f"T2 : nord / sud 35-65 de la ration des vaches, box enlevé : {t.val('nordKg')} / {t.val('sudKg')} (attendu 3050 / 5650)")
     t.forme('mode Taille'); t.photo('04_mode_taille_T2.png')
     # M3 : « avec ça, jusqu'à quand »
@@ -216,7 +221,7 @@ def modes(M):
     note(t.total() == 8710 and t.kilos() == J1 and t.cumuls() == cumul(J1), f'J1 : {t.kilos()} total {t.total()}')
     x = t.texte('.pp #pp-res'); note('demain à 15 h 00' in x, f"J1 : tient jusqu'à demain 15 h ({re.findall(r'Tient jusqu[^.]*', x)})")
     note(t.val('nordKg') == '2800' and t.val('sudKg') == '5910', f"J1 : nord / sud {t.val('nordKg')} / {t.val('sudKg')} (attendu 2800 / 5910)")
-    note('Minéral : pas plus de 180 kg' in x, f"J1 : minéral au plus 180 kg ({re.findall(r'Minéral : [^.]*', x)})"); note(t.p.locator('.pp [data-f="envoyer"]').is_enabled(), 'J1 confirmé : envoi ouvert')
+    note('Minéral : pas plus de 178 kg' in x, f"J1 : minéral au plus 178 kg ({re.findall(r'Minéral : [^.]*', x)})"); note(t.p.locator('.pp [data-f="envoyer"]').is_enabled(), 'J1 confirmé : envoi ouvert')
     t.forme('mode Tranquille'); t.photo('06_mode_jusqua_J1.png')
     # J4 : trop pour une seule mélangeuse
     t = M.tel(M.serveur(VACHES='200')); t.direct(); t.toucher('mode', 'jusqua'); t.toucher('jour', '2027-03-11'); t.mettre('heure', '15:00'); t.mettre('nord', 3); t.mettre('sud', 1); t.toucher('juste')
@@ -225,6 +230,7 @@ def modes(M):
     t.forme('J4, les 2 propositions'); t.photo('07_J4_trop_pour_une.png')
     t.toucher('choix', 'plusieurs'); note(t.total() == 5805, f'J4 « 2 mélangeuses » : {t.total()} kg')
     t.toucher('choix', 'plafond'); note(t.total() == 10000 and t.kilos() == [500, 400, 200, 4000, 400, 3200, 1300] and '11 h 15' in t.texte('.pp-res'), f'J4 « 1 seule » : {t.total()} kg jusqu\'à 11 h 15, {t.kilos()}')
+    note('Minéral : pas plus de 204 kg' in t.texte('.pp'), f"minéral 200 kg : pas plus de 204 kg ({re.findall(r'Minéral : [^.]*', t.texte('.pp'))})")
     M.erreurs()
 
 
@@ -285,7 +291,7 @@ def partager(M):
     b.click(); t.p.wait_for_timeout(400); d = t.p.evaluate('window.__partage')
     if not note(len(d) == 1, f'un partage ({len(d)})'): return
     txt = d[0].get('text', ''); plat = re.sub(r'[\u00a0\u202f]', ' ', txt); (CAPT / '10_message.txt').write_text(txt, encoding='utf8')
-    att = message_attendu(8710, J1, 180, 2800, 5910, t.url + 'index.html#m/melangeuse')
+    att = message_attendu(8710, J1, 178, 2800, 5910, t.url + 'index.html#m/melangeuse')
     note(plat == att, 'message = kilos nets, ordre, minéral au plus, nord / sud (texte exact du contrat)' + ('' if plat == att else f' : {plat!r}'))
     autres = [c for c in cumul(J1)[1:] if c not in J1 and c != 8710]
     vus = [c for c in autres if re.search(r'(?<![\d ])' + mille(c) + ' kg', plat)]
