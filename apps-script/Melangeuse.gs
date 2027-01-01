@@ -2345,6 +2345,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
       avert.push(String(hR).replace(".", ",") + " h de ration en moins aujourd'hui : " + mel_augeApres_(stock.kg, C, nowMin, j0, j0.mels, j0.soir, faits.length ? 0 : ecart2, T1));
     }
   }
+  if (retire && cmd0) avert.push("Taille choisie par Kevin : − 1 h ne change rien.");
   if (fixesInfo && fixesInfo.manque > 0) avert.push("Trop pour les mélangeuses choisies (" + cap + " kg au plus chacune) : il manque " + fixesInfo.manque + " kg. Une mélangeuse de plus ?");
 
   /* mélangeuses du jour : faites, puis à faire */
