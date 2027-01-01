@@ -264,6 +264,7 @@ nav#barre button:focus-visible{outline:3px solid #fff;outline-offset:-3px}
 .mn .pt{min-width:20px;height:20px;line-height:20px;border-radius:10px;background:var(--act);color:#fff;font-size:12px;font-weight:800;padding:0 6px;text-align:center}
 .mn:focus-visible{outline:3px solid var(--act);outline-offset:-3px}
 /* v0.6.1 : PC : « Nouvelle saisie » et « Assistant » en haut du menu fixe (l'en-tête n'a plus que « Arvorik ») */
+.mn.mn-gros{min-height:56px;font-size:19px;font-weight:800}.mn.mn-gros svg{width:26px;height:26px}
 .mn.mn-act{color:var(--act);font-weight:800}.mn.mn-act svg{color:var(--act)}
 
 /* feuille « Nouvelle saisie » (bouton +) */

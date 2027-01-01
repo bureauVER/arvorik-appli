@@ -539,6 +539,7 @@ declarerReglage('messages.chauffeur_du_jour', '', 'Chauffeur du jour (prénom) :
 declarerReglage('acces.ancien_lien', true, 'Anciens liens personnels (?cle=) : « oui » = ils marchent encore (transition), « non » = coupés, connexion par code seulement (Kevin ou mail)', 'acces');
 declarerReglage('acces.semaine_test', ['Kevin', 'Xavier'], 'Semaine de test : prénoms qui peuvent ouvrir l\'appli (séparés par ;). « non » ou « tous » = tout le monde. Kevin passe toujours', 'acces');
 declarerReglage('equipe.responsables', ['Xavier'], 'Responsables (chef d\'équipe) : valident les saisies « à valider », voient l\'écran Équipe, reçoivent les tâches reportées (séparés par ;)', 'equipe');
+declarerReglage('accueil.carte_prete', false, 'Accueil : montrer la carte « Ta mélangeuse est prête » au chauffeur (oui / non)', 'accueil');
 declarerReglage('journal.archive_lignes', 20000, 'Historique : au-delà de ce nombre de lignes, les mois finis sont rangés dans un classeur par mois (rien n\'est effacé)', 'journal');
 
 /* ---------- droits ---------- */
@@ -559,6 +560,16 @@ function voit(nom, u = U, droits = DROITS) {
   return roleDans(roles, u.role);
 }
 const visibles = () => ORDRE.filter(n => voit(n));
+/* Écrans rangés : montrés DANS un autre écran (leur hôte), plus à part dans le menu. Droits, alertes et préchargement : inchangés.
+   Hôte fermé à la personne, absent (ou page Refus pas chargée) : l'écran reste seul, personne ne perd un accès. */
+const RANGES = {auge: 'refus', auge_jete: 'refus', auge_lundi: 'refus', preparer: 'melangeuse', prepa: 'melangeuse', semaine: 'melangeuse', historique: 'ration', bilan: 'ration'};
+function rangeDans(nom) {
+  const h = RANGES[nom];
+  return h && MODS[h] && voit(h) && (h !== 'refus' || A.refusPage) ? h : '';
+}
+const montres = () => visibles().filter(n => !rangeDans(n));
+/* Auge 6 h, Refus jetés et Nettoyage sont fondus dans la page Refus : on l'ouvre au bon endroit (« bloc », suivi une fois par « t »). */
+const versHote = (nom, params) => rangeDans(nom) === 'refus' ? {nom: 'refus', params: {...params, bloc: nom, t: Date.now()}} : {nom, params};
 /* v0.6.0 : ouvertPour(c) du module, avec un petit contexte de la personne regardée (elle-même, ou une autre dans Administration › Droits) :
    c.utilisateur {prenom, role, responsable}, c.prenom, c.role, c.reglage(cle, defaut), c.demo. Une erreur = fermé (prudence). */
 function ouvertPour(mod, nom, u) {
@@ -741,7 +752,7 @@ function dicter(o) {
 /* ---------- v0.5 : saisies du bouton « + » (selon le rôle : seulement les modules visibles) ---------- */
 async function saisiesPossibles() {
   const out = [];
-  for (const n of visibles()) {
+  for (const n of montres()) {
     const m = MODS[n]; if (m.groupe === 'kevin' || m.accueil) continue;
     let l;
     try { l = typeof m.saisies === 'function' ? await m.saisies(ctxPour(n, PARAMS[n])) : m.saisies; } catch (e) { console.error('Saisies ' + n + ' :', e); l = null; }
@@ -1188,14 +1199,17 @@ function groupeDe(v) {
   if (MODS[v]) { const g = MODS[v].groupe; return g === 'kevin' ? 'plus' : (GROUPES[g] ? g : 'plus'); }
   return {accueil: 'accueil', alim: 'alim', veaux: 'veaux', sante: 'sante', messages: 'messages'}[v] || 'plus';
 }
-function modulesDuGroupe(g) { return visibles().filter(n => (MODS[n].groupe || 'plus') === g); }
+function modulesDuGroupe(g) { return montres().filter(n => (MODS[n].groupe || 'plus') === g); }
 function naviguer(h, params) {
   if (params) PARAMS[h.replace(/^m\//, '')] = params;
   if (location.hash.slice(1) !== h) location.hash = h; else afficher(h);
 }
 function aller(nom, params) {
   nom = String(nom || 'accueil');
-  if (MODS[nom]) { if (!voit(nom)) { bandeau('Tu n\'as pas accès à cet écran. Demande à Kevin.', 'w'); return; } return naviguer('m/' + nom, params || {}); }
+  if (MODS[nom]) {
+    if (!voit(nom)) { bandeau('Tu n\'as pas accès à cet écran. Demande à Kevin.', 'w'); return; }
+    const v = versHote(nom, params || {}); return naviguer('m/' + v.nom, v.params);
+  }
   if (GROUPES[nom] || ['accueil', 'messages', 'admin', 'appli'].includes(nom)) return naviguer(nom);
   bandeau('Écran inconnu : ' + nom, 'w');
 }
@@ -1204,27 +1218,28 @@ function montrerVue(id) {
   scrollTo(0, 0);
   entreePreparer(id);
 }
-/* refonte V2 : la carte « Préparer » (modules/preparer.js) sur les 2 accueils, « Ma journée » et les chiffres (kpi) ; ailleurs, zone vide.
+/* refonte V2 : la carte « Préparer » (modules/preparer.js, « Dis ou écris ») en haut de l'écran Préparer seulement ; ailleurs, zone vide.
    Une erreur de la carte ne bloque jamais l'écran. */
 function entreePreparer(vue) {
   const z = $('#entreePreparer'); if (!z) return;
-  const accueil = vue === 'v-accueil' || (vue === 'v-module' && moduleCourant === 'kpi');
+  const ici = vue === 'v-module' && moduleCourant === 'preparer';
   z.innerHTML = '';
   const rate = e => { console.warn('Préparer :', e); z.innerHTML = ''; };
   try {
-    if (!accueil || !U.prenom || !A.preparer || typeof A.preparer.entree !== 'function' || !voit('preparer')) return;
+    if (!ici || !U.prenom || !A.preparer || typeof A.preparer.entree !== 'function' || !voit('preparer')) return;
     const r = A.preparer.entree(z, ctxPour('preparer'));
     if (r && typeof r.then === 'function') r.then(null, rate);
   } catch (e) { rate(e); }
 }
+/* boutons du haut : Mélangeuse et Ration montrent leurs écrans rangés ; Refus et l'Accueil n'ont rien ; Veaux et Santé : leur groupe */
 function sousNav(g, actif, titre) {
-  const sn = $('#sousNav');
+  const sn = $('#sousNav'), hote = actif ? rangeDans(actif) || actif : '';
   let l = [];
-  if (g === 'plus' && (actif || titre)) {
+  if (hote === 'melangeuse' || hote === 'ration') l = [hote, ...visibles().filter(n => rangeDans(n) === hote)];
+  else if (g === 'plus' && (actif || titre) && actif !== 'kpi') {
     sn.innerHTML = `<button type="button" data-h="plus">‹ Plus</button><button type="button" aria-current="true" data-h="${actif ? 'm/' + esc(actif) : esc(location.hash.slice(1))}">${esc(actif ? (MODS[actif].titre || actif) : titre)}</button>`;
     sn.classList.remove('hide'); return;
-  }
-  if (['alim', 'veaux', 'sante'].includes(g)) l = modulesDuGroupe(g);   // groupe « journee » (Équipe, Consignes), messages : pas d'onglets
+  } else if (['veaux', 'sante'].includes(g)) l = modulesDuGroupe(g);   // groupe « journee » (Équipe, Consignes), messages : pas d'onglets
   sn.classList.toggle('hide', l.length < 2);
   sn.innerHTML = l.map(n => `<button type="button" data-h="m/${esc(n)}" aria-current="${n === actif}">${esc(MODS[n].titre || n)}</button>`).join('');
 }
@@ -1245,7 +1260,10 @@ function afficher(h) {
   if (h === 'admin' && U.role !== 'kevin') h = 'accueil';
   let g;
   if (h.startsWith('m/')) {
-    const n = h.slice(2);
+    let n = h.slice(2);
+    if (voit(n) && rangeDans(n) === 'refus') {          // lien d'un écran fondu dans Refus : l'adresse est remplacée (le retour ne boucle pas)
+      const v = versHote(n, PARAMS[n]); n = v.nom; h = 'm/' + n; PARAMS[n] = v.params; history.replaceState(null, '', '#' + h);
+    }
     if (!MODS[n] || !voit(n)) { bandeau(MODS[n] ? 'Tu n\'as pas accès à cet écran.' : 'Écran pas encore installé : ' + n, 'w'); history.replaceState(null, '', '#accueil'); return afficher('accueil'); }
     g = groupeDe(n); DERNIER[g] = n; vueCourante = 'module'; moduleCourant = n;
     sousNav(g, n); montrerVue('v-module'); rendreModule(n);
@@ -1325,17 +1343,23 @@ function menuOuvrir(o) {
 function rendreMenu() {
   const L = $('#menuListe'); if (!L || !U.prenom) return;
   $('#menuQui').textContent = U.prenom + ' · ' + ({kevin: 'Administrateur'}[U.role] || ROLES[U.role] || U.role);
-  const item = (h, titre, icone, sous, badge) => `<button type="button" class="mn${sous ? ' sous' : ''}" data-mn="${esc(h)}" aria-current="${courant === h}">${icone || ICONES.module}<span>${esc(titre)}</span>${badge ? `<b class="pt">${esc(badge)}</b>` : ''}</button>`;
+  const ici = courant.startsWith('m/') && rangeDans(courant.slice(2)) ? 'm/' + rangeDans(courant.slice(2)) : courant;   // écran rangé : la ligne de son hôte
+  const item = (h, titre, icone, sous, badge) => `<button type="button" class="mn${sous ? ' sous' : ''}" data-mn="${esc(h)}" aria-current="${ici === h}">${icone || ICONES.module}<span>${esc(titre)}</span>${badge ? `<b class="pt">${esc(badge)}</b>` : ''}</button>`;
   const mod = n => item('m/' + n, MODS[n].titre || n, MODS[n].icone, true);
   const act = (a, titre, icone) => `<button type="button" class="mn mn-pc mn-act" data-action="${a}">${icone}<span>${esc(titre)}</span></button>`;
-  let h = act('saisie', 'Nouvelle saisie', ICONES.saisie) + (microCache() ? '' : act('micro', 'Assistant', ICONES.micro));
+  /* en premier, en gros : les trois écrans de tous les jours ; aucun écran deux fois dans le menu */
+  const gros = ['melangeuse', 'refus', 'ration'].filter(n => voit(n)), kpi = voit('kpi');
+  const reste = g => modulesDuGroupe(g).filter(n => !MODS[n].accueil && !gros.includes(n) && n !== 'kpi');
+  let h = gros.map(n => item('m/' + n, MODS[n].titre || n, MODS[n].icone).replace('class="mn"', 'class="mn mn-gros"')).join('');
+  h += act('saisie', 'Nouvelle saisie', ICONES.saisie) + (microCache() ? '' : act('micro', 'Assistant', ICONES.micro));
+  if (kpi) h += item('m/kpi', 'Accueil', MODS.kpi.icone);
   h += item('accueil', 'Ma journée', ICONES.journee);
-  modulesDuGroupe('journee').filter(n => !MODS[n].accueil).forEach(n => { h += item('m/' + n, MODS[n].titre || n, MODS[n].icone); });
+  reste('journee').forEach(n => { h += item('m/' + n, MODS[n].titre || n, MODS[n].icone); });
   ['alim', 'veaux', 'sante', 'plus'].forEach(g => {
-    const l = modulesDuGroupe(g).filter(n => !MODS[n].accueil); if (!l.length) return;
+    const l = reste(g); if (!l.length) return;
     h += `<div class="mn-groupe">${esc(g === 'plus' ? 'Autres écrans' : GROUPES[g])}</div>` + l.map(mod).join('');
   });
-  const k = modulesDuGroupe('kevin');
+  const k = reste('kevin');
   if (k.length) h += `<div class="mn-groupe">Partie Kevin</div>` + k.map(mod).join('');
   h += `<div class="mn-groupe">Appli</div>` + item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '').replace('class="mn sous"', 'class="mn sous mn-pc"')
     + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, (nAttente + nRefus + nAutres()) || '');
@@ -1400,11 +1424,12 @@ async function rendreAccueil() {
   $('#dateJour').textContent = d.toLocaleDateString('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'}).replace(/^./, c => c.toUpperCase()) + ' · ' + heure(d).replace(':', ' h ');
   $('#bonjour').textContent = 'Bonjour ' + U.prenom;
   $('#accueilSous').textContent = U.role === 'nutritionniste' ? 'Ce que Kevin a ouvert pour toi' : 'Ma journée';
-  /* v0.5 : l'accueil est « Ma journée » (module journee, déclaré avec accueil: true) ; les tuiles des écrans viennent dessous */
-  const jr = !!(MODS.journee && MODS.journee.accueil && voit('journee'));
-  $('#tuilesTitre').classList.toggle('hide', !jr);
+  /* v0.5 : l'accueil est « Ma journée » (module journee, déclaré avec accueil: true).
+     Qui a les KPI n'a plus de tuiles d'écrans (le menu suffit) ; les autres (nutritionniste) les gardent, sinon ils n'ont rien. */
+  const jr = !!(MODS.journee && MODS.journee.accueil && voit('journee')), sansTuiles = voit('kpi');
+  $('#tuilesTitre').classList.toggle('hide', !jr || sansTuiles);
   const pj = jr ? rendreJourneeAccueil(jeton) : (($('#journeeAccueil').replaceChildren()), null);
-  const l = visibles().filter(n => typeof MODS[n].tuile === 'function' && !MODS[n].accueil);
+  const l = sansTuiles ? [] : montres().filter(n => typeof MODS[n].tuile === 'function' && !MODS[n].accueil);
   const box = $('#tuilesAccueil');
   if (!box.children.length || box.dataset.qui !== U.prenom) box.innerHTML = l.map(n => `<div class="tuile charge"><span class="ic">${MODS[n].icone || ICONES.module}</span><span class="tx"><b>${esc(MODS[n].titre || n)}</b><span>…</span></span></div>`).join('');
   box.dataset.qui = U.prenom;
@@ -1418,7 +1443,7 @@ async function rendreAccueil() {
     }
   }));
   if (jeton !== rendreAccueilJeton) return;
-  box.innerHTML = res.join('') || `<div class="card"><p>${U.role === 'nutritionniste' ? 'Kevin n\'a encore rien ouvert pour toi.' : 'Rien à faire pour l\'instant.'}</p></div>`;
+  box.innerHTML = sansTuiles ? '' : res.join('') || `<div class="card"><p>${U.role === 'nutritionniste' ? 'Kevin n\'a encore rien ouvert pour toi.' : 'Rien à faire pour l\'instant.'}</p></div>`;
   if (jr) $('#carteTaches').classList.add('hide');   // « Ma journée » remplace la carte v0.2 « Mes tâches du jour »
   else if (A.tachesAccueil) { try { await A.tachesAccueil($('#carteTaches'), ctxPour('taches')); } catch (e) { console.error(e); } }
   if (pj) await pj;
@@ -1440,8 +1465,10 @@ document.addEventListener('click', e => { const t = e.target.closest('[data-alle
 document.addEventListener('arvorik:tuile', e => {
   const n = e.detail && e.detail.module;
   if (vueCourante !== 'accueil' || !n || !MODS[n] || !voit(n) || typeof MODS[n].tuile !== 'function') return;
+  const la = () => document.querySelector(`#tuilesAccueil [data-aller="${CSS.escape(n)}"]`);
+  if (!la()) return;
   Promise.resolve().then(() => MODS[n].tuile(ctxPour(n, PARAMS[n]))).then(t => {
-    const b = document.querySelector(`#tuilesAccueil [data-aller="${CSS.escape(n)}"]`); if (!b) return;
+    const b = la(); if (!b) return;
     if (!t) b.remove(); else b.outerHTML = tuileHtml(n, t);
   }).catch(err => { if (!actionAbsente(err)) console.error('Tuile ' + n + ' :', err); });
 });
@@ -1891,6 +1918,7 @@ const preteAffichee = () => !!$('#cartePrete .prete');
 function cartePreteFermer() { preteVue++; if (preteAffichee()) { preteEcartee = true; $('#cartePrete').innerHTML = ''; } }
 const CAUSE_PRETE = {refus: 'Les refus ne sont pas encore notés : poids provisoires.', validation: 'Kevin n\'a pas encore validé la ration : poids provisoires.'};
 async function cartePrete(o = {}) {
+  if (!reglage('accueil.carte_prete', false)) { cartePreteFermer(); return; }   // seul interrupteur de la carte
   const z = $('#cartePrete'), m = MODS.melangeuse;
   if (!o.garder) cartePreteFermer();
   if (!z || !m || typeof m.pret !== 'function' || !voit('melangeuse')) return;
@@ -2061,6 +2089,11 @@ function lancerInterface() {
   majCompteur();
   viderFile();
   setInterval(() => { if (!document.hidden && navigator.onLine) chargerMessages(true); }, 60000);
+  /* envois de Refus restés en route (page fermée avant la fin) : relancés en fond, une erreur ne bloque rien */
+  setTimeout(() => {
+    const rate = e => console.warn('Refus, reprise :', e);
+    try { if (voit('refus') && A.refusEnvoi) Promise.resolve(A.refusEnvoi.reprendre(ctxPour('refus'))).catch(rate); } catch (e) { rate(e); }
+  }, 3000);
   /* v0.5.8 : écrans de la personne préparés en fond, une fois l'écran d'ouverture servi */
   setTimeout(preparerEcrans, 2500);
 }

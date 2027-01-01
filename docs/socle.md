@@ -13,8 +13,15 @@ photos et images santé jamais sur GitHub (servies par l'API, Drive).
 ### Style A (proche de Lely Horizon)
 - Fond gris clair, cartes blanches, rouge `#C8102E` (marque, boutons principaux `.btn.p`, onglet courant).
 - **Barre rouge du bas** (téléphone) : Menu · Ma journée · gros **« + »** rond au centre (nouvelle saisie) · Messages · Assistant (micro).
-- **Menu à gauche** (`#menu`, tiroir) : Ma journée, Consignes, Équipe, puis les écrans par groupe (Alimentation, Veaux, Santé,
-  Autres écrans, Partie Kevin), Messages, Administration, Cette appli. Les groupes gardent leurs petits onglets en haut.
+- **Menu à gauche** (`#menu`, tiroir) : **Mélangeuse, Refus, Ration** en gros tout en haut (ceux que la personne voit), puis
+  « Accueil » (les KPI), Ma journée, Consignes, Équipe, les écrans par groupe (Alimentation, Veaux, Santé, Autres écrans, Partie Kevin),
+  Messages, Administration, Cette appli. Aucun écran deux fois.
+- **Écrans rangés** (`RANGES` dans app.js) : Auge 6 h, Refus jetés, Nettoyage → dans Refus (l'ancien lien ouvre `m/refus` avec
+  `params.bloc` et `params.t`) ; Préparer, Prépa, La semaine → boutons en haut de Mélangeuse ; Distribué, Bilan → en haut de Ration.
+  Hôte fermé à la personne (ou page Refus absente) : l'écran reste seul dans le menu. Droits et alertes : inchangés.
+- **Boutons en haut** : Mélangeuse et Ration (leurs écrans rangés), Veaux et Santé (leur groupe). Rien ailleurs sur Alimentation.
+- **Accueil = les KPI seuls** : pas de tuiles d'écrans pour qui voit `kpi` (le nutritionniste, sans KPI, garde les siennes).
+  La carte « Préparer » est en haut de l'écran Préparer. « Ta mélangeuse est prête » : réglage `accueil.carte_prete` (non).
 - **Ordinateur (≥ 1024 px)** : menu fixe à gauche, pas de barre du bas, « Nouvelle saisie » et « Assistant » en haut ; tuiles en grille.
 - **Listes à bord coloré** (classes communes) : `.li` + `.li-rouge` (urgent), `.li-orange` (en retard), `.li-jaune` (à faire),
   `.li-vert` (fait), `.li-bleu` (en cours) ; étiquettes `.etiq(.rouge .orange .jaune .vert .bleu)` ; `.compteur` (faits / total) ;
@@ -39,6 +46,7 @@ photos et images santé jamais sur GitHub (servies par l'API, Drive).
 - Un poste que personne ne tient aujourd'hui (ou planning illisible) : ses tâches deviennent des tâches « équipe » (tout le monde les voit,
   n'importe qui les coche) : rien ne se perd.
 - Tâche `auto: true` (refus, mélangeuse) : cochée toute seule quand la tuile du module dit `ok`.
+- Avec la page Refus, « Auge 6 h » et « Refus de tous les lots » ne font qu'une tâche « Refus » à l'écran (« Fait » coche les deux).
 - **Alertes** : alertes de la base (onglet Alertes + `mod_<module>_alertes_(u, {})` des fichiers .gs, tableau ou `{alertes: […]}`)
   + **`alertes(ctx)` de chaque module visible** sur le téléphone (avec le ctx du module ; Promise, peut échouer : ignorée).
   Forme acceptée : `{id, niveau | couleur, texte | titre, sous, lien, messageEnvoye}` ; niveaux `rouge|orange|jaune|bleu|vert`
@@ -378,6 +386,7 @@ Sources : PLM et Bovin malade en usage interne avec la source citée ; images li
 | `images.bovin_malade_autorise` | non | images du livre « Le bovin malade » (`bloque_accord_editeur = oui`) servies seulement à « oui » (accord écrit de l'éditeur) |
 | `messages.chauffeur_du_jour` | vide (= tous les chauffeurs) | reçoit les messages « au chauffeur » |
 | `acces.semaine_test` | Kevin ; Xavier | v0.5 : qui ouvre l'appli pendant la semaine de test (« non » = tout le monde) |
+| `accueil.carte_prete` | non | montrer la carte « Ta mélangeuse est prête » au chauffeur |
 | `equipe.responsables` | Xavier | v0.5 : responsables d'équipe (Équipe, À valider, tâches reportées) |
 | `journee.postes`, `journee.recurrentes` | vide (= proposés) | v0.5 : tâches des postes du planning, tâches récurrentes (JSON) |
 | `journee.heures_travail` | vide (= 05:30-20:00) | v0.5 : heures de travail par personne (JSON) |
