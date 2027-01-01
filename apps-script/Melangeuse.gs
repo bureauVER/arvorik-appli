@@ -2188,7 +2188,7 @@ function mel_augeApres_(stockKg, C, nowMin, j0, mels, soir, ecart, T1) {
   for (var i = 0; i < livraisons.length && vide === null; i++) {
     var l = livraisons[i], reste = s - C * Math.max(0, l.t - t) / 60;
     // avant la 1re mélangeuse du jour, enlever des heures ne change rien à l'auge : ce vide-là n'est pas compté
-    if ((i > 0 || l.t === T1) && reste < C / 10) { vide = t + s / C * 60; suivante = l.t; }
+    if (i === livraisons.length - 1 && reste < C / 10) { vide = t + s / C * 60; suivante = l.t; }
     s = Math.max(0, reste) + l.kg; t = Math.max(t, l.t);
   }
   if (vide === null) return "il en restera moins à l'auge demain.";
