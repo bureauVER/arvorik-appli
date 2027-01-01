@@ -397,6 +397,8 @@ A.modules.auge_lundi = {
   roles: ['salarie', 'chauffeur', 'kevin'],
   saisies: () => estLundi(auj()) || estKevin() ? [{titre: 'Nettoyage du lundi', sous: 'heure, jeté, ce qui reste'}] : [],
   enAttendant: 'note l\'heure, le jeté et ce qui reste, et dis-le à Kevin.',
-  tuile, rendre
+  tuile, rendre,
+  /* pour la page Refus (modules/refus_envoi.js) : la démo, et la clé du brouillon de ce téléphone */
+  _calc: {brancher, cle: prenom => CLE + '_' + nomme(prenom)}
 };
 })();

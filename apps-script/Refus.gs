@@ -61,7 +61,10 @@ function mod_refus_enregistrer_(u, p) {
   if (refus_trouverLigne_(sh, "id", id) > 0) return mod_refus_jour_(u, {});   // déjà reçu (renvoi de la file hors réseau)
 
   var ph = p.photos || {}, ra = p.raisons || {}, ex = p.exemples || {}, maintenant = new Date();
-  var base = Utilities.formatDate(maintenant, tz, "yyyy-MM-dd_HHmm") + "_" + code + "_" + u.prenom;
+  /* date et heure DU GESTE (saisie gardée sans réseau, envoyée plus tard) ; p.heure : l'heure donnée par la personne, si elle n'est pas après */
+  var geste = auge_quand_(p, maintenant), hGeste = Utilities.formatDate(geste, tz, "HH:mm");
+  var heure = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(p.heure || "")) && String(p.heure) <= hGeste ? String(p.heure) : hGeste;
+  var base = Utilities.formatDate(geste, tz, "yyyy-MM-dd_HHmm") + "_" + code + "_" + u.prenom;
   var idE = ph.entree ? refus_photo_(ph.entree, base + "_entree") : "";
   var idF = ph.fond ? refus_photo_(ph.fond, base + "_fond") : "";
   var raisons = [], exemples = [];
@@ -71,7 +74,7 @@ function mod_refus_enregistrer_(u, p) {
   if (ex.fond) exemples.push("fond : " + String(ex.fond).slice(0, 60));
 
   refus_ajouter_(sh, REFUS_ENTETES, {
-    horodatage: maintenant, date: "'" + Utilities.formatDate(maintenant, tz, "yyyy-MM-dd"), heure: "'" + Utilities.formatDate(maintenant, tz, "HH:mm"),
+    horodatage: maintenant, date: "'" + Utilities.formatDate(geste, tz, "yyyy-MM-dd"), heure: "'" + heure,
     prenom: u.prenom, id: id, code_lot: code, lot: REFUS_LOTS[code].nom, kg_restant: Math.round(kg), conso_kg_h: Number(p.consoKgH) || "",
     reste_min: Number(p.resteMin) || 0, heure_fin: /^\d{1,2}:\d{2}$/.test(fin) ? "'" + fin : "", chauffe: ch, cas: cas,
     consigne: String(p.consigne || "").slice(0, 200), consigne_imposee: p.impose ? "oui" : "non (on note seulement)", message_chauffeur: String(p.message || "").slice(0, 300),

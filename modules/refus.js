@@ -9,8 +9,8 @@
    Maquettes : Refus_questions, Refus_consigne, Refus_regles.
    v0.5.3 (demande de Kevin du 07/12/2026) : le salarié dit pour combien d'HEURES de ration il reste (boutons) ; l'appli
    donne l'équivalent en kg brut et il confirme (« Oui » ou « À modifier ») ; nouvelle question « Les refus sont encore
-   mangeables ? » ; si ça chauffe ou si c'est surtout de la paille : TOUT JETER (Bréhand : au hangar à paille, pour les
-   rations de Bréhand ; Plémy et Maguelo taries : jeter) ; plus mangeables sans chauffer : jeter seulement la partie abîmée (v0.5.5).
+   mangeables ? » ; si ça chauffe ou si c'est surtout de la paille : TOUT JETER (Bréhand : à la fumière de la métha,
+   Kevin 01/01/2027 ; Plémy et Maguelo taries : jeter) ; plus mangeables sans chauffer : jeter seulement la partie abîmée (v0.5.5).
    v0.6.3 : une seule décision par lot (deciderLot) pour l'écran ET l'assistant vocal ; un brouillon par lot (réponses et photos)
    gardé sur le téléphone jusqu'à la validation ou la fin de la journée ; sans réseau, l'écran dit « Gardé sur le téléphone,
    pas encore parti » et le lot garde sa coche. */
@@ -69,7 +69,7 @@ function reglages(ctx) {
     lotsMessage: listeReglage(r('refus.lots_message', 'VL_BREHAND,PREPA')),
     photos: String(r('refus.photos', 'presque')),        // R6 : 2 photos presque obligatoires
     lots: listeReglage(r('refus.lots', LOTS.map(l => l.code).join(','))),
-    lotsJeter: listeReglage(r('refus.lots_jeter', 'GEN_PLEMY,TAR_MAGUELO'))     // refus à jeter (v0.5.5 : + Maguelo taries) ; les autres lots : au hangar à paille (Bréhand)
+    lotsJeter: listeReglage(r('refus.lots_jeter', 'GEN_PLEMY,TAR_MAGUELO'))     // refus à jeter (v0.5.5 : + Maguelo taries) ; les autres lots : à la fumière de la métha (Bréhand)
   };
 }
 
@@ -77,8 +77,8 @@ function reglages(ctx) {
 /* v0.5.3 : ça chauffe ou c'est surtout de la paille → tout jeter (texte de Kevin du 07/12/2026).
    v0.5.5 (Kevin, 07/12) : plus mangeables SANS chauffer → jeter seulement la partie abîmée ; Maguelo taries : refus à jeter. */
 function ouJeter(lotCode, s) {
-  if (!s.lotsJeter.includes(lotCode)) return 'Vide-les au hangar à paille (pour les rations de Bréhand).';
-  return lotCode === 'GEN_PLEMY' ? 'Ici (Plémy), on les jette.' : 'Ces refus-là, on les jette (pas au hangar à paille).';
+  if (!s.lotsJeter.includes(lotCode)) return 'Mets-les dans la fumière de la métha.';
+  return lotCode === 'GEN_PLEMY' ? 'Ici (Plémy), on les jette.' : 'Ces refus-là, on les jette.';
 }
 function consigneJeter(lotCode, raison, s) {
   return {titre: 'Jette tout', couleur: 'rouge',
@@ -86,7 +86,7 @@ function consigneJeter(lotCode, raison, s) {
 }
 function consigneAbimee(lotCode, s) {
   return {titre: 'Jette la partie abîmée', couleur: 'orange',
-    texte: 'Les refus ne sont plus mangeables par endroits, sans chauffer : jette seulement la partie abîmée, repousse le reste. ' + ouJeter(lotCode, s).replace('Vide-les', 'Vide la partie abîmée').replace('on les jette', 'on la jette')};
+    texte: 'Les refus ne sont plus mangeables par endroits, sans chauffer : jette seulement la partie abîmée, repousse le reste. ' + ouJeter(lotCode, s).replace('Mets-les', 'Mets la partie abîmée').replace('Ces refus-là, on les jette', 'Cette partie-là, on la jette').replace('on les jette', 'on la jette')};
 }
 const CONSIGNES = {
   1: {titre: "Nettoie toute l'auge", couleur: 'rouge',
@@ -284,6 +284,12 @@ function noterReponse(action, d, rep) {
 }
 /* la file du socle a envoyé (ou la base a refusé) une saisie gardée */
 function fileATraite(ev) {
+  if (ev.type === 'arvorik:abandon') {      // effacée par la personne : le lot n'est plus « noté »
+    const a = attente(); let change = false;
+    ['refus', 'gratt'].forEach(t => Object.keys(a[t]).forEach(lot => { if (a[t][lot]._id === (ev.detail || {})._id) { delete a[t][lot]; change = true; } }));
+    if (change) { ecrireLS(CLE_ATT, a); signaler(); }
+    return;
+  }
   const x = ev.detail || {}, m = /^refus\.(enregistrer|fait|grattage)$/.exec(x.action || ''), refusee = ev.type === 'arvorik:refuse', d = etat.dec;
   if (x.action === 'messages.envoyer' && d && d.messageId === x._id) { d.messageId = null; if (refusee) d.messageErreur = x.erreur; else d.messageEnvoye = true; }
   else if (!m) return;
@@ -303,7 +309,7 @@ function fileATraite(ev) {
   if (!EL || !EL.isConnected) return;
   if (etat.onglet === 'grattage' || (etat.onglet === 'refus' && etat.vue === 'consigne')) dessiner(); else majEtatLot();   // questions en cours : on ne redessine pas tout
 }
-if (typeof document !== 'undefined' && document.addEventListener) ['arvorik:envoye', 'arvorik:refuse'].forEach(n => document.addEventListener(n, fileATraite));
+if (typeof document !== 'undefined' && document.addEventListener) ['arvorik:envoye', 'arvorik:refuse', 'arvorik:abandon'].forEach(n => document.addEventListener(n, fileATraite));
 
 async function charger() {
   try {
@@ -331,7 +337,7 @@ function prochainLot(s) {
   return (L.find(l => !(J[l.code] && J[l.code].dernier)) || L[0]).code;
 }
 /* consommation horaire du lot : réglage de Kevin, sinon ration du jour / 24 (calculée par la base) */
-function consoDe(code, s) { return s.conso[code] || ((etat.jour && etat.jour.consoH) || {})[code] || null; }
+function consoDe(code, s, jour = etat.jour) { return s.conso[code] || ((jour && jour.consoH) || {})[code] || null; }
 function tempsDe(lot) { return ((etat.jour && etat.jour.tempsRef) || {})[lot.tournee] || null; }
 function roleTxt(r) { return Array.isArray(r) ? r.join(', ') : (r || ''); }
 /* prénoms comparés sans accents ni « h » ni lettres doublées (règle du socle : Mathéo = Matteo) */
@@ -339,7 +345,9 @@ const normPrenom = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f
 function estMoi(prenom) { const moi = CTX && CTX.utilisateur && CTX.utilisateur.prenom; return !!(prenom && moi && normPrenom(prenom) === normPrenom(moi)); }
 
 function rendre(el, ctx) {
-  CTX = ctx; EL = el; el.classList.add('rf');
+  CTX = ctx;
+  if (A.refusPage && A.refusPage.rendre) { EL = null; return A.refusPage.rendre(el, ctx); }   // lot 2 : la page unique ; sinon l'écran d'avant
+  EL = el; el.classList.add('rf');
   const s = reglages(ctx);
   el.innerHTML = `<div class="rf-onglets" role="tablist">
       <button role="tab" data-o="refus">Refus</button><button role="tab" data-o="grattage">Grattage</button>${kevin(ctx) ? '<button role="tab" data-o="regles">Règles</button>' : ''}
@@ -620,24 +628,13 @@ function dessinerGrattage(c, s) {
 
 /* ---------- onglet Règles (Kevin) : le tableau de décision et le matin en cours ---------- */
 function dessinerRegles(c, s) {
-  const J = lotsVus(), T = (etat.jour && etat.jour.tempsRef) || {}, roles = (etat.jour && etat.jour.roles) || {};
-  const ligne = (reste, k, ch) => `<tr><td>${reste}</td><td class="${CONSIGNES[k].couleur === 'rouge' ? 'r' : CONSIGNES[k].couleur === 'orange' ? 'o' : 'v'}">${esc0(CONSIGNES[k].texte)}</td><td>${ch}</td></tr>`;
-  const h1 = heuresTxt(s.vide), h2 = heuresTxt(s.seuil2);
+  const J = lotsVus();
   c.innerHTML = `<div class="rf-tete"><div class="rf-mut">Réservé à Kevin</div><h2>Comment l'appli décide</h2></div>
     <div class="rf-carte"><div class="rf-q" style="font-size:15px">Ce matin</div>
     ${lotsActifs(s).map(l => { const x = J[l.code] && J[l.code].dernier; return `<div class="rf-ligne"><div><b>${esc0(l.nom)}</b><small>${x ? `${esc0(x.prenom)} à ${hFr(x.heure)} · ${x.resteMin !== undefined && x.resteMin !== '' ? esc0(phraseReste(x.resteMin, x.kgRestant || 0)) + ' · ' : ''}« ${esc0(x.consigne)} »${x.fait ? ' · fait à ' + hFr(x.fait) : ''}${x.attente ? ' · <b>gardé sur le téléphone, pas encore parti</b>' : ''}<br>Photos : ${x.photos || 0}${x.raisons ? ' · sans photo : ' + esc0(x.raisons) : ''}` : 'pas encore fait'}</small></div>
       ${x && x.photoIds && x.photoIds.length ? `<button class="rf-btn" data-voir="${esc0(x.photoIds.join(','))}">Voir</button>` : ''}</div>`; }).join('')}
     <div id="rf-vue"></div></div>
-    <div class="rf-tab"><table><thead><tr><th>Ration qui reste</th><th>Consigne au salarié</th><th>Message au chauffeur</th></tr></thead><tbody>
-      ${ligne('moins de ' + h1, 1, 'Il reste de la ration jusqu\'à … (ou « prépare maintenant » si l\'auge est vide)')}
-      ${ligne(`de ${h1} à ${h2}`, 2, 'Il reste de la ration jusqu\'à … (heure de la mélangeuse : planning)')}
-      ${ligne(h2 + ' ou plus', 3, 'Il reste de la ration jusqu\'à … (heure de la mélangeuse : planning)')}
-    </tbody></table></div>
-    <div class="rf-carte rf-aide">Heures de ration = kg brut restants ÷ consommation horaire du lot (ration du jour ÷ 24, ou réglage « refus.conso_kg_h_&lt;lot&gt; »).
-      Consommation retenue : ${lotsActifs(s).map(l => `${esc0(l.court)} ${consoDe(l.code, s) ? kgFr(consoDe(l.code, s)) + ' kg/h' : 'inconnue'}`).join(' · ')}.
-      Chargement + mélange (médiane des temps réels, 10 % haut et bas retirés) : ${Object.keys(T).map(k => `${esc0(k)} ${T[k].chargement} + ${T[k].melange} min${T[k].source ? ' (' + esc0(T[k].source) + ')' : ''}`).join(' · ') || s.tempsDefaut + ' min (défaut)'}.
-      Grattage : ${s.parSemaine} fois par semaine (${s.lotsGrattage.map(x => lotDe(x).court).join(', ')}). Consigne imposée pour : ${s.lotsRegles.map(x => lotDe(x).court).join(', ')} ; les autres lots : on note seulement.
-      ${Object.keys(roles).length ? `<br>Rôles du jour (${esc0((etat.jour && etat.jour.rolesSource) || 'planning')}) : ${Object.keys(roles).map(k => esc0(k) + ' = ' + esc0(roleTxt(roles[k]))).join(' · ')}.` : ''}</div>`;
+    ${reglesHtml(CTX, etat.jour)}`;
   c.querySelectorAll('[data-voir]').forEach(b => b.addEventListener('click', async () => {
     const z = c.querySelector('#rf-vue'); z.innerHTML = '<p class="rf-mut">Chargement des photos…</p>';
     try {
@@ -648,10 +645,33 @@ function dessinerRegles(c, s) {
   }));
 }
 
+/* le tableau de décision et comment il se calcule (aussi montré à Kevin par la page Refus) */
+function reglesHtml(ctx, jour) {
+  const s = reglages(ctx), T = (jour && jour.tempsRef) || {}, roles = (jour && jour.roles) || {};
+  const ligne = (reste, k, ch) => `<tr><td>${reste}</td><td class="${CONSIGNES[k].couleur === 'rouge' ? 'r' : CONSIGNES[k].couleur === 'orange' ? 'o' : 'v'}">${esc0(CONSIGNES[k].texte)}</td><td>${ch}</td></tr>`;
+  const h1 = heuresTxt(s.vide), h2 = heuresTxt(s.seuil2);
+  return `<div class="rf-tab"><table><thead><tr><th>Ration qui reste</th><th>Consigne au salarié</th><th>Message au chauffeur</th></tr></thead><tbody>
+      ${ligne('moins de ' + h1, 1, 'Il reste de la ration jusqu\'à … (ou « prépare maintenant » si l\'auge est vide)')}
+      ${ligne(`de ${h1} à ${h2}`, 2, 'Il reste de la ration jusqu\'à … (heure de la mélangeuse : planning)')}
+      ${ligne(h2 + ' ou plus', 3, 'Il reste de la ration jusqu\'à … (heure de la mélangeuse : planning)')}
+    </tbody></table></div>
+    <div class="rf-carte rf-aide">Heures de ration = kg brut restants ÷ consommation horaire du lot (ration du jour ÷ 24, ou réglage « refus.conso_kg_h_&lt;lot&gt; »).
+      Consommation retenue : ${lotsActifs(s).map(l => `${esc0(l.court)} ${consoDe(l.code, s, jour) ? kgFr(consoDe(l.code, s, jour)) + ' kg/h' : 'inconnue'}`).join(' · ')}.
+      Chargement + mélange (médiane des temps réels, 10 % haut et bas retirés) : ${Object.keys(T).map(k => `${esc0(k)} ${T[k].chargement} + ${T[k].melange} min${T[k].source ? ' (' + esc0(T[k].source) + ')' : ''}`).join(' · ') || s.tempsDefaut + ' min (défaut)'}.
+      Grattage : ${s.parSemaine} fois par semaine (${s.lotsGrattage.map(x => lotDe(x).court).join(', ')}). Consigne imposée pour : ${s.lotsRegles.map(x => lotDe(x).court).join(', ')} ; les autres lots : on note seulement.
+      ${Object.keys(roles).length ? `<br>Rôles du jour (${esc0((jour && jour.rolesSource) || 'planning')}) : ${Object.keys(roles).map(k => esc0(k) + ' = ' + esc0(roleTxt(roles[k]))).join(' · ')}.` : ''}</div>`;
+}
+
 /* ---------- tuile d'accueil ---------- */
 function tuile(ctx) {
   const s = reglages(ctx), J = etat.jour && etat.jour.lots ? lotsVus() : null;
   if (!J) { if (ctx && !etat.chargementTuile) { CTX = CTX || ctx; etat.chargementTuile = true; charger().catch(() => {}); } return {titre: 'Refus des lots', sous: 'avant de charger la mélangeuse', etat: 'a_faire'}; }
+  /* lot 2 (page unique) : la tâche est faite dès que les vaches sont notées aujourd'hui, même si ce n'est pas encore parti */
+  const vl = (J.VL_BREHAND || {}).dernier;
+  if (A.refusPage && vl) {
+    const du = s.lotsGrattage.filter(c => { const g = J[c] && J[c].grattage; return g && g.jours >= s.maxJours; });
+    return {titre: 'Refus', sous: 'vaches notées' + (vl.attente ? ', pas encore parti' : '') + (du.length ? ' · gratter : ' + du.map(c => lotDe(c).court).join(', ') : ''), etat: 'ok'};
+  }
   const L = lotsActifs(s), faits = L.filter(l => J[l.code] && J[l.code].dernier).length;
   const nAtt = L.filter(l => J[l.code] && J[l.code].dernier && J[l.code].dernier.attente).length, pasPartis = nAtt ? `, ${nAtt} pas encore parti${nAtt > 1 ? 's' : ''}` : '';
   const aGratter = s.lotsGrattage.filter(c => { const g = J[c] && J[c].grattage; return g && g.jours >= s.maxJours; });
@@ -703,6 +723,7 @@ A.modules.refus = {
   icone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17h18"/><path d="M5 17l2-6h10l2 6"/><path d="M9 11V8M15 11V8M12 11V6"/></svg>',
   groupe: 'alim',
   roles: ['salarie', 'chauffeur', 'kevin'],
+  saisies: [{titre: 'Refus', sous: 'ce qui reste et ce qu\'on a jeté'}],
   reglages: {
     'refus.vide_h': {defaut: 1, titre: 'Refus : « vide » = moins de X h de ration (R1)'},
     'refus.seuil2_h': {defaut: 2, titre: 'Refus : seuil des 2 derniers cornadis, en heures (R5)'},
@@ -711,6 +732,6 @@ A.modules.refus = {
   },
   tuile, rendre, demo,
   /* pour les tests et pour la mélangeuse */
-  decider, deciderLot, noterReponse, etatGrattage, reglagesDe: reglages, heuresTxt, phraseReste, CONSIGNES, LOTS, normPrenom
+  decider, deciderLot, noterReponse, reglesHtml, photosGardees: () => PHOTOS.tout(), etatGrattage, reglagesDe: reglages, heuresTxt, phraseReste, CONSIGNES, LOTS, normPrenom
 };
 })();
