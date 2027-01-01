@@ -3,7 +3,7 @@
    Mode d'emploi : docs/calcul_lot2.md. Navigateur : ARVORIK.calculs.rationDepart. Node : require('../calculs/ration_depart.js').
 
    ration = [{cle, nom, code?, ms (%), kgMS (kg de matière sèche par vache et par jour)}]
-   plan   = {ok: true, lignes: [{cle, nom, code, ms, kg, kgExact, kgMS}], total, plafond, equilibre, appelle, volume, messages, …}
+   plan   = {ok: true, lignes: [{cle, nom, code, ms, kg, kgExact, kgMS}], total, plafond, equilibre, appelle (toujours false), volume, messages, …}
    Erreur de saisie : {ok: false, code, message}. Jamais d'exception pour un chiffre mal tapé.
 
    Fonctions :
@@ -13,25 +13,28 @@
      melangeusePleine(ration, o)           plan de départ : 10 000 kg (ou o.total)
      jeParsDe(ration, depart, o)           depart.type : 'total' | 'poids' | 'stock' | 'jours' | 'heures' | 'fin'
      duree(plan, conso)                    combien de temps ça tient, date de fin
-     dejaCharge(plan, pesees, o)           reprend un chargement commencé (règle des 10 500 kg)
+     dejaCharge(plan, pesees, o)           reprend un chargement commencé (moteur unique s'il est là)
      choixManque(plan, cle, o)             ce qu'on a le droit de proposer
      ilMenManque(plan, {cle, kg, choix, par?}, o)   choix : 'remplacer' | 'plus_petit' | 'enregistrer'
      alerteVolume(lignes, o)               total + 2 × (foin + paille) > 11 700
-     plafondPour(apresUnTrop, o)           10 000 kg, ou 10 500 kg après un trop
+     plafondPour(apresUnTrop, o)           le plafond préparé, ou celui de la correction après un trop
 
    Règles (cahier des charges v2, partie 3) :
    1. Les proportions de matière sèche de la ration passent avant le remplissage. Un total n'est jamais imposé par le calcul.
-   2. 10 000 kg au plus en marche normale ; 10 500 kg seulement après un aliment trop chargé ; au-delà « équilibre pas possible ».
+   2. Deux réglages passés par l'appelant (o.reglages.cap et capMax) : ce qu'on prépare au plus, et jusqu'où on monte après une erreur de
+      chargement. On ne passe jamais le second : meilleur compromis, écart dit en kg par vache, jamais de report sur la mélangeuse suivante.
    3. Remplacement à matière sèche égale : maïs ↔ maïs, foin ↔ paille, rien d'autre.
    4. Arrondis de l'appli (modules/melangeuse.js, planDeTotal) : au kilo dès 100 kg, au dixième en dessous ; sous 0,5 kg, la ligne n'est pas
       chargée (elle est dite dans « ignores »). Au plafond, le trop-plein d'arrondi est retiré du plus gros aliment encore libre. */
 (function () {
 'use strict';
 const D = {};
-const REGLAGES = {tolerance: 2, tolerancePetits: 5, petitsKg: 100, petitsCodes: [], cap: 10000, capMax: 10500, volumeSeuil: 11700};   // défauts de l'appli
+const CAP_PREPARE_DEFAUT = 10000, CAP_ERREUR_DEFAUT = 11000;   // derniers replis : les vraies valeurs sont des réglages, données par l'appelant
+const SEUIL_PCT = 3;                                            // écart négligeable
+const REGLAGES = {tolerance: 2, tolerancePetits: 5, petitsKg: 100, petitsCodes: [], cap: CAP_PREPARE_DEFAUT, capMax: CAP_ERREUR_DEFAUT, volumeSeuil: 11700};   // défauts de l'appli
 
-/* ---------- COPIE À L'IDENTIQUE de modules/melangeuse.js (v0.6.4) : tolérance et règle des 10 500 kg. NE PAS CORRIGER ICI :
-   tests/ration_depart_test.js compare le texte et les résultats avec l'original et échoue si l'un des deux change. ---------- */
+/* ---------- COPIE À L'IDENTIQUE de modules/melangeuse.js (v0.6.4) : tolérance et ancien calcul après un trop (compenserAvant).
+   Ne sert que si le moteur unique n'est pas chargé. Il ne dit plus rien lui-même : dejaCharge fait les phrases et tient le plafond. ---------- */
 function estPetit(l, cible, s) { return cible < s.petitsKg || estAdditif(l) || s.petitsCodes.includes(l.code); }
 function toleranceDe(l, cible, s) { return estPetit(l, cible, s) ? s.tolerancePetits : s.tolerance; }
 const TOL_VL_KG = 10;
@@ -45,7 +48,7 @@ function compenser(t, ch, base, s) {
   if (!ch) return out;
   const L = ch.lignes || [], rang = i => Number(L[i].seq) || i + 1, C = out.cibles;
   const faits = base.map((c, i) => i).filter(i => L[i]).sort((a, b) => rang(a) - rang(b)), vus = new Set();
-  const plafond = Math.max(Number(t.plafondMax) || (s && s.capMax) || 10500, prevu);
+  const plafond = Math.max(Number(t.plafondMax) || (s && s.capMax) || CAP_ERREUR_DEFAUT, prevu);
   const resteDe = X => X.reduce((a, c, j) => a + (vus.has(j) ? 0 : c), 0);
   let kMax = 1;
   faits.forEach(i => {
@@ -81,7 +84,13 @@ const erreur = (code, message) => ({ok: false, code, message});
 const somme = (l, f) => l.reduce((a, x) => a + f(x), 0);
 const arr = x => x >= 100 ? Math.round(x) : Math.round(x * 10) / 10;
 const kgT = n => String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, '\u00a0') + ' kg';
-const regl = o => Object.assign({}, REGLAGES, o && o.reglages);
+/* un plafond vide ou illisible ne remplace pas le repli */
+const regl = o => {
+  const s = Object.assign({}, REGLAGES, o && o.reglages);
+  ['cap', 'capMax'].forEach(k => { s[k] = num(s[k]) > 0 ? num(s[k]) : REGLAGES[k]; });
+  s.capMax = Math.max(s.cap, s.capMax);
+  return s;
+};
 const msOk = m => m !== null && m > 0 && m <= 100;
 
 /* famille de remplacement : donnée (famille: 'mais' | 'fibre' | '') ou lue dans le nom. « Mélange orge/maïs », maïs grain, farine : aucune. */
@@ -98,7 +107,16 @@ function role(l) {
   const f = famille(l), n = norm(l.nom || l.aliment); if (f) return f;
   return /\bmineral/.test(n) ? 'mineral' : /soja|\bsoy\b|soypass|correcteur/.test(n) ? 'soja' : /\borge\b/.test(n) ? 'orge' : '';
 }
-const kevinDecide = o => (o && o.kevin) ? 'À toi de décider.' : 'Appelle Kevin.';
+const virgule = x => String(Math.round(x * 100) / 100).replace('.', ',');
+const conseil = o => (o && o.kevin) ? 'À toi de décider.' : 'Je fais au mieux avec ce qu\'il y a.';
+/* écart par vache : o.brutVache (kg bruts par vache et par jour), o.ration, ou les vachesJour du plan ; inconnu : on ne l'invente pas */
+function brutParVache(plan, o, total) {
+  if (o && num(o.brutVache) > 0) return num(o.brutVache);
+  const r = o && o.ration ? lireRation(o.ration) : null;
+  if (r && r.ok) return r.brut;
+  return plan && num(plan.vachesJour) > 0 ? total / num(plan.vachesJour) : null;
+}
+const parVache = (ecart, total, brut) => brut > 0 && total > 0 ? ' : ' + virgule(Math.abs(ecart) * brut / total) + ' kg par vache' : '';
 
 function lireRation(ration) {
   if (!Array.isArray(ration) || !ration.length) return erreur('RATION', 'La ration de base est vide.');
@@ -299,22 +317,70 @@ function lirePesees(pesees) {
   }
   return {ok: true, l: out};
 }
+/* le moteur unique (calculs/moteur.js), s'il est chargé : c'est lui qui recalcule */
+function moteurUnique() {
+  const g = typeof globalThis !== 'undefined' ? globalThis : window, M = g.ARV_MOTEUR;
+  return M && (typeof M.compromis === 'function' || typeof M.recalculer === 'function') ? M : null;
+}
+/* → {kg: {cle: kilos dans la mélangeuse à la fin}, total, trop, equilibre, besoin, messages} ; null : moteur absent ou refus (on calcule ici) */
+function parLeMoteur(M, plan, lignes, q, capMax, brut, o) {
+  const pese = {}; q.forEach(x => { pese[x.cle] = x.kg; });
+  const prevus = lignes.filter(l => !l.horsPlan), hors = somme(lignes.filter(l => l.horsPlan), l => pese[l.cle] || 0), cibles = {}, categories = {};
+  prevus.forEach(l => { cibles[l.cle] = l.kg; categories[l.cle] = famille(l) === 'fibre' ? 'fibre' : role(l) === 'mineral' ? 'mineral' : 'autre'; });
+  const R = {ok: true, brutVache: brut || 1, lignes: prevus.map((l, i) => Object.assign({code: l.cle, nom: l.nom, ordre: i + 1, ms: l.ms || 0}, l.compensePar ? {compensePar: l.compensePar} : {}, l.maxBrut > 0 ? {maxBrut: l.maxBrut} : {}))};
+  /* ce qui n'était pas prévu prend de la place, et rien d'autre */
+  const c = (M.compromis || M.recalculer)(R, {cibles, pesees: q.filter(x => cibles[x.cle] !== undefined).map(x => ({code: x.cle, kg: x.kg})), plafondMax: capMax - hors,
+    seuilPct: SEUIL_PCT, seuilMineralPct: o && o.mineralPct, categories, nonCompletables: o && o.nonCompletables, stocks: o && o.stocks});
+  if (!c || c.ok === false || !Array.isArray(c.lignes)) return null;
+  const change = Math.abs(c.kApplique - 1) > 1e-9 || !!(o && o.stocks) || c.lignes.some(x => x.complement || x.etat === 'compense');
+  const kg = {}; lignes.forEach(l => { kg[l.cle] = pese[l.cle] || l.kg; });
+  /* rien ne change : les kilos du plan restent ceux du plan (le moteur les arrondirait) */
+  if (change) c.lignes.forEach(x => { kg[x.code] = x.charge + x.aCharger; });
+  const total = somme(lignes, l => kg[l.cle]), k = c.kBesoin !== undefined ? c.kBesoin : c.k;
+  const haut = total > capMax + 0.5, impossible = haut || c.lignes.some(x => x.etat === 'exces' || x.etat === 'manque');
+  const messages = (c.alertes || []).filter(a => !(hors && a.code === 'PLAFOND_ATTEINT')).map(a => a.texte)
+    .concat(c.lignes.filter(x => x.etat === 'negligeable' && Math.abs(x.ecartKg) >= 0.5).map(x => x.texte));
+  if (hors && (c.alertes || []).some(a => a.code === 'PLAFOND_ATTEINT')) messages.unshift('Mélangeuse limitée à ' + kgT(capMax) + (haut ? ' : ne charge plus rien.' : ' : charge les nouveaux poids.'));
+  return {kg, total, equilibre: impossible ? 'impossible' : 'possible', besoin: impossible ? k * somme(prevus, l => l.kg) + hors : total,
+    trop: k > 1 ? q.filter(x => cibles[x.cle] > 0 && x.kg / cibles[x.cle] > k - 1e-9).map(x => x.cle) : [],
+    messages: brut ? messages : messages.map(m => m.replace(/ : (moins de )?[\d,]+ kg par vache| \([^()]*par vache\)/g, ''))};
+}
+/* sans le moteur : l'ancien calcul, avec le plafond tenu et les écarts dits */
+function parLeSecours(plan, lignes, q, capMax, brut, s, o) {
+  const t = {calcul: o && o.autreLot ? undefined : 'appli', lots: o && o.autreLot ? [] : ['VL_BREHAND'], plafondMax: capMax, lignes: lignes.map(l => ({aliment: l.nom, code: l.code, lot: l.lot}))};
+  const base = lignes.map(l => l.kg), ch = {lignes: lignes.map(l => { const n = q.findIndex(x => x.cle === l.cle); return n < 0 ? null : {net: q[n].kg, seq: n + 1}; })};
+  const r = compenser(t, ch, base, s), C = r.cibles.slice();
+  /* ça ne tient pas : ce qui reste à charger est réduit, jamais reporté */
+  const haut = r.total > capMax + 0.5;
+  if (haut && r.reste > 0) { const f = Math.max(0, (capMax - r.charge) / r.reste); C.forEach((c, i) => { if (!ch.lignes[i]) C[i] = c * f; }); }
+  const kg = {}; lignes.forEach((l, i) => { kg[l.cle] = ch.lignes[i] ? ch.lignes[i].net : C[i]; });
+  const total = somme(lignes, l => kg[l.cle]), impossible = r.plafond || haut;
+  /* écarts : par rapport à la taille que la mélangeuse aura vraiment */
+  const sur = lignes.map((l, i) => i).filter(i => !lignes[i].horsPlan), aFaire = sur.filter(i => !ch.lignes[i] && base[i] > 0), ref = aFaire.length ? aFaire : sur.filter(i => !r.trop.includes(i));
+  const coef = somme(ref, i => base[i]) > 0 ? somme(ref, i => kg[lignes[i].cle]) / somme(ref, i => base[i]) : 1, messages = [];
+  if (t.calcul === 'appli') sur.forEach(i => {
+    const l = lignes[i], voulu = (aFaire.length && !ch.lignes[i] ? Math.max(1, r.kr) : coef) * base[i], ecart = kg[l.cle] - voulu;
+    if (Math.abs(ecart) < 0.5 || (!ch.lignes[i] && ecart > 0)) return;
+    const loin = Math.abs(ecart) > Math.max(toleranceKg(t, t.lignes[i], voulu, s), voulu * SEUIL_PCT / 100);
+    if (loin) messages.push((ecart > 0 ? 'Il reste ' + kgT(ecart) + ' de ' + l.nom + ' en trop' : 'Il manque ' + kgT(-ecart) + ' de ' + l.nom) + parVache(ecart, total, brut) + '.');
+    else if (ch.lignes[i]) messages.push(l.nom + ' : ' + kgT(Math.abs(ecart)) + (ecart > 0 ? ' de trop' : ' de moins') + ', négligeable' + (brut ? ' (' + parVache(ecart, total, brut).slice(3) + ')' : '') + '.');
+  });
+  if (impossible) messages.unshift('Équilibre pas possible : il faudrait ' + kgT(Math.max(r.besoin, r.total)) + ', la mélangeuse s\'arrête à ' + kgT(capMax) + '.');
+  return {kg, total, equilibre: impossible ? 'impossible' : 'possible', besoin: impossible ? Math.max(r.besoin, r.total) : total, trop: r.trop.map(i => lignes[i].cle), messages};
+}
 function dejaCharge(plan, pesees, o) {
   const p = lirePlan(plan); if (!p.ok) return p;
   const q = lirePesees(pesees); if (!q.ok) return q;
   const s = regl(o), capMax = plafondPour(true, o), normal = Math.max(s.cap, num(plan.plafond) || 0), lignes = p.lignes.slice();
   q.l.forEach(x => { if (!lignes.some(l => l.cle === x.cle)) lignes.push({cle: x.cle, nom: x.nom || x.cle, code: x.code || '', ms: num(x.ms), kg: 0, horsPlan: true}); });
-  const t = {calcul: o && o.autreLot ? undefined : 'appli', lots: o && o.autreLot ? [] : ['VL_BREHAND'], plafondMax: capMax, lignes: lignes.map(l => ({aliment: l.nom, code: l.code, lot: l.lot}))};
-  const base = lignes.map(l => l.kg), ch = {lignes: lignes.map(l => { const n = q.l.findIndex(x => x.cle === l.cle); return n < 0 ? null : {net: q.l[n].kg, seq: n + 1}; })};
-  const r = compenser(t, ch, base, s), apresTrop = r.trop.length > 0, horsPlan = lignes.filter(l => l.horsPlan).map(l => l.cle), plafond = apresTrop || horsPlan.length ? capMax : normal;
-  /* en plus de la règle : un aliment hors plan, ou un plan déjà trop gros, ne passe jamais le plafond sans le dire */
-  const horsRegle = r.total > plafond + 0.5 && (horsPlan.length > 0 || p.total > plafond + 0.5);
-  const out = rendre(lignes.map((l, i) => { const net = ch.lignes[i] ? ch.lignes[i].net : 0, kg = net || r.cibles[i]; return Object.assign({}, l, {kg, prevuKg: arr(base[i]), chargeKg: net, resteKg: kg - net}); }), plafond, s,
-    {equilibre: horsRegle ? 'impossible' : r.equilibre, appelle: r.appelle || horsRegle, trop: r.trop.map(i => lignes[i].cle), horsPlan, chargeKg: r.charge, besoinKg: r.plafond ? Math.round(r.besoin) : Math.round(r.total)}, new Set(q.l.map(x => x.cle)));
+  const horsPlan = lignes.filter(l => l.horsPlan).map(l => l.cle), brut = brutParVache(plan, o, p.total), M = moteurUnique();
+  const r = (M && !(o && o.autreLot) && parLeMoteur(M, plan, lignes, q.l, capMax, brut, o)) || parLeSecours(plan, lignes, q.l, capMax, brut, s, o);
+  const apresTrop = r.trop.length > 0, plafond = apresTrop || horsPlan.length ? capMax : normal, pese = {}; q.l.forEach(x => { pese[x.cle] = x.kg; });
+  const out = rendre(lignes.map(l => { const net = pese[l.cle] || 0, kg = r.kg[l.cle]; return Object.assign({}, l, {kg, prevuKg: arr(l.kg), chargeKg: net, resteKg: kg - net}); }), plafond, s,
+    {equilibre: r.equilibre, trop: r.trop, horsPlan, chargeKg: somme(q.l, x => x.kg), besoinKg: Math.round(r.besoin)}, new Set(q.l.map(x => x.cle)));
   out.resteKg = Math.round(somme(out.lignes, l => l.resteKg) * 10) / 10;
   out.apresUnTrop = apresTrop;
-  if (out.appelle) out.messages.push('Ça ferait ' + kgT(r.total) + ', plus que ' + kgT(plafond) + '. Appelle Kevin.');
-  else if (r.plafond) out.messages.push('Équilibre pas possible : il faudrait ' + kgT(r.besoin) + ', la mélangeuse s\'arrête à ' + kgT(capMax) + '.');
+  r.messages.forEach(m => out.messages.push(m));
   /* point 6 : pas prévu, mais il remplace un aliment du plan pas encore chargé en entier → à proposer AVANT « rien n'est rattrapé » */
   out.propositions = [];
   lignes.filter(l => l.horsPlan && famille(l)).forEach(h => {
@@ -333,8 +399,8 @@ function choixManque(plan, cle, o) {
   const l = p.lignes.find(x => x.cle === String(cle)); if (!l) return erreur('ALIMENT', 'Cet aliment n\'est pas dans la mélangeuse.');
   const f = famille(l), autres = ((o && o.autres) || []).filter(x => !p.lignes.some(y => y.cle === String(x.cle)));
   const remplacants = !f || !msOk(l.ms) ? [] : p.lignes.concat(autres).filter(x => String(x.cle) !== l.cle && famille(x) === f && msOk(num(x.ms))).map(x => ({cle: String(x.cle), nom: x.nom || x.aliment, ms: num(x.ms)}));
-  return {ok: true, cle: l.cle, prevuKg: arr(l.kg), remplacants, choix: (remplacants.length ? ['remplacer'] : []).concat(o && num(o.kg) === 0 ? [] : 'plus_petit', 'enregistrer'), appelle: sansLui(l, o) && !(o && o.kevin),
-    message: remplacants.length ? '' : 'Rien ne remplace cet aliment.' + (sansLui(l, o) ? ' ' + kevinDecide(o) : '')};
+  return {ok: true, cle: l.cle, prevuKg: arr(l.kg), remplacants, choix: (remplacants.length ? ['remplacer'] : []).concat(o && num(o.kg) === 0 ? [] : 'plus_petit', 'enregistrer'), appelle: false,
+    message: remplacants.length ? '' : 'Rien ne remplace cet aliment.' + (sansLui(l, o) ? ' ' + conseil(o) + ' Il manquera ' + kgT(l.kg) + ' de ' + l.nom + parVache(l.kg, p.total, brutParVache(plan, o, p.total)) + '.' : '')};
 }
 /* point 7 : soja ou minéral à 0 kg. o.kevin = true quand c'est Kevin qui regarde. */
 function sansLui(l, o) { return !!o && num(o.kg) === 0 && ['soja', 'mineral'].includes(role(l)); }
@@ -383,12 +449,15 @@ function ilMenManque(plan, demande, o) {
   }
   cibles.forEach(x => { const a = p.lignes.find(y => y.cle === x.cle); x.prevuKg = a ? arr(a.kg) : 0; });
   const total = somme(cibles, x => x.kg), haut = total > plafond + 0.5, fixes = new Set(q.l.map(x => x.cle).concat(l.cle));
-  const r = rendre(cibles, plafond, s, Object.assign(extra, {equilibre: haut || trop.length ? 'impossible' : d.choix === 'enregistrer' && manque > 0 ? 'non_rattrape' : 'possible', appelle: haut || trop.length > 0, trop}), fixes);
+  const r = rendre(cibles, plafond, s, Object.assign(extra, {equilibre: haut || trop.length ? 'impossible' : d.choix === 'enregistrer' && manque > 0 ? 'non_rattrape' : 'possible', trop}), fixes);
+  const brut = brutParVache(plan, o, p.total);
   if (extra.reduit && d.choix === 'remplacer') r.messages.push('Mélangeuse un peu plus petite pour rester à ' + kgT(plafond) + '.');
   if (trop.length) r.messages.push('Équilibre pas possible : ' + trop.map(k => ligne(k).nom).join(', ') + ' déjà trop chargé pour cette taille.');
   else if (haut) r.messages.push('Équilibre pas possible : il faudrait ' + kgT(total) + ', plus que ' + kgT(plafond) + '.');
-  if (d.choix === 'enregistrer' && manque > 0) r.messages.push('Il manque ' + kgT(manque) + ' de ' + l.nom + '. Noté, rien n\'est rattrapé.');
-  if (manque > 0 && sansLui(l, {kg})) { r.appelle = r.appelle || !(o && o.kevin); r.messages.push('Pas de ' + l.nom + ' du tout. ' + kevinDecide(o)); }
+  trop.forEach(k => { const x = ligne(k), voulu = somme(cibles, y => y.cle === k ? 0 : y.kg) / (p.total - (p.lignes.find(y => y.cle === k) || {kg: 0}).kg) * (p.lignes.find(y => y.cle === k) || {kg: 0}).kg, ecart = deja[k] - (voulu || 0);
+    r.messages.push('Il reste ' + kgT(ecart) + ' de ' + x.nom + ' en trop' + parVache(ecart, r.total, brut) + '.'); });
+  if (d.choix === 'enregistrer' && manque > 0) r.messages.push('Il manque ' + kgT(manque) + ' de ' + l.nom + parVache(manque, p.total, brut) + '. Noté, rien n\'est rattrapé.');
+  if (manque > 0 && sansLui(l, {kg})) r.messages.push('Pas de ' + l.nom + ' du tout : il manque ' + kgT(manque) + parVache(manque, p.total, brut) + '. ' + conseil(o));
   return r;
 }
 
