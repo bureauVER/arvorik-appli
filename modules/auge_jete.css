@@ -28,6 +28,9 @@
 .aj-carte{display:flex;flex-direction:column;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
 .aj-carte label{display:flex;flex-direction:column;gap:4px;font-size:15px;font-weight:600}
 .aj-reste{display:grid;grid-template-columns:56px minmax(0,1fr);gap:8px;align-items:center}
+.aj-kg{display:flex;flex-direction:column;gap:10px}
+.aj-kg:empty,.aj-dit:empty{display:none}
+.aj-env{text-align:center;font-size:19px}
 .aj-poids-l li{font-size:15px}
 .aj-liste{margin-top:8px}
 .aj-ligne{display:flex;gap:8px;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:8px}
