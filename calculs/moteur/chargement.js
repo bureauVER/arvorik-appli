@@ -36,7 +36,7 @@ function reglesChargement(reglage) {
         moins: borne(l.moins, 'moins', d.moins)};
       if ('plusPct' in d) r.plusPct = borne(l.plusPct, 'plusPct', d.plusPct);
       else r.plus = borne(l.plus, 'plus', d.plus);
-      r.codes = Array.isArray(l.codes) ? l.codes.map(c => String(c).trim()).filter(Boolean) : [];
+      r.codes = Array.isArray(l.codes) ? l.codes.map(c => String(c).trim().toUpperCase()).filter(Boolean) : [];
       return r;
     })};
 }
@@ -54,7 +54,7 @@ function regleAliment(l, o, regles) {
     if (!r) return null;
     return Object.assign({}, r, id === 'mineral' && vaches && /\bsacs?\b/.test(nom) ? {consigne: ''} : null);
   };
-  var force = code && G.aliments.find(a => (a.codes || []).indexOf(code) >= 0);
+  var force = code && G.aliments.find(a => (a.codes || []).indexOf(code.toUpperCase()) >= 0);
   if (force) return ligne(force.id);
   if (/zeo|booster|kaolin|additif/.test(nom)) return null;
   if (CODES[code]) return ligne(CODES[code]);
@@ -132,7 +132,7 @@ function suivreChargement(o) {
   /* toujours dans le même ordre : les kilos ne dépendent pas de l'ordre des lignes reçues */
   L.sort((a, b) => a.code < b.code ? -1 : 1);
   var G = completes(o.regles), parCode = Object.create(null);
-  L.forEach(a => { parCode[a.code] = a; Object.assign(a, {aCharger: 0, base: 0, complement: false, donne: 0, manqueKg: 0, recu: [], vers: ''}); });
+  L.forEach(a => { parCode[a.code] = a; Object.assign(a, {aCharger: 0, base: 0, complement: false, donne: 0, manqueKg: 0, vers: ''}); });
   var peses = L.filter(a => a.pese), libres = L.filter(a => !a.pese);
   var chargeKg = somme(peses, a => a.charge);
 
@@ -164,12 +164,11 @@ function suivreChargement(o) {
   }) / prevu) : 1;
 
   // 4. ce qui reste à charger
-  var horsMineral = peses.some(a => a.hors && !a.mineral);
-  var erreur = peses.some(a => (a.hors || a.court) && !a.mineral);
+  var erreur = peses.some(a => a.hors && !a.mineral);   // erreur de chargement : le reste peut dépasser 10 000 kg
   var fixe = chargeKg + somme(peses, a => a.aCharger), aPrevoir = somme(libres, a => a.cible);
   var c = k, limite = plafondMax, plafonne = false;
   if (aPrevoir > 0) {
-    if (!horsMineral && c > 1) {
+    if (!erreur && c > 1) {
       var jusqua = Math.max(1, (plafond - fixe) / aPrevoir);
       if (jusqua < c) { c = jusqua; limite = plafond; }
     }
@@ -186,18 +185,19 @@ function suivreChargement(o) {
     gros.aCharger = gros.base = Math.max(0, gros.aCharger - 5);
   }
 
-  // 5 et 6. ce qui ne peut pas venir est remplacé à matière sèche égale, dans la place qui reste
-  var donner = (a, kg) => {   // kg de « a » qui manquent : ce que le remplaçant prend ; le reste est noté en manque
-    var r = parCode[a.compensePar], ajout = 0, equivalent = 0;
+  // 5 et 6. stock trop court, manque qu'on ne peut plus compléter, limite brute par vache (dès qu'une pesée ou un stock est noté)
+  var active = peses.length > 0 || L.some(a => a.stock !== null);
+  var cap = a => active && a.maxBrut > 0 && brutVache > a.maxBrut ? a.maxBrut * (total() - a.aCharger - (a.pese ? a.charge : 0)) / (brutVache - a.maxBrut) : Infinity;
+  var donner = (a, kg) => {   // kg de « a » qui manquent : le remplaçant en prend à matière sèche égale, le reste est noté en manque
+    var r = parCode[a.compensePar], equivalent = 0;
     if (r && r !== a && !r.pese && !r.mineral && a.ms > 0 && r.ms > 0) {
-      var libre = plafondMax - total();
-      if (r.stock !== null) libre = Math.min(libre, r.stock - r.aCharger);
-      ajout = M.arrondi(kg * a.ms / r.ms);
-      if (ajout > libre + EPS) ajout = enDessous(Math.max(0, libre));
-      if (ajout > 0) {
-        r.aCharger += ajout;
+      var maxi = Math.min(r.aCharger + Math.max(0, plafondMax - total()), r.stock === null ? Infinity : r.stock, cap(r));
+      var nouveau = M.arrondi(r.aCharger + kg * a.ms / r.ms);
+      if (nouveau > maxi + EPS) nouveau = enDessous(maxi);
+      var ajout = nouveau - r.aCharger;
+      if (ajout > EPS) {
+        r.aCharger = nouveau;
         equivalent = Math.min(kg, ajout * r.ms / a.ms);
-        r.recu.push({de: a, kg: ajout});
         a.vers = r.code;
       }
     }
@@ -205,7 +205,7 @@ function suivreChargement(o) {
     a.manqueKg += kg - equivalent;
   };
   var coupes = [];
-  libres.forEach(a => {
+  libres.forEach(a => {   // toutes les coupes d'abord : un aliment trop court ne reçoit rien
     if (a.stock !== null && a.aCharger > a.stock + EPS) {
       var reste = enDessous(a.stock);
       coupes.push([a, a.aCharger - reste]);
@@ -218,31 +218,19 @@ function suivreChargement(o) {
     var sans = !a.complement ? -a.d : a.stock !== null && a.stock < -a.d - EPS ? -a.d - a.aCharger : 0;
     if (sans > EPS) donner(a, sans);
   });
-
-  // 6. limite brute par vache (dès qu'une pesée ou un stock est noté)
-  var cap = a => a.maxBrut > 0 && brutVache > a.maxBrut ? a.maxBrut * (total() - a.aCharger - (a.pese ? a.charge : 0)) / (brutVache - a.maxBrut) : null;
-  if (peses.length || L.some(a => a.stock !== null)) {
-    libres.forEach(a => {
-      var m = cap(a);
-      if (m === null || !(a.aCharger > m * 1.01 + EPS)) return;
-      var enTrop = a.aCharger - enDessous(m);
-      a.aCharger -= enTrop;
-      a.recu.forEach(x => {   // d'abord ce qu'il devait prendre pour un autre : c'est l'autre qui manque
-        var rendu = Math.min(enTrop, x.kg), equivalent = Math.min(x.de.donne, rendu * a.ms / x.de.ms);
-        x.kg -= rendu;
-        enTrop -= rendu;
-        x.de.donne -= equivalent;
-        x.de.manqueKg += equivalent;
-      });
-      if (enTrop > EPS) donner(a, enTrop);
-    });
-    rajouts.forEach(a => {
-      var m = cap(a);
-      if (m === null || !(a.charge + a.aCharger > m * 1.01 + EPS)) return;
-      a.aCharger = enDessous(Math.max(0, m - a.charge));
-      a.complement = a.aCharger > 0;
-    });
-  }
+  libres.forEach(a => {
+    var m = cap(a);
+    if (!(a.aCharger > m * 1.01 + EPS)) return;
+    var enTrop = a.aCharger - enDessous(m);
+    a.aCharger -= enTrop;
+    donner(a, enTrop);
+  });
+  rajouts.forEach(a => {
+    var m = cap(a);
+    if (!(a.charge + a.aCharger > m * 1.01 + EPS)) return;
+    a.aCharger = enDessous(Math.max(0, m - a.charge));
+    a.complement = a.aCharger > 0;
+  });
 
   var totalKg = total(), vaches = brutVache > 0 ? totalKg / brutVache : 0;
   var lignes = L.slice().sort((a, b) => a.rang - b.rang).map(a => {
