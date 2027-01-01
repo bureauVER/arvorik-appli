@@ -1592,12 +1592,20 @@ function suite(ch, t, s, i, avant, geste) {
     if (ch.msgK && ch.msgK.etat === 'echec') ch.msgK = null;
     return;
   }
-  const d = l ? l.net - Math.round(l.cible) : 0, recalc = bouge ? (ap.trop.length || ap.m4 && ap.m4.cle ? ' Le reste est recalculé.' : ' Le reste revient au plan de départ.') : '';
+  const d = l ? l.net - Math.round(l.cible) : 0, monte = ap.m4 && (ap.m4.cle || Math.abs((ap.compromis.kApplique ?? 1) - 1) > 1e-9);
+  const recalc = bouge ? (ap.trop.length || monte ? ' Le reste est recalculé.' : ' Le reste revient au plan de départ.') : '';
+  /* consigne 26 : écart de 3 % au plus = « négligeable », en kg par vache ; et on dit toujours si les autres kilos ont changé */
+  const petit = d && l.cible > 0 && Math.abs(d) <= l.cible * 0.03 + 1e-9;
+  const vaches = ap.m4 && !ap.m4.sansVache && ap.compromis.vachesJour, parVache = A.recalcul && A.recalcul.parVache;
+  const negl = petit ? `${kg(Math.abs(d))} kg ${d > 0 ? 'de trop' : 'en moins'} : négligeable${vaches > 0 && parVache ? ` (${parVache(d / vaches)})` : ''}.` : '';
+  const change = ' Le reste est recalculé : ses kilos ont changé.', suiteTxt = bouge ? change : rest.length ? ' Les autres kilos ne changent pas.' : '';
   if (geste === 'annuler') E.info = {n: 'i', t: `${nom} : annulé, pas chargé.${recalc}`};
   else if (geste === 'rajouter') E.info = {n: 'ok', t: `${nom} : complément noté, ${kg(l.net)} kg en tout.`};
-  else if (geste === 'corriger') E.info = {n: 'ok', t: `${nom} : corrigé, ${kg(l.net)} kg.${recalc}`};
+  else if (geste === 'corriger') E.info = {n: 'ok', t: `${nom} : corrigé, ${kg(l.net)} kg.` + (petit ? ` ${negl}${bouge ? recalc : suiteTxt}` : recalc)};
   else if (l.raison === 'pas chargé') E.info = {n: 'w', t: `${nom} : pas chargé, noté.`};
-  else if (d) E.info = {n: l.hors ? 'w' : 'ok', t: `${nom} : ${kg(l.net)} kg pour ${kg(l.cible)} prévus. ` + (l.hors ? (d > 0 ? `${kg(d)} kg de trop, noté.` : `Il manque ${kg(-d)} kg, noté.`) : 'Noté, rien ne change.')};
+  else if (petit) E.info = {n: l.hors ? 'w' : 'ok', t: `${nom} : ${kg(l.net)} kg pour ${kg(l.cible)} prévus. ${negl}${suiteTxt}`};
+  else if (d) E.info = {n: l.hors ? 'w' : 'ok', t: `${nom} : ${kg(l.net)} kg pour ${kg(l.cible)} prévus. ` + (l.hors ? (d > 0 ? `${kg(d)} kg de trop, noté.` : `Il manque ${kg(-d)} kg, noté.`) + (bouge ? change : '') : bouge ? 'Noté.' + change : 'Noté, rien ne change.')};
+  else if (bouge) E.info = {n: 'ok', t: `${nom} : noté.${change}`};
 }
 
 /* ---------- écran 5 : corriger ou annuler une pesée (jusqu'à « Terminé ») ---------- */
