@@ -222,7 +222,7 @@ const feuillesTexte = (o, c = []) => o && typeof o === 'object' ? Object.keys(o)
 const remplacer = (o, c, v) => { const n = JSON.parse(JSON.stringify(o)); let x = n; c.slice(0, -1).forEach(k => { x = x[k]; }); x[c[c.length - 1]] = v; return n; };
 const champs = {}; FICHIERS.forEach(f => { champs[f] = [...new Set([...SOURCES[f].matchAll(/\bp\.([a-zA-Z_]\w*)/g)].map(m => m[1]))].filter(c => !/^(action|_cle|cle|_ecriture)$/.test(c)); });
 const fichierDe = {}; FICHIERS.forEach(f => [...SOURCES[f].matchAll(/^function mod_(\w+)_\(/gm)].forEach(m => { fichierDe[m[1]] = f; }));
-const MODULES = ['sante_direction', 'vaches_voir', 'assistant', 'consignes', 'equipe', 'gnr', 'journee', 'kevin', 'kpi', 'ration', 'melangeuse', 'pharmacie', 'prepa', 'rapports', 'refus', 'repro', 'sante', 'troupeau', 'stocks', 'veaux', 'aliments', 'rationref', 'auge', 'effectifs'];
+const MODULES = ['sante_direction', 'vaches_voir', 'assistant', 'consignes', 'equipe', 'gnr', 'journee', 'kevin', 'kpi', 'ration', 'melangeuse', 'pharmacie', 'prepa', 'rapports', 'refus', 'repro', 'sante', 'troupeau', 'stocks', 'veaux', 'aliments', 'rationref', 'auge', 'effectifs', 'preparer', 'lots', 'historique', 'bilan'];
 /* l'état de la base est remis après chaque essai */
 const photo = g => ({f: Object.entries(g.feuilles).map(([n, s]) => [n, s.d.map(l => l.slice())]), c: {...g.cache}, p: {...g.props}});
 const remettre = (g, s) => { Object.keys(g.feuilles).forEach(n => { if (!s.f.some(x => x[0] === n)) delete g.feuilles[n]; }); s.f.forEach(([n, d]) => { const t = g.feuilles[n].d; t.length = 0; d.forEach(l => t.push(l.slice())); });
@@ -284,13 +284,22 @@ function libres(temoin) {
     dire('auge.annuler', {id: ID('ev')});
     dire('auge.conversion', {id: ID('cv'), unite: 'godet', kgParUnite: 300, du: J(-1), methode: T});
     if (AVEC_EFFECTIFS) dire('effectifs.ecrire', {id: ID('ef'), lots: [{code: 'BOX3', effectif: 7}]});
+    /* prémix et Plémy, historique, bilan, demande de Kevin : noms d'aliments, motifs, prénoms, lot d'une annulation */
+    dire('aliments.ecrire', {code: 'A902', nom: T, categorie: 'fourrage', msDefaut: 35, du: J(-5)});
+    dire('rationref.enregistrer', {id: ID('rp'), lot: 'GEN_PLEMY', motif: T, du: J(0), confirme: true, lignes: [{code: 'A902', aliment: T, valeur: 8}]});
+    dire('lots.regler', {id: ID('lr'), codeLot: 'GEN_PLEMY', kgMS: 8, pailleKg: 0, pailleComprise: false, du: J(0)});
+    dire('lots.commander', {id: ID('la'), annule: true, lot: T});
+    dire('historique.rien', {id: ID('hr'), date: J(-1), lot: 'VL_BREHAND', motif: T});
+    dire('bilan.garder', {id: ID('bi'), lundi: J(-10)});
+    dire('melangeuse.commander', {id: ID('mc'), date: J(0), depart: T, lignes: [{cle: 'A902', code: 'A902', aliment: T, kg: 2500, ms: 35}], total: 2500, equilibre: T, demande: {texte: T}, nordKg: 800, sudKg: 1700});
     Object.entries(g.feuilles).forEach(([nom, f]) => (f.d[0] || []).forEach((e, j) => { if (f.d.slice(1).some(l => String(l[j]).includes('ZZ1'))) vus[nom + ' / ' + e] = 1; }));
     dangers.push(...g.etat.dangers);
   });
   return {vus, refus, dangers};
 }
 const ATTENDUS = {Referentiel_aliments: ['nom', 'nom_court', 'emplacement', 'alias', 'code_rationneur', 'auteur'], MS_retenue: ['id', 'motif', 'auteur'], Ration_reference: ['aliment', 'motif', 'auteur'],
-  Auge_evenements: ['id', 'groupe', 'annule_par', 'auteur'], Conversions: ['id', 'methode', 'auteur'], ...(AVEC_EFFECTIFS ? {Effectifs_jour: ['id', 'auteur']} : {})};
+  Auge_evenements: ['id', 'groupe', 'annule_par', 'auteur'], Conversions: ['id', 'methode', 'auteur'],
+  Lots_cibles: ['id', 'auteur'], Commandes_lots: ['id', 'lot', 'auteur'], Jours_sans: ['id', 'motif', 'auteur'], ...(AVEC_EFFECTIFS ? {Effectifs_jour: ['id', 'auteur']} : {})};
 const colonnes = Object.entries(ATTENDUS).flatMap(([o, l]) => l.map(c => o + ' / ' + c));
 const lib = libres(false), manquent = colonnes.filter(c => !lib.vus[c]);
 ok(!lib.refus.length && !manquent.length, `ration, MS, auge${AVEC_EFFECTIFS ? ', effectifs' : ''} : le texte libre arrive bien dans les ${colonnes.length} colonnes voulues` + (lib.refus.length || manquent.length ? ' ; refus : ' + lib.refus.join(' | ') + ' ; pas atteintes : ' + manquent.join(', ') : ''));

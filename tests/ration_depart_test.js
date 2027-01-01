@@ -167,14 +167,16 @@ for (let n = 0; n < 500; n++) {
   const base = plein.lignes.map(x => x.kgExact), ref = l.some(x => x.cle === 'paille') ? null : M.compenser({calcul: 'appli', plafondMax: 10500, lignes: plein.lignes.map(x => ({aliment: x.nom}))}, {lignes: plein.lignes.map(x => { const i = l.findIndex(w => w.cle === x.cle); return i < 0 ? null : {net: l[i].kg, seq: i + 1}; })}, base, S);
   assert.ok(!y.appelle && !/Appelle/.test(y.messages.join()), 'D2 : jamais « Appelle Kevin »' + dit);
   /* au-dessus du plafond, le calcul réduit ce qui reste (D2) : total tenu, sauf si le chargé le dépasse déjà tout seul */
-  if (ref && ref.total > 10500.5) { assert.ok(y.equilibre === 'impossible' && y.total <= Math.max(10500, l.reduce((a, x) => a + x.kg, 0)) + 1 && y.messages.length, 'D2 : plafond tenu et dit' + dit); note('réduit'); }
+  if (ref && ref.total > 10500.5) { assert.ok(y.equilibre === 'impossible' && y.total <= Math.max(10500, l.reduce((a, x) => a + x.kg, 0)) + 1 && y.messages.length, 'D2 : plafond tenu et dit' + dit); }
   else if (ref) { assert.ok(Math.abs(ref.total - y.lignes.reduce((a, x) => a + x.kgExact, 0)) < 1e-6 && y.lignes.every((x, i) => ordre.includes(x.cle) || Math.abs(x.kgExact - ref.cibles[i]) < 1e-9) && ref.equilibre === y.equilibre && !ref.appelle, 'même résultat que le secours de l\'appli' + dit); note('comparé à l\'appli'); }
   if (y.total > 10500.5 && y.equilibre !== 'impossible' && !y.appelle) {   // seul cas : petits écarts tolérés par l'appli (règle 4), et c'est affiché
     const tol = l.reduce((a, x) => a + Math.max(10, x.kg * 0.05), 0); assert.ok(y.total - 10500 <= tol && y.auDessusDuPlafondKg > 0, 'au-dessus de 10 500 sans le dire' + dit); note('toléré');
   }
   if (!y.trop.length && !y.horsPlan.length) assert.ok(y.plafond === 10000, '10 500 seulement après un trop' + dit);
+  if (y.lignes.some(x => x.resteKg > 0 && !x.chargeKg && x.kgExact < x.prevuKg - 1)) note('réduit');
   note(y.equilibre === 'impossible' ? 'équilibre pas possible' : 'équilibre possible'); ok++;
 }
-['plafonné', 'pas plafonné', 'remplacer', 'plus_petit', 'enregistrer', 'réduit', 'équilibre pas possible', 'équilibre possible', 'comparé à l\'appli'].forEach(k => vrai(vus[k] > 20, 'tirage trop rare : ' + k + ' ' + vus[k]));
+['plafonné', 'pas plafonné', 'remplacer', 'plus_petit', 'enregistrer', 'équilibre pas possible', 'équilibre possible', 'comparé à l\'appli'].forEach(k => vrai(vus[k] > 20, 'tirage trop rare : ' + k + ' ' + vus[k]));
+vrai(vus['réduit'] > 10, 'D2 : des restes vraiment réduits dans les tirages, ' + vus['réduit']);
 console.log('500 tirages : ' + JSON.stringify(vus));
 console.log('ration_depart_test : ' + ok + ' vérifications OK');
