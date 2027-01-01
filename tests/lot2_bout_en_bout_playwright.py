@@ -85,18 +85,31 @@ class Tel:
 
 def kilos(t): return {l['aliment']: round(l['cible']) for l in t['lignes']}
 def arrondi(o): return {k: round(v) for k, v in o.items()}
+
+def commencer(l, vieux=False):
+    """depuis la carte. Téléphone d'avant : départ direct. 0.6.7 et après (écart E1 du train AB) : la page s'ouvre, rien ne démarre, le chauffeur touche « Préparer »"""
+    l.p.click('#preteOuvrir')
+    if not vieux:
+        l.p.wait_for_selector('#mg-go'); l.p.wait_for_timeout(700)
+        if l.ch() is not None: note(False, '« Commencer » a démarré tout seul')
+        l.p.click('#mg-go')
+    l.p.wait_for_selector('.mg-mode .mg-liste')
+
 def commandee(P): return next((t for t in P['tournees'] if t.get('commande')), None)
 def rond(x): return int(5 * round(x / 5))
 
 
 def parcours(M):
-    s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); k = M.tel(s, KEVIN); k.touchers(); k.p.evaluate("location.hash = 'm/melangeuse'"); k.p.wait_for_selector('.cmd-corps')
+    s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa')
+    # depuis la 0.6.6, pas de prépa sans recette (inventée ici), sans mode ni nombre de vaches : on les écrit comme Kevin
+    s.appel(KEVIN, 'prepa.recette', du='2026-12-01', ration_vl=20, paille=4, zeo=1.5); s.appel(KEVIN, 'prepa.mode', id='MODEBOX3TEST', box='box3', mode='vl', du='2026-12-01'); s.appel(KEVIN, 'prepa.box', box='3', vaches=14)
+    k = M.tel(s, KEVIN); k.touchers(); k.p.evaluate("location.hash = 'm/melangeuse'"); k.p.wait_for_selector('.cmd-corps')
     h = [lisse(x) for x in k.p.locator('.cmd-temps button.cmd-ch').all_inner_texts()]; note(k.p.locator('.cmd [data-f="plein"]').count() == 1, 'Kevin ouvre « Mélangeuse » : il est sur son onglet'); k.image('1_kevin'); k.forme('écran de Kevin'); note(sum('à dire' in x for x in h) <= 1, f'les heures viennent du serveur ({h})')
     k.f('plein'); k.f('oui'); k.etat('parti'); n = k.p.evaluate('window.__t'); note(n == 2, f'Kevin : {n} touchers, « Mélangeuse pleine » puis « Oui, envoyer »'); k.f('kilos'); vus = k.kilos_ecran(); k.image('2_envoyee')
     T = commandee(s.plan()); note(T and abs(sum(l['cible'] for l in T['lignes']) - 10000) < 1 and kilos(T) == arrondi(vus), f'le serveur garde les mêmes kilos que l\'écran de Kevin : {vus}')
     note([(l['code'], l['kg']) for l in k.de('commander')[0]['lignes']] == [(l['code'], l['cible']) for l in T['lignes']], 'le même ordre, au dixième près')
     l = M.tel(s, LEA); t = l.carte(); l.touchers(); l.image('3_carte'); note('Ta mélangeuse est prête' in t and '10 000 kg' in t and all(f'{n} {mille(v)} kg' in t for n, v in vus.items()), 'Léa ouvre l\'appli : la carte, avec les kilos de Kevin (refus pas notés : c\'est Kevin qui décide)')
-    l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste'); c = l.ch(); note(c['t']['commande']['id'] == k.de('commander')[0]['id'] and c['facteur'] == 1 and kilos(c['t']) == kilos(T) and not c.get('planVieux'), '« Commencer » : 1 toucher, les mêmes kilos, la commande de Kevin'); l.forme('chargement')
+    commencer(l); c = l.ch(); note(c['t']['commande']['id'] == k.de('commander')[0]['id'] and c['facteur'] == 1 and kilos(c['t']) == kilos(T) and not c.get('planVieux'), '« Commencer » puis « Préparer » : les mêmes kilos, la commande de Kevin'); l.forme('chargement')
     l.p.wait_for_timeout(300); note(l.p.evaluate("document.querySelector('.pe-prendre').getBoundingClientRect().bottom") <= 844, 'le bouton photo est sur l\'écran sans défiler')
     b = [rond(x['cible']) for x in c['t']['lignes']]; prepa = (c['t'].get('autreLot') or {}).get('kg') or 0; note(prepa == round(k.de('commander')[0]['prepaKg']) and prepa > 0, f'la part de la prépa suit ({prepa} kg)')
     for i in range(5):
@@ -108,7 +121,7 @@ def parcours(M):
     l.attendre(lambda: len(l.de('pesee')) >= 6); note(l.de('pesee')[5]['photo']['largeur'] == 1600 and not re.search(r'inventé|\b%d\b' % b[5], r['consignes'][0]), 'la photo gardée avec la pesée reste entière ; Claude ne reçoit ni l\'aliment ni le poids prévu')
     s.claude(b[6] + 200); l.photo(b[6], 50); expect(l.p.locator('#mg-lu')).to_contain_text("Je n'arrive pas à lire. Reprends la photo."); note(l.ch()['seq'] == 6 and str(b[6]) not in l.txt('#mg-lu').replace(' ', ''), 'cas B, pas d\'accord : aucun chiffre, aucun poids gardé')
     lus = b[:]; lus[1] += 20; s.claude(*lus); l.photo(b[6]); note(l.pesees(7), 'photo reprise, bien lue : gardée'); l.p.wait_for_selector('#mg-melok')
-    n = l.p.evaluate('window.__t'); note(n == 9, f'Léa : {n} touchers = « Commencer » + 1 par aliment + 1 photo reprise')
+    n = l.p.evaluate('window.__t'); note(n == 10, f'Léa : {n} touchers = « Commencer », « Préparer » (E1 du train AB) + 1 par aliment + 1 photo reprise')
     l.p.wait_for_selector('.mg-des', timeout=20000); d = l.txt('.mg-des'); l.image('4_desaccord'); note(f'Orge inventée : {b[1]} noté, la photo semble dire {b[1] + 20}. Regarde.' in d and l.p.locator('.mg-des').count() == 1, f'contrôle d\'après, un désaccord : {d!r}')
     note(len(l.de('controler')) == 1 and s.lire('/etat')['reste'] == 0 and l.p.is_enabled('#mg-melok'), 'contrôle demandé une fois, rien n\'est bloqué')
     l.p.click('#mg-melok'); l.p.click('[data-auge=un_peu]'); l.p.click('[data-chauffe=non]'); l.p.click('#mg-fin'); l.p.wait_for_selector('#mg-suiv'); note('Déjà envoyé, préviens Kevin' in l.txt('.mg-des'), 'après « Terminé » : « Déjà envoyé, préviens Kevin »')
@@ -145,7 +158,7 @@ def ecran(M):
 
 
 def declare(M):
-    s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); k = M.tel(s, KEVIN); k.aller('m/melangeuse'); k.f('plein'); k.f('oui'); k.etat('parti'); l = M.tel(s, LEA); l.carte(); l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste'); T = l.ch()['t']['lignes']; p = l.p
+    s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); k = M.tel(s, KEVIN); k.aller('m/melangeuse'); k.f('plein'); k.f('oui'); k.etat('parti'); l = M.tel(s, LEA); l.carte(); commencer(l); T = l.ch()['t']['lignes']; p = l.p
     p.click('#mg-declarer'); b = l.image_de('dedans')
     with p.expect_file_chooser() as fc: p.click('#mg-declphoto')
     fc.value.set_files(b); p.fill('#mg-decltxt', 'le foin et l\'orge sont déjà dedans'); p.click('[data-decal="0"]'); p.click('[data-decal="1"]'); l.image('8_declarer'); l.forme('déclarer'); p.click('#mg-declok'); p.wait_for_selector('#mg-declare'); l.image('9_declare')
@@ -167,12 +180,12 @@ def carte(M):
     l.p.wait_for_timeout(600); r = l.p.evaluate("(() => { const a = document.querySelector('#mg-avis').getBoundingClientRect(), g = document.querySelector('#mg-go').getBoundingClientRect(); return [Math.round(a.top), Math.round(g.bottom), scrollY]; })()"); note(r[0] >= 0 and r[1] <= 780, f'S1 : la phrase et le bouton sont à l\'écran ({r})'); l.p.wait_for_timeout(1500); note(l.p.locator('#mg-avis').count() == 1, 'S1 : la phrase reste quand l\'écran se redessine')
     l.aller('messages'); l.carte(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Tom'); l.p.click('#preteOuvrir'); l.p.wait_for_selector('#mg-avis'); note(l.ch() is None and 'Le chauffeur du jour a changé : Tom.' in l.txt('#mg-avis'), 'S1 : Kevin a changé de chauffeur : dit, rien ne démarre'); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa')
     vider = lambda x: x.p.evaluate("localStorage.removeItem('arvorik_mel_v03')")
-    l.aller('messages'); l.carte(); l.ctx.route(s.url + '/exec', lambda r: r.abort()); l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste'); l.p.wait_for_selector('#mg-planvieux'); t = l.txt('#mg-planvieux'); l.image('11_pas_a_jour'); note(sum(round(x['cible']) for x in l.ch()['t']['lignes']) == b and re.search(r'^Plan de \d+ h \d\d, pas à jour', t), f'S1, sans réseau : ça démarre sur le plan gardé, et c\'est dit : {t!r}'); l.ctx.unroute(s.url + '/exec')
+    l.aller('messages'); l.carte(); l.ctx.route(s.url + '/exec', lambda r: r.abort()); l.p.click('#preteOuvrir'); l.p.wait_for_selector('#mg-avis'); t = l.txt('#mg-avis'); l.image('11_pas_a_jour'); note(l.ch() is None, 'S1, sans réseau : la page s\'ouvre, rien ne démarre'); l.p.click('#mg-go'); l.p.wait_for_selector('.mg-mode .mg-liste'); note(sum(round(x['cible']) for x in l.ch()['t']['lignes']) == b and re.search(r'^Plan de \d+ h \d\d, pas à jour', t), f'S1, sans réseau : « Préparer » part sur le plan gardé, et la page l\'a dit : {t!r}'); l.ctx.unroute(s.url + '/exec')
     vider(l); l.aller('messages'); l.carte(); c = cmd('c3', 7000); lent = []
-    l.ctx.route(s.url + '/exec', lambda r: lent.append(r) if 'melangeuse.plan' in (r.request.post_data or '') else r.continue_()); l.p.click('#preteOuvrir'); l.p.wait_for_timeout(2500); v = l.txt('.mg-corps'); l.p.wait_for_selector('#mg-planvieux'); note('Je vérifie le plan…' in v and 'le serveur ne répond pas' in l.txt('#mg-planvieux'), f"S1, serveur muet : 5 s au plus, puis ça démarre, et c'est dit ({v[:60]!r}, {l.txt('#mg-planvieux')!r})")
-    [r.continue_() for r in lent]; l.p.wait_for_selector('#mg-avis'); l.ctx.unroute(s.url + '/exec'); note(l.ch() is None and f'{mille(c)} kg au lieu de {mille(b)} kg' in l.txt('#mg-avis'), 'S1 : la réponse arrive après, différente, rien de photographié : la page revient et le dit')
+    l.ctx.route(s.url + '/exec', lambda r: lent.append(r) if 'melangeuse.plan' in (r.request.post_data or '') else r.continue_()); l.p.click('#preteOuvrir'); l.p.wait_for_selector('#mg-go'); l.p.wait_for_selector('#mg-avis', timeout=8000); note(l.ch() is None and 'le serveur ne répond pas' in l.txt('#mg-avis'), f"S1, serveur muet : la page est là tout de suite, en 5 s elle le dit, rien ne démarre ({l.txt('#mg-avis')!r})")
+    [r.continue_() for r in lent]; l.p.wait_for_function("/au lieu de/.test((document.querySelector('#mg-avis') || {}).textContent || '')"); l.ctx.unroute(s.url + '/exec'); note(l.ch() is None and f'{mille(c)} kg au lieu de {mille(b)} kg' in l.txt('#mg-avis'), 'S1 : la réponse arrive après, différente : la page prend les nouveaux kilos et le dit')
     # S3 : commencée ailleurs
-    l.aller('messages'); l.carte(); l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste'); note(l.p.locator('#mg-planvieux').count() == 0, 'plan inchangé : ça démarre, sans message'); x0 = rond(l.ch()['t']['lignes'][0]['cible'])
+    l.aller('messages'); l.carte(); commencer(l); note(l.p.locator('#mg-planvieux').count() == 0, 'plan inchangé : « Préparer » démarre, sans message'); x0 = rond(l.ch()['t']['lignes'][0]['cible'])
     s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Tom'); t0 = M.tel(s, TOM); t0.carte(); l.photo(x0); l.pesees(1); l.attendre(lambda: len(s.feuille('Chargements')) == 1)
     t0.p.click('#preteOuvrir'); t0.p.wait_for_selector('#mg-avis'); note(t0.ch() is None and re.search(r'^Léa a commencé cette mélangeuse à \d+ h \d\d\.$', t0.txt('#mg-avis')), f"S3 : Tom touche « Commencer » juste après la 1re pesée de Léa : {t0.txt('#mg-avis')!r}")
     t0.aller('messages'); t = t0.carte(); t0.image('12_deja_commencee'); note('déjà commencée' in t and re.search(r'Léa a commencé cette mélangeuse à \d+ h \d\d\.', t) and 'est prête' not in t and 'Voir' in t, f'S3 : la carte de Tom : {t[:110]!r}')
@@ -195,7 +208,7 @@ def reference(M):
     R = json.loads(pathlib.Path(REF).read_text(encoding='utf8')); codes = {x[0]: f'A61{i}' for i, x in enumerate(R['lignes'])}; tmp = pathlib.Path(tempfile.mkdtemp()) / 'r.json'; tmp.write_text(json.dumps([[codes[x[0]], *x[1:]] for x in R['lignes']]))
     s = M.serveur(LOT2_RATION=str(tmp), LOT2_VACHES='202'); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); ms = lambda m: s.lire('/ration', ms=json.dumps({codes[a]: b for a, b in R[m].items()})); pl = codes['plemy']; nom = next(x[1] for x in R['lignes'] if x[0] == 'plemy')
     def chez_lea(vus, attendu, quoi, tol=1):
-        l = M.tel(s, LEA); tot = nb(re.search(r'Total ([\d ]+) kg', l.carte())[1]); T = commandee(s.plan()); l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste')
+        l = M.tel(s, LEA); tot = nb(re.search(r'Total ([\d ]+) kg', l.carte())[1]); T = commandee(s.plan()); commencer(l)
         note(abs(tot - attendu) <= tol and kilos(l.ch()['t']) == kilos(T) == arrondi(vus), f'{quoi} : {tot:.0f} kg chez Léa (attendu {attendu}), chaque aliment comme sur l\'écran de Kevin')
     ms('ms_2312'); k = M.tel(s, KEVIN); k.aller('m/melangeuse'); k.f('partir'); k.f('de', 'poids'); k.p.select_option('#cmd-al', pl); k.p.fill('#cmd-kg', '1125'); v = k.kilos_ecran(); k.f('envoyer'); k.etat('parti'); chez_lea(v, 3496, '23/12, 1 125 kg de Plémy déjà chargés'); k.f('accueil')
     k.f('annuler'); k.f('plein'); k.f('oui'); k.etat('parti'); k.f('kilos'); chez_lea(k.kilos_ecran(), 10000, 'mélangeuse pleine', 0); k.f('annuler'); k.p.wait_for_selector('.cmd [data-f="plein"]')
@@ -205,11 +218,11 @@ def reference(M):
 
 def versions(M):
     s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); k = M.tel(s, KEVIN); k.aller('m/melangeuse'); k.f('plein'); k.f('oui'); k.etat('parti'); T = commandee(s.plan())
-    v = M.tel(s, LEA, True); t = v.carte(); note('10 000 kg' in t, 'téléphone d\'avant + serveur neuf : la carte, avec la commande de Kevin'); v.p.click('#preteOuvrir'); v.p.wait_for_selector('.mg-mode .mg-liste'); note(kilos(v.ch()['t']) == kilos(T), 'il la charge comme une tournée normale'); b = [rond(x['cible']) for x in v.ch()['t']['lignes']]
+    v = M.tel(s, LEA, True); t = v.carte(); note('10 000 kg' in t, 'téléphone d\'avant + serveur neuf : la carte, avec la commande de Kevin'); commencer(v, True); note(kilos(v.ch()['t']) == kilos(T), 'il la charge comme une tournée normale'); b = [rond(x['cible']) for x in v.ch()['t']['lignes']]
     for i, x in enumerate(b): v.photo(x); v.p.click('#mg-bon'); v.pesees(i + 1)
     v.finir(); note(v.attendre(lambda: len(s.feuille('Chargements')) == 8) and not commandee(s.plan()), 'chargement complet, 8 lignes ; la commande est faite, même sans le champ « commande »')
     s = M.serveur(AVANT); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); k = M.tel(s, KEVIN); k.aller('m/melangeuse'); k.p.wait_for_selector('#mg-go'); note(k.p.locator('.cmd').count() == 0, 'téléphone neuf + serveur d\'avant : Kevin arrive sur « Chargement », comme avant'); k.p.click('[data-o="commande"]'); k.f('plein'); k.f('oui'); k.etat('vieux'); t = k.txt('.cmd-pied'); note("le serveur n'est pas à jour. Rien n'est perdu" in t and len(k.p.evaluate('ARVORIK.socle.file()')) == 1, f'son onglet le dit et garde la commande : {t[:110]!r}')
-    s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x'); l = M.tel(s, LEA); l.carte(); l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste'); b = [rond(x['cible']) for x in l.ch()['t']['lignes']]; i = len(b) - 1
+    s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x'); l = M.tel(s, LEA); l.carte(); commencer(l); b = [rond(x['cible']) for x in l.ch()['t']['lignes']]; i = len(b) - 1
     for j, x in enumerate(b[:-1]): l.photo(x); l.pesees(j + 1)
     l.photo(b[i], 50); expect(l.p.locator('#mg-lu')).to_contain_text('Reprends la photo'); l.photo(b[i], 50); l.p.wait_for_selector('#mg-bon'); note('Regarde bien la balance' in l.txt('#mg-lu') and len(l.de('lire')) == 1, 'un seul lecteur : 2 photos pareilles, « Regarde bien la balance », 2e lecteur demandé une seule fois'); l.p.click('#mg-bon'); l.pesees(i + 1)
     l.finir(); note(l.attendre(lambda: len(s.feuille('Chargements')) == len(b) + 1) and s.feuille('Chargements')[-1]['pese_net_kg'] == sum(b), 'chargement complet au serveur d\'avant, rien de perdu'); e = [x for t in M.ts for x in t.err]; note(l.p.locator('.mg-des').count() == 0 and not e, f'aucune erreur {e[:2]}')
@@ -220,13 +233,13 @@ def touchers(M):
     R = {}
     for quoi, vieux in (('0.6.6', True), ('0.6.7', False)):
         s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x')
-        l = M.tel(s, LEA, vieux); l.carte(); l.touchers(); T = lambda: l.p.evaluate('window.__t'); l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste'); d = T(); b = [rond(x['cible']) for x in l.ch()['t']['lignes']]
+        l = M.tel(s, LEA, vieux); l.carte(); l.touchers(); T = lambda: l.p.evaluate('window.__t'); commencer(l, vieux); d = T(); b = [rond(x['cible']) for x in l.ch()['t']['lignes']]
         for i, x in enumerate(b):
             l.photo(x)
             if vieux: l.p.click('#mg-bon')
             if not l.pesees(i + 1): note(False, f'{quoi} : photo {i + 1} pas gardée')
         l.p.wait_for_selector('#mg-melok'); m = T(); l.finir(); f = T(); F = lambda: s.feuille('Chargements'); note(l.attendre(lambda: len(F()) == len(b) + 1) and F()[-1]['pese_net_kg'] == sum(b), f'{quoi} : chargement complet, {sum(b)} kg'); R[quoi] = (d, m - d, f - m, f, len(b))
-    a, n = R['0.6.6'], R['0.6.7']; note(n[3] < a[3] and all(y <= x for x, y in zip(a, n)) and n[1] == n[4], f'touchers (« Commencer », {n[4]} aliments, fin, total) : {a[:4]} en 0.6.6, {n[:4]} en 0.6.7'); e = [x for t in M.ts for x in t.err]; note(not e, f'aucune erreur {e[:2]}')
+    a, n = R['0.6.6'], R['0.6.7']; note(n[3] < a[3] and n[0] == a[0] + 1 and all(y <= x for x, y in zip(a[1:], n[1:])) and n[1] == n[4], f'touchers (« Commencer », {n[4]} aliments, fin, total) : {a[:4]} en 0.6.6, {n[:4]} en 0.6.7'); e = [x for t in M.ts for x in t.err]; note(not e, f'aucune erreur {e[:2]}')
 
 
 class Monde:

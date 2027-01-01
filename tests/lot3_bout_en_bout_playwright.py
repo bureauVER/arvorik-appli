@@ -6,7 +6,7 @@
 import io, os, pathlib, re, subprocess, sys, tarfile, tempfile, threading, http.server, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lot2_bout_en_bout_playwright as B
-from lot2_bout_en_bout_playwright import note, lisse, nb, mille, kilos, arrondi, commandee, rond, Monde, KEVIN, LEA, ICI
+from lot2_bout_en_bout_playwright import note, lisse, nb, mille, kilos, arrondi, commandee, rond, commencer, Monde, KEVIN, LEA, ICI
 from test_socle import serveur, Calme
 from playwright.sync_api import sync_playwright, expect
 
@@ -42,7 +42,7 @@ def matin(M):
     P = s.plan(); T = commandee(P); note(T['autreLot']['kg'] == du2 and kilos(T) == arrondi(vus) and not any('refaire' in a for a in P['vl']['avertissements']), f'au serveur : {round(sum(x["cible"] for x in T["lignes"]))} kg, dont {du2} pour le box 3, plus rien à dire')
     # Léa charge
     s.lire('/avance', min=100); p.evaluate('window.__plus = 100 * 60000'); l.aller('messages'); t = l.carte(); note(f'{mille(tot)} kg' in t and all(f'{n} {mille(v)} kg' in t for n, v in vus.items()), f'la carte de Léa : {tot} kg et les kilos de Kevin')
-    p.click('#preteOuvrir'); p.wait_for_selector('.mg-mode .mg-liste'); note(kilos(l.ch()['t']) == arrondi(vus) and l.ch()['t']['autreLot']['kg'] == du2, 'Léa charge les mêmes kilos, avec la même part')
+    commencer(l); note(kilos(l.ch()['t']) == arrondi(vus) and l.ch()['t']['autreLot']['kg'] == du2, 'Léa charge les mêmes kilos, avec la même part')
     b = [rond(x['cible']) for x in l.ch()['t']['lignes']]
     for i, x in enumerate(b): l.photo(x); l.pesees(i + 1)
     p.click('#mg-melok'); p.wait_for_selector('[data-auge=vide]'); t = lisse(p.inner_text('.mg-corps')); l.image('5_distribution'); note(f'Garder {du2} kg' in t and 'Ajouter 160 kg de paille et 60 kg de ZeoBooster' in t, 'avant de distribuer : garder, puis paille et ZeoBooster (20 vaches, 2 jours)')
@@ -58,10 +58,11 @@ def touchers(M):
         R = {}
         for quoi, vieux in (('0.6.7', True), ('0.6.8', False)):
             s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); box3(s); s.appel(KEVIN, 'prepa.box', box='3', vaches=vaches); s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x')
-            l = M.tel(s, LEA, vieux); l.carte(); l.touchers(); T = lambda: l.p.evaluate('window.__t'); l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste'); d = T(); b = [rond(x['cible']) for x in l.ch()['t']['lignes']]; pr = (l.ch()['t'].get('autreLot') or {}).get('kg', 0)
+            l = M.tel(s, LEA, vieux); l.carte(); l.touchers(); T = lambda: l.p.evaluate('window.__t'); commencer(l, vieux); d = T(); b = [rond(x['cible']) for x in l.ch()['t']['lignes']]; pr = (l.ch()['t'].get('autreLot') or {}).get('kg', 0)
             for i, x in enumerate(b): l.photo(x); l.pesees(i + 1)
             l.p.wait_for_selector('#mg-melok'); m = T(); l.finir(); f = T(); F = lambda: s.feuille('Chargements'); note(l.attendre(lambda: len(F()) == len(b) + 1) and F()[-1]['pese_net_kg'] == sum(b) and (pr > 0) == (vaches > 0), f'{nom}, {quoi} : chargement complet, {sum(b)} kg, {pr} kg gardés'); R[quoi] = (d, m - d, f - m, f)
-        note(all(y <= x for x, y in zip(R['0.6.7'], R['0.6.8'])) and R['0.6.8'][3] == 11, f"touchers {nom} (« Commencer », 7 aliments, fin, total) : {R['0.6.7']} en 0.6.7, {R['0.6.8']} en 0.6.8")
+        a, n = R['0.6.7'], R['0.6.8']; note(n[0] == a[0] + 1 and all(y <= x for x, y in zip(a[1:3], n[1:3])) and n[3] == 12,   # + « Préparer » : écart E1 du train AB
+             f"touchers {nom} (« Commencer », 7 aliments, fin, total) : {R['0.6.7']} en 0.6.7, {R['0.6.8']} en 0.6.8")
     e = [x for t in M.ts for x in t.err]; note(not e, f'aucune erreur de page {e[:2]}')
 
 

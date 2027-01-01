@@ -258,7 +258,7 @@ def mineral(T):
     t = T(); p = t.p; t.commencer(); t.charger_(500, 400); t.p.click(f'.mg-liste [data-ligne="{HERBE}"] .mg-al'); t.peser(4400)
     if t.rc(): t.continuer()
     p.click(f'.mg-liste [data-ligne="{MIN}"] .mg-al'); p.wait_for_timeout(150); x = t.texte('.mg-cours .mg-minmax'); t.image('4_pas_plus_apres_recalcul.png')
-    note('pas plus de 210 kg' in x, f"4. contrat, lecture 3 : « pas plus de » = cible du départ + 5 % (210), même après recalcul (cible affichée {t.texte('.mg-kg')!r}, {x!r})")
+    note('pas plus de 230 kg' in x and t.texte('.mg-kg') == '220 kg', f"4. décision 25 (01/01/2027, remplace la lecture 3 du contrat) : « pas plus de » = cible montrée au moment de charger (220, recalculée) + 5 %, arrondi en dessous = 230 (cible affichée {t.texte('.mg-kg')!r}, {x!r})")
     t = T(); p = t.p; t.commencer(); t.charger_(500, 400, 220); r = t.rc() and t.rajouts(); red = t.texte('.rc-mineral'); t.image('4_mineral_11000.png')
     note(t.rc(), f'4. plafond 11 000, 220 pour 200 : écran ouvert (rajouts {r}, bandeau {red!r} : contrat = rouge seulement contre la cible recalculée)')
 

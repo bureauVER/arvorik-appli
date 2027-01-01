@@ -681,11 +681,14 @@ function planChange(vu) {
   return t === t0 && noms === (vu.aliments || []).join('|') ? '' : fini;
 }
 /* la page ouverte par la carte s'affiche tout de suite avec le plan gardé ; un plan neuf est demandé en même temps. Il a changé depuis la carte :
-   la page prend les nouveaux kilos et le dit. Rien ne démarre. Un chargement commencé ou un nombre en cours de saisie n'est pas touché. */
+   la page prend les nouveaux kilos et le dit ; pas de réponse : elle dit que le plan n'est pas à jour. Rien ne démarre. Un chargement commencé ou un nombre en cours de saisie n'est pas touché. */
 async function verifierCarte(vu) {
-  const x = await api('plan', {_frais: Date.now()}).then(y => y && y.tournees ? y : null, () => null);
-  if (!x || !EL || !EL.isConnected || E.onglet !== 'chargement' || (E.ch && !E.ch.fini) || pasEnregistre(true)) return;
-  poserPlan(x); signaler(); const d = planChange(vu); if (d) aviser(d); else dessiner();
+  const libre = () => E.plan && EL && EL.isConnected && E.onglet === 'chargement' && !(E.ch && !E.ch.fini) && !pasEnregistre(true);
+  const vieux = () => { if (libre()) aviser(`Plan de ${hFr(E.plan.heure)}, pas à jour : ${navigator.onLine ? 'le serveur ne répond pas' : 'pas de réseau'}.`); }, m = setTimeout(vieux, VERIF_PLAN_MS);
+  const x = await api('plan', {_frais: Date.now()}).then(y => y && y.tournees ? y : null, () => null); clearTimeout(m);
+  if (!x) return vieux();
+  if (!libre()) return;
+  E.avis = ''; poserPlan(x); signaler(); const d = planChange(vu); if (d) aviser(d); else dessiner();
 }
 async function commencerDirect(pa, v) {
   const id = pa.tournee, P = E.plan, x = P && P.prete;
