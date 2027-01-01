@@ -91,11 +91,26 @@ function calculer(t, ch, reglages) {
 
   const par = {};
   c.lignes.forEach(x => { par[x.code] = x; });
+  /* ce que l'écran montrait au moment de charger : c'est à ça, pas au plan de départ, qu'on juge le chauffeur */
+  const cibleVue = i => L[i] ? num(L[i].cible) ?? depart[i] : depart[i];
+  const montre = {};
+  Object.keys(rangs).forEach(code => { montre[code] = rangs[code].reduce((a, i) => a + cibleVue(i), 0); });
   const gros = Object.keys(rangs).filter(code => {
-    const x = charge(code), v = cibles[code], tol = Math.max(10, v * (v < 100 ? 5 : 2) / 100);
+    const x = charge(code), v = montre[code], tol = Math.max(10, v * (v < 100 ? 5 : 2) / 100);
     return v > 0 && x > v + tol && x > v * (1 + seuil / 100);
   });
-  const mineral = (c.alertes || []).some(a => a.code === 'MINERAL');
+  /* minéral (consigne 25) : rouge dès que le chargé dépasse « pas plus de X kg », X = cible montrée à la pesée + 5 %,
+     arrondi en dessous ; même si le recalcul peut diluer, et jamais à cause d'un recalcul fait ensuite */
+  const rouges = {};
+  t.lignes.forEach((l, i) => {
+    const code = codeDe(l, i);
+    if (!L[i] || l.lot || categories[code] !== 'mineral' || typeof M.mineralMax !== 'function') return;
+    const vue = cibleVue(i), max = M.mineralMax(vue, num(r.mineralPct) ?? 5), net = num(L[i].net) || 0;
+    if (!(vue > 0) || max === null || !(net > max + 1e-9)) return;
+    const x = rouges[code] = rouges[code] || {ecartKg: 0, ref: 0};
+    x.ecartKg += net - vue; x.ref += vue;
+  });
+  const mineral = Object.keys(rouges).length > 0;
   const signales = c.lignes.filter(x => x.complement || ['exces', 'manque', 'compense'].includes(x.etat));
   const change = Math.abs((c.kApplique ?? 1) - 1) > 1e-9 || Object.keys(stocks).length > 0 || c.lignes.some(x => x.complement || x.etat === 'compense');
   /* rien ne change : on garde les kilos du plan tels quels (le moteur les arrondirait) */
@@ -111,18 +126,18 @@ function calculer(t, ch, reglages) {
   const additifs = t.lignes.reduce((a, l, i) => a + (l.lot ? (L[i] ? num(L[i].net) || 0 : depart[i]) : 0), 0);
   const total = change ? c.total + additifs : dejaCharge + reste;
 
-  const cle = [mineral ? 'mineral' : ''].concat(signales.map(x => [x.code, x.complement ? 'rajout' : x.etat, x.charge].join(':')),
+  const cle = Object.keys(rouges).map(code => 'mineral:' + code + ':' + charge(code)).concat(signales.map(x => [x.code, x.complement ? 'rajout' : x.etat, x.charge].join(':')),
     gros.map(code => code + ':gros:' + charge(code))).filter(Boolean).join('|');
   return {cibles: nouv, charge: dejaCharge, total, ouvrir: !!cle && cle !== ch.recalculVu, compromis: c, cle,
-    t, ch, reglages: r, rangs, depart: cibles, gros, mineral, stocks, sansVache: !brut};
+    t, ch, reglages: r, rangs, depart: cibles, montre, gros, mineral, rouges, stocks, sansVache: !brut};
 }
 
 /* ---------- l'écran ---------- */
 function phrase(d) {
   const par = code => d.compromis.lignes.find(x => x.code === code);
-  const court = code => { const x = par(code), v = d.depart[code]; return `${x.nom} : ${fr(x.charge)} kg pour ${fr(v)}.`; };
-  if (d.gros.length) return d.gros.filter(c => !(d.mineral && estMineral(d, c))).slice(0, 2).map(court).join(' ') + ' Voici la suite.';
-  const court1 = d.compromis.lignes.find(x => x.charge && (x.complement || x.etat === 'manque' || x.etat === 'compense'));
+  const court = code => { const x = par(code), v = d.montre[code]; return `${x.nom} : ${fr(x.charge)} kg pour ${fr(v)}.`; };
+  if (d.gros.length) return d.gros.filter(c => !d.rouges[c]).slice(0, 2).map(court).concat('Voici la suite.').join(' ');
+  const court1 = d.compromis.lignes.find(x => x.charge && x.charge < d.montre[x.code] - 0.5 && (x.complement || x.etat === 'manque' || x.etat === 'compense'));
   if (court1) return court(court1.code) + ' Voici la suite.';
   const s = Object.keys(d.stocks).find(c => par(c) && d.stocks[c] < d.depart[c] - par(c).charge);
   if (s) return `${par(s).nom} : il en reste ${fr(d.stocks[s])} kg. Voici la suite.`;
@@ -133,6 +148,8 @@ const estMineral = (d, code) => categorie(d.t, d.t.lignes[d.rangs[code][0]], cod
 function ligneReste(d, x) {
   const vache = d.sansVache ? '' : ' · ' + parVache(x.ecartKgVache);
   if (x.etat === 'compense') return (!d.sansVache && x.texte) || `${x.nom} : ${ecartTxt(x.ecartKg)} de moins, remplacé.`;
+  /* minéral chargé juste, puis la ration a baissé : on ne le lui reproche pas */
+  if (x.ecartKg > 0 && !d.rouges[x.code] && estMineral(d, x.code)) return `${x.nom} : bien chargé. La ration a baissé ensuite : ${ecartTxt(x.ecartKg)} de plus${vache}.`;
   return `${x.nom} : ${ecartTxt(x.ecartKg)} ${x.ecartKg > 0 ? 'en trop' : 'en moins'}${vache}.`;
 }
 
@@ -142,11 +159,11 @@ function ecran(zone, donnees, actions) {
   const c = d.compromis, noms = d.t.lignes;
   let html = '';
 
-  const mins = d.mineral ? c.lignes.filter(x => x.ecartKg > 0 && estMineral(d, x.code)) : [];
+  const mins = c.lignes.filter(x => d.rouges[x.code]);
   mins.forEach(x => {
-    const ref = x.charge - x.ecartKg;
-    html += `<div class="rc-mineral" role="alert"><b>Minéral : ${ecartTxt(x.ecartKg)} de trop${ref > 0 ? ` (+ ${fr(x.ecartKg / ref * 100, 0)} %)` : ''}</b>` +
-      `${d.sansVache ? '' : `<span>${parVache(x.ecartKgVache)}</span>`}<span>N’en rajoute pas.</span></div>`;
+    const {ecartKg, ref} = d.rouges[x.code];
+    html += `<div class="rc-mineral" role="alert"><b>Minéral : ${ecartTxt(ecartKg)} de trop (+ ${fr(ecartKg / ref * 100, 0)} %)</b>` +
+      `${d.sansVache || !(c.vachesJour > 0) ? '' : `<span>${parVache(ecartKg / c.vachesJour)}</span>`}<span>N’en rajoute pas.</span></div>`;
   });
   html += `<div class="rc-phrase">${esc(phrase(d))}</div>`;
 
@@ -223,6 +240,6 @@ function ecran(zone, donnees, actions) {
   });
 }
 
-A.recalcul = {calculer, ecran};
+A.recalcul = {calculer, ecran, parVache};
 if (typeof module !== 'undefined' && module.exports) module.exports = A.recalcul;
 })();
