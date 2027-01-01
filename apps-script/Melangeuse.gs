@@ -2067,9 +2067,19 @@ function mel_vlCalculSemaine_(f, tz, refus) {
     }
     jours.push(j);
   }
+  /* heures enlevées : le planning se fait sans elles (il refuse toute auge vide), puis on les retire des mélangeuses du jour, la dernière d'abord */
+  var retire = Math.max(0, -(jours[0].ajoutKg || 0)); if (retire) jours[0].ajoutKg = 0;
   var plan = mel_planifier_({ t0: nowMin, stock0: stock.kg, C: C, cap: cap, compte: 7, jours: jours, resteMaxH: resteMaxH, marge: marge });
   plan.avert.forEach(function (a) { avert.push(a); });
   var j0 = plan.jours[0];
+  if (retire && j0.mels.length) {
+    var hR = Math.round(retire / C * 10) / 10;
+    for (var ir = j0.mels.length - 1; ir >= (jours[0].kgFixes ? 1 : 0) && retire >= 1; ir--) {
+      var qr = Math.round(Math.min(retire, Math.max(0, j0.mels[ir] - (ir ? 0 : j0.prepaKg)))); j0.mels[ir] -= qr; j0.kg -= qr; retire -= qr;
+      if ((ir || j0.deja) && j0.mels[ir] < 1) { j0.mels.pop(); j0.nb--; plan.nbSemaine--; j0.soir = null; }
+    }
+    avert.push(String(hR).replace(".", ",") + " h de ration en moins aujourd'hui : l'auge sera vide plus tôt, avant la distribution suivante.");
+  }
   if (fixesInfo && fixesInfo.manque > 0) avert.push("Trop pour les mélangeuses choisies (" + cap + " kg au plus chacune) : il manque " + fixesInfo.manque + " kg. Une mélangeuse de plus ?");
 
   /* mélangeuses du jour : faites, puis à faire */
