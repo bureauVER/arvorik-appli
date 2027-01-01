@@ -38,9 +38,23 @@ def ancienne():
     return d
 
 
+SERVEUR_AVANT = '5c68853'      # les .gs de la 0.7.0 : le téléphone partira peut-être avant le serveur
+
+
+class BaseAncienne(Base):
+    """le serveur d'avant : mêmes personnes, même ration inventée, mais les .gs de 5c68853"""
+    dossier = None
+
+    def __init__(s, script, iso):
+        if not BaseAncienne.dossier:
+            BaseAncienne.dossier = tempfile.mkdtemp(); tarfile.open(fileobj=io.BytesIO(subprocess.run(['git', 'archive', SERVEUR_AVANT, 'apps-script', 'tests'], cwd=ICI.parent, capture_output=True, check=True).stdout)).extractall(BaseAncienne.dossier, filter='data')
+        s.p = subprocess.Popen(['node', str(script), BaseAncienne.dossier + '/tests'], stdout=subprocess.PIPE, text=True)
+        s.url = 'http://127.0.0.1:%d' % json.loads(s.p.stdout.readline())['port']; s.iso = iso; s.heure(iso)
+
+
 class Monde:
-    def __init__(s, nav, script): s.nav, s.script, s.bases, s.tels, s.applis = nav, script, [], [], []
-    def base(s, iso=VEN + 'T06:10:00'): b = Base(s.script, iso); s.bases.append(b); return b
+    def __init__(s, nav, script): s.nav, s.script, s.bases, s.tels, s.applis, s.vieux_serveur = nav, script, [], [], [], False
+    def base(s, iso=VEN + 'T06:10:00'): b = (BaseAncienne if s.vieux_serveur else Base)(s.script, iso); s.bases.append(b); return b
     def appli(s, dossier=ICI.parent): a = Appli(dossier); s.applis.append(a); return a
     def tel(s, b, cle=TOM, appli=None, iso=None): t = Tel(s.nav, b, cle, appli or s.appli(), iso); s.tels.append(t); return t
     def fermer(s):
@@ -217,7 +231,8 @@ def h(M):
     note(t.p.get_attribute('[data-h="reste-nord"][data-v="2"]', 'aria-pressed') == 'true' and t.p.input_value('[data-jete=sud]') == '1', 'h. « Corriger » remplit la page')
     t.h('reste-nord', 3); kg = kilos(b, 3, 1); t.envoyer(); t.p.wait_for_timeout(1500)
     note(augev(b) == [('jete', 'sud', 1), ('reste', 'nord', 3), ('reste', 'sud', 1)] and len(ev(b, False)) == avant + 3, f'h. les anciennes lignes sont annulées (pas effacées), les neuves comptent ({augev(b)}, {len(ev(b, False))} lignes)')
-    L = vaches(b); note(len(L) == 2 and nombre(L[-1]['reste_min']) == 120 and heure(L[-1]) == '06:10', f"h. le planning prend la dernière : 120 min, à l'heure d'origine 6 h 10 ({[(x['reste_min'], x['heure']) for x in L]})")
+    H = '06:40' if M.vieux_serveur else '06:10'      # serveur 0.7.0 : il note l'heure d'arrivée de la correction (limite connue)
+    L = vaches(b); note(len(L) == 2 and nombre(L[-1]['reste_min']) == 120 and heure(L[-1]) == H, f"h. le planning prend la dernière : 120 min, à {H} ({[(x['reste_min'], x['heure']) for x in L]})")
     x = t.lignes(); note(len(x) == 1 and str(kg) in x[0].replace(' ', ''), f'h. une seule ligne affichée, la corrigée ({x})'); note(not t.err, f'h. aucune erreur {t.err[:2]}')
 
 
@@ -400,7 +415,8 @@ def m(M):
     note(not t.err, f'm. aucune erreur {t.err[:2]}')
     # heure changée
     b = M.base(VEN + 'T09:00:00'); t = M.tel(b); t.ouvrir(); t.t('[data-a=changer]'); t.p.fill('[data-champ=heure]', '05:45'); t.bon(2, 1); t.envoyer()
-    note(heure((vaches(b) or [{}])[0]) == '05:45' and all(heure(y) == '05:45' for y in ev(b)) and ev(b), f'm. « changer » l\'heure : 5 h 45 partout ({[(y["heure"]) for y in ev(b)]})')
+    H = '09:00' if M.vieux_serveur else '05:45'      # serveur 0.7.0 : l'heure choisie n'est prise que par l'auge
+    note(heure((vaches(b) or [{}])[0]) == H and all(heure(y) == '05:45' for y in ev(b)) and ev(b), f'm. « changer » l\'heure : 5 h 45 à l\'auge, {H} dans Refus ({[(y["heure"]) for y in ev(b)]})')
     # écran « Refus jetés » fermé à quelqu'un
     b = M.base(); urllib.request.urlopen(urllib.request.Request(b.url + '/exec', data=json.dumps({'_cle': KEVIN, 'action': 'socle.droit_ecrire', 'prenom': 'Tom', 'module': 'auge_jete', 'voit': False, '_ecriture': True, '_id': 'droit1'}).encode())).read()
     t = M.tel(b); t.ouvrir(); t.p.wait_for_timeout(1200); note(t.p.locator('[data-jete]').count() == 0, f'm. « Refus jetés » fermé à Tom : pas de jeté des vaches ({t.p.locator("[data-jete]").count()})')
@@ -417,12 +433,36 @@ def m(M):
     note(t.p.is_disabled('[data-a=envoyer]'), f'm. un poids seul (sans heures) : « Enregistrer » reste éteint ({t.txt("[data-a=envoyer]")!r}, « {t.txt("[data-manque]")} »)')
 
 
+# ---------- le téléphone neuf contre le serveur d'avant ----------
+def ancien(M):
+    M.vieux_serveur = True
+    for nom, fn in (('a', a), ('b', b_), ('c', c), ('d', d), ('e', e), ('g', g), ('h', h), ('i', i), ('l', l), ('m', m)):
+        print('   · serveur 0.7.0, scénario', nom, flush=True)
+        try: fn(M)
+        except Exception as x: note(False, f'serveur 0.7.0, {nom} : arrêté ({type(x).__name__} : {str(x).splitlines()[0][:200]})'); os.environ.get('DETAIL') and traceback.print_exc()
+        for t in M.tels: t.c.close()
+        M.tels = []
+    # sans réseau, reçu plus tard : tout arrive une fois ; seul l'onglet Refus prend l'heure d'arrivée (la correction est dans le .gs neuf)
+    b = M.base(); t = M.tel(b); t.ouvrir(); t.coupe = True; t.bon(2, 1); t.photo(1); t.photo(2); t.envoyer()
+    b.heure(VEN + 'T09:00:00'); t.c.clock.set_system_time(datetime.datetime.fromisoformat(VEN + 'T09:00:00+01:00')); t.ouvrir(); note(t.vider(), 'serveur 0.7.0, sans réseau puis retour : la file se vide')
+    au = [x for x in refus(b) if x['code_lot'] == 'AUGE_6H']
+    note(len(vaches(b)) == 1 and len(ev(b)) == 2 and len(au) == 1 and au[0].get('photo_fond') and au[0].get('photo_entree'), f'serveur 0.7.0 : tout arrive une fois, photos comprises ({len(vaches(b))} refus, {len(ev(b))} lignes d\'auge)')
+    note(all(heure(y) == '06:10' for y in ev(b)) and heure(au[0]) == '06:10', "serveur 0.7.0 : l'auge garde 6 h 10")
+    note(heure(vaches(b)[0]) == '09:00', f"serveur 0.7.0 : l'onglet Refus note l'heure d'ARRIVÉE, comme en 0.7.0 ({heure(vaches(b)[0])})")
+    t.ouvrir(); x = t.lignes(); note(len(x) == 1 and 'pas encore parti' not in x[0] and 'À corriger' not in x[0], f'serveur 0.7.0 : une seule ligne à l\'écran ({x})')
+    note(not t.err, f'serveur 0.7.0 : aucune erreur {t.err[:2]}')
+    # saisie de la veille qui ne part que le lendemain
+    b = M.base(VEN + 'T18:00:00'); t = M.tel(b); t.ouvrir(); t.coupe = True; t.bon(2, 1); t.envoyer()
+    b.heure('2027-01-02T07:00:00'); t.c.clock.set_system_time(datetime.datetime.fromisoformat('2027-01-02T07:00:00+01:00')); t.ouvrir(); note(t.vider(), 'serveur 0.7.0, saisie de la veille : elle part le lendemain')
+    note(all(date(y) == VEN for y in ev(b)) and date(vaches(b)[0]) == '2027-01-02', f"serveur 0.7.0 : datée de la veille à l'auge, du jour d'ARRIVÉE dans Refus, comme en 0.7.0 ({date(vaches(b)[0])})")
+
+
 def main():
     tmp = pathlib.Path(tempfile.mkdtemp()); script = tmp / 'serveur_refus.js'; script.write_text(SERVEUR, encoding='utf8')
     choix = [x for x in os.environ.get('SEULEMENT', '').split(',') if x]
     with sync_playwright() as pw:
         nav = pw.chromium.launch(executable_path=os.environ.get('CHROME') or None)
-        for nom, fn in (('a', a), ('b', b_), ('c', c), ('d', d), ('e', e), ('f', f), ('g', g), ('h', h), ('i', i), ('j', j), ('k', k), ('l', l), ('m', m), ('passage', passage), ('deux', deux)):
+        for nom, fn in (('a', a), ('b', b_), ('c', c), ('d', d), ('e', e), ('f', f), ('g', g), ('h', h), ('i', i), ('j', j), ('k', k), ('l', l), ('m', m), ('passage', passage), ('deux', deux), ('ancien', ancien)):
             if choix and nom not in choix: continue
             print('---', nom, flush=True); M = Monde(nav, script)
             try: fn(M)
