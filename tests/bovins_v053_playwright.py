@@ -7,7 +7,7 @@
       conclusion « Fièvre de lait », traitement : la consigne « passe par Diagnostic… » seulement (SD-3), fiche de soin ouverte préremplie.
    4. Signaler un bovin pour plus tard : il apparaît dans la liste.
    5. Refus : heures de ration en boutons → kg brut à confirmer (Oui / À modifier) ; « encore mangeables ? » ;
-      ça chauffe → « Jette tout » (hangar à paille à Bréhand, jeter à Plémy) et message « Prépare maintenant ».
+      ça chauffe → « Jette tout » (fumière de la métha à Bréhand, jeter à Plémy) et message « Prépare maintenant ».
    Échoue s'il y a une erreur dans la console. Données de démo inventées. """
 import pathlib, re, sys, tempfile
 from playwright.sync_api import sync_playwright
@@ -30,7 +30,7 @@ def main():
     base = f'http://127.0.0.1:{srv.server_address[1]}/'
     with sync_playwright() as p:
         nav = p.chromium.launch()
-        ctx = nav.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1)
+        ctx = nav.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=1, service_workers='block')
         page = ctx.new_page()
         erreurs, n = [], [0]
         page.on('console', lambda m: erreurs.append(f'{m.type}: {m.text}') if m.type == 'error' else None)
@@ -43,6 +43,8 @@ def main():
             note(page.evaluate('document.documentElement.scrollWidth') <= 390, f'{nom} : rien ne dépasse à droite')
             note('Cet écran a un problème' not in page.inner_text('body'), f'{nom} : écran sans erreur')
 
+        # lot 2 : ce test garde l'ancien écran Refus (la page unique a le sien, refus_page_playwright.py)
+        page.route('**/config.js', lambda r: r.fulfill(content_type='application/javascript', body=(pathlib.Path(__file__).resolve().parent.parent / 'config.js').read_text(encoding='utf8').replace('"refus_page+css", ', '')))
         page.goto(f'{base}index.html?demo=Kevin#accueil')
         page.wait_for_selector('#v-accueil:not(.hide)', timeout=15000)
         page.wait_for_timeout(1200)
@@ -120,7 +122,7 @@ def main():
         if page.locator('#rf-voir').is_enabled():
             page.click('#rf-voir'); page.wait_for_timeout(900); cap('refus_consigne')
             t = page.inner_text('.rf-corps')
-            note('Jette tout' in t and 'hangar à paille' in t, 'ça chauffe → « Jette tout », au hangar à paille (Bréhand)')
+            note('Jette tout' in t and 'fumière de la métha' in t, 'ça chauffe → « Jette tout », à la fumière de la métha (Bréhand)')
             note('Prépare maintenant' in t, 'message au chauffeur : « Prépare maintenant »')
         else:
             note(False, 'refus : bouton « Voir la consigne » actif (' + str(page.get_attribute('#rf-voir', 'title')) + ')')
