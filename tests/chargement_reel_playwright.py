@@ -229,6 +229,7 @@ def reel():
     t = T(); t.compter(); t.p.click('#mg-go'); t.p.wait_for_selector('#mg-val', state='attached')
     ecarts = [-10, +10, -15, +60, +3, -100, +80]
     for i, d in enumerate(ecarts):
+        t.fermer_ecran()
         note(NOMS[i] in t.alim(), f'1. aliment {i + 1} proposé : {t.alim()!r} (attendu {NOMS[i]})')
         consigne_juste(t, i, NOMS[i]); t.image(f'1_{i + 1}.png')
         if i == MINE:
