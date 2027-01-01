@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Arvorik – refonte rations – fabrique le moteur unique (contrat du lot 1, b) : recopie bout à bout, sans rien changer,
-   calculs/moteur/base.js, modes.js, recalcul.js et prepa.js dans calculs/moteur.js (téléphone et Node) ET
+   calculs/moteur/base.js, modes.js, recalcul.js, prepa.js… (liste ORDRE, chargement.js en dernier) dans calculs/moteur.js (téléphone et Node) ET
    apps-script/Moteur.gs (serveur : le même code, sans la fin « module / ARVORIK » ; les autres .gs lisent ARV_MOTEUR).
    Un « ; » seul est posé devant chaque morceau, pour qu'un morceau ne s'enchaîne pas au précédent.
 
@@ -16,7 +16,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), crypto = r
 const {controler} = require('./sante6_noyau_gs.js');
 
 const RACINE = path.join(__dirname, '..');
-const ORDRE = ['base.js', 'modes.js', 'recalcul.js', 'prepa.js', 'contraintes.js', 'partage.js', 'lots.js', 'demande.js'];
+const ORDRE = ['base.js', 'modes.js', 'recalcul.js', 'prepa.js', 'contraintes.js', 'partage.js', 'lots.js', 'demande.js', 'chargement.js'];
 const SORTIES = {js: path.join(RACINE, 'calculs', 'moteur.js'), gs: path.join(RACINE, 'apps-script', 'Moteur.gs')};
 
 const FIN_JS = '/* ======================= fin : Node et navigateur ======================= */\n' +

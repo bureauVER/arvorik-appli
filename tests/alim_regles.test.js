@@ -34,9 +34,9 @@ d = cas(750, 250);        // 3 h
 assert.strictEqual(d.cas, 3); assert.strictEqual(d.detail, 'Laisse les refus. Repousse pour que les vaches continuent à manger. Jette seulement les zones très pailleuses ou qui chauffent.');
 assert.strictEqual(d.fin, '10:00'); assert.strictEqual(d.chauffeur.heure, '09:34', 'fin 10 h − 26 min');
 assert.ok(/^Vaches laitières : il reste de la ration jusqu'à 10 h 00\.$/.test(d.chauffeur.texte), 'v0.5.9 : « Il reste de la ration jusqu\'à … » : ' + d.chauffeur.texte);
-/* v0.5.3 (Kevin, 07/12/2026) : ça chauffe ou surtout de la paille → tout jeter ; Bréhand : hangar à paille, Plémy : jeter ; la mélangeuse vient maintenant */
+/* v0.5.3 (Kevin, 07/12/2026) : ça chauffe ou surtout de la paille → tout jeter ; Bréhand : fumière de la métha (01/01/2027), Plémy : jeter ; la mélangeuse vient maintenant */
 { const j = R.decider({kg: 750, consoH: 250, chauffe: 'oui', lotCode: 'VL_BREHAND', maintenant: a7h, nomLot: 'Vaches laitières', temps: T}, s);
-  assert.strictEqual(j.consigne, 'Jette tout + lame orange'); assert.ok(/hangar à paille/.test(j.detail), 'Bréhand : au hangar à paille'); assert.ok(j.jete);
+  assert.strictEqual(j.consigne, 'Jette tout + lame orange'); assert.ok(/fumière de la métha/.test(j.detail), 'Bréhand : à la fumière de la métha'); assert.ok(j.jete);
   assert.ok(/gratte l'auge à la lame orange/.test(j.detail) && j.grattage, 'v0.5.6b : VL, ça chauffe → retirer puis lame orange');
   assert.strictEqual(j.chauffeur.type, 'maintenant'); assert.strictEqual(j.fin, '10:00', 'la fin des refus (ration) reste celle des heures déclarées');
   const p = R.decider({kg: 100, consoH: 50, mangeable: 'non', chauffe: 'non', lotCode: 'GEN_PLEMY', maintenant: a7h, nomLot: 'Génisses Plémy', temps: T}, s);
@@ -45,9 +45,9 @@ assert.ok(/^Vaches laitières : il reste de la ration jusqu'à 10 h 00\.$/.test(
   const pc = R.decider({kg: 100, consoH: 50, mangeable: 'non', chauffe: 'oui', lotCode: 'GEN_PLEMY', maintenant: a7h, nomLot: 'Génisses Plémy', temps: T}, s);
   assert.strictEqual(pc.consigne, 'Jette tout'); assert.ok(/Plémy\), on les jette/.test(pc.detail), 'ça chauffe : tout jeter, même plus mangeable');
   const mg = R.decider({kg: 100, consoH: 50, chauffe: 'oui', lotCode: 'TAR_MAGUELO', maintenant: a7h, nomLot: 'Maguelo taries', temps: T}, s);
-  assert.ok(/on les jette \(pas au hangar à paille\)/.test(mg.detail), 'v0.5.5 : Maguelo taries, refus à jeter');
+  assert.ok(/on les jette/.test(mg.detail), 'v0.5.5 : Maguelo taries, refus à jeter');
   const vb = R.decider({kg: 750, consoH: 250, mangeable: 'non', chauffe: 'non', lotCode: 'VL_BREHAND', maintenant: a7h, nomLot: 'Vaches laitières', temps: T}, s);
-  assert.ok(/Vide la partie abîmée au hangar à paille/.test(vb.detail) && vb.chauffeur.type === 'pas_avant', 'Bréhand : partie abîmée au hangar, la mélangeuse garde son heure');
+  assert.ok(/Mets la partie abîmée dans la fumière de la métha/.test(vb.detail) && vb.chauffeur.type === 'pas_avant', 'Bréhand : partie abîmée à la fumière, la mélangeuse garde son heure');
   assert.ok(vb.lameOrange && /lame orange/.test(vb.detail), 'v0.5.6b : VL plus mangeables → lame orange');
   assert.ok(!p.lameOrange && !pc.lameOrange, 'Plémy : pas de lame orange');
   const h = R.decider({resteMin: 120, consoH: 250, chauffe: 'non', maintenant: a7h, nomLot: 'Vaches laitières', temps: T}, s);
