@@ -89,6 +89,11 @@ vrai(textes(d).some(x => /Plémy inventé : 115 kg en moins/.test(x)), 'Plémy :
 cas('foin pas chargé', [[FOIN, 0, 'pas chargé']], PLAN([FOIN]), 9600, ['Foin inventé : 400 kg en moins, 2,08 kg par vache.']);
 cas('tout juste', [0, 1, 2, 3, 4, 5, 6].map(i => [i, '=']), [], 10000, []);
 
+/* règle 6 : « pas plus de » se compte sur la cible montrée au moment de charger le minéral (ici 215, recalculée), pas sur le plan */
+d = jouer([[FOIN, 450], [MIN, 219]]);
+vrai(!d.mineral, 'minéral 219 pour 215 montrés : rien ' + textes(d));
+vrai(jouer([[FOIN, 450], [MIN, 220]]).mineral, 'minéral 220 pour 215 montrés : rouge');
+
 /* contrat § 10 : « ne pas baisser le reste quand l'écart est accepté » */
 const NON = {ch: {regles: {baisseDansEcart: false}}};
 cas('sans baisse, foin 385', [[FOIN, 385]], PLAN([FOIN]), 9985, [], NON);
