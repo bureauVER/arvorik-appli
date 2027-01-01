@@ -89,12 +89,15 @@ const lotsRemplis = F => Object.keys(F.lots || {}).filter(code => code !== VL &&
   .filter(({x}) => [x.bon, x.jete, x.kg].some(v => nombre(v) !== null));
 const resteRempli = F => nombre(F.reste.nord) !== null && nombre(F.reste.sud) !== null;
 
+/* serveur d'avant la 0.7.2 : il note l'heure d'ARRIVÉE du refus, pas l'heure donnée */
+const vieuxServeur = ctx => { const v = /(\d+)\.(\d+)\.(\d+)/.exec(String((ctx && ctx.versionServeur && ctx.versionServeur()) || '')); return !!v && v[1] * 1e6 + v[2] * 1e3 + Number(v[3]) < 7002; };
 /* ---------- ce qui empêche d'enregistrer : UNE phrase, ou '' ---------- */
 function manque(F, E, ctx) {
   const rn = nombre(F.reste.nord), rs = nombre(F.reste.sud), jn = nombre(F.jete.nord), js = nombre(F.jete.sud);
   const lots = lotsRemplis(F), poids = nombre(F.poids);
   if (!F.lundi && rn === null && rs === null && jn === null && js === null && poids === null && !lots.length) return 'Note ce qui reste ou ce que tu as jeté.';
   if ((rn === null) !== (rs === null)) return 'Dis ce qui reste au nord et au sud (0 s\'il ne reste rien).';
+  if (poids !== null && rn === null) return 'Dis ce qui reste au nord et au sud (0 s\'il ne reste rien).';
   const faux = (v, max) => v !== null && !(v <= max);
   const max = (UNITES[F.jete.unite] || UNITES.godet).max;
   if (faux(rn, 48) || faux(rs, 48)) return 'Les heures qui restent : le nombre n\'est pas bon.';
@@ -112,6 +115,10 @@ function manque(F, E, ctx) {
     for (const {code, x} of lots)
       if (val(x.bon) > 0 && !consoDe(code, E, s) && nombre(x.kg) === null) return lotDe(code).nom + ' : écris les kg qui restent.';
   }
+  if (rn !== null && rs !== null && duJour(F) && F.heure && vieuxServeur(ctx) && F.heure < hm(new Date(Date.now() - 6e5)))
+    return 'Note ce qui reste maintenant : touche « changer » et mets l\'heure de maintenant.';
+  if (rn !== null && rs !== null && duJour(F) && F.corrige && F.corrige.heure && F.heure && F.heure < F.corrige.heure)
+    return 'Tu corriges la saisie de ' + F.corrige.heure.replace(/^0/, '').replace(':', ' h ') + ' : garde cette heure, ou plus tard.';
   const m = new Date();
   if (F.date > iso(m) || (dateDe(F) === iso(m) && F.heure && F.heure > hm(m))) return 'Cette heure n\'est pas encore passée.';
   if (passee(F) && !estKevin(ctx)) return 'Seul Kevin peut noter un jour passé.';
@@ -465,7 +472,7 @@ async function lignes(E, ctx) {
     const peut = estKevin(ctx) || (date === today && nomme(l[0].qui) === nomme(qui));
     const F = e ? copie(e.F) : formulaireDe(l);
     const ids = [...new Set(l.filter(f => f.etat !== 'refuse' && ['reste', 'jete', 'nettoyage'].includes(f.type)).map(f => f.groupe || f.id))];
-    Object.assign(F, {id: nouvelId(new Date()), photos: {}, date: date === today ? '' : date, heure, corrige: {auge: ids, cle}});
+    Object.assign(F, {id: nouvelId(new Date()), photos: {}, date: date === today ? '' : date, heure, corrige: {auge: ids, cle, heure: date === today ? heure : ''}});
     delete F.repris;
     out.push({cle, date, heure, qui: l[0].qui, texte: texteDe(l), etat, erreur: (l.find(f => f.erreur) || {}).erreur || '', peutCorriger: peut,
       photos, auge6h: objet || null, vu: (objet && objet.vu_a) || '', F: peut ? F : null});
