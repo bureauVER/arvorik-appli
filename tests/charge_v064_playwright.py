@@ -109,9 +109,9 @@ def trop(T):
     p.click('[data-manque=garde]'); p.wait_for_timeout(300); note('Les kilos qui restent ont changé' in t.info(), '3. sans réseau : le recalcul se fait quand même')
     petit = copy.deepcopy(PLAN)
     for l in petit['tournees'][0]['lignes']: l['cible'] /= 2
-    t = T(plan=petit); p = t.p; t.commencer(); t.garde_trop(105, ORGE); t.voir(); note(total(t) < 10000 and not t.de('messages.envoyer'), f'3. équilibre possible : le reste monte ({total(t)} kg), pas de message')
+    t = T(plan=petit); p = t.p; t.commencer(); t.garde_trop(105, ORGE); note(total(t) < 10000 and not t.de('messages.envoyer') and p.locator('[data-voircalcul]').count() == 0, f'3. équilibre possible : le reste monte ({total(t)} kg), pas de message, rien à dire donc pas de « Voir le calcul »')
     t = T(); p = t.p; t.commencer(); t.garde_trop(4718, PLEMY); t.voir(); txt = t.texte('#mg-action'); t.image('6_gros.png')
-    note('Appelle' not in txt and 'en trop' in txt and total(t) <= 11000 and not t.de('messages.envoyer'), f'3. Plémy + 1 500 : recalcul sous 11 000, excès dit, ni « Appelle Kevin » ni message ({txt[:200]!r})')
+    note('Appelle' not in txt and 'de trop' in txt and total(t) <= 11000 and not t.de('messages.envoyer'), f'3. Plémy + 1 500 : recalcul sous 11 000, excès dit, ni « Appelle Kevin » ni message ({txt[:200]!r})')
     p.click('[data-continue]'); note(all(c >= 0 for c in t.cibles()), '3. aucune cible négative')
     t = T(prenom='Kevin', role='kevin'); p = t.p; t.commencer(); t.garde_trop(235, ORGE)
     note(not t.de('messages.envoyer'), '3. le chauffeur est Kevin : même chose, pas de message'); note(not t.err, f'3. aucune erreur de page {t.err[:2]}')

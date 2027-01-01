@@ -125,7 +125,9 @@ const diff = [];
 for (let i = 0; i < 200; i++) {
   const w = tirage(1000 + i), d = {vaches: w.vaches, ...w.reglage, ...(i % 3 === 1 ? {ajustH: 1 + i % 5} : {})};
   const N = jour(monde(w), d), V = jour(monde(w, AVANT), d);
-  if (!N.ok || JSON.stringify(N) !== JSON.stringify(V)) diff.push(i + ' ' + JSON.stringify(w));
+  /* le numéro de version change à chaque mise en ligne (0.7.1) : il n'est pas un kilo, il n'est pas comparé */
+  const sansVersion = x => JSON.stringify(x, (k, v) => /version/i.test(k) ? undefined : v);
+  if (!N.ok || sansVersion(N) !== sansVersion(V)) diff.push(i + ' ' + JSON.stringify(w));
 }
 ok(!diff.length, '200 tirages sans heures enlevées : identiques à ' + AVANT + voir(diff));
 
