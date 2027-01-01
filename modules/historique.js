@@ -1,7 +1,7 @@
-/* « Ce qui a été distribué » (refonte rations, vague 2) – Ferme d'Arvorik. Kevin et les responsables.
+/* « Ce qui a été distribué » (refonte rations, vague 2) – Ferme d'Arvorik. Tout le monde en lecture (bloc 2 de la page « Ration »).
    - Un jour (aujourd'hui, hier, lundi, une date) et un lot : une phrase d'abord, puis les aliments, kg par tête, nord / sud, l'origine.
      Actions historique.jour (apps-script/Historique.gs). Ouvert rempli depuis « Dis ou écris » : ctx.params {lot, du, au, t}.
-   - Rattrapage (Kevin seul) : les trous en questions, 4 par série, rien de coché d'avance. Envoi par melangeuse.declarer ou historique.rien.
+   - Rattrapage (Kevin seul, demandé par un bouton ou par ctx.params.rattrapage) : les trous en questions, 4 par série, rien de coché d'avance. Envoi par melangeuse.declarer ou historique.rien.
    - JAMAIS une 2e déclaration : le numéro d'envoi vient du jour et du lot (le serveur ne compte qu'une fois), le trou est relu avant
      d'envoyer quand il y a du réseau, et un jour « déjà noté, estimé » n'est pas proposé (aucune action ne le confirme).
    - Sans réseau : les questions déjà lues restent sur le téléphone ; les réponses partent au retour, une fois chacune. */
@@ -22,6 +22,7 @@ let VUE = {du: '', au: '', lot: ''};
 let REP = null;                 // dernière réponse de historique.jour, pour VUE
 let DONNEES = null;             // {trous, dernieres, aliments, le} : de quoi poser les questions
 let ETAT_R = '';                // panne de lecture du rattrapage
+let RATT = false;               // les questions sont demandées : rien n'est lu avant
 const F = {};                   // saisies en cours, par « date|lot »
 let SERIE = [];
 const PLUS_TARD = new Set(), ENCOURS = new Set();
@@ -105,7 +106,10 @@ async function chercher() {
     REP = await CTX.api('historique.jour', d);
     h = periode + reponseHtml(REP);
   } catch (e) {
-    h = absente(e) ? CTX.carteMajServeur('l\'écran Mélangeuse marche comme avant.')
+    /* serveur pas encore à jour : il refuse encore les salariés et les chauffeurs. Une phrase simple, pas une erreur. */
+    const pasEncore = !estKevin(CTX) && !(CTX.utilisateur || {}).responsable && e.reponse && /Kevin et les responsables|pas accès à cet écran/.test(e.message || '');
+    h = pasEncore ? '<div class="card"><p>Ce qui a été distribué s\'affichera ici après la mise à jour du serveur.</p></div>'
+      : absente(e) ? CTX.carteMajServeur('l\'écran Mélangeuse marche comme avant.')
       : `<div class="card"><p>${esc(CTX.enLigne() ? e.message || e : 'Pas de réseau.')}</p>${bouton('encore', 'Réessayer')}</div>`;
   }
   if (t === TOUR && EL.contains(z)) z.innerHTML = h;
@@ -219,6 +223,12 @@ function question(t, m) {
 }
 function dessinerRattrapage() {
   const z = EL && EL.querySelector('.hi-ratt'); if (!z) return;
+  if (!RATT) {
+    const gardees = Object.values(envois()).filter(s => s.etat !== 'parti').length;
+    z.innerHTML = (gardees ? `<p class="hi-n orange">${gardees} réponse${gardees > 1 ? 's' : ''} sur ce téléphone, pas encore partie${gardees > 1 ? 's' : ''}.</p>` : '')
+      + bouton('completer', 'Compléter les jours qui manquent', {c: 'hi-large'});
+    return;
+  }
   if (ETAT_R === 'vieux') { z.innerHTML = CTX.carteMajServeur('les trous ne sont pas demandés.'); return; }
   const panne = ETAT_R ? `<p class="hi-n orange">${esc(ETAT_R)}</p>${bouton('relire', 'Réessayer')}` : '';
   if (!DONNEES) { z.innerHTML = '<h3>À compléter</h3>' + (panne || '<p class="mut">Je regarde s\'il manque des jours…</p>'); return; }
@@ -334,6 +344,7 @@ function clic(e) {
   if (fa === 'lot') { VUE.lot = v; chercher(); return; }
   if (fa === 'encore') { chercher(); return; }
   if (!estKevin(CTX)) return;
+  if (fa === 'completer') { RATT = true; chargerRattrapage(); return; }
   if (fa === 'relire') { chargerRattrapage(); return; }
   if (fa === 'suite') { SERIE = []; dessinerRattrapage(); return; }
   if (fa === 'voir') { const [d, l] = v.split('|'); VUE = {du: d, au: d, lot: l}; chercher(); EL.scrollIntoView(); return; }
@@ -381,21 +392,23 @@ function rendre(el, ctx) {
     const du = q.du || '', au = q.au || du;
     VUE = {du: du && au < du ? au : du, au: du && au < du ? du : au, lot: LOTS[q.lot] ? q.lot : ''};
   } else if (!ctx.redessin) VUE = {du: ctx.aujourdhui, au: ctx.aujourdhui, lot: ''};
-  if (!ctx.redessin) { SERIE = []; Object.keys(F).forEach(k => delete F[k]); }
+  if (!ctx.redessin) { SERIE = []; Object.keys(F).forEach(k => delete F[k]); RATT = false; }
+  if (q.rattrapage && (demande || !ctx.redessin)) RATT = true;
   const zone = document.createElement('div'); zone.className = 'hi';
   zone.innerHTML = `<h2>Ce qui a été distribué</h2><div class="hi-jours" role="group" aria-label="Jour"></div><div class="hi-lotsc" role="group" aria-label="Lot"></div>
     <div class="hi-rep" aria-live="polite"></div>${estKevin(ctx) ? '<div class="hi-ratt"></div>' : ''}`;
   el.replaceChildren(zone); EL = zone;
   zone.addEventListener('click', clic); zone.addEventListener('input', saisie); zone.addEventListener('change', saisie);
-  return Promise.all([chercher(), estKevin(ctx) ? chargerRattrapage() : null]);
+  /* sans demande : aucun appel de plus ; les envois coupés repartent quand même (même numéro) */
+  const suite = !estKevin(ctx) ? null : RATT ? chargerRattrapage() : (dessinerRattrapage(), verifierEnvois().then(dessinerRattrapage));
+  return Promise.all([chercher(), suite]);
 }
 
 A.historique = A.modules.historique = {
   titre: 'Ce qui a été distribué',
   icone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   groupe: 'alim',
-  roles: ['kevin'],
-  responsables: true,   // Kevin et les responsables ; le serveur le vérifie aussi
+  roles: ['kevin', 'salarie', 'chauffeur'],   // lecture pour tous ; le rattrapage reste à Kevin (le serveur le vérifie aussi)
   enAttendant: 'l\'écran Mélangeuse marche comme avant.',
   tuile: () => ({titre: 'Ce qui a été distribué', sous: 'un jour, un lot', etat: 'ok'}),
   decrireSaisie: (action, d) => action === 'historique.rien' && d.date ? 'Rien distribué le ' + jm(d.date) : '',

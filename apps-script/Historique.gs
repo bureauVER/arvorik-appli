@@ -1,6 +1,6 @@
 /* =====================================================================
    « Historique et rattrapage », côté serveur (refonte rations, vague 2 ; contrat V2 § a et c). Aucun chiffre de la ferme ici.
-     historique.jour  {du, au, lot?}       → les mélangeuses finies, jour par jour (Kevin, responsables)
+     historique.jour  {du, au, lot?}       → les mélangeuses finies, jour par jour (toute la ferme, pas le nutritionniste)
      historique.trous {jours?}             → ce qui manque ou reste « estimé » sur les derniers jours (Kevin)
      historique.rien  {id, date, lot, motif} → « rien ce jour-là » : une ligne dans Jours_sans (Kevin)
    LECTURE SEULE partout, sauf Jours_sans. Rien n'est confirmé tout seul. Ce qu'on ne sait pas reste vide ("" ou null).
@@ -15,11 +15,11 @@ var HISTORIQUE_FORCE = { "estimé": 1, "confirmé": 2, "pesé": 3 };   // la plu
 var HISTORIQUE_SEMAINE = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
 
 /* la porte du module ; le vrai droit est vérifié dans chaque action */
-function mod_historique_roles_() { return ["kevin", "responsable", "salarie"]; }
+function mod_historique_roles_() { return ["kevin", "responsable", "salarie", "chauffeur"]; }
 function historique_kevin_(u) { if (!u || !(u.role === "kevin" || u.role === "admin")) throw new Error("Réservé à Kevin."); }
 function historique_voir_(u) {
-  var oui = !!u && (u.role === "kevin" || u.role === "admin" || (u.role !== "nutritionniste" && (typeof estResponsableApi_ === "function" ? estResponsableApi_(u) : u.role === "responsable")));
-  if (!oui) throw new Error("Cet écran est pour Kevin et les responsables.");
+  var oui = !!u && ["kevin", "admin", "responsable", "salarie", "chauffeur"].indexOf(u.role) >= 0;
+  if (!oui) throw new Error("Cet écran est pour l'équipe de la ferme.");
 }
 
 /* ---------- outils ---------- */
