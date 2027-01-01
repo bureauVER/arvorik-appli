@@ -155,12 +155,53 @@ function duree() {
   return s.jours ?? nombre(ETAT && ETAT.jours) ?? 0;
 }
 
+/* ---------- le box 3 ne mange jamais deux fois ----------
+   En prépa vêlage il est nourri par la mélangeuse des vaches : on ne le compte que les jours où son mode est « maguelo »,
+   et seulement s'il l'est aujourd'hui (la mélangeuse est distribuée aujourd'hui). Les modes viennent de la lecture du serveur. */
+function box3(l, jours, resteH) {
+  const debut = Math.max(0, nombre(resteH) || 0) / 24, modes = l.modes || {};
+  const out = {n: 0, sur: Math.max(0, jours - debut), texte: ''};
+  let sortie = '', inconnu = !modes[auj()];
+  if (modes[auj()] === 'maguelo') {
+    for (let i = Math.floor(debut); i < jours - 1e-9; i++) {
+      const d = plusJours(i), m = modes[d];
+      if (m === 'maguelo') out.n += Math.min(i + 1, jours) - Math.max(i, debut);
+      else if (!m) inconnu = true;
+      else if (!sortie) sortie = d;
+    }
+  } else if (!inconnu) sortie = auj();
+  out.n = Math.round(out.n * 1e4) / 1e4;
+  const compte = out.n > 0 ? fr(out.n, 2) + (out.n >= 2 ? ' jours' : ' jour') + ' sur ' + fr(out.sur, 2) : 'pas compté';
+  if (inconnu) out.texte = 'Box 3 : ' + compte + ', mode du box 3 pas connu : vérifie avant de distribuer.';
+  else if (sortie) {
+    const quoi = modes[sortie] === 'vl' ? 'en prépa' : 'à l\'arrêt';
+    out.texte = 'Box 3 : ' + compte + ', il ' + (sortie === auj() ? 'est ' + quoi : 'passe ' + quoi) + ' le ' + jjmm(sortie) + '.';
+  }
+  return out;
+}
+/* les lots donnés au moteur : le box 3 n'y reste que pour ses jours (dits au moteur comme des heures de reste) */
+function lotsComptes(jours) {
+  const lots = [];
+  let dit = '';
+  ETAT.lots.forEach(l => {
+    const v = valeurs(l), x = {code: l.code, nom: l.nom, effectif: effectifDe(l), kgMS: lu(v.kgMS), pailleKg: lu(v.paille), pailleComprise: v.comprise, resteH: lu(v.reste)};
+    if (l.code === 'BOX3' && jours > 0 && x.resteH !== 'illisible') {
+      const r = box3(l, jours, x.resteH);
+      dit = r.texte;
+      if (!(r.n > 0)) return;
+      if (r.n < r.sur - 1e-9) { x.resteReelH = x.resteH || 0; x.resteH = (jours - r.n) * 24; }
+    }
+    lots.push(x);
+  });
+  return {lots, dit};
+}
+
 /* ---------- le calcul : tout vient du moteur ---------- */
 const aliments = () => (ETAT.recette || []).concat(ETAT.mineraux || []);
 function entree() {
   const s = saisie();
   const e = {recette: ETAT.recette, mineraux: ETAT.mineraux || [],
-    lots: ETAT.lots.map(l => { const v = valeurs(l); return {code: l.code, nom: l.nom, effectif: effectifDe(l), kgMS: lu(v.kgMS), pailleKg: lu(v.paille), pailleComprise: v.comprise, resteH: lu(v.reste)}; }),
+    lots: lotsComptes(duree()).lots,
     pailleMs: ETAT.pailleMs, jours: duree(), margePct: lu(s.marge), dureeMax: ETAT.dureeMax, plafonds: ETAT.plafonds || {}};
   const q = s.items.filter(x => x.code && nombre(x.kg) !== null).map(x => ({code: x.code, kg: nombre(x.kg)}));
   if (q.length && s.mode === 'reste') e.stocks = Object.fromEntries(q.map(x => [x.code, x.kg]));
@@ -172,7 +213,7 @@ function calculer() {
   if (!ETAT) return {ok: false, message: 'Rien n\'est arrivé du serveur. Ouvre l\'écran avec du réseau une fois.'};
   if (!(ETAT.recette || []).length) return {ok: false, message: 'Pas de recette enregistrée : pas de calcul.'};
   const e = entree(), p = M().premix(e);
-  return Object.assign({entree: e}, p);
+  return Object.assign({entree: e, box3: lotsComptes(e.jours).dit}, p);
 }
 const signature = p => JSON.stringify([p.entree.jours, p.lignes.map(l => [l.code, l.kg]), p.tournee]);
 const bloque = p => !p.ok ? 'rien' : p.alertes.some(a => a.code === 'PLAFOND_MAX') ? 'Trop lourd pour la mélangeuse : rien ne part.' : !(p.total > 0) ? 'Rien à charger.' : '';
@@ -268,7 +309,8 @@ function majJoursPour(p) {
   });
 }
 function htmlResultat(p) {
-  if (!p.ok) return note('orange', p.message, ' data-erreur="1"');
+  const dit = p.box3 ? note('orange', p.box3, ' data-box3="1"') : '';
+  if (!p.ok) return dit + note('orange', p.message, ' data-erreur="1"');
   const min = new Map((ETAT.mineraux || []).map(m => [m.code, m]));
   const detail = l => {
     const m = min.get(l.code); if (!m) return '';
@@ -276,7 +318,7 @@ function htmlResultat(p) {
     return `<small>${esc(fr(m.gTete, 0))} g par tête et par jour · ${sac ? esc(fr(l.kg / sac) + (l.kg / sac >= 2 ? ' sacs' : ' sac') + ' de ' + fr(sac) + ' kg') : 'poids du sac pas connu'}</small>`;
   };
   const fin = new Date(saisie().fin ? saisie().fin + 'T' + saisie().heure : Date.now() + p.jours * 864e5);
-  return p.messages.map(t => note('orange', t, ' data-message="1"')).join('')
+  return dit + p.messages.map(t => note('orange', t, ' data-message="1"')).join('')
     + p.alertes.map(a => note(a.niveau === 'rouge' ? 'rouge' : 'orange', a.texte)).join('')
     + `<div class="pp-carte pp-res"><div class="pp-tot"><h3>Mélangeuse</h3><b class="pp-gros" data-total="${p.total}">${kg(p.total)} kg</b></div>
     <table><thead><tr><th>Dans cet ordre</th><th>kg</th><th>Cumul</th></tr></thead><tbody>${p.lignes.filter(l => l.kg > 0).map(l => `<tr data-code="${esc(l.code)}"><td>${esc(l.nom)}${detail(l)}</td><td data-kg="${l.kg}">${kg(l.kg)}</td><td data-cumul="${l.cumul}">${kg(l.cumul)}</td></tr>`).join('')}</tbody></table>

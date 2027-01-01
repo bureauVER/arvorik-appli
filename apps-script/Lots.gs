@@ -22,6 +22,7 @@ var LOTS_GROUPES = {
     nom: "mélange de Plémy", titre: "Génisses Plémy", court: "Plémy" }
 };
 var LOTS_BOX = { BOX2: "box2", BOX3: "box3" };
+var LOTS_MODES_JOURS = 15;          // modes du box 3 envoyés au téléphone, pour qu'il sache sans réseau
 var LOTS_JOURS_DEFAUT = 2;          // durée proposée quand rien n'a encore été fait
 var LOTS_PAILLE_MS = 88;            // contrat V2 (réglage lots.paille_ms_pct)
 var LOTS_JSON_MAX = 45000;          // au-delà, une case ne tient pas
@@ -208,6 +209,51 @@ function lots_repartir_(groupe, jours, entree, tournee) {
   return { ok: true, lots: lots, paille: paille, pailleDabord: pailleDabord };
 }
 
+/* ---------- le box 3 ne mange jamais deux fois ----------
+   En prépa vêlage il a sa part de la mélangeuse des vaches : le prémix ne le compte que les jours où son mode est « maguelo ». */
+/* le mode du box 3 ce jour-là : maguelo, vl, arret ; "" = pas connu */
+function lots_modeBox3_(date, lignes) {
+  if (typeof prepa_mode_ !== "function") return "";
+  var m = lots_essai_(function () { return prepa_mode_("box3", date, lignes); }, null);
+  return m && m.source !== "moteur absent" ? m.mode : "";
+}
+/* Les jours que le prémix peut lui donner, entre « debut » et « jours » comptés depuis « date » : rien s'il n'est pas en « maguelo »
+   le jour même (la mélangeuse est distribuée ce jour-là). {jours, sortie: premier jour hors « maguelo », mode: le sien} */
+function lots_joursBox3_(date, jours, debut) {
+  var L = typeof prepa_modes_ === "function" ? lots_essai_(function () { return prepa_modes_(); }, undefined) : undefined;
+  var out = { jours: 0, sortie: "", mode: "" }, premier = lots_modeBox3_(date, L);
+  if (premier !== "maguelo") return { jours: 0, sortie: date, mode: premier };
+  for (var i = Math.max(0, Math.floor(debut)); i < jours - 1e-9; i++) {
+    var d = lots_plus_(date, i), m = lots_modeBox3_(d, L);
+    if (m === "maguelo") out.jours += Math.min(i + 1, jours) - Math.max(i, debut);
+    else if (!out.sortie) { out.sortie = d; out.mode = m; }
+  }
+  return out;
+}
+function lots_jj_(iso) { return iso.slice(8, 10) + "/" + iso.slice(5, 7); }
+/* La commande telle qu'on peut la charger aujourd'hui : le box 3 enlevé s'il n'est plus en « maguelo », avec la phrase pour le chauffeur.
+   null : il n'y reste rien de sûr à charger. */
+function lots_commandeDuJour_(c, auj) {
+  var sert = Array.isArray(c.tournee) && c.tournee.some(function (e) { return e && e.lot === "BOX3" && lots_nombre_(e.kg) > 0; });
+  if (!sert) return c;
+  var mode = lots_modeBox3_(auj);
+  if (mode === "maguelo") return c;
+  if (!c.entree || !Array.isArray(c.entree.lots) || typeof ARV_MOTEUR === "undefined" || !ARV_MOTEUR || typeof ARV_MOTEUR.premix !== "function") return null;
+  var entree = {};
+  Object.keys(c.entree).forEach(function (k) { entree[k] = c.entree[k]; });
+  entree.lots = c.entree.lots.filter(function (l) { return l && lots_texte_(l.code) !== "BOX3"; });
+  var r = lots_essai_(function () { return ARV_MOTEUR.premix(entree); }, null);
+  if (!r || !r.ok) return null;
+  var ms = {}, out = {};
+  (c.lignes || []).forEach(function (l) { ms[l.code] = l.ms; });
+  Object.keys(c).forEach(function (k) { out[k] = c[k]; });
+  out.entree = entree; out.total = r.total; out.tournee = r.tournee;
+  out.lignes = r.lignes.map(function (l) { return { code: l.code, nom: l.nom, kg: l.kg, ms: ms[l.code] || "" }; });
+  out.alerte = (mode === "vl" ? "Box 3 en prépa vêlage : rien pour lui dans le prémix." : mode ? "Box 3 à l'arrêt : rien pour lui dans le prémix."
+    : "Mode du box 3 pas connu : rien pour lui dans le prémix, vérifie avant de distribuer.") + " Sa part est enlevée : " + lots_fr_(r.total) + " kg au lieu de " + lots_fr_(c.total) + " kg.";
+  return out;
+}
+
 /* ---------- la tournée pour la mélangeuse ---------- */
 function lots_paille_(date) {
   var code = lots_codePaille_(), f = lots_fiche_(code);
@@ -246,6 +292,7 @@ function lots_tournee_(groupe, c) {
     animauxLots: animaux, joursLots: joursLots, etapesFin: apres.map(function (l) { return "Distribuer " + dire(l); }), lignes: lignes,
     /* pas « commande » : ce nom est celui de la mélangeuse des vaches (Commande.gs) */
     commandeLot: { id: c.id, date: c.date, heure: c.heure, par: c.par, total: c.total, messages: lots_messages_(c.entree) } };
+  if (c.alerte) t.alerte = c.alerte;
   if (groupe === "PREMIX") t.melangeApres = melange;
   else t.animaux = servis.length ? servis[0].effectif : 0;
   return t;
@@ -260,7 +307,9 @@ function lots_tournees_(tournees, tz, auj) {
     if (!commandes.length) return out;
     Object.keys(LOTS_GROUPES).forEach(function (groupe) {
       lots_essai_(function () {
-        var c = lots_commande_(groupe, tz, auj, commandes), t = c ? lots_tournee_(groupe, c) : null;
+        var c = lots_commande_(groupe, tz, auj, commandes), du = c ? lots_commandeDuJour_(c, auj) : null, t = du ? lots_tournee_(groupe, du) : null;
+        /* rien de sûr à charger sans le box 3 : la tournée est retirée plutôt que servie avec lui */
+        if (c && !du) out = out.filter(function (x) { return x.id !== LOTS_GROUPES[groupe].tournee; });
         if (!t) return;
         for (var i = 0; i < out.length; i++) if (out[i].id === t.id) { out[i] = t; return; }
         out.push(t);
@@ -322,7 +371,12 @@ function lots_etat_(groupe, date) {
     var c = cibles[code] || null;
     if (!e) manque.push(nom + " : nombre d'animaux inconnu.");
     if (!c) manque.push(nom + " : kg de MS par tête pas réglés.");
-    lots.push({ code: code, nom: nom, effectif: e ? e.effectif : null, source: e ? e.source : "", le: e ? e.le : "", par: e ? e.par || "" : "", ancien: !!(e && e.ancien),
+    var modes = null;
+    if (code === "BOX3") {
+      modes = {};
+      for (var i = 0; i < LOTS_MODES_JOURS; i++) { var jour = lots_plus_(date, i), md = lots_modeBox3_(jour); if (md) modes[jour] = md; }
+    }
+    lots.push({ code: code, modes: modes, nom: nom, effectif: e ? e.effectif : null, source: e ? e.source : "", le: e ? e.le : "", par: e ? e.par || "" : "", ancien: !!(e && e.ancien),
       kgMS: c ? c.kgMS : null, pailleKg: c ? c.pailleKg : 0, pailleComprise: c ? c.pailleComprise : code === "TAR_MAGUELO", du: c ? c.du : "" });
   });
   var c0 = lots_commande_(groupe, tz, date === auj ? auj : date), commande = null;
@@ -417,6 +471,16 @@ function mod_lots_commander_(u, p) {
   if (Math.abs(dit - total) > 1) throw new Error("Le total ne va pas : " + lots_fr_(dit) + " kg annoncés, " + lots_fr_(total) + " kg en additionnant les aliments. Rien n'est enregistré.");
   var rep = lots_repartir_(groupe, jours, p.entree, p.tournee);
   if (!rep.ok) throw new Error(rep.message);
+  rep.lots.forEach(function (l) {
+    if (l.code !== "BOX3" || !(l.total > 0)) return;
+    var x = p.entree.lots.filter(function (y) { return y && lots_texte_(y.code) === "BOX3"; })[0];
+    /* resteH : les jours qu'on ne lui compte pas (reste à l'auge et prépa) ; resteReelH : le reste à l'auge seul, tapé à l'écran */
+    var compte = jours - (lots_nombre_(x.resteH) || 0) / 24, reel = lots_nombre_(x.resteReelH);
+    var K = lots_joursBox3_(date, jours, (reel === null ? lots_nombre_(x.resteH) || 0 : reel) / 24);
+    if (K.jours > 0 && compte <= K.jours + 0.01) return;
+    throw new Error((!K.mode ? "Mode du box 3 pas connu." : "Box 3 " + (K.mode === "vl" ? "en prépa vêlage" : "à l'arrêt") + " le " + lots_jj_(K.sortie) + " : il ne mange pas le prémix ce jour-là.")
+      + " Rien n'est enregistré : rouvre « Préparer » et renvoie.");
+  });
   var servi = rep.lots.reduce(function (s, l) { return s + l.total; }, 0);
   if (Math.abs(servi - total - rep.paille) > Math.max(15, total / 100)) throw new Error("La tournée (" + lots_fr_(servi) + " kg) ne va pas avec la mélangeuse (" + lots_fr_(total + rep.paille) + " kg). Recalcule.");
   /* la paille rechargée après le premier lot prend sa place ; chargée avant, elle s'ajoute */

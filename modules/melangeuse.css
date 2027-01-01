@@ -8,7 +8,7 @@
 .mg-tete h2{margin:0;font-size:21px;font-weight:800}
 .mg-mut{font-size:12px;color:#4A5650;line-height:1.4}
 .mg-puces{display:flex;gap:8px;flex-wrap:wrap}
-.mg-puce{min-height:36px;font-size:13px;color:#3D4A43;background:#EEF0EE;padding:7px 12px;border-radius:999px;border:0;cursor:pointer}
+.mg-puce{min-height:44px;font-size:13px;color:#3D4A43;background:#EEF0EE;padding:7px 12px;border-radius:999px;border:0;cursor:pointer}
 .mg-puce.on{font-weight:700;color:#fff;background:#1E6B45}
 .mg-puce.fait:not(.on){background:#E3F1E8;color:#154D32}
 .mg-chauffeur{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
