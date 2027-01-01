@@ -109,15 +109,16 @@ class Tel:
         p.on('pageerror', lambda e: self.err.append(str(e)))
         p.on('console', lambda m: self.err.append(m.text + ' ' + str((m.location or {}).get('url', ''))) if m.type == 'error' and 'ERR_FAILED' not in m.text and 'ERR_INTERNET' not in m.text else None)
 
-    def ouvrir(self, ancre='accueil'):
+    def ouvrir(self, ancre='m/preparer'):   # lot 2 : la carte « Préparer » n'est plus sur l'accueil, elle est en haut de l'écran Préparer
         self.p.goto(f'{self.url}index.html?cle={self.cle}#{ancre}'); self.p.wait_for_function('window.ARVORIK && window.ARVORIK.socle'); self.p.wait_for_timeout(900)
     def carte(self): return self.p.locator('#entreePreparer .pp-entree')
     def demander(self, texte):
-        """depuis l'accueil : un toucher dans le champ, la phrase, un toucher sur Calculer"""
+        """depuis l'écran Préparer : un toucher dans le champ, la phrase, un toucher sur Calculer"""
         self.p.click('.pp-entree .pp-dire'); self.p.fill('.pp-entree .pp-dire', texte); self.p.click('.pp-entree [data-f="calculer"]')
+        self.p.wait_for_timeout(1500)   # lot 2 : l'écran Préparer est déjà là sous la carte, on attend qu'il soit redessiné
     def ecran(self):
         self.p.wait_for_selector('.pp [data-k="plafond"]'); self.p.wait_for_function("[...document.styleSheets].some(s => /preparer\\.css/.test(s.href))"); self.p.wait_for_timeout(300)
-    def direct(self): self.ouvrir(); self.carte().wait_for(); self.p.click('.pp-entree [data-f="calculer"]'); self.ecran()
+    def direct(self): self.ouvrir(); self.carte().wait_for(); self.p.click('.pp-entree [data-f="calculer"]'); self.p.wait_for_timeout(1500); self.ecran()
     def texte(self, s='body'): return lisse(self.p.inner_text(s))
     def lignes(self): return self.p.evaluate("[...document.querySelectorAll('.pp-res tbody tr')].map(t => [t.cells[0].innerText, t.cells[1].innerText, t.cells[2].innerText])")
     def kilos(self): return [nb(l[1]) for l in self.lignes()]
@@ -166,27 +167,30 @@ def cumul(l): return [sum(l[:i + 1]) for i in range(len(l))]
 
 def accueil(M):
     s = M.serveur(); t = M.tel(s)
-    t.ouvrir('accueil'); note(t.carte().count() == 1 and t.carte().is_visible() and 'Dis ou écris' in t.texte('#entreePreparer'), 'Accueil de Kevin : la carte « Préparer » avec « Dis ou écris »')
-    t.forme('carte de l\'accueil', '.pp-entree'); t.photo('01_accueil_kevin.png')
-    t.ouvrir('m/kpi'); note(t.p.locator('.mod-kpi').count() > 0 and t.carte().count() == 1 and t.carte().is_visible(), 'Accueil des chiffres : la carte est là aussi'); t.photo('02_accueil_chiffres.png')
+    # lot 2, décision de Kevin : accueil = KPI seuls ; la carte est sur l'écran Préparer
+    t.ouvrir('m/preparer'); note(t.carte().count() == 1 and t.carte().is_visible() and 'Dis ou écris' in t.texte('#entreePreparer'), 'Écran Préparer de Kevin : la carte « Préparer » avec « Dis ou écris »')
+    t.forme('carte de l\'écran Préparer', '.pp-entree'); t.photo('01_preparer_kevin.png')
+    for a in ('accueil', 'm/kpi'):
+        t.ouvrir(a); note(t.p.locator('.pp-entree').count() == 0, f'Accueil ({a}) : pas de carte « Préparer »')
+    t.photo('02_accueil_chiffres.png')
     t.ouvrir('m/journee'); note(not t.carte().is_visible() if t.carte().count() else True, 'ailleurs (Ma journée) : pas de carte visible')
     for cle, qui in ((XAVIER, 'salarié'), (LEA, 'chauffeur')):
         u = M.tel(s, cle)
         for a in ('accueil', 'm/kpi', 'm/journee'):
             u.ouvrir(a); note(u.p.locator('.pp-entree').count() == 0, f'{qui}, {a} : pas de carte')
         u.ouvrir('m/preparer'); note(u.p.locator('.pp-res, [data-f="envoyer"]').count() == 0, f'{qui} : même par l\'adresse, ni kilos ni envoi')
-    r = M.tel(s, RESP); r.ouvrir('accueil')
+    r = M.tel(s, RESP); r.ouvrir('m/preparer')
     if note(r.carte().count() == 1, 'responsable : la carte est là'):
         r.demander('fais-moi une mélangeuse de 9 tonnes'); r.ecran(); note(r.total() == 9000 and r.p.locator('[data-f="envoyer"]').count() == 0, f'responsable : voit les kilos ({r.total()}), aucun bouton d\'envoi')
     # « fais-moi une mélangeuse de 9 tonnes » : 2 touchers au plus
-    t.ouvrir('accueil'); t.p.evaluate("window.__t = 0; addEventListener('pointerdown', () => window.__t++, true)")
+    t.ouvrir(); t.p.evaluate("window.__t = 0; addEventListener('pointerdown', () => window.__t++, true)")
     t.demander('fais-moi une mélangeuse de 9 tonnes'); t.p.wait_for_selector('.pp-res tbody tr'); t.p.wait_for_timeout(500); n = t.p.evaluate('window.__t')
     vu = t.p.evaluate("(() => { const b = document.querySelector('.pp-res [data-total]').getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; })()")
     note(n <= 2 and vu, f'9 tonnes : {n} touchers, le total est sous les yeux ({vu})')
     note(t.total() == 9000 and t.kilos() == T2 and t.cumuls() == cumul(T2) and [l[0] for l in t.lignes()] == NOMS, f'tableau : total {t.total()}, {t.kilos()}, cumul final {t.cumuls()[-1:]}, dans l\'ordre')
     t.p.screenshot(path=str(CAPT / '03_neuf_tonnes_deux_touchers.png'))
     note(not any(d.get('action') in ('preparer.comprendre', 'melangeuse.commander') for d in t.appels), 'phrase claire : comprise sur le téléphone, rien envoyé')
-    t.ouvrir('accueil'); t.p.click('.pp-entree [data-v="9000"]'); t.p.wait_for_selector('.pp-res tbody tr'); note(t.total() == 9000, 'raccourci « 9 000 » : 1 toucher, 9 000 kg')
+    t.ouvrir(); t.p.click('.pp-entree [data-v="9000"]'); t.p.wait_for_selector('.pp-res tbody tr'); note(t.total() == 9000, 'raccourci « 9 000 » : 1 toucher, 9 000 kg')
     M.erreurs()
 
 
@@ -194,7 +198,7 @@ def modes(M):
     # T2 : taille, 9 000 kg dont 300 de prépa, 180 vaches, distribution 10 h, auges sans reste
     t = M.tel(M.serveur(VACHES='180')); t.ouvrir(); t.demander('mélangeuse de 9 tonnes'); t.ecran()
     note(t.p.locator('.pp [data-data-source="feuille"], .pp [data-source="feuille"]').count() == 0, 'ration de l\'appli : pas d\'alerte « ancienne feuille »')
-    t.mettre('prepa', 300); x = t.texte('.pp')
+    t.mettre('prepa', 300); x = t.texte('#v-module .pp')
     note(t.total() == 9000 and t.kilos() == T2 and t.cumuls() == cumul(T2), f'T2 : {t.kilos()} total {t.total()}')
     note('demain à 8 h 31' in x, f"T2 : tient jusqu'à demain 8 h 31 ({re.findall(r'Tient jusqu[^.]*', x)})")
     note('Dont 300 kg' in x, 'T2 : la part du box 3 (300 kg) est dite')
@@ -207,7 +211,7 @@ def modes(M):
     t.forme('mode « Avec ça »'); t.photo('05_mode_avec_ca.png')
     # J1 : tranquille jusqu'à demain 15 h, 150 vaches, 3 h nord et 1 h sud
     t = M.tel(); t.direct(); t.toucher('mode', 'jusqua'); t.toucher('jour', '2027-03-11'); t.mettre('heure', '15:00'); t.mettre('nord', 3); t.mettre('sud', 1)
-    x = t.texte('.pp'); note('625 kg' in x, f"J1 : 625 kg à confirmer ({re.findall(r'Il reste environ[^.]*?kg', x)})")
+    x = t.texte('#v-module .pp'); note('625 kg' in x, f"J1 : 625 kg à confirmer ({re.findall(r'Il reste environ[^.]*?kg', x)})")
     e = t.p.locator('.pp [data-f="envoyer"]'); bl = t.p.locator('.pp [data-bloque]')
     note(e.count() == 1 and e.is_disabled() and bl.count() == 1 and 'onfirme' in bl.inner_text(), f"J1 sans confirmer : envoi bloqué et dit ({lisse(bl.inner_text()) if bl.count() else ''})")
     if e.count(): e.click(force=True); t.p.wait_for_timeout(500)
@@ -232,7 +236,7 @@ def effectif_et_couloirs(M):
     s = M.serveur(); t = M.tel(s); t.direct(); t.toucher('mode', 'jusqua'); t.toucher('jour', '2027-03-11'); t.mettre('heure', '15:00'); t.mettre('nord', 3); t.mettre('sud', 1); t.toucher('juste')
     note('150 vaches' in t.texte('.pp [data-lot="VL_BREHAND"]') and 'Horizon' in t.texte('.pp [data-lot="VL_BREHAND"]'), f"effectif montré : {t.texte('.pp [data-lot=\"VL_BREHAND\"]')!r}")
     avant = t.kilos(); t.effectif('VL_BREHAND', 160)
-    x = t.texte('.pp'); note(re.search(r'environ 66[57] kg', x) is not None, f"160 vaches : le reste suit (665 kg) ({re.findall(r'Il reste environ[^.]*?kg', x)})")
+    x = t.texte('#v-module .pp'); note(re.search(r'environ 66[57] kg', x) is not None, f"160 vaches : le reste suit (665 kg) ({re.findall(r'Il reste environ[^.]*?kg', x)})")
     if t.p.locator('.pp [data-f="juste"][aria-pressed="false"]').count(): t.toucher('juste')
     apres = t.kilos(); note(t.total() == 9290 and len(apres) == 7 and all(b > a for a, b in zip(avant, apres)) and t.cumuls()[-1] == 9290, f'160 vaches : tous les kilos suivent, total {t.total()} (attendu 9290) {apres}')
     l = [r for r in s.feuille('Effectifs_jour') if r['code_lot'] == 'VL_BREHAND']; der = l[-1]
@@ -326,7 +330,7 @@ def coupure(M):
 
 
 def feuille(M):
-    t = M.tel(M.serveur(SOURCE='feuille')); t.ouvrir(); t.demander('mélangeuse de 9 tonnes'); t.ecran(); x = t.texte('.pp')
+    t = M.tel(M.serveur(SOURCE='feuille')); t.ouvrir(); t.demander('mélangeuse de 9 tonnes'); t.ecran(); x = t.texte('#v-module .pp')
     z = t.p.locator('.pp [data-source="feuille"]')
     note(z.count() == 1 and 'feuille' in z.inner_text(), f"ration « feuille » : dite, une fois ({z.count()} : {re.findall(r'[^.]*ancienne feuille[^.]*', x)[:2]})")
     if z.count():

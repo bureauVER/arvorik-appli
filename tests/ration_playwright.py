@@ -167,9 +167,15 @@ class Tel:
         b.click(); s.p.wait_for_timeout(500); return True
 
     def onglet(s, motif):
-        if s.p.locator('#vues').get_by_role('button', name=re.compile(motif, re.I)).count() == 0 and s.p.get_by_role('tab', name=re.compile(motif, re.I)).count() == 0:
-            s.ouvrir()
-        s.toucher(motif)
+        """lot 2 : plus d'onglets. La ration est en haut de la page ; « Matière sèche » et « Aliments » sont des volets repliés (un seul ouvert)."""
+        if 'Ration' in motif:
+            ouvert = s.p.locator('#vues button.rt-volet[aria-expanded=true]')
+            if ouvert.count(): ouvert.first.click(); s.p.wait_for_timeout(500)
+            elif not s.p.locator('#vues .rt').count(): s.ouvrir()
+            return
+        if s.p.locator('#vues button.rt-volet').filter(has_text=re.compile(motif, re.I)).count() == 0: s.ouvrir()
+        b = s.p.locator('#vues button.rt-volet').filter(has_text=re.compile(motif, re.I)).first
+        if b.get_attribute('aria-expanded') != 'true': b.click(); s.p.wait_for_timeout(500)
 
     def bloc(s, nom):
         """les morceaux de texte qui vont du nom de l'aliment à l'aliment suivant"""
@@ -289,7 +295,9 @@ def parcours(nav, web, base, err):
     note(all(p >= 0 for p in pos) and pos == sorted(pos), 'écran : les 7 aliments dans l\'ordre de chargement')
     note(k.dans('Herbe inventée', r'\b20(,0+)? ?kg') and k.dans('Maïs du bas inventé', r'\b16(,0+)? ?kg'), 'écran : herbe 20 kg, maïs du bas 16 kg bruts')
     note(bool(PHRASE.search(x)), 'ration de l\'appli enregistrée : la phrase « ancienne feuille » reste (vague 1)')
-    note(bool(re.search((AUJ - datetime.timedelta(days=1)).strftime('%d/%m'), x)), 'écran : l\'ancienne version est listée, avec sa date')
+    k.onglet(r'Versions')   # lot 2 : les versions sont dans un volet replié
+    note(bool(re.search((AUJ - datetime.timedelta(days=1)).strftime('%d/%m'), k.texte())), 'écran : l\'ancienne version est listée, avec sa date')
+    k.onglet(r'^\s*Ration\s*$')
     k.capture('2-ration.png'); k.gabarit('2. ration')
 
     print('· 3. MS de l\'herbe à 20')
@@ -359,8 +367,9 @@ def parcours(nav, web, base, err):
     k.voir(); k.confirmer()
     note(base.versions() == v0 + 1, 'serveur : la version à venir est écrite')
     note(valeur(base, 'A902') == avant, 'serveur : la version active ne change pas avant la date')
-    k.ouvrir(); x = k.texte()
+    k.ouvrir(); k.onglet(r'Versions'); x = k.texte(); k.onglet(r'^\s*Ration\s*$')
     note(bool(re.search(A_VENIR.strftime(r'0?%d/%m|%d/%m').replace('0?0', '0?'), x)) or bool(re.search(r'\b%d (janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)' % A_VENIR.day, x, re.I)), 'écran : la date à venir est montrée (%s)' % A_VENIR.strftime('%d/%m'))
+    x = k.texte()
     note(k.dans('Orge inventée', r'\b%s ?kg' % ('%g' % (avant or 0)).replace('.', ',')), 'écran : l\'orge du jour reste à %s kg de MS' % avant)
     k.capture('6-a-venir.png'); k.gabarit('6. date à venir')
 
@@ -372,11 +381,13 @@ def parcours(nav, web, base, err):
     note(k.p.evaluate('document.documentElement.scrollWidth') <= 1280, '1 280 px : pas de défilement de côté')
     k.p.set_viewport_size({'width': 390, 'height': 844})
 
-    print('· 7. un chauffeur ne voit pas l\'écran')
+    print('· 7. un chauffeur ne voit pas la ration (lot 2 : il voit seulement « Ce qui a été distribué » dans la page Ration)')
     l = Tel(nav, web, base, LEA, err); l.ouvrir('accueil')
     l.p.click('#bMenu'); l.p.wait_for_timeout(300)
-    note(l.p.locator('#menuListe').get_by_text(re.compile(r'^\s*Ration\s*$')).count() == 0, 'menu du chauffeur : pas de « Ration »')
-    l.ouvrir('ration'); x = l.texte()
+    # lot 2, décision de Kevin : « Ration » est dans le menu de tout le monde, en lecture du distribué seulement
+    note(l.p.locator('#menuListe').get_by_text(re.compile(r'^\s*Ration\s*$')).count() == 1, 'menu du chauffeur : « Ration » y est')
+    l.ouvrir('ration'); l.p.wait_for_timeout(1500); x = l.texte()
+    note('Ce qui a été distribué' in x and l.p.locator('#rt-jour, #rt-bilan').count() == 0, 'page Ration du chauffeur : le distribué seul, ni bloc ration ni bilan')
     note(not any(n in x for n in NOMS) and not l.bouton('changer un aliment'), 'adresse #ration tapée par le chauffeur : rien de la ration')
     note(not any(str(d.get('action', '')).startswith('rationref.') for d in l.appels), 'le téléphone du chauffeur ne demande pas la ration')
     note(base.appel('rationref.etat', {'lot': LOT}, LEA).get('ok') is False, 'serveur : rationref.etat refusé au chauffeur')

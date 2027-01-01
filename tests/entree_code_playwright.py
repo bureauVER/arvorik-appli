@@ -33,6 +33,13 @@ def faux_api(*args):
     return p, 'http://127.0.0.1:%d' % json.loads(p.stdout.readline())['port']
 
 
+def carte_a_oui(api):
+    """lot 2, décision de Kevin : la carte « prête » est coupée par défaut ; ici le réglage est à « oui », comme en 0.7.0"""
+    d = {'_cle': 'KEVINTESTANCIENLIEN1', 'action': 'socle.reglage_ecrire', 'cle': 'accueil.carte_prete', 'valeur': 'oui', '_ecriture': True, '_id': 'reglagecarte1'}
+    r = json.loads(urllib.request.urlopen(urllib.request.Request(api + '/exec', data=json.dumps(d).encode(), headers={'Content-Type': 'text/plain'})).read())
+    assert r.get('ok'), r
+
+
 def main():
     srv = serveur(); neuf = f'http://127.0.0.1:{srv.server_address[1]}/'
     vieux_dir = tempfile.mkdtemp()
@@ -44,6 +51,7 @@ def main():
     s2 = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Vieux); threading.Thread(target=s2.serve_forever, daemon=True).start()
     vieux = f'http://127.0.0.1:{s2.server_address[1]}/'
     pa, api = faux_api(); pb, api064 = faux_api('v064')
+    carte_a_oui(api)
     lire = lambda a, c: json.loads(urllib.request.urlopen(a + c).read().decode())
     fautes = []
     try:

@@ -32,11 +32,14 @@ class Serveur:
     def __init__(self, *a, **env):
         self.proc = subprocess.Popen(['node', str(ICI / 'lot2_serveur.js'), *a], stdout=subprocess.PIPE, text=True, env={**os.environ, **env})
         x = json.loads(self.proc.stdout.readline()); self.url, self.decalage, self.n = f"http://127.0.0.1:{x['port']}", x['decalage'], 0
+        # lot 2, décision de Kevin : la carte « prête » est coupée par défaut ; ici le réglage est à « oui », comme en 0.7.0
+        r = self.appel('KEVINTESTANCIENLIEN1', 'socle.reglage_ecrire', cle_reglage='accueil.carte_prete', valeur='oui'); assert r.get('ok'), r
     def lire(self, chemin, **p): return json.loads(urllib.request.urlopen(self.url + chemin + '?' + urllib.parse.urlencode(p)).read())
     def claude(self, *lus): self.lire('/claude', lus=json.dumps(lus))
     def feuille(self, nom): return self.lire('/feuille', nom=nom)['lignes']
     def appel(self, cle, action, ecrit=True, **d):
         self.n += 1
+        if 'cle_reglage' in d: d['cle'] = d.pop('cle_reglage')   # « cle » est déjà le nom du paramètre
         if ecrit: d = {'_ecriture': True, '_id': f't{self.n}', **d}
         return json.loads(urllib.request.urlopen(urllib.request.Request(self.url + '/exec', data=json.dumps({'_cle': cle, 'action': action, **d}).encode())).read())
     def plan(self, cle=LEA): return self.appel(cle, 'melangeuse.plan', False)

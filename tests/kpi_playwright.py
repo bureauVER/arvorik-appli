@@ -50,9 +50,9 @@ with sync_playwright() as p:
     page = ouvrir('Kevin', hash='')
     page.wait_for_selector('#v-module .kt')
     note(page.evaluate('location.hash') == '#m/kpi', "à l'ouverture de l'appli : Accueil Arvorik (#m/kpi)")
-    page.wait_for_selector('#v-module .kpi-racc-l .tuile')
     titres = page.evaluate("[...document.querySelectorAll('#v-module h3.kpi-g')].map(h => h.firstChild.textContent.trim())")
-    note(titres[:5] == ['À surveiller', 'Écrans', 'Lait', 'Ration', 'Santé du mois'], f'ordre : alertes en haut, écrans, lait, ration, santé du mois ({titres})')
+    # lot 2, décision de Kevin (01/01) : l'accueil n'a que les KPI, plus de bloc « Écrans »
+    note(titres[:4] == ['À surveiller', 'Lait', 'Ration', 'Santé du mois'], f'ordre : alertes en haut, lait, ration, santé du mois, sans « Écrans » ({titres})')
     premiers = page.evaluate("[...document.querySelectorAll('#v-module .kpi-grille')][0].querySelectorAll('.kt').length")
     vertes = page.evaluate("[...document.querySelectorAll('#v-module .kpi-grille')][0].querySelectorAll('.kt-vert,.kt-neutre,.kt-vide').length")
     note(premiers >= 1 and vertes == 0, f'« À surveiller » : seulement orange ou rouge ({premiers} tuiles)')
@@ -72,8 +72,8 @@ with sync_playwright() as p:
     note(any(c in mam.get_attribute('class') for c in ('kt-orange', 'kt-rouge')) and 'cas' in mam.inner_text() and 'repère' in mam.inner_text() and '(en cours)' in mam.inner_text(), 'santé du mois : mammites du mois dernier en orange/rouge, cas, mois en cours, repère')
     sg = page.evaluate("[...document.querySelectorAll('#v-module h4.kpi-sg')].map(h => h.textContent)")
     note(sg == ['Vaches', 'Veaux et vêlages', 'Traitements'], f'santé du mois rangée : {sg}')
-    racc = page.evaluate("[...document.querySelectorAll('#v-module .kpi-racc-l [data-aller]')].map(b => b.dataset.aller)")
-    note(len(racc) >= 3 and 'sante' in racc, f'Kevin : raccourcis vers les écrans ({racc})')
+    # lot 2 : les raccourcis vers les écrans sont remplacés par le menu
+    note(page.locator('#v-module [data-aller], #v-module .tuile, #v-module .kpi-racc-l').count() == 0, 'Kevin : aucun raccourci vers les écrans sur l\'accueil (ils sont dans le menu)')
     note(page.locator('#v-module .kpi-attente summary').inner_text().startswith('En attente de données (8)'), '8 tuiles en attente (laiterie), rangées à part')
     note(page.locator('#v-module .kpi-etat').count() == 1 and 'KPI – données' in page.locator('#v-module .kpi-etat').inner_text(), 'Kevin : carte des sources')
     capture(page, '1_accueil_kevin_tel')
@@ -160,7 +160,6 @@ with sync_playwright() as p:
     # --- Kevin, ordinateur : plus de colonnes
     page = ouvrir('Kevin', 1280, 900, 'm/kpi')
     page.wait_for_selector('#v-module .kt')
-    page.wait_for_selector('#v-module .kpi-racc-l .tuile')
     cols = page.evaluate("getComputedStyle(document.querySelectorAll('#v-module .kpi-grille')[1]).gridTemplateColumns.split(' ').length")
     note(cols >= 4, f'ordinateur : {cols} colonnes de tuiles')
     capture(page, '5_accueil_pc')
@@ -177,7 +176,8 @@ with sync_playwright() as p:
     note(page.locator('#v-module .kpi-etat').count() == 0 and page.locator('#v-module [data-regler]').count() == 0, 'Xavier : ni sources ni paramètres')
     page.click('#barre [data-v="accueil"]')
     page.wait_for_timeout(300)
-    note(page.locator('#tuilesAccueil').is_visible(), '« Ma journée » reste à un toucher')
+    # lot 2 : « Ma journée » n'a plus de tuiles d'écrans pour qui a les KPI
+    note(page.locator('#journeeAccueil .jr').is_visible() and page.locator('#tuilesAccueil .tuile').count() == 0, '« Ma journée » reste à un toucher, sans tuiles d\'écrans')
     page.context.close()
 
     # --- Elise (aux vaches) : santé, égout, veaux, santé du mois
