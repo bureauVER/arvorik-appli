@@ -85,9 +85,9 @@ with sync_playwright() as p:
     page.click("[data-bloc=q3] [data-v=oui]")
     page.click("[data-bloc=q3c] [data-v=non]")   # v0.5.9 : « surtout de la paille ? »
     page.click("#rf-voir")
-    # v0.5.3 : ça chauffe → tout jeter (Bréhand : hangar à paille)
+    # v0.5.3 : ça chauffe → tout jeter (Bréhand : fumière de la métha, 01/01/2027)
     expect(page.locator(".rf-ct")).to_have_text("Jette tout + lame orange")
-    expect(page.locator(".rf-cd")).to_contain_text("hangar à paille")
+    expect(page.locator(".rf-cd")).to_contain_text("fumière de la métha")
     expect(page.locator(".rf-cd")).to_contain_text("gratte l'auge à la lame orange")   # v0.5.6b : prépa, ça chauffe
     expect(page.locator(".rf-kv")).to_contain_text("sans photo : Urgence")
     capture(page, "04_refus_consigne_moins_1h", ".rf-tete")
