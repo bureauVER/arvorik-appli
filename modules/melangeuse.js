@@ -527,6 +527,9 @@ function dessinerChargement(c) {
   const facteur = ch ? ch.facteur || 1 : (fr && s.ajusterRefus === 'oui' ? fr.facteur : ajFac(t));
   const comp = compenser(t, ch, t.lignes.map(l => l.cible * facteur), s), cibles = comp.cibles;
   comp.fini = !!(ch && ch.fini);
+  /* un avis sans rien à faire ne reste que jusqu'à la pesée suivante : sinon il cache la liste, où l'on change d'ordre */
+  const der = ch ? ch.lignes.map((l, i) => l && {i, s: l.seq || 0}).filter(Boolean).sort((a, b) => b.s - a.s)[0] : null;
+  comp.dernier = der && comp.m4 && comp.m4.parRang && comp.m4.parRang[der.i] ? comp.m4.parRang[der.i].code : '';
   E.vue = {t, cibles};
   /* v0.5.6b (Kevin, 07/12) : pendant le chargement, MODE CHARGEMENT en plein écran (sans les bandeaux de l'appli) */
   const enCours = ch && !ch.fini && ch.phase !== 'fini';
@@ -758,7 +761,7 @@ async function verifierDeja(ch, t) {
   if (!y || !E.ch || E.ch.id !== ch.id || E.ch.fini) return;
   const c = commenceeDe(t, y);
   if (!c || E.malgre === c.id) return;
-  if (E.ch.seq || (E.ch.sais && E.ch.sais.ph) || E.enEnvoi || E.ch.decl || E.ch.pauseDebut || E.ch.dix) { E.ch.planVieux = dejaTxt(c); store.ecrire(E.ch); return; }
+  if (E.ch.seq || (E.ch.sais && (E.ch.sais.ph || E.ch.sais.essaye)) || E.enEnvoi || E.ch.decl || E.ch.pauseDebut || E.ch.dix) { E.ch.planVieux = dejaTxt(c); store.ecrire(E.ch); return; }
   const refaire = () => demarrer(t, ch.facteur, ch.noteRefus);
   E.ch = null; store.ecrire(null); poserPlan(y); signaler(); retenue(t, refaire);
 }
@@ -1592,7 +1595,7 @@ const box3Html = t => box3Txt(t) ? `<div class="mg-note b" id="mg-box3" role="al
 const infoHtml = () => E.info ? `<div class="mg-note ${E.info.n}" id="mg-info" role="status">${esc0(E.info.t)}</div>` : '';
 /* ce que le calcul a à dire, sans rien bloquer : les phrases viennent de recalcul.js ; « Compléter » rouvre l'aliment ; « Voir le calcul » */
 function recalculM4Html(comp) {
-  const avis = comp.m4.avis || [];
+  const avis = (comp.m4.avis || []).filter(a => comp.fini || a.n === 'b' || a.rajout || !a.code || a.code === comp.dernier);
   if (!avis.length) return '';
   return `<div id="mg-recalc" class="mg-avisrc">${avis.map(a => `<div class="mg-note ${a.n === 'b' ? 'b' : 'w'}"><b>${esc0(a.texte)}</b>${a.rajout && !(comp.fini) ? `<button class="mg-btn mg-voir" type="button" data-avis-raj="${Number(a.rajout.i)}" data-kg="${Number(a.rajout.kg)}">Compléter</button>` : ''}</div>`).join('')}
     ${comp.fini ? '' : '<button class="mg-lien2" type="button" data-voircalcul>Voir le calcul</button>'}</div>`;
