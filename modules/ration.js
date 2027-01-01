@@ -1,9 +1,11 @@
-/* Module « Ration » (refonte, lot 1) – Ferme d'Arvorik. Pour Kevin : la ration des vaches en kg de matière sèche (MS) par vache,
+/* Module « Ration » (refonte, lot 1) – Ferme d'Arvorik. Une seule page, trois blocs : 1. la ration (Kevin), 2. ce qui a été distribué
+   (modules/historique.js), 3. le bilan de la semaine (modules/bilan.js, Kevin et responsables). Un bloc interdit n'est pas dessiné.
+   Bloc 1, pour Kevin : la ration des vaches en kg de matière sèche (MS) par vache,
    les kg bruts du jour, la MS retenue de chaque fourrage, la liste des aliments. Actions : rationref.* et aliments.* (contrat du lot 1).
    - Les kg bruts viennent du moteur commun (ARVORIK.calculs.moteur.rationDuJour) : aucun calcul de ration ici.
    - Rien n'est enregistré sans un écran « avant / après ». Hors réseau : la saisie est gardée sur le téléphone, et l'écran le dit.
    - L'ancien écran « Ration » (modules/melangeuse.js : ration du jour de la feuille mélangeuse, propositions des nutritionnistes) porte le
-     même nom : ce fichier, chargé après, le garde et l'ouvre par un bouton. Les autres personnes qui y avaient accès le voient comme avant.
+     même nom : ce fichier, chargé après, le garde et l'ouvre par un volet. Les nutritionnistes le voient comme avant.
    Aucune ration de la ferme ici : la démo est inventée. */
 (function () {
 'use strict';
@@ -31,11 +33,15 @@ const prendre = (o, ...cles) => { for (const k of cles) if (o && o[k] !== undefi
 const nouvelId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 let CTX = null, EL = null, E = null;     // E = {qui, ref: rationref.etat, al: aliments.etat}
-let ONGLET = 'ration', ANCIEN_OUVERT = false;
+let VOLET = '';                           // le seul volet ouvert du bloc 1 : '', ms, aliments, versions ou ancien
+let VIEUX = null;                         // l'ancien écran déjà dessiné (gardé : rien de tapé n'y est perdu)
+let SANS_SERVEUR = false;                 // serveur pas à jour : le bloc 1 est l'ancien écran
+let ZONES = {}, PAGE = 0, T_BLOC, QUI = '';
+let VUS = {};                             // blocs 2 et 3 déjà lus : relus tout de suite si l'écran se redessine
 let MSAL = null;                          // {qui, a} : « ms_alerte » de ration.etat (analyses de matière sèche pas lues)
 let CHANGE = null;                       // formulaire « Changer un aliment »
 let APERCU = null;                       // écran avant / après : {type: 'ration'|'ms'|'aliment', …}
-let MSF = {};                            // saisies en cours de l'onglet Matière sèche : {code: {correction, jour}} (texte)
+let MSF = {};                            // saisies en cours du volet Matière sèche : {code: {correction, jour}} (texte)
 let MSG = null, ATTENTE = 0, ERREUR = '';
 let VU = null;                           // la ration telle que la personne la voit : pour dire si elle a changé ailleurs
 let TOUR = 0;                            // un toucher pendant une relecture : l'aperçu attendu est abandonné
@@ -195,63 +201,155 @@ async function lireMsAlerte(ctx) {
 const GARDE = 'Gardé sur le téléphone, pas encore parti. Ça partira tout seul au retour du réseau.';
 
 /* ---------- écran ---------- */
+const estResponsable = ctx => !!((ctx.utilisateur || {}).responsable || (ctx.utilisateur || {}).role === 'responsable');
+const estNutri = ctx => (ctx.utilisateur || {}).role === 'nutritionniste';
+/* qui voit quoi (le serveur le vérifie aussi) ; un écran fermé par Kevin (Droits) n'a pas son bloc */
+function blocsDe(ctx) {
+  const ouvert = n => !!(A.modules[n] && A.modules[n].rendre) && (!ctx.voit || ctx.voit(n));
+  return {jour: estKevin(ctx), distribue: ouvert('historique'), bilan: (estKevin(ctx) || estResponsable(ctx)) && ouvert('bilan')};
+}
+const PANNE = '<div class="card"><p>Cette partie ne marche pas pour l\'instant. Le reste de l\'écran marche.</p></div>';
+/* lit et dessine le bloc 2 ou 3 ; une panne reste dans le bloc */
+async function lireBloc(nom, zone, ctx, params) {
+  const module = A.modules[nom === 'distribue' ? 'historique' : 'bilan'], redessin = !!ctx.redessin && !!VUS[nom];
+  VUS[nom] = true;
+  try { await module.rendre(zone, Object.assign({}, ctx, {params, redessin})); }
+  catch (e) { console.error('Ration, bloc ' + nom + ' :', e); zone.innerHTML = PANNE; }
+}
+/* lu quand il arrive à l'écran (200 px avant) ; sans IntersectionObserver : un bouton « Voir » */
+function quandVisible(zone, lire) {
+  let fait = null;
+  const aller = () => fait || (fait = lire());
+  if (typeof IntersectionObserver === 'function') {
+    const o = new IntersectionObserver(l => { if (l.some(x => x.isIntersecting)) { o.disconnect(); aller(); } }, {rootMargin: '200px'});
+    o.observe(zone);
+  } else {
+    zone.innerHTML = '<button type="button" class="btn rt-voir">Voir</button>';
+    zone.firstChild.onclick = aller;
+  }
+  return aller;
+}
 async function rendre(el, ctx) {
-  if (!estKevin(ctx) && ANCIEN) return ANCIEN.rendre(el, ctx);
-  CTX = ctx; EL = el; CHANGE = null; APERCU = null; MSF = {}; MSG = null; VU = null; TOUR++;
-  if (E && E.qui !== qui()) E = null;
-  const p = ctx.params && ctx.params.onglet;
-  ANCIEN_OUVERT = !!ANCIEN && ['jour', 'propositions', 'nouvelle'].includes(p);
-  if (['ration', 'ms', 'aliments'].includes(p)) ONGLET = p; else if (!ctx.redessin) ONGLET = 'ration';
+  if (estNutri(ctx)) { CTX = null; return ANCIEN ? ANCIEN.rendre(el, ctx) : void (el.innerHTML = '<div class="card"><p>Rien à voir ici pour toi.</p></div>'); }
+  const p = ctx.params || {}, page = ++PAGE, moiIci = (ctx.utilisateur || {}).prenom || '';
+  const garde = !!ctx.redessin && QUI === moiIci;   // redessin : même endroit, même jour, rien de tapé n'est perdu
+  const peut = blocsDe(ctx);
+  QUI = moiIci;
+  if (!garde) {
+    CHANGE = null; APERCU = null; NOUVEL = null; MSF = {}; MSG = null; VU = null; TOUR++; VOLET = ''; VIEUX = null; VUS = {};
+  }
+  /* l'ancien écran est relu avec les chiffres frais, sauf si quelque chose y est tapé */
+  else if (VIEUX && [...VIEUX.querySelectorAll('input,textarea')].every(i => i.value === i.defaultValue)) VIEUX = null;
+  if (E && E.qui !== moiIci) E = null;
+  /* un lien vers un bloc n'est suivi qu'une fois */
+  const suivre = !ctx.redessin && (p.t === undefined || p.t !== T_BLOC);
+  if (suivre) T_BLOC = p.t;
+  const cible = !suivre ? '' : p.bloc === 'historique' ? 'distribue' : p.bloc === 'bilan' ? 'bilan' : '';
+  if (suivre && p.onglet) VOLET = ['ms', 'aliments'].includes(p.onglet) ? p.onglet : ANCIEN && ['jour', 'propositions', 'nouvelle'].includes(p.onglet) ? 'ancien' : '';
+
+  const noms = [['jour', 'rt-jour'], ['distribue', 'rt-distribue'], ['bilan', 'rt-bilan']].filter(x => peut[x[0]]);
+  el.innerHTML = `<div class="rt-page">${noms.map(x => `<div id="${x[1]}"></div>`).join('') || '<div class="card"><p>Rien à voir ici pour toi.</p></div>'}</div>`;
+  ZONES = {};
+  noms.forEach(x => { ZONES[x[0]] = el.querySelector('#' + x[1]); });
+
+  if (peut.jour) {
+    CTX = ctx; EL = ZONES.jour;
+    try { await lireJour(ctx); }
+    catch (e) { console.error('Ration, bloc 1 :', e); EL.onclick = EL.oninput = EL.onchange = null; EL.innerHTML = PANNE; }
+    if (page !== PAGE) return;
+  } else { CTX = null; EL = null; }
+
+  const q = {}, h = {};
+  if (cible === 'distribue') {
+    ['lot', 'du', 'au', 'rattrapage'].forEach(k => { if (p[k] !== undefined) h[k] = p[k]; });
+    if (h.du || h.au || h.lot) h.t = p.t;
+  } else if (ctx.redessin && p.bloc === 'historique') Object.assign(h, {t: p.du || p.au || p.lot ? p.t : undefined, rattrapage: p.rattrapage});
+  if (p.bloc === 'bilan' && (cible || ctx.redessin)) q.lundi = p.lundi;
+  /* le bloc 3 n'est surveillé qu'une fois le bloc 2 rempli : sinon il serait « visible » alors que la page est encore courte */
+  let trois = null;
+  const suite = () => { if (!trois && page === PAGE && ZONES.bilan) trois = quandVisible(ZONES.bilan, () => lireBloc('bilan', ZONES.bilan, ctx, q)); return trois; };
+  let deux = null;
+  if (ZONES.distribue) {
+    deux = quandVisible(ZONES.distribue, () => {
+      const r = lireBloc('distribue', ZONES.distribue, ctx, h);
+      Promise.race([r, new Promise(ok => setTimeout(ok, 4000))]).then(suite);
+      return r;
+    });
+  } else suite();
+  /* lien vers un bloc, ou redessin d'un bloc déjà lu : tout de suite */
+  if (deux && (cible || VUS.distribue)) await deux();
+  if (ZONES.bilan && (cible === 'bilan' || VUS.bilan)) { const t = suite(); if (t) await t(); }
+  if (page === PAGE && cible && ZONES[cible]) ZONES[cible].scrollIntoView();
+}
+/* le bloc 1 : la ration, pour Kevin */
+async function lireJour(ctx) {
+  SANS_SERVEUR = false;
   dessiner();
   try { await charger(ctx); }
   catch (e) {
-    /* serveur pas encore à jour : l'ancien écran continue de marcher */
-    if (ANCIEN && ctx.actionAbsente && ctx.actionAbsente(e)) return ANCIEN.rendre(el, ctx);
+    /* serveur pas encore à jour : l'ancien écran continue de marcher, dans ce bloc */
+    if (ANCIEN && ctx.actionAbsente && ctx.actionAbsente(e)) {
+      SANS_SERVEUR = true; EL.onclick = EL.oninput = EL.onchange = null;
+      return ANCIEN.rendre(EL, ctx);
+    }
     throw e;
   }
   dessiner();
   lireMsAlerte(ctx);
 }
 function dessiner() {
-  if (!EL || !EL.isConnected) return;
+  if (!EL || !EL.isConnected || SANS_SERVEUR) return;
   if (E && !CHANGE && !APERCU) VU = vue();
-  if (ANCIEN_OUVERT) {
-    EL.innerHTML = '<div class="rt"><button type="button" class="btn petit" data-a="nouveau-ecran">← Retour à la ration</button></div><div></div>';
-    EL.onclick = ev => { if (ev.target.closest('[data-a=nouveau-ecran]')) { ANCIEN_OUVERT = false; dessiner(); } };
-    ANCIEN.rendre(EL.lastElementChild, CTX);
-    return;
-  }
-  const onglets = [['ration', 'Ration'], ['ms', 'Matière sèche'], ['aliments', 'Aliments']]
-    .map(([k, t]) => `<button type="button" role="tab" data-o="${k}" aria-selected="${ONGLET === k}">${t}</button>`).join('');
+  ['distribue', 'bilan'].forEach(k => { if (ZONES[k]) ZONES[k].hidden = !!APERCU; });
   const feuille = ancienneFeuille();
   let corps;
   if (!E) corps = `<div class="card">${ERREUR ? `<div class="alert b">${esc(ERREUR)}</div><button type="button" class="btn" data-a="relire">Réessayer</button>` : '<p class="mut">Lecture de la ration…</p>'}</div>`;
   else if (APERCU) corps = htmlApercu();
-  else corps = ONGLET === 'ration' ? htmlRation() : ONGLET === 'ms' ? htmlMS() : htmlAliments();
+  else corps = htmlRation();
   EL.innerHTML = `<div class="rt">
     <div id="rt-msal">${msAlerte()}</div>
     ${feuille ? '<div class="alert w rt-feuille">La mélangeuse des vaches lit encore l\'ancienne feuille.</div>' : ''}
-    <div class="rt-onglets" role="tablist">${onglets}</div>
     ${ATTENTE ? `<div class="alert w" role="status">${ATTENTE} saisie${ATTENTE > 1 ? 's gardées' : ' gardée'} sur le téléphone, pas encore partie${ATTENTE > 1 ? 's' : ''}. Les chiffres ci-dessous ne ${ATTENTE > 1 ? 'les' : 'la'} comptent pas encore.</div>` : ''}
     ${E && ERREUR ? `<div class="alert w">${esc(ERREUR)}</div>` : ''}
     ${MSG ? `<div class="alert ${MSG.n}" role="status">${esc(MSG.t)}</div>` : ''}
     ${corps}
-    ${ANCIEN && !APERCU ? '<button type="button" class="btn petit rt-ancien" data-a="ancien">Ancien écran : ration du jour de la feuille, propositions</button>' : ''}</div>`;
+    ${APERCU ? '' : htmlVolets()}</div>`;
+  if (!APERCU && VOLET === 'ancien' && ANCIEN) montrerAncien();
   EL.onclick = clic; EL.oninput = saisie; EL.onchange = saisie;
+}
+/* les volets, repliés : un seul ouvert à la fois */
+function htmlVolets() {
+  const volets = (E ? [['ms', 'Matière sèche', htmlMS], ['aliments', 'Aliments', htmlAliments], ['versions', 'Versions', htmlVersions]] : [])
+    .concat(ANCIEN ? [['ancien', 'Ancien écran : ration du jour de la feuille, propositions', null]] : []);
+  return volets.filter(v => v[0] !== 'versions' || historique().length).map(([k, t, html]) =>
+    `<button type="button" class="btn rt-volet" data-o="${k}" aria-expanded="${VOLET === k}">${t}</button>${VOLET === k && html ? `<div class="rt-contenu">${html()}</div>` : ''}`).join('');
+}
+/* l'ancien écran reste hors de « .rt » (ses styles) et garde ses touches pour lui */
+function montrerAncien() {
+  if (!VIEUX) {
+    VIEUX = document.createElement('div'); VIEUX.className = 'rt-vieux';
+    EL.appendChild(VIEUX);
+    const rate = () => { if (VIEUX) VIEUX.innerHTML = PANNE; };
+    try { Promise.resolve(ANCIEN.rendre(VIEUX, CTX)).catch(rate); } catch (e) { rate(); }
+  } else EL.appendChild(VIEUX);
 }
 function dire(t, n) { MSG = t ? {t, n: n || 'b'} : null; dessiner(); if (t) scrollTo(0, 0); }
 
-/* --- onglet Ration --- */
+/* --- la ration --- */
 function htmlLigne(l, R) {
   const c = R && R.ok && (R.lignes || []).find(x => x.code === l.code), ms = msDe(l), b = blocage(R, l);
   const brut = c ? fr(c.brut) : l.type_valeur === 'kg_brut_vache' ? fr(l.valeur) : '—';
   const dose = l.type_valeur === 'kg_ms_vache' ? `${fr(l.valeur)} kg MS par vache` : l.type_valeur === 'pct_ms' ? `${fr(l.valeur)} % de la MS` : 'kg brut fixes';
-  return `<div class="rt-ligne" data-code="${esc(l.code)}"><div><b>${esc(nomDe(l))}</b><span class="mut">${dose} · MS ${ms ? fr(ms) + ' %' : 'inconnue'}</span></div>
-    <div class="rt-brut"><b>${brut} kg</b><span class="mut">brut</span></div>${b ? `<div class="alert w rt-bloque">${esc(b)}</div>` : ''}</div>`;
+  const kgMS = c && c.kgMS !== undefined ? fr(c.kgMS) : l.type_valeur === 'kg_ms_vache' ? fr(l.valeur) : '—';
+  const retenue = `MS retenue ${ms ? fr(ms) + ' %' : 'inconnue'}`;
+  const corriger = (fiche(l.code) || {}).categorie === 'fourrage'
+    ? `<button type="button" class="btn petit rt-corriger" data-a="corriger-ms" data-code="${esc(l.code)}">${retenue} · Corriger</button>` : `<span class="mut">${retenue}</span>`;
+  return `<div class="rt-ligne" data-code="${esc(l.code)}"><div><b>${esc(nomDe(l))}</b><span class="mut">${l.type_valeur === 'kg_ms_vache' ? kgMS + ' kg MS par vache' : dose + ' · ' + kgMS + ' kg MS'}</span></div>
+    <div class="rt-brut"><b>${brut} kg</b><span class="mut">brut</span></div>${corriger}${b ? `<div class="alert w rt-bloque">${esc(b)}</div>` : ''}</div>`;
 }
 function htmlRation() {
   const L = lignesBase();
-  if (!L.length) return '<div class="card"><p>Aucune ration : ni dans l\'appli, ni lue dans la feuille.</p></div>' + htmlVersions() + (CHANGE ? htmlChange() : '<button type="button" class="btn p" data-a="changer">Changer un aliment</button>');
+  if (!L.length) return '<div class="card"><p>Aucune ration : ni dans l\'appli, ni lue dans la feuille.</p></div>' + (CHANGE ? htmlChange() : '<button type="button" class="btn p" data-a="changer">Changer un aliment</button>');
   const R = calculer(L), a = activeDe(), hors = L.filter(l => l.ou !== 'melangeuse');
   const titre = a ? `Version ${esc(a.version)}, à partir du ${dateFr(a.du)}` : 'Ration de l\'ancienne feuille';
   return `<div class="card"><h3>Ration du jour, par vache</h3><p class="mut">${titre}. Dans l'ordre de chargement.</p>
@@ -261,8 +359,7 @@ function htmlRation() {
         ${(R.alertes || []).filter(x => x.code !== 'PLAFOND_ALIMENT').map(x => `<div class="alert w">${esc(x.texte)}</div>`).join('')}` : ''}
       ${hors.length ? `<h3>Hors mélangeuse</h3>${hors.map(l => htmlLigne(l, null)).join('')}` : ''}</div>
     ${CHANGE ? htmlChange() : `<div class="rt-actions"><button type="button" class="btn p" data-a="changer">Changer un aliment</button>${
-      !a ? '<button type="button" class="btn" data-a="reprendre">Reprendre cette ration dans l\'appli</button>' : ''}</div>`}
-    ${htmlVersions()}`;
+      !a ? '<button type="button" class="btn" data-a="reprendre">Reprendre cette ration dans l\'appli</button>' : ''}</div>`}`;
 }
 function htmlVersions() {
   let v = historique();
@@ -370,7 +467,7 @@ async function voir(reprise, du, motif, refus) {
   MSG = null; dessiner(); scrollTo(0, 0);
 }
 
-/* --- onglet Matière sèche --- */
+/* --- volet Matière sèche --- */
 const msInfo = f => {
   const m = f.ms || {}, num = v => v === '' || v === undefined || v === null || isNaN(Number(v)) ? null : Number(v);
   return {ms: num(m.ms), analyse: num(m.analyse), date: m.dateAnalyse || '', correction: num(m.correction) || 0, jour: num(m.correctionJour) || 0, source: m.source || ''};
@@ -423,7 +520,7 @@ async function voirMS(code, type) {
   MSG = null; dessiner(); scrollTo(0, 0);
 }
 
-/* --- onglet Aliments --- */
+/* --- volet Aliments --- */
 let NOUVEL = null;   // formulaire « Ajouter un aliment »
 function htmlAliments() {
   const l = aliments().slice().sort((a, b) => String(a.categorie).localeCompare(String(b.categorie)) || String(a.nom).localeCompare(String(b.nom)));
@@ -535,6 +632,7 @@ async function enregistrer() {
 /* ---------- gestes ---------- */
 function saisie(ev) {
   const t = ev.target, d = t.dataset;
+  if (t.closest('.rt-vieux')) return;
   if (d.r && CHANGE) {
     const r = CHANGE.rangees[+t.closest('fieldset').dataset.i];
     if (d.r === 'code') { if (r.code !== t.value) { Object.assign(r, rangee(t.value)); dessiner(); } }
@@ -545,13 +643,21 @@ function saisie(ev) {
   else if (d.n && NOUVEL && NOUVEL[d.n] !== t.value) { NOUVEL[d.n] = t.value; (NOUVEL.touche = NOUVEL.touche || {})[d.n] = true; }
 }
 function clic(ev) {
-  const b = ev.target.closest('button'); if (!b || b.disabled) return;
+  const b = ev.target.closest('button'); if (!b || b.disabled || b.closest('.rt-vieux')) return;
   const d = b.dataset;
   if (d.a !== 'moins' && d.a !== 'plus') TOUR++;
-  if (d.o) { ONGLET = d.o; APERCU = null; dire(''); return; }
+  if (d.o) {                                   // ouvrir un volet ferme l'autre ; la page ne saute pas en haut
+    VOLET = VOLET === d.o ? '' : d.o; MSG = null; dessiner();
+    return;
+  }
   switch (d.a) {
     case 'relire': ERREUR = ''; dessiner(); charger(CTX).then(() => { dessiner(); lireMsAlerte(CTX); }, e => dire(e.message)); return;
-    case 'ancien': ANCIEN_OUVERT = true; dessiner(); return;
+    case 'corriger-ms': {
+      VOLET = 'ms'; MSG = null; dessiner();
+      const z = [...EL.querySelectorAll('.rt-ms')].find(x => x.dataset.code === d.code);
+      if (z) z.scrollIntoView();
+      return;
+    }
     case 'changer': CHANGE = {rangees: [rangee('')], du: auj(), motif: ''}; dire(''); return;
     case 'autre': CHANGE.rangees.push(rangee('')); dessiner(); return;
     case 'abandon': CHANGE = null; NOUVEL = null; dire(''); return;
@@ -640,9 +746,9 @@ A.modules.ration = {
   titre: 'Ration',
   icone: (ANCIEN && ANCIEN.icone) || '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h16"/><path d="M6 16l3-8 4 5 3-6 2 9"/></svg>',
   groupe: 'alim',
-  roles: ['kevin'],
+  roles: ['kevin', 'salarie', 'chauffeur'],
   enAttendant: 'la ration reste celle de la feuille mélangeuse.',
-  tuile(ctx) { return estKevin(ctx) || !ANCIEN ? {titre: 'Ration', sous: 'ration, matière sèche, aliments', etat: 'ok'} : ANCIEN.tuile(ctx); },
+  tuile(ctx) { return estNutri(ctx) && ANCIEN ? ANCIEN.tuile(ctx) : {titre: 'Ration', sous: estKevin(ctx) ? 'ration, matière sèche, aliments' : 'ce qui a été distribué', etat: 'ok'}; },
   rendre,
   demo: (ANCIEN && ANCIEN.demo) || {},
   _test: Object.assign({}, ANCIEN && ANCIEN._test, {nombre})
