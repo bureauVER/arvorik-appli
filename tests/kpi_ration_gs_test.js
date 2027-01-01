@@ -110,13 +110,13 @@ const montre = v => QUATRE.map(id => id + '=' + v[id]).join(' ') + ' trous=' + v
   ok(def('efficacite').aide === 'Lait corrigé à 7 % (kg) ÷ MS distribuée. Pas affichée s\'il manque le robot, la MG ou la MP.', 'aide exacte de l\'efficacité');
   ok(def('ms_vache').objectif > 0 && def('conc_total_vache').objectif > 0, 'robot connu dans la ration : objectifs de MS et de concentré présents');
 
-  /* seconde écriture sans changement : rien */
+  /* seconde écriture sans changement : seul « Mis à jour » est reposé, comme la version en ligne sur la vraie feuille */
   const avant = JSON.stringify(m.sh.d);
   let ecritures = 0;
   const gr = m.sh.getRange;
-  m.sh.getRange = (...a) => { const r = gr(...a), s = r.setValues; r.setValues = x => { ecritures++; return s(x); }; r.setValue = x => r.setValues([[x]]); return r; };
+  m.sh.getRange = (...a) => { const r = gr(...a), s = r.setValues; r.setValues = x => { if (a[1] !== c.indexOf('Mis à jour') + 1 || (a[3] || 1) !== 1) ecritures++; return s(x); }; r.setValue = x => r.setValues([[x]]); return r; };
   const e2 = m.relever();
-  ok(e2.lignes === 0 && ecritures === 0 && JSON.stringify(m.sh.d) === avant, 'second relevé sans changement : rien n\'est écrit (' + e2.lignes + ' ligne(s), ' + ecritures + ' écriture(s))');
+  ok(e2.lignes === 0 && ecritures === 0 && JSON.stringify(m.sh.d) === avant, 'second relevé sans changement : rien d\'autre que « Mis à jour » (' + e2.lignes + ' ligne(s), ' + ecritures + ' autre(s) écriture(s))');
   m.sh.getRange = gr;
 }
 
@@ -217,7 +217,7 @@ else {
 {
   const TEXTE = ['Date', 'Statut traites', 'Mis à jour'];
   const attendu = e => TEXTE.includes(e) ? '@' : '0.00';
-  const mauvais = (m, rang) => m.sh.d[0].filter((e, i) => m.sh.getRange(rang, i + 1).getNumberFormat() !== attendu(e));
+  const mauvais = (m, rang) => m.sh.d[0].filter((e, i) => e && m.sh.getRange(rang, i + 1).getNumberFormat() !== attendu(e));   // sans titre = BI:BK du passage : jamais touchées
   const m = monde();                                       // premier relevé : réécriture complète (ligne d'aujourd'hui en plus)
   let pb = [...new Set([].concat(...m.sh.d.slice(1).map((l, i) => mauvais(m, i + 2))))];
   ok(!pb.length, 'réécriture complète : "@" sur Date, Statut, Mis à jour ; "0.00" ailleurs (faux : ' + pb.slice(0, 6).join(', ') + (pb.length > 6 ? '… ' + pb.length : '') + ')');

@@ -126,8 +126,13 @@ var KPI_PROFILS_NOMS = Object.assign(Object.create(null), { vaches: "Vaches", me
    salarié = vaches. Décision de Kevin du 07/12 : Alexis = mélangeuse + robots. */
 var KPI_PROFILS_PERSONNES_DEFAUT = { Alexis: ["melangeuse", "robots"] };
 var KPI_SALARIES_DEFAUT = ["lait_l", "vaches", "lait_vache", "egout_l", "veaux_l", "traites_vache", "refus_vache", "refus_vl", "ration_8h", "alertes_rouges"];
-var KPI_CACHES = ["_csv_lait_kg", "_csv_vaches", "_mix_ms_vache", "_mix_conc_vache", "_mix_ms_pct", "_mix_animaux", "_robot_def", "_ration_trous"];   // colonnes de travail
+var KPI_CACHES = ["_csv_lait_kg", "_csv_vaches", "_mix_ms_vache", "_mix_conc_vache", "_mix_ms_pct", "_mix_animaux", "_robot_def"];   // colonnes de travail
 var KPI_BRUTS = ["livre_kg"];                         // champs acceptés dans « KPI – données » mais pas montrés
+/* Colonnes de « KPI – jours » : le passage du matin écrit à la main BI, BJ, BK (lait 50-200 jours) PAR LEUR LETTRE.
+   Donc : aucune colonne existante ne bouge, le serveur n'écrit jamais dans BI:BK, et toute colonne neuve va ici,
+   jamais dans les listes du dessus : elle est posée après BK (ou après la dernière colonne de la feuille). */
+var KPI_NEUVES = ["_ration_trous"];
+var KPI_FIN_PASSAGE = 63;                             // colonne BK
 
 function mod_kpi_roles_() { return ["salarie", "chauffeur", "kevin"]; }
 
@@ -160,20 +165,28 @@ function kpiDensite_() { var d = Number(reglageApi_("kpi.densite", 1.03)); retur
 function kpiDef_(id) { return KPI_DEFS.filter(function (d) { return d.id === id; })[0] || null; }
 
 /* ---------- onglet « KPI – jours » ---------- */
-function kpiColonnes_() { return KPI_DEFS.map(function (d) { return d.id; }).concat(KPI_CACHES, KPI_BRUTS); }
-function kpiEntetes_() { return ["Date", "Statut traites"].concat(kpiColonnes_(), ["Mis à jour"]); }
-/* → {jours: {iso: {statut, v: {id: nombre}}}, lignes: {iso: signature}, entetesOk} */
+function kpiColonnes_() { return KPI_DEFS.map(function (d) { return d.id; }).concat(KPI_CACHES, KPI_BRUTS, KPI_NEUVES); }
+/* les titres d'un onglet neuf : A à BH comme avant, BI:BK laissées au passage du matin, puis les colonnes neuves */
+function kpiEntetes_() {
+  var t = ["Date", "Statut traites"].concat(KPI_DEFS.map(function (d) { return d.id; }), KPI_CACHES, KPI_BRUTS, ["Mis à jour"]);
+  while (t.length < KPI_FIN_PASSAGE) t.push("");
+  return t.concat(KPI_NEUVES);
+}
+/* → {jours: {iso: {statut, v: {id: nombre}}}, sig: {iso: signature}, rang: {iso: ligne}, col: {titre: rang de la colonne},
+      fin: dernière ligne dont la colonne A est remplie, entetesOk: tous les titres du serveur sont là} */
 function kpiLireTable_() {
-  var sh = SpreadsheetApp.getActive().getSheetByName(KPI_ONGLET), out = { jours: {}, sig: {}, rang: {}, entetesOk: false };
+  var sh = SpreadsheetApp.getActive().getSheetByName(KPI_ONGLET), out = { jours: {}, sig: {}, rang: {}, col: Object.create(null), fin: 1, entetesOk: false };
   if (!sh || sh.getLastRow() < 1) return out;
   var t = sh.getDataRange().getValues(), ent = (t[0] || []).map(function (x) { return String(x).trim(); });
-  out.entetesOk = ent.join("|") === kpiEntetes_().join("|");
+  ent.forEach(function (e, k) { if (e && out.col[e] === undefined) out.col[e] = k; });
+  out.entetesOk = kpiEntetes_().every(function (e) { return !e || out.col[e] !== undefined; });
   out.avecTrous = ent.indexOf("_ration_trous") >= 0;
   var cS = ent.indexOf("Statut traites");
   for (var i = 1; i < t.length; i++) {
+    if (String(t[i][0]) !== "") out.fin = i + 1;
     var d = kpiJourCellule_(t[i][0]); if (!d) continue;
     var j = { statut: cS >= 0 ? String(t[i][cS] || "") : "", v: {} };
-    ent.forEach(function (e, k) { if (k > 1 && e !== "Mis à jour") { var n = kpiNombreCase_(t[i][k]); if (n !== null) j.v[e] = n; } });
+    ent.forEach(function (e, k) { if (e && k > 1 && e !== "Mis à jour") { var n = kpiNombreCase_(t[i][k]); if (n !== null) j.v[e] = n; } });
     out.jours[d] = j; out.rang[d] = i + 1; out.sig[d] = kpiSignature_(j);
   }
   return out;
@@ -182,16 +195,27 @@ function kpiSignature_(j) {
   var cols = kpiColonnes_();
   return (j.statut || "") + "|" + cols.map(function (c) { var v = j.v[c]; return v === undefined || v === null ? "" : String(kpiArrondi_(v, 4)); }).join("|");
 }
-function kpiLigne_(d, j, maj) {
-  return ["'" + d, j.statut || ""].concat(kpiColonnes_().map(function (c) { var v = j.v[c]; return v === undefined || v === null ? "" : kpiArrondi_(v, 4); }), [maj]);
+function kpiCase_(titre, d, j, maj) {
+  if (titre === "Date") return "'" + d;
+  if (titre === "Statut traites") return j.statut || "";
+  if (titre === "Mis à jour") return maj;
+  var v = j.v[titre];
+  return v === undefined || v === null ? "" : kpiArrondi_(v, 4);
 }
-/* toutes les colonnes en nombre, sauf Date, Statut et « Mis à jour » en texte : à poser AVANT d'écrire */
-function kpiFormats_(sh, ligne, nb, ent) {
-  var poser = function (col, large, f) { var r = sh.getRange(ligne, col, nb, large); if (r.setNumberFormat) r.setNumberFormat(f); };
+/* [2,3,4,7] → [[2,3],[7,1]] (début, nombre) : on écrit par blocs */
+function kpiBlocs_(nombres) {
+  var out = [];
+  nombres.slice().sort(function (a, b) { return a - b; }).forEach(function (n) {
+    var x = out[out.length - 1];
+    if (x && n === x[0] + x[1]) x[1]++; else out.push([n, 1]);
+  });
+  return out;
+}
+/* en nombre, sauf Date, Statut et « Mis à jour » en texte : à poser AVANT d'écrire */
+function kpiFormats_(sh, ligne, nb, col, titres) {
   try {
-    poser(1, ent.length, "0.00");
-    poser(1, 2, "@");
-    poser(ent.length, 1, "@");
+    var r = sh.getRange(ligne, col, nb, titres.length);
+    if (r.setNumberFormats) { var f = titres.map(function (t) { return t === "Date" || t === "Statut traites" || t === "Mis à jour" ? "@" : "0.00"; }), tout = []; for (var i = 0; i < nb; i++) tout.push(f); r.setNumberFormats(tout); }
   } catch (e) { console.warn("KPI : format non posé : " + ((e && e.message) || e)); }
 }
 /* la feuille est agrandie avant d'écrire au-delà de sa dernière colonne ou de sa dernière ligne */
@@ -201,30 +225,69 @@ function kpiAgrandir_(sh, lignes, colonnes) {
   if (l && l < lignes && typeof sh.insertRowsAfter === "function") sh.insertRowsAfter(l, lignes - l);
 }
 /* rien n'est effacé : avant la première écriture de la refonte (l'onglet n'a pas encore « _ration_trous »), l'onglet est copié tel quel, une fois.
-   Les anciennes MS et efficacités (robot théorique) n'y sont plus calculées ensuite. Copie impossible : on n'écrit pas. */
+   La refonte recalcule sur place la MS et l'efficacité des anciens jours (robot théorique retiré) : la copie garde les anciennes. Copie impossible : on n'écrit pas. */
 var KPI_ONGLET_AVANT = "KPI – jours (avant refonte)";
 function kpiGarderAvant_(ss, sh, lu) {
-  if (lu.entetesOk || lu.avecTrous || sh.getLastRow() < 2 || ss.getSheetByName(KPI_ONGLET_AVANT)) return;
+  if (lu.avecTrous || sh.getLastRow() < 2 || ss.getSheetByName(KPI_ONGLET_AVANT)) return;
   sh.copyTo(ss).setName(KPI_ONGLET_AVANT);
 }
-/* écrit seulement ce qui a changé (ou tout, si les colonnes ont changé ou s'il y a beaucoup de jours nouveaux) */
+/* donne sa ligne à chaque jour nouveau. Un jour plus ancien que des jours déjà là est INSÉRÉ à sa place : la ligne entière
+   descend, BI:BK avec elle. Les autres vont après la dernière date. → {iso: ligne} */
+function kpiPlacer_(sh, lu, nouveaux) {
+  var rang = {}, connus = Object.keys(lu.rang), avant = {}, apres = [], decale = 0;
+  nouveaux.forEach(function (d) {
+    var l = 0;
+    connus.forEach(function (x) { if (x > d && (!l || lu.rang[x] < l)) l = lu.rang[x]; });
+    if (l && typeof sh.insertRowsBefore === "function") (avant[l] = avant[l] || []).push(d); else apres.push(d);
+  });
+  var points = Object.keys(avant).map(Number).sort(function (a, b) { return a - b; });
+  points.forEach(function (l) {
+    sh.insertRowsBefore(l + decale, avant[l].length);
+    avant[l].forEach(function (d, i) { rang[d] = l + decale + i; });
+    decale += avant[l].length;
+  });
+  connus.forEach(function (d) { rang[d] = lu.rang[d] + points.reduce(function (s, l) { return s + (l <= lu.rang[d] ? avant[l].length : 0); }, 0); });
+  apres.forEach(function (d, i) { rang[d] = lu.fin + decale + 1 + i; });
+  return rang;
+}
+/* Écrit sur place, jamais l'onglet en entier : seulement les colonnes du serveur (retrouvées par leur titre) des jours changés
+   (de tous les jours la première fois qu'un titre manque, ou s'il y en a plus de 40), et « Mis à jour » de tous les jours. Aucune autre case n'est touchée :
+   ni BI:BK du passage du matin, ni une colonne ajoutée à la main. Rien n'est effacé. */
 function kpiEcrireTable_(lu, jours) {
-  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(KPI_ONGLET), ent = kpiEntetes_(), maj = quandApi_(new Date());
+  var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(KPI_ONGLET), maj = quandApi_(new Date());
   var dates = Object.keys(jours).filter(function (d) { return d >= KPI_DEBUT; }).sort();
   var changes = dates.filter(function (d) { return lu.sig[d] !== kpiSignature_(jours[d]); });
-  if (!changes.length && sh && lu.entetesOk) return 0;
-  var toutes = !sh || !lu.entetesOk || changes.some(function (d) { return !lu.rang[d]; }) || changes.length > 40;
-  if (sh) kpiGarderAvant_(ss, sh, lu); else { sh = ss.insertSheet(KPI_ONGLET); sh.setFrozenRows(1); }
-  if (toutes) {
-    var lignes = [ent].concat(dates.map(function (d) { return kpiLigne_(d, jours[d], maj); }));
-    kpiAgrandir_(sh, lignes.length, ent.length);
-    if (sh.getLastRow() > lignes.length) sh.getRange(lignes.length + 1, 1, sh.getLastRow() - lignes.length, Math.max(sh.getLastColumn(), ent.length)).clearContent();
-    if (lignes.length > 1) kpiFormats_(sh, 2, lignes.length - 1, ent);
-    sh.getRange(1, 1, lignes.length, ent.length).setValues(casesApi_(lignes));
-    sh.getRange(1, 1, 1, ent.length).setFontWeight("bold");
-  } else {
-    changes.forEach(function (d) { kpiFormats_(sh, lu.rang[d], 1, ent); sh.getRange(lu.rang[d], 1, 1, ent.length).setValues(casesApi_([kpiLigne_(d, jours[d], maj)])); });
-  }
+  if (!sh) { sh = ss.insertSheet(KPI_ONGLET); sh.setFrozenRows(1); }
+  var neuf = sh.getLastRow() < 1, modele = kpiEntetes_(), col = Object.create(null), manque = [];
+  if (!neuf && lu.col.Date === undefined) throw new Error("Onglet « " + KPI_ONGLET + " » : titre « Date » introuvable, rien n'est écrit.");
+  if (!neuf) kpiGarderAvant_(ss, sh, lu);
+  var libre = neuf ? 0 : Math.max(sh.getLastColumn(), KPI_FIN_PASSAGE);
+  modele.forEach(function (t, k) {
+    if (!t) return;
+    if (lu.col[t] !== undefined) col[t] = lu.col[t];
+    else { col[t] = neuf ? k : libre++; manque.push(t); }
+  });
+  var titres = Object.keys(col), parCol = [];
+  titres.forEach(function (t) { parCol[col[t]] = t; });
+  var rang = kpiPlacer_(sh, lu, dates.filter(function (d) { return !lu.rang[d]; })), parRang = {};
+  dates.forEach(function (d) { parRang[rang[d]] = d; });
+  var derniere = dates.reduce(function (m, d) { return Math.max(m, rang[d]); }, 1);
+  kpiAgrandir_(sh, derniere, titres.reduce(function (m, t) { return Math.max(m, col[t] + 1); }, 0));
+  manque.forEach(function (t) { sh.getRange(1, col[t] + 1, 1, 1).setValues([[t]]).setFontWeight("bold"); });
+  var ecrire = function (dd, colonnes) {
+    kpiBlocs_(dd.map(function (d) { return rang[d]; })).forEach(function (l) {
+      kpiBlocs_(colonnes).forEach(function (c) {
+        var noms = parCol.slice(c[0], c[0] + c[1]), v = [];
+        for (var i = 0; i < l[1]; i++) { var d = parRang[l[0] + i]; v.push(noms.map(function (t) { return kpiCase_(t, d, jours[d], maj); })); }
+        kpiFormats_(sh, l[0], l[1], c[0] + 1, noms);
+        sh.getRange(l[0], c[0] + 1, l[1], c[1]).setValues(casesApi_(v));
+      });
+    });
+  };
+  var entiers = lu.entetesOk && changes.length <= 40 ? changes : dates, fait = {};   // beaucoup de jours changés : un grand bloc va plus vite
+  entiers.forEach(function (d) { fait[d] = true; });
+  ecrire(entiers, titres.map(function (t) { return col[t]; }));
+  ecrire(dates.filter(function (d) { return !fait[d]; }), [col["Mis à jour"]]);
   return changes.length;
 }
 
