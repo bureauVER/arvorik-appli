@@ -453,7 +453,7 @@ function prise(el, nom) {
 A.melPont = {
   demarrer(t, facteur, note) {
     if (!t || !E.plan || !EL || !document.body.contains(EL) || (E.ch && !E.ch.fini)) return false;
-    E.onglet = 'chargement'; E.tournee = t.id; demarrer(t, facteur, note); return true;
+    E.onglet = 'chargement'; E.tournee = t.id; demarrer(t, facteur, note); return !!(E.ch && !E.ch.fini);   // faux aussi : commencée ailleurs, la page le dit d'abord
   },
   poserPlan(P) { if (P && P.tournees) { E.eff = null; poserPlan(P); signaler(); } return E.plan; },   // les effectifs aussi sont relus
   tourneeVL, avantCalcul, prochaineVL
@@ -573,7 +573,8 @@ function dessinerChargement(c) {
       <div class="mg-2" style="margin-top:8px"><button class="mg-btn" data-fr="oui">Ajuster aux refus</button><button class="mg-btn" data-fr="non">Garder la mélangeuse</button></div></div>`;
   else if (facteur !== 1 && appli && P.vl && P.vl.mode === 'semaine') html += `<div class="mg-note i"><b>Aperçu : ${hSigne((Number(E.ajust) || 0) - (Number(P.vl.ajustH) || 0))} sur cette mélangeuse (${pct1((facteur - 1) * 100)})</b>. Il part avec « Préparer la mélangeuse ».</div>`;
   else if (facteur !== 1) html += `<div class="mg-note i"><b>Ration ajustée toute seule aux refus : ${pct1((facteur - 1) * 100)}</b>${fr ? ` (les refus VL finissent vers ${hFr(fr.finRefus)} au lieu de ${hFr(fr.augeFeuille)})` : ''}.</div>`;
-  if (!ch && !fait && (P.prete || {}).tournee === t.id && commenceeTxt(P.prete)) html += `<div class="mg-note w" id="mg-commencee"><b>${esc0(commenceeTxt(P.prete))}</b></div>`;
+  const deja = !ch && !fait ? commenceeDe(t) : null;
+  if (deja) html += `<div class="mg-note w" id="mg-commencee"><b>${esc0(commenceeTxt({commencee: deja}))}</b></div>`;
   if (appli && !ch) html += carteVL(P, t);
   if (ch) html += (enCours ? msAlerteHtml(ch.msAlerte, kevin(CTX), true) : '') + gardeHtml(t, ch) + `<div id="mg-desaccords" role="status">${desaccordsHtml(t, ch)}</div>` + infoHtml() + recalculHtml(comp);
 
@@ -619,11 +620,16 @@ function dessinerChargement(c) {
     const alMS = estVL(t) ? msAlerteHtml(P.ms_alerte, kevin(CTX), true) : '';
     zone.innerHTML = (E.avis ? `<div class="mg-note w" id="mg-avis" role="status"><b>${esc0(E.avis)}</b></div>` : '') + (fait ? alMS + `<button class="mg-grand gris" id="mg-go">Recommencer un chargement</button>`
       : (semaine ? `<button class="mg-lien2" id="mg-avant" type="button">Avant la mélangeuse : vaches, heures, refus visés ›</button>` : '') + alMS
-      + `<button class="mg-grand${br.attendre ? ' orange' : ''}" id="mg-go" ${bloque ? 'disabled' : br.attendre || (fr && s.ajusterRefus === 'proposer') ? '' : 'data-direct'}>${semaine ? 'Préparer la mélangeuse' : br.attendre ? 'Commencer quand même (avant ' + hFr(br.pasAvant) + ')' : 'Commencer le chargement'}</button>`
-      + (semaine ? `<button class="mg-grand noir" id="mg-10t" type="button" ${bloque ? 'disabled' : ''}>Mélangeuse de ${tonnes(P.vl.cap || s.cap)}</button>` : ''));
+      + (deja ? `<div class="mg-note w" id="mg-deja" role="alert"><b>${esc0(dejaTxt(deja))}</b></div>` : '')
+      + `<button class="mg-grand${br.attendre || deja ? ' orange' : ''}" id="mg-go" ${bloque ? 'disabled' : br.attendre || deja || (fr && s.ajusterRefus === 'proposer') ? '' : 'data-direct'}>${deja ? 'Je charge quand même' : semaine ? 'Préparer la mélangeuse' : br.attendre ? 'Commencer quand même (avant ' + hFr(br.pasAvant) + ')' : 'Commencer le chargement'}</button>`
+      + (semaine && !deja ? `<button class="mg-grand noir" id="mg-10t" type="button" ${bloque ? 'disabled' : ''}>Mélangeuse de ${tonnes(P.vl.cap || s.cap)}</button>` : ''));
     zone.querySelector('#mg-avant')?.addEventListener('click', () => { E.onglet = 'avant'; E.av = null; dessiner(); window.scrollTo(0, 0); });
     zone.querySelector('#mg-10t')?.addEventListener('click', () => lancerDix(false));
-    zone.querySelector('#mg-go').addEventListener('click', ev => preparer(t, ev.target));
+    zone.querySelector('#mg-go').addEventListener('click', ev => {
+      const suite = E.suite; E.suite = null;
+      if (deja) { E.malgre = deja.id; if (suite && suite.tournee === t.id && Date.now() - suite.a < 300000) return suite.refaire(); }
+      preparer(t, ev.target);
+    });
     return;
   }
   dessinerAction(zone, t, ch, cibles, s);
@@ -722,6 +728,33 @@ function commenceeTxt(x) {
   const c = x && x.commencee, ch = E.ch || store.lire();
   if (!c || (ch && ch.id === c.id)) return '';
   return (memeNom(c.par, prenom()) ? 'Tu as' : (c.par || 'Quelqu\'un') + ' a') + ` commencé cette mélangeuse à ${hFr(c.heure)}.` + (c.pasFinie ? ` Pas finie (${c.pasFinie.n} aliment${c.pasFinie.n > 1 ? 's' : ''} sur ${c.pasFinie.sur}, ${kg(c.pasFinie.kg)} kg).` : '');
+}
+/* deux téléphones sur la même mélangeuse : celle-ci est-elle commencée ailleurs ? (chauffeur du jour choisi ou pas) */
+function commenceeDe(t, P = E.plan) {
+  if (!P || !t || P.date !== aujourdhui() || (P.faits || {})[t.id]) return null;
+  const c = (P.commencees || {})[t.id] || ((P.prete || {}).tournee === t.id ? P.prete.commencee : null);
+  return c && commenceeTxt({commencee: c}) ? c : null;
+}
+const dejaTxt = c => `Déjà commencée par ${c.par || 'quelqu\'un'} à ${hFr(c.heure)}.`;
+/* pas encore vue et passée outre : la page la montre au lieu de démarrer ; « Je charge quand même » (un toucher) démarre. Jamais bloquant. */
+function retenue(t, refaire) {
+  const c = !(E.plan.faits || {})[t.id] && commenceeDe(t);
+  if (!c || E.malgre === c.id) return false;
+  E.suite = refaire ? {tournee: t.id, refaire, a: Date.now()} : null;   // « Je charge quand même » refait le geste demandé, avec ses kilos
+  E.onglet = 'chargement'; E.tournee = t.id; dessiner(); EL.querySelector('#mg-deja')?.scrollIntoView({block: 'center'});
+  return true;
+}
+/* la page était ouverte avant le départ de l'autre téléphone : le plan est relu SANS faire attendre. Rien de pesé ici : on revient à la page, qui le dit.
+   Déjà une photo ou une pesée : le chargement continue, avec la phrase. */
+async function verifierDeja(ch, t) {
+  if (!navigator.onLine) return;
+  const y = await api('plan', {_frais: Date.now()}).then(x => x && x.tournees ? x : null, () => null);
+  if (!y || !E.ch || E.ch.id !== ch.id || E.ch.fini) return;
+  const c = commenceeDe(t, y);
+  if (!c || E.malgre === c.id) return;
+  if (E.ch.seq || (E.ch.sais && E.ch.sais.ph) || E.enEnvoi || E.ch.decl || E.ch.pauseDebut || E.ch.dix) { E.ch.planVieux = dejaTxt(c); store.ecrire(E.ch); return; }
+  const refaire = () => demarrer(t, ch.facteur, ch.noteRefus);
+  E.ch = null; store.ecrire(null); poserPlan(y); signaler(); retenue(t, refaire);
 }
 /* v0.6.7 : 2e mélangeuse du jour, pas encore l'heure (ou heure inconnue) : jamais de départ en un toucher */
 const deuxieme = t => /^VL[2-9]/.test(String(t && t.id));
@@ -1244,6 +1277,7 @@ async function avantPreparer() {
   if (E.ch && !E.ch.fini) { msg('Finis d\'abord le chargement en cours (' + E.ch.tournee + ').', 'w'); return; }
   const reste = pasEnregistre(true); if (reste) { msg(reste, 'w'); return; }
   const r = avantCalcul(e), t = prochaineVL(P), change = avantChange(e);
+  if (t && retenue(t, avantPreparer)) return;
   const tt = !change && t ? t : tourneeVL(P, t, r.mels[0], r.prepaKg, null);
   E.onglet = 'chargement'; E.tournee = tt.id;
   demarrer(tt, 1, change ? 'page « Avant la mélangeuse »' : 'calculée par l\'appli');
@@ -1257,6 +1291,7 @@ async function lancerDix(depuisAvant) {
   if (E.ch && !E.ch.fini) { msg('Finis d\'abord le chargement en cours (' + E.ch.tournee + ').', 'w'); return; }
   const reste = pasEnregistre(true); if (reste) { msg(reste, 'w'); return; }
   const e = depuisAvant && E.av && E.av.date === V.date ? E.av : avantInitial(P), r = avantCalcul(e), t = prochaineVL(P);
+  if (t && retenue(t, () => lancerDix(depuisAvant))) return;
   if (!confirm(`Lancer une mélangeuse de ${kg(e.cap)} kg ?`)) return;   // v0.6.3 : rien ne part (ni ne change) avant ce oui
   const tt = tourneeVL(P, t, e.cap, r.prepaKg, 'mélangeuse de ' + tonnes(e.cap));
   const dix = {num: e.deja + 1, faut: e.deja === 0 && r.dix.faut, kg2: r.dix.kg2, fin: r.dix.fin, quand: e.quand || '', date: e.date, hSoir: e.hSoir, avant: reglagesServeur(V), t: tonnes(e.cap)};
@@ -1380,12 +1415,14 @@ async function choisirChauffeur(p) {
 }
 
 function demarrer(t, facteur, noteRefus) {
+  if (retenue(t, () => demarrer(t, facteur, noteRefus))) return;
   const v = (E.plan.validation || {}).etat;
   E.ch = {date: aujourdhui(), tournee: t.id, id: 'C' + Date.now().toString(36) + '-' + t.id, debut: Date.now(), i: 0, phase: 'pesee', facteur: facteur || 1,
     noteRefus: noteRefus || '', ration: v === 'validee' ? 'validée' : v === 'veille' ? 'veille' : v === 'attente' ? 'pas encore validée' : (v || ''),
     lignes: t.lignes.map(() => null), brutVache: sommeBrut(E.plan.vl) || null, versionRation: E.plan.versionRation || '', sourceRation: E.plan.sourceRation || '', balance: null, seq: 0, nCorr: {}, annul: {}, etapes: [], fini: false, avantFait: {}, msAlerte: estVL(t) && E.plan.ms_alerte || null, t: JSON.parse(JSON.stringify(t))};
   E.ordreEdit = false; E.reduit = false; E.info = null; E.avis = '';
   store.ecrire(E.ch); dessiner(); window.scrollTo(0, 0);
+  verifierDeja(E.ch, t);
 }
 
 /* =====================================================================

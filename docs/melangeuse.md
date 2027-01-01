@@ -36,7 +36,7 @@
 |---|---|---|
 | `A.commande` | `{rendre(el, ctx, plan), visible(ctx)?}` | onglet « Mélangeuse », en premier (`data-o="commande"`) ; Kevin arrive dessus, sauf s'il charge lui-même ou si le serveur n'est pas à jour. Sans `visible` : Kevin seulement. `rendre` est rappelé à chaque dessin de l'onglet ; `el` est un bloc neuf et vide à chaque fois |
 | `A.prepaBox` | `{rendre(el, ctx, plan)}` | bloc sur la page « Avant la mélangeuse », sous la prépa |
-| `A.melPont.demarrer(t, facteur, note)` | → `true` / `false` | ouvre « Je charge » avec la tournée `t`. `false` : chargement déjà en cours, ou écran de la mélangeuse pas ouvert |
+| `A.melPont.demarrer(t, facteur, note)` | → `true` / `false` | ouvre « Je charge » avec la tournée `t`. `false` : chargement déjà en cours, écran de la mélangeuse pas ouvert, ou mélangeuse commencée ailleurs (la page le dit, « Je charge quand même ») |
 | `A.melPont.poserPlan(P)` | → plan affiché | remplace le plan par la réponse du serveur, avec les mélangeuses finies sur ce téléphone. Ne redessine pas |
 | `A.melPont.tourneeVL(P, t, totalKg, prepaKg, titre)`, `.avantCalcul(e)`, `.prochaineVL(P)` | fonctions de calcul, inchangées | `prochaineVL` : la prochaine mélangeuse des vaches pas faite, ou `null` |
 | `A.demoMel` | `{action: d => réponse}` | actions du mode démo (`commander`, `declarer`, `pluie`…), ajoutées avant ou après `melangeuse.js` ; elles passent devant celles du module. Celles du module : `A.modules.melangeuse.demoBase` |
@@ -49,6 +49,7 @@
   neuf. Changé : la page s'ouvre et le dit, rien ne démarre. Pas de réponse : départ sur le plan gardé, « Plan de 7 h 10, pas à jour » ; si la réponse arrive
   après, différente, avant la première photo : retour à la page.
 - **2e mélangeuse** (`VL2`…) : « Ta 2e mélangeuse : prévue à 18 h 00 », « Voir », jamais de départ en un toucher avant l'heure.
+- **Deux téléphones** : `melangeuse.plan` rend `commencees` = `{tournee: {id, par, heure, pasFinie?}}`, chauffeur du jour choisi ou pas. La page le dit avant de charger ; « Je charge quand même » démarre (jamais bloquant). Après un départ, le plan est relu sans faire attendre.
 - **Déjà commencée** : `prete.commencee = {id, par, heure}` (pesées d'aujourd'hui, pas finie, dernière de moins de 45 min) : « Léa a commencé cette mélangeuse
   à 7 h 12. », sur la carte et sur la page. Sur le téléphone qui charge : pas de carte.
 
