@@ -664,8 +664,11 @@ function reglesHtml(ctx, jour) {
 
 /* ---------- tuile d'accueil ---------- */
 function tuile(ctx) {
-  const s = reglages(ctx), J = etat.jour && etat.jour.lots ? lotsVus() : null;
-  if (!J) { if (ctx && !etat.chargementTuile) { CTX = CTX || ctx; etat.chargementTuile = true; charger().catch(() => {}); } return {titre: 'Refus des lots', sous: 'avant de charger la mélangeuse', etat: 'a_faire'}; }
+  const s = reglages(ctx), lu = !!(etat.jour && etat.jour.lots);
+  /* page unique : les vaches notées sur ce téléphone comptent, même avant d'avoir relu la base */
+  const J = lu || (A.refusPage && attente().refus.VL_BREHAND) ? lotsVus() : null;
+  if (!lu && ctx && !etat.chargementTuile) { CTX = CTX || ctx; etat.chargementTuile = true; charger().catch(() => {}); }
+  if (!J) return {titre: 'Refus des lots', sous: 'avant de charger la mélangeuse', etat: 'a_faire'};
   /* lot 2 (page unique) : la tâche est faite dès que les vaches sont notées aujourd'hui, même si ce n'est pas encore parti */
   const vl = (J.VL_BREHAND || {}).dernier;
   if (A.refusPage && vl) {
