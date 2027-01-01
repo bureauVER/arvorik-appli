@@ -2349,6 +2349,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
       }
     }
     var hR = Math.round((dem - retire + otes) / C * 10) / 10;
+    if (retire && !cmd0 && jours[0].kgFixes && !(hR > 0)) avert.push("Mélangeuse pleine choisie : − 1 h ne change rien.");
     if (hR > 0) {   // la suite de la phrase est calculée avec les kg d'avant et d'après : « il en restera moins » seulement s'il doit rester quelque chose
       var dem1 = plan.jours[1] || {}, T1 = dem1.heure === null || dem1.heure === undefined ? null : 1440 + dem1.heure;
       avert.push(String(hR).replace(".", ",") + " h de ration en moins aujourd'hui : " + mel_augeApres_(stock.kg, C, nowMin, j0, j0.mels, j0.soir, faits.length ? 0 : ecart2, T1));
