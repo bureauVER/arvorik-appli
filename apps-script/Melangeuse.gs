@@ -2331,15 +2331,15 @@ function mel_vlCalculSemaine_(f, tz, refus) {
     plan.nbSemaine -= j0.nb - nb0; j0.nb = nb0; if (j0.mels.length < 2) j0.soir = null;
   }
   if (retire && j0.mels.length && !cmd0) {
-    var dem = retire;
+    var dem = retire, otes = 0;   // otes : kg des mélangeuses retirées, en plus de ce qui était demandé
     for (var ir = j0.mels.length - 1; ir >= (jours[0].kgFixes ? 1 : 0) && retire >= 1; ir--) {
       var qr = Math.round(Math.min(retire, Math.max(0, j0.mels[ir] - (ir ? 0 : j0.prepaKg)))); j0.mels[ir] -= qr; j0.kg -= qr; retire -= qr;
       if (j0.mels[ir] < 50 && (ir || !j0.prepaKg)) {   // jamais la mélangeuse qui porte la part de la prépa ; une mélangeuse retirée est dite
-        var num0 = j0.deja + ir + 1, k0 = j0.mels.pop(); j0.nb--; plan.nbSemaine--; j0.soir = null;
+        var num0 = j0.deja + ir + 1, k0 = j0.mels.pop(); j0.kg -= k0; otes += k0; j0.nb--; plan.nbSemaine--; j0.soir = null;
         avert.push("La " + num0 + (num0 === 1 ? "re" : "e") + " mélangeuse" + (k0 >= 1 ? " (" + Math.round(k0) + " kg)" : "") + " est supprimée.");
       }
     }
-    var hR = Math.round((dem - retire) / C * 10) / 10;
+    var hR = Math.round((dem - retire + otes) / C * 10) / 10;
     if (hR > 0) {   // la suite de la phrase est calculée avec les kg d'avant et d'après : « il en restera moins » seulement s'il doit rester quelque chose
       var dem1 = plan.jours[1] || {}, T1 = dem1.heure === null || dem1.heure === undefined ? null : 1440 + dem1.heure;
       avert.push(String(hR).replace(".", ",") + " h de ration en moins aujourd'hui : " + mel_augeApres_(stock.kg, C, nowMin, j0, j0.mels, j0.soir, faits.length ? 0 : ecart2, T1));
