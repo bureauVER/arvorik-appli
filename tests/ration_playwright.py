@@ -272,7 +272,8 @@ def parcours(nav, web, base, err):
         base.ecrire('aliments.ecrire', {'code': code, 'nom': nom, 'nomCourt': nom, 'categorie': cat, 'emplacement': 'Hangar', 'msDefaut': ms, 'du': '2026-01-01', 'au': '', 'alias': ''})
     base.ecrire('rationref.enregistrer', {'lot': LOT, 'du': (AUJ - datetime.timedelta(days=1)).isoformat(), 'lignes': lignes_ration(A901=1.9), 'motif': 'départ du test'})
     note(base.versions() == 1, 'serveur : première version écrite (par la base, comme point de départ)')
-    k.ouvrir(); v0 = base.versions()
+    k.p.wait_for_timeout(21000)   # une réponse de moins de 20 s n'est pas redemandée (socle, FRAIS_MS) : sans attendre, l'écran dit « La ration a changé depuis… », à raison
+    k.ouvrir(); k.p.wait_for_timeout(2500); v0 = base.versions()
     k.changer('Foin inventé', 2, motif='un peu plus de foin')
     k.voir()
     note(base.versions() == v0, '« Voir ce que ça change » n\'écrit rien')
