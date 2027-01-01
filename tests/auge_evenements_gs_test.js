@@ -207,7 +207,10 @@ partie('saisie arrivée en retard', () => {
   ok(x.r.ok && x.ligne && sans(x.ligne.heure) === '07:30' && sans(x.ligne.date) === '2027-03-08', 'geste 7 h 30, arrivé à 10 h : noté 7 h 30', x.r.erreur || x.ligne);
   { const n = g.rangs().length; for (const h of ['10:30', '23:30']) { const r = g.ecrire(T, 'auge.evenement', evt('jete', 'sud', 1, 'kg', { heure: h })); ok(!r.ok && g.rangs().length === n && /pas encore passée/.test(r.erreur), 'à 10 h, heure future ' + h + ' : refusée', r.erreur); }
     const y = poser(g, T, evt('jete', 'sud', 1, 'kg', { heure: '10:05' })); ok(y.r.ok, 'horloge du téléphone en avance de 5 minutes : accepté', y.r.erreur);
-    const f = g.executer('augev_case_'); ok(['=1', ' +a', '\u00a0-a', '\u200b=1', '\ufeff@a', '\u2060\t=1'].every(t => f(t) === "'" + t) && [' +1', '\u00a0-1'].every(t => [t, "'" + t].includes(f(t))) && ['1/2', 'Tom', 3].every(t => f(t) === t), 'texte qui commence comme une formule, même après un caractère invisible : protégé'); }
+    const f = g.executer('augev_case_'), pieges = ['=1', ' +1', '\u00a0-1', '\u200b=1', '\ufeff@a', '\u2060\t=1'], nombre = t => /^[\s]*[+-]\d+$/.test(t);
+    /* avec caseApi_ (Api.gs 0.6.7) : un nombre signé seul (« +1 ») reste un nombre, rien d'autre ; tout le reste a son apostrophe */
+    ok(typeof g.executer('typeof caseApi_ === "function" ? caseApi_ : 0') === 'function' && [...pieges.filter(t => !nombre(t)), ' +1+1', '\u00a0-A1', '+1;2', '\u200c-1+2', '\u200f=1'].every(t => f(t) === "'" + t) && ['1/2', 'Tom', 3, ' +1', '\u00a0-1'].every(t => f(t) === t), 'texte qui commence comme une formule, même après un caractère invisible : protégé (un nombre signé reste un nombre)');
+    g.executer('caseApi_ = undefined'); ok(pieges.every(t => f(t) === "'" + t) && ['1/2', 'Tom', 3].every(t => f(t) === t), 'pareil avec un Api.gs sans caseApi_ : tout est protégé'); }
   g.heure('2027-03-09T06:00');
   x = poser(g, T, evt('jete', 'sud', 1, 'kg', { _cree: g.ms('2027-03-08T18:15'), _envoi: g.ms('2027-03-09T06:00') }));
   ok(x.r.ok && x.ligne && sans(x.ligne.date) === '2027-03-08' && sans(x.ligne.heure) === '18:15', 'geste d\'hier 18 h 15, envoyé ce matin par un salarié : accepté, rangé à hier', x.r.erreur || x.ligne);

@@ -45,8 +45,6 @@ function monde({vaches = 100, recette = true, depart = 9} = {}) {
     lignes: INV.map(x => ({code: x[0], aliment: x[1], net: Math.round(x[3] * 100 / x[2] * vaches * 1.05), ms: x[2]}))});
   return g;
 }
-/* Api.gs marque un texte reçu qui commence comme une formule (U+2060 après l'apostrophe) : invisible à l'écran */
-const vu = t => String(t).replace(/\u2060/g, '');
 /* les deux boxes comme dans l'ordre : box 3 Maguelo au 1er, pris sur les VL au 10 ; box 2 Maguelo */
 function modes(g) { a(8, '10:00'); g.fait(K, 'prepa.mode', {id: 'MODEBOX3A1', box: '3', mode: 'maguelo', du: J(1)}); g.fait(K, 'prepa.mode', {id: 'MODEBOX3B1', box: '3', mode: 'vl', du: J(10)}); g.fait(K, 'prepa.mode', {id: 'MODEBOX2A1', box: '2', mode: 'maguelo', du: J(1)}); }
 const vl = p => p.tournees.filter(t => /^VL/.test(t.id) && !t.faitAilleurs);
@@ -301,7 +299,7 @@ partie('7. prepa.recette', () => {
   for (const f of [{du: '2027-02-30'}, {du: ''}, {ration_vl: 0}, {ration_vl: 220}, {ration_vl: ''}, {paille: -1}, {zeo: 15}, {zeo: 'x'}, {code_paille: '=A1'}]) ok(g.dire(K, 'prepa.recette', {...d, ...f}).ok === false && n() === 0, 'refusé, rien d\'écrit : ' + JSON.stringify(f));
   ok(part(g.plan()) === 0, 'avant : 0 kg'); const r = g.fait(K, 'prepa.recette', d), l = g.lignes('Ration_reference');
   ok(g.feuilles.Ration_reference.d[0].join() === ENT_RATION.join() && l.length === 3 && l.map(x => [x.version, x.code_lot, x.ordre, x.code, x.type_valeur, x.valeur, x.role].join('/')).join() === '1/PREPA/1//kg_brut_vache/20/ration_vl,1/PREPA/2/A901/kg_brut_vache/4/paille,1/PREPA/3/A902/kg_brut_vache/1.5/zeo', '3 lignes, colonnes de la ration de référence', l);
-  ok(vu(l[0].motif) === "'=test", 'motif qui commence par = : gardé en texte', l[0].motif); ok(part(g.plan()) === 240 && r.recettes.length === 1 && r.recettes[0].du === J(10), 'après : 240 kg, version rendue', r.recettes);
+  ok(l[0].motif === "'\u2060=test", 'motif qui commence par = : gardé en texte (apostrophe et marque invisible de l\'entrée, Api.gs 0.6.7)', l[0].motif); ok(part(g.plan()) === 240 && r.recettes.length === 1 && r.recettes[0].du === J(10), 'après : 240 kg, version rendue', r.recettes);
   g.fait(K, 'prepa.recette', {...d, id: 'RECETTE002'}); ok(n() === 3, 'la même recette à la même date : rien de plus');
   g.fait(K, 'prepa.recette', {...d, id: 'RECETTE003', du: J(12), ration_vl: 25}); ok(n() === 6 && part(g.plan()) === 240, 'recette à venir : ne change rien aujourd\'hui'); a(12); ok(part(g.plan()) === 300, 'le 12 : la nouvelle', part(g.plan()));
   g.feuilles.Ration_reference.d.splice(6, 1); ok(part(g.plan()) === 0 && alertes(g.plan()).some(x => /Recette/.test(x)), 'version incomplète (sans ZeoBooster) : 0 kg et c\'est dit, l\'ancienne ne revient pas en silence');
@@ -309,9 +307,10 @@ partie('7. prepa.recette', () => {
 /* ---------- 8. un texte ne devient jamais une formule ---------- */
 partie('8. textes et formules', () => {
   const g = monde({depart: 10}); const f = g.executer('prepa_case_');
-  for (const t of ['=1+1', '+33', '-2', '@x', '  =1', '\u00a0+1', '\t-1', '\n@a']) ok(f(t) === "'" + t, 'protégé : ' + JSON.stringify(t), f(t));
+  for (const t of ['=1+1', '+33', '-2', '@x', '  =1', '\u00a0+1', '\t-1', '\n@a', '\u200b=1', '\u200c=1', '\u200d+1', '\u200e-1', '\u200f@a', '\u2060=1', '\ufeff=1', ' \u200c\u2060 =1', '\u00ad=1', '\u202e=1', '\u3164@a']) ok(f(t) === "'" + t, 'protégé : ' + JSON.stringify(t), f(t));
+  g.executer('__case = caseApi_; caseApi_ = undefined'); for (const t of ['=1', '+33', '\u200c=1', '\u200d=1', '\u200e=1', '\u200f=1', '\u2060=1']) ok(f(t) === "'" + t, 'protégé aussi sans caseApi_ (ancien Api.gs) : ' + JSON.stringify(t), f(t)); ok(f('Kevin') === 'Kevin' && f(12) === 12, 'sans caseApi_ : le reste pas changé'); g.executer('caseApi_ = __case');
   for (const v of ['Kevin', 'a=b', "'2027-03-10", '', 12, -1]) ok(f(v) === v, 'pas changé : ' + JSON.stringify(v), f(v));
-  a(10); g.fait(K, 'prepa.mode', {id: 'MODEFORMUL', box: '3', mode: 'vl', du: J(10), motif: ' =IMPORTXML("x")'}); ok(vu(g.lignes('Lots_modes')[0].motif) === '\' =IMPORTXML("x")', 'motif du mode : gardé en texte', g.lignes('Lots_modes')[0].motif);
+  a(10); g.fait(K, 'prepa.mode', {id: 'MODEFORMUL', box: '3', mode: 'vl', du: J(10), motif: ' =IMPORTXML("x")'}); ok(g.lignes('Lots_modes')[0].motif === '\'\u2060 =IMPORTXML("x")', 'motif du mode : gardé en texte', g.lignes('Lots_modes')[0].motif);
 });
 console.log(`prepa_gs_test : ${nOk} OK, ${nKo} échec(s)`);
 process.exit(nKo ? 1 : 0);

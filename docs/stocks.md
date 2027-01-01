@@ -1,5 +1,37 @@
 # Module Stocks (v0.5)
 
+## Camion déjà compté ou pas ? (26/12/2026, N1, N2, E3)
+- L'appli ne devine pas. Camion noté après le dernier comptage (bon photographié après, date du bon laissée à aujourd'hui, ou fichier du soir daté après) : elle demande « Ce camion était-il déjà dans le silo quand tu as compté ? », sur le bon ou sur la carte du silo.
+  Sans réponse : la carte montre les deux stocks ; jours restants et alerte « commander » se calculent sur le plus bas (`stockBas`). Pas de question si la personne a changé elle-même la date du bon, ou si le stock sans ce camion serait impossible.
+- Un camion présent sur un bon ET dans le fichier n'entre qu'une fois, à la date la plus ancienne : même numéro de bon (60 jours), même poids à 3 jours près, ou même poids et fichier daté jusqu'à 31 jours après (facture).
+- Réponses : onglet `Stocks_camions` (nouveau, on ajoute, la dernière compte), action `stocks.camion {id, cle, reponse: oui | non, comptage}` ; ou `dejaCompte {reponse, comptage}` dans `stocks.bon`.
+- Réglage « Date écrite dans le fichier des livraisons » (`fichier_date`) : `inconnue` (défaut : on demande) ou `camion` (Kevin a vérifié : un camion daté un autre jour que le comptage n'est plus demandé).
+- Tests : `inv3_camions_gs_test.js`, `inv3_camions_playwright.py`.
+
+## Inventaire à la main (V1 « Rien de faux », 25/12/2026)
+- L'onglet **« Inventaire »** remplace « Relevé du mercredi » (les anciens liens `releve` y mènent). Tous les aliments en une liste ; une ligne cochée part tout de suite par la
+  file du téléphone (« En attente », « Parti », « À corriger ») ; « J'ai fini » clôt (une ligne au journal). Photo facultative, envoyée à part par `photos.enregistrer`.
+- Unités : kg, t, % plein, m, sacs, big bags, bottes. **ZeoBooster en sacs.** Ajoutés : paille broyée (A134), foin broyé (A133), foin de RGI (A129), Vitacarte Taries (A117).
+  Poids d'un sac, d'un big bag ou d'une botte pas connu (Réglages) : le nombre est gardé, sans kilos. Silo sans hauteur, largeur ou densité : les mètres sont gardés.
+- **Gros écart** : plus de 20 % **et** au moins 1 unité entière (1 sac, 1 big bag, 1 botte, 1 m ; en kg, t et % : 1 kg). D'abord « Recompte. », sans montrer le chiffre attendu. Confirmé : message dans l'appli
+  au valideur (`sante.valideurs`, Xavier), au nom de la personne, jamais de mail ; il faut `Sante.gs`. Rien au premier inventaire. Même règle que la pharmacie.
+- Action `stocks.inventaire` : `{inventaire, lignes: [{id, valeur, unite, hauteur, entame, recompte, source, mots, photo}], fini, comptes, pas_comptes}` → l'état + `ecarts`, `prevenus`, `sans_poids`, `inventaire`.
+  Une ligne fausse = tout l'envoi refusé. `stocks.releve` et `stocks.couloir` restent pour les anciens téléphones.
+- Colonnes en plus, à droite : `Stocks_releves` (`entame, source, mots, inventaire`), `Stocks_releves_couloirs` (`source, mots, inventaire`). La date est celle du geste.
+- **Un comptage vaut pour son HEURE** (2e passe, 26/12/2026). Le même jour, seul ce qui est entré ou sorti APRÈS cette heure change le stock.
+  - Heure d'une mélangeuse : celle de la pesée de l'aliment, sinon la fin du chargement (onglet `Chargements`, lu seulement), ou l'heure de l'ancienne feuille. Heure d'un camion : celle du bon photographié le jour même.
+  - Mélangeuse ou camion d'aujourd'hui déjà noté SANS heure : l'écran demande « La mélangeuse d'aujourd'hui est déjà partie ? » / « Le camion d'aujourd'hui est déjà vidé ? », Oui ou Non, une fois par jour,
+    seulement pour les aliments concernés. Sinon aucune question. « Oui » : déjà dans le nombre compté. « Non » : compté le lendemain. Pas de réponse (ancien téléphone) : ce qui était déjà noté est dans le nombre compté.
+  - Noté APRÈS le comptage et sans heure : pris comme arrivé après, et l'écran le dit pour un camion (« À recompter »). Camion qui ne rentrerait pas dans le silo : pris comme déjà vidé.
+  - Bon photographié APRÈS le comptage du même jour : la livraison est ajoutée, et l'écran dit « À recompter » (l'heure est celle de la photo, le camion était peut-être déjà vidé). L'avis s'affiche aussi quand le camion est vraiment venu après.
+  - `Chargements` : la colonne des dates, puis seulement les lignes des derniers jours comptés de chaque aliment et d'aujourd'hui (avec le lendemain), colonnes utiles. Un vieux comptage garde donc l'heure de sa mélangeuse.
+  - Une mélangeuse garde la date de son début : un aliment pesé après minuit compte après tout comptage de la veille.
+  - Gros écart seulement si c'est loin dans tous les cas possibles (heures pas sûres, mélangeuse commencée et pas finie).
+  - La réponse est gardée au bout de la colonne `mots` : `[jour mélangeuse=oui camion=non sorti=500 livré=5000 envoi=…]`. Aucune colonne de plus. Champ de l'envoi : `lignes[].avant {melangeuse, camion}` (oui / non).
+- **Inventaire oublié** : rien touché depuis plus de 3 jours = on repart à neuf, l'écran dit ce qui était tapé et pas enregistré. Un nombre coché un autre jour se recompte (« Recompté aujourd'hui »).
+- **Même envoi reçu deux fois** (`envoi=` dans `mots`) : une seule ligne, même après l'oubli du serveur (6 h).
+- Corrigé : photos de jauge, front et bon vraiment rangées dans Drive ; `chiffre_lu` = un nombre ou rien. Tests : `inv1_aliments_*`, `inv1_ensemble_playwright.py`.
+
 ## Nouveau en v0.5 (demande de Kevin du 06/12, 19 h 30)
 - **Jours restants à la ration validée × effectif Horizon.** Consommation prévue par jour (par code ferme) = ration VALIDÉE par Kevin
   (`mel_rationValidee_`, Melangeuse.gs : dernière ligne « Validée » de Plans validés ; sinon la ration de la feuille) × effectif Horizon ÷ animaux de la ration, lot par lot.
@@ -34,7 +66,7 @@ Quantités seulement : aucun prix, aucun montant, ni dans le code, ni dans la ba
   dernier relevé + livraisons depuis le relevé − consommations de la mélangeuse depuis le relevé.
   - Livraisons : fichier le plus récent « Livraisons d'aliments (quantités) » déposé chaque soir par Claude Arvorik dans le dossier 04 (lecture seule).
   - Consommations : onglet `Consommations_jour` de la base (écrit par le module mélangeuse).
-  - Convention : le relevé se fait le matin, avant la mélangeuse. Les livraisons et la consommation du jour du relevé comptent après le relevé.
+  - Le jour du relevé, seul ce qui suit l'heure du relevé compte (voir « Un comptage vaut pour son HEURE », plus haut).
   - Sans relevé, pas de stock calculé : l'écran le dit (« Pas encore de relevé »).
 - **Jours restants** = stock ÷ consommation moyenne des 7 derniers jours connus.
 - **« Commander avant le… »** = date de rupture − délai de livraison du silo − 3 jours de marge.

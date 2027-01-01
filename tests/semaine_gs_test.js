@@ -116,7 +116,7 @@ async function tel(rep, prenom, prep, enLigne = true, lent = 0) {
   ok(x.r && x.r.pour === 'Léa' && x.r.sure === true && x.r.tournee === NP.prete.tournee, 'bon chauffeur : la mélangeuse, sûre');
   egal(x.r && x.r.aliments.map(a => [a.nom, a.kg]), NP.tournees[0].lignes.map(l => [l.aliment, Math.round(l.cible)]), 'les aliments et les kilos du plan, sans cumul');
   egal(x.r && x.r.total, Math.round(NP.tournees[0].lignes.reduce((a, l) => a + l.cible, 0)), 'le total');
-  x.r.ouvrir(); ok(x.allers[0][0] === 'melangeuse' && x.allers[0][1].page === 'charger' && x.allers[0][1].direct === true && x.allers[0][1].tournee === NP.prete.tournee && x.allers[0][1].t > 0, 'ouvrir() : ce chargement');
+  x.r.ouvrir(); ok(x.allers[0][0] === 'melangeuse' && x.allers[0][1].page === 'charger' && x.allers[0][1].direct === false && x.allers[0][1].tournee === NP.prete.tournee && x.allers[0][1].t > 0, 'ouvrir() : ce chargement, sans départ direct même si la carte est sûre');
   const V2 = h => ({...NP, tournees: [{...NP.tournees[0], id: 'VL1', faitAilleurs: {}}, {...NP.tournees[0], id: 'VL2', heure: h}], prete: {...NP.prete, tournee: 'VL2'}});
   x = await tel(V2('18:00'), 'Léa'); x.r.ouvrir(); egal([x.r.deuxieme, x.r.prevue, x.r.direct, x.allers[0][1].direct], [true, '18 h 00', false, false], '2e mélangeuse plus tard : son heure, pas de départ en un toucher');
   x = await tel(V2(''), 'Léa'); egal([x.r.prevue, x.r.direct], ['', false], '2e mélangeuse sans heure : pas de départ non plus'); x = await tel(V2('06:55'), 'Léa'); egal(x.r.direct, true, '2e mélangeuse, heure passée : départ possible');

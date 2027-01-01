@@ -29,7 +29,7 @@ t('contrat du module', () => {
 });
 const E = M.demo.etat();
 const S = id => E.silos.find(s => s.id === id), C = id => E.couloirs.find(c => c.id === id);
-t('démo : mercredi 09/12, relevés à faire', () => { assert.strictEqual(E.aujourdhui, '2026-12-09'); assert.strictEqual(E.mercredi, '2026-12-09'); assert.strictEqual(E.releveAFaire, 8); });
+t('démo : mercredi 09/12, relevés à faire', () => { assert.strictEqual(E.aujourdhui, '2026-12-09'); assert.strictEqual(E.mercredi, '2026-12-09'); assert.strictEqual(E.releveAFaire, 14, 'inventaire : 11 aliments (4 de plus) + 3 silos couloirs ouverts, même sans dimensions'); });
 t('v0.4 : S1 silo 8 = 9 500 kg, S2 délais par fournisseur, silos n°2 et n°3 Plémy à saisir par Kevin (S3)', () => {
   const D = M.moteur.defauts;
   assert(D.silos.every(s => s.delai_livraison_j === null), 'délai propre à un silo inventé');
@@ -92,7 +92,8 @@ t('v0.5 : jours restants à la ration validée × effectif Horizon ; stock = rel
   assert.strictEqual(P.parCode.A1, 300 + 10 + 15);
   assert(P.lots.VL_BREHAND.aVerifier, 'écart de 50 % signalé');
   const cons = []; for (let n = -7; n <= -1; n++) cons.push({date: M.moteur.jour(auj0, n), code: 'A1', kg: 100});
-  const B = {consommations: cons.concat([{date: auj0, code: 'A1', kg: 90}]), releves: [{id: 'a', date: auj0, kg: 3250}], livraisons: [{date: auj0, code: 'A1', kg: 1000}], prevision: P};
+  const B = {consommations: cons.concat([{date: auj0, code: 'A1', kg: 90}]), releves: [{id: 'a', date: auj0, kg: 3250}], livraisons: [{date: auj0, code: 'A1', kg: 1000}], prevision: P,
+    camions: [{cle: 'f:' + auj0 + '|A1|1000|', reponse: 'non', comptage: auj0 + ' ', quand: auj0 + ' 12:00:00'}]};   // 26/12 : camion du jour du comptage, sans heure → la personne a répondu « pas encore vidé »
   const s1 = M.moteur.calculer(B, R, auj0).silos[0];
   assert.strictEqual(s1.stockCalcule, 3250 + 1000 - 90, 'consommation réelle du jour (pesées) retirée');
   assert.deepStrictEqual([s1.consoSource, s1.consoJour, s1.consoReelle], ['ration', 325, 100]);

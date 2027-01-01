@@ -41,3 +41,30 @@
 .stocks .stk-tab th,.stocks .stk-tab td{padding:6px 4px;border-bottom:1px solid #E3E6E4;text-align:left}
 .stocks .stk-tab .num{text-align:right;font-variant-numeric:tabular-nums}
 .stocks .stk-averif td{background:#FFF4E5}
+/* inventaire à la main : une grande liste à cocher ; une ligne s'ouvre quand on la touche */
+.stocks .stk-inv{padding:12px}
+.stocks .stk-inv-l{display:grid;grid-template-columns:minmax(0,1fr) 84px 104px;gap:8px;align-items:center}
+.stocks .stk-inv-l b{overflow-wrap:anywhere}
+.stocks .stk-inv-l input{min-height:56px;text-align:center;font-size:22px;font-weight:700;padding:4px}
+.stocks .stk-inv-l select{min-height:56px;padding:4px 6px;font-size:16px}
+.stocks .stk-inv-plus{display:none;margin-top:10px}.stocks .stk-inv.ouvert .stk-inv-plus{display:block}
+.stocks .stk-inv-plus .chip{min-width:62px}.stocks .stk-entame .chips{margin-top:6px}
+.stocks .stk-inv-plus .btns,.stocks .stk-inv-info .btns,.stocks .stk-inv-fin .btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.stocks .stk-inv .btn{min-height:56px}
+.stocks .stk-inv-etat:not(:empty){margin-top:6px}
+.stocks .stk-inv[data-etat=parti],.stocks .stk-inv[data-etat=garde],.stocks .stk-inv[data-etat=envoi]{border:2px solid var(--ok,#1E6B45)}
+.stocks .stk-inv[data-etat=refuse]{border:2px solid var(--bad,#B91C1C)}
+.stocks .stk-inv[data-etat=a_cocher],.stocks .stk-inv[data-etat=modifie]{border:2px solid var(--warn,#B45309)}
+.stocks .stk-inv .badge,.stocks .stk-inv-fini .badge{white-space:normal}
+.stocks .stk-fini,.stocks .stk-aller-inv,.stocks .stk-inv-zero{width:100%;margin:6px 0 14px}
+.stocks .stk-fini{min-height:64px;font-size:19px}
+.stocks .stk-inv-fermes summary{min-height:48px;display:flex;align-items:center;font-weight:700;cursor:pointer}
+/* « La mélangeuse d'aujourd'hui est déjà partie ? » : une question, gros boutons */
+.stocks .stk-gros-choix{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 14px}
+.stocks .stk-gros-choix .btn{min-height:68px;font-size:19px}
+.stocks .stk-question{border:2px solid var(--info,#1D4E89)}
+.stocks .stk-appel .stk-question{border:4px solid var(--warn,#B45309)}
+/* camion peut-être déjà compté : deux gros boutons sur la carte du silo */
+.stocks .stk-camion .stk-gros-choix{margin:8px 0}.stocks .stk-camion .btn{min-height:56px}
+.stocks .stk-camion-dit{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:6px 0}.stocks .stk-camion-dit .btn{flex:none}
+.stocks .stk-gros.stk-deux{font-size:19px;white-space:normal;text-align:right;max-width:150px}

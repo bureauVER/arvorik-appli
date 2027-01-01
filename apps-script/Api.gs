@@ -28,11 +28,11 @@
      la liste par santeAttentionPour_(liste, u) (vaches vues avec une note, qui s'aggravent, trace des notes pour la direction).
    - v0.6.4 : les chiffres du « Tableau » (action jour : reglage, ration, alertes) viennent de la feuille mélangeuse EN SERVICE, plus
      jamais de la vieille copie de la base ; chaque réponse porte versions {api, melangeuse}.
-   - v0.6.6 : ENTRÉE PAR UN CODE DONNÉ PAR KEVIN (socle.code_entree → auth.code, voir « IDENTIFICATION ») : les salariés n'ont plus
+   - v0.6.7 : ENTRÉE PAR UN CODE DONNÉ PAR KEVIN (socle.code_entree → auth.code, voir « IDENTIFICATION ») : les salariés n'ont plus
      besoin d'adresse mail. socle.urgents : qui a lu les messages urgents, qui n'a pas l'appli (Kevin et responsables).
-   - v0.6.6 : toute écriture d'un texte reçu dans une feuille passe par caseApi_ / casesApi_ (tous les fichiers .gs) : un texte reste un texte.
+   - v0.6.7 : toute écriture d'un texte reçu dans une feuille passe par caseApi_ / casesApi_ (tous les fichiers .gs) : un texte reste un texte.
    ===================================================================== */
-var API_VERSION = "0.6.8";
+var API_VERSION = "0.7.0";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";
@@ -1171,13 +1171,13 @@ function ongletJournalApi_() {
 }
 var OBJET_CHAMPS_API = ["numero", "animal", "vache", "veau", "mere", "ref", "machine", "lot", "code_lot", "tournee", "silo", "code", "fourrage", "signe",
   "carte", "fiche", "soin", "alerte", "categorie", "onglet", "ecran", "prenom", "id"];   // v0.6.0 : carte, fiche (T), soin, alerte (santé v6)
-/* v0.6.6 : au journal, seulement une action bien écrite (et sans 6 chiffres qui se suivent : un code d'entrée) */
+/* v0.6.7 : au journal, seulement une action bien écrite (et sans 6 chiffres qui se suivent : un code d'entrée) */
 function actionJournalApi_(a) { a = String(a); return /^[a-z0-9_.]{1,60}$/.test(a) && !/\d{6}/.test(a) ? a : "action illisible"; }
 function objetApi_(a, p) {
   if (/auth/i.test(a) || actionJournalApi_(a) !== a) return "";   // v0.6.5 : jamais un code de connexion dans le journal, même avec une action mal écrite
   for (var i = 0; i < OBJET_CHAMPS_API.length; i++) {
     var k = OBJET_CHAMPS_API[i], v = p[k];
-    if (k === "code" && /^\D*(\d\D*){6}$/.test(texteCourtApi_(v, 60)) && !/[a-z]/i.test(texteCourtApi_(v, 60))) continue;   // v0.6.6 : un code d'entrée n'est jamais noté
+    if (k === "code" && /^\D*(\d\D*){6}$/.test(texteCourtApi_(v, 60)) && !/[a-z]/i.test(texteCourtApi_(v, 60))) continue;   // v0.6.7 : un code d'entrée n'est jamais noté
     if (v !== undefined && v !== null && v !== "" && typeof v !== "object") return k + " " + texteCourtApi_(v, 60);
   }
   if (typeof p.cle === "string" && p.cle && /^(photos|socle)\./.test(a)) return "étape " + texteCourtApi_(p.cle, 60);
@@ -1463,7 +1463,7 @@ function alertesLignesApi_() {
 }
 function alerteApi_(o) {
   o = o || {};
-  var texte = texteCourtApi_(o.texte, 500).trim();
+  var texte = texteCourtApi_(o.texte, o.long === true ? 990 : 500).trim();   // long : liste de vaches complète (un message tient 1 000 signes)
   if (!texte) throw new Error("Alerte sans texte.");
   var niveau = niveauApi_(o.niveau), pour = String(o.pour || "responsables"), id = String(o.id || Utilities.getUuid()).slice(0, 80);
   if (o.id && alertesLignesApi_().some(function (a) { return a.id === id && a.statut === "ouverte"; })) return { id: id, doublon: true };

@@ -415,8 +415,9 @@ function rendre(el, ctx) {
   /* v0.6.1 : ouverte depuis les refus (« Avant la mélangeuse ») : une seule fois par demande (jeton) */
   const pa = (ctx && ctx.params) || {}; let direct = null;
   if (pa.page === 'avant' && pa.t && pa.t !== E.jetonAvant) { E.jetonAvant = pa.t; E.onglet = 'avant'; E.av = null; }
-  /* v0.6.5 : ouverte depuis la carte « Ta mélangeuse est prête » : ce chargement (sauf si un autre est en cours) ; direct : il commence tout de suite */
-  if (pa.page === 'charger' && pa.t && pa.t !== E.jetonAvant) { E.jetonAvant = pa.t; E.onglet = 'chargement'; if (!E.ch || E.ch.fini) { E.tournee = pa.tournee || null; direct = pa.direct === true ? pa : null; } }
+  /* v0.6.5 : ouverte depuis la carte « Ta mélangeuse est prête » : ce chargement (sauf si un autre est en cours) ; vu = ce que la carte montrait : si le plan a changé, la page le dit ;
+     direct : il commence tout de suite (la carte ne le demande plus : direct = false) */
+  if (pa.page === 'charger' && pa.t && pa.t !== E.jetonAvant) { E.jetonAvant = pa.t; E.onglet = 'chargement'; if (!E.ch || E.ch.fini) { E.tournee = pa.tournee || null; direct = pa.direct === true ? pa : null; if (!direct && pa.vu) verifierCarte(pa.vu); } }
   /* v0.6.7 : l'écran se redessine tout seul pendant la vérification du plan : on attend la même réponse, on ne commence qu'une fois */
   if (direct) E.depart = {pa: direct, neuf: verifierPlan()}; else if (!ctx.redessin && !(E.depart && pa.t && E.depart.pa.t === pa.t)) E.depart = null;   // rouvert par l'appli (sa connexion arrive en retard) : « Commencer » n'est pas oublié
   const dep = E.depart;
@@ -677,6 +678,13 @@ function planChange(vu) {
   if (Math.abs(n - vu.total) > vu.total * 0.01) return `Le plan vient de changer : ${kg(n)} kg au lieu de ${kg(vu.total)} kg. Regarde, puis touche « ${EL.querySelector('#mg-go')?.textContent || 'Commencer'} ».`;
   return t === t0 && noms === (vu.aliments || []).join('|') ? '' : fini;
 }
+/* la page ouverte par la carte s'affiche tout de suite avec le plan gardé ; un plan neuf est demandé en même temps. Il a changé depuis la carte :
+   la page prend les nouveaux kilos et le dit. Rien ne démarre. Un chargement commencé ou un nombre en cours de saisie n'est pas touché. */
+async function verifierCarte(vu) {
+  const x = await api('plan', {_frais: Date.now()}).then(y => y && y.tournees ? y : null, () => null);
+  if (!x || !EL || !EL.isConnected || E.onglet !== 'chargement' || (E.ch && !E.ch.fini) || pasEnregistre(true)) return;
+  poserPlan(x); signaler(); const d = planChange(vu); if (d) aviser(d); else dessiner();
+}
 async function commencerDirect(pa, v) {
   const id = pa.tournee, P = E.plan, x = P && P.prete;
   if (!P || (E.ch && !E.ch.fini)) return;
@@ -883,7 +891,7 @@ function semaineVL(V) {
 const prepaArretTxt = pr => !pr || !pr.mode || pr.mode === 'vl' ? '' : pr.mode === 'maguelo' ? 'Prépa : ration de Maguelo, rien sur la mélangeuse des vaches' : 'Prépa arrêtée : rien sur la mélangeuse des vaches';
 function carteVLSemaine(P, t) {
   const V = P.vl, ap = V.appetit || {}, st = V.stock || {}, pr = V.prepa || {}, h = V.heures || {};
-  if (E.ajustDate !== V.date || E.ajust === undefined) { E.ajust = Number(V.ajustH) || 0; E.ajustDate = V.date; }
+  if (E.ajustDate !== V.date || E.ajust === undefined || E.ajustSrv !== (Number(V.ajustH) || 0)) { E.ajust = E.ajustSrv = Number(V.ajustH) || 0; E.ajustDate = V.date; }
   const mels = (V.melangeuses || []).map(m => `<span>Mélangeuse ${m.num}${m.heure ? ' · distribution ' + hFr(m.heure) : ''}</span><b>${kg(m.total)} kg${m.prepaKg ? ' (dont ' + kg(m.prepaKg) + ' prépa)' : ''}${m.fait ? (m.source === 'feuille' ? ' ✓ ancienne feuille' : ' ✓') : ''}</b>`).join('');
   return `<div class="mg-carte mg-vl"><div class="mg-q">Ration VL d'aujourd'hui : ${kg(V.total)} kg${V.nb > 1 ? ' · ' + V.nb + ' mélangeuses' : ' · 1 mélangeuse'}</div>
     ${V.refus ? `<div class="mg-note ok">Refus notés par ${esc0(V.refus.prenom)} à ${hFr(V.refus.heure)}${V.refus.chauffe === 'oui' || V.refus.paille === 'oui' ? ' (refus jetés)' : ''} : il reste de la ration <b>${jusquaTxt(st.jusqua, st.joursPlus)}</b>. Planning recalculé.</div>`
@@ -2324,7 +2332,8 @@ function cartePour(ctx, P, aJour) {
   const total = Math.round(l.reduce((a, y) => a + y.brut, 0)), commencee = commenceeTxt(x), tard = plusTard(P, t), direct = x.sure === true && !commencee && !tard;
   return {pour: x.pour, tournee: t.id, titre: t.titre || t.court || '', sure: x.sure === true, commencee, deuxieme: deuxieme(t), prevue: deuxieme(t) && t.heure ? hFr(t.heure) : '', direct, cause: x.cause || null, alerte: [msAlerteAliments(P.ms_alerte, true) ? MS_ALERTE_TXT : '', ((P.vl || {}).prepa || {}).alerte || ''].filter(Boolean).join(' '), aJour, heure: hFr(P.heure),
     aliments: l.map(y => ({nom: y.nom, kg: Math.round(y.brut)})), total,
-    ouvrir: () => ctx.aller('melangeuse', {page: 'charger', tournee: t.id, direct, vu: {tournee: t.id, total: kgPlan(t), aliments: (t.lignes || []).filter(y => y.cible > 0).map(y => y.aliment)}, t: Date.now()})};
+    ouvrir: () => ctx.aller('melangeuse', {page: 'charger', tournee: t.id, direct: false, t: Date.now(),   // jamais de départ en un toucher : le plan a pu changer depuis la carte. La page s'ouvre, le chauffeur touche « Préparer »
+      vu: direct ? {tournee: t.id, total: kgPlan(t), aliments: (t.lignes || []).filter(y => y.cible > 0).map(y => y.aliment)} : null})};
 }
 
 /* ---------- mode démo : ration FICTIVE (aucune donnée de la ferme), sans aucun prix ---------- */

@@ -1,4 +1,4 @@
-/* v0.6.6 – Un texte reçu reste un texte dans la feuille, une valeur reste une valeur. Vrais fichiers .gs, faux Google, données INVENTÉES.
+/* v0.7.0 – Un texte reçu reste un texte dans la feuille, une valeur reste une valeur. Vrais fichiers .gs, faux Google, données INVENTÉES.
    1. Relecture du code : chaque écriture des fichiers apps-script/*.gs passe par celluleApi_ / caseApi_, ou figure dans la liste ci-dessous.
    2. Un jeu d'actions normales (toutes les pages de l'appli) écrit exactement les mêmes cases avec et sans la protection.
    3. Les mêmes actions, puis TOUTES les actions de l'API, avec un texte piégé dans chaque champ (texte, liste, objet, nom de champ, après un
@@ -21,7 +21,7 @@ const PERMIS = {
   'Api.gs': ['setValue(Number(net))', 'setValue(true)', 'setValue(bouses)', '"Porcherie (heures restantes)"])).appendRow(ligne)', 'setValues([entetes])', 'setValue(champs.actif ? "oui" : "non")',
     'setValue(voit === true ? "oui"', 'setValue("Visible dès")', 'ligne.push(visibleDes); ongletMessagesApi_().appendRow(ligne)', 'MESSAGES_ENTETES).appendRow(ligne)', 'setValues([JOURNAL_ENTETES])',
     'appendRow([mois, f.getId(), lignes.length, new Date()])'],
-  'Assistant.gs': ['setValue("annulée")', 'setValues([ent])'], 'Commande.gs': ['setValues([manque])'], 'Gnr.gs': ['setValues(l)', 'setValue(k)'], 'Images.gs': ['setValue(h)'], 'Melangeuse.gs': ['setValues([manque])'], 'Prepa.gs': ['setValues([manque])'],
+  'Assistant.gs': ['setValue("annulée")', 'setValues([ent])'], 'Commande.gs': ['setValues([manque])'], 'Gnr.gs': ['setValues(l)', 'setValue(k)'], 'Images.gs': ['setValue(h)'], 'Melangeuse.gs': ['setValues([manque])'], 'Prepa.gs': ['setValues([manque])', 'r.map(prepa_case_)'],
   'Pharmacie.gs': ['setValues([entetes.slice(n)])', 'setValues([["reçue", "\'" + c.commandee, "\'" + pharmaAujourdhui_()]])'], 'Refus.gs': ['setValue("\'" + Utilities.formatDate', 'setValues([manque])'],
   /* refonte, jugées une par une. En-têtes fixes du fichier : « setValues([manque]) ». Texte libre : protégé, prouvé au § 10 */
   'Aliments.gs': ['setValues([manque])'],   // en-têtes fixes (les lignes passent par caseApi_)
@@ -160,6 +160,7 @@ const NORMALES = [
   [K, 'pharmacie.produit', {nom: 'Flacon FAUX', unite: 'flacon', contenance: 100, unite_contenance: 'ml', seuil: 1, vise: 3, alias: 'flacon demo', fournisseur: 'demo', remarque: 'frigo', categorie: 'autre'}],
   [K, 'pharmacie.entree', g => ({id: derniere(g, 'Pharmacie_produits', 0), quantite: '2,5', source: 'réception', remarque: 'ok'})], [K, 'pharmacie.entree', g => ({id: derniere(g, 'Pharmacie_produits', 0), type: 'correction', quantite: 1, remarque: 'cassé'})],
   [K, 'pharmacie.inventaire', g => ({raison: 'photo floue', remarque: 'fait', comptes: [{id: derniere(g, 'Pharmacie_produits', 0), quantite: 3, remarque: 'ouvert'}]})],
+  [K, 'pharmacie.inventaire', g => ({format: 2, inventaire: 'I1', raison: 'un par un', remarque: 'vu', fini: true, comptes: [{id: derniere(g, 'Pharmacie_produits', 0), nom: 'Flacon FAUX', confirme: true, quantite: 2, perimes: 1, recompte: true, remarque: '2 flacons (photo)', detail: [{nb: 2, entame: null, quantite: 2, perime_le: J(90), perime: false, ouvert_le: J(-3), photo: 'php_1', source: 'photo'}]}, {id: '', nom: 'Flacon inconnu', confirme: false, quantite: 1, remarque: 'étiquette abîmée'}]})],
   [K, 'pharmacie.commander', g => ({lignes: [{id: derniere(g, 'Pharmacie_produits', 0), quantite: 2}], remarque: 'vite'})], [K, 'pharmacie.recu', g => ({commande: derniere(g, 'Pharmacie_commandes', 0), quantite: 2, remarque: 'reçu'})],
   [L, 'pharmacie.signaler', {produit: 'Gants', texte: 'presque vide'}],
   [L, 'sante.passage', {id: 'PV1', animal: '9902', nom: 'Demo', categorie: 'vache', signes: 'S1', signe_noms: 'mange moins', chemin: 'A', quand: 'ce matin', niveau: 'jaune', urgence: 'non', reponses: {fievre: 'non', liste: ['a', 'b']}, sources: {fievre: 'salarié'}, pas_mesure: ['x'], photos: [{cle: 'oeil', photo: true, exemple: 'clair', chiffre_lu: '38,5', confirme: true}, {cle: 'bouse', raison: 'nuit'}], consigne: 'surveiller', traitement: 'rien', message: 'oui', base_version: 'v5', revision: 1}],
@@ -177,7 +178,8 @@ const NORMALES = [
   [K, 'sante_direction.ordonnance', {id: 'o_1', carte: 'X-03', photo: PHOTO, remarque: '2 pages'}], [K, 'sante_direction.corrige', {ligne: 'E-01', corrige: true, remarque: 'fait'}], [K, 'sante_direction.relu', {carte: 'X-01', relu: true}],
   [K, 'troupeau.suivi', {fiche: 'T-7.1', session: {id: 'd_t1'}, fin: {type: 'fin'}}], [L, 'vaches_voir.temperatures', {animal: '9902', temperature_rectale: 39.9, temperature_vaginale: 39.7, raison: 'aggrave'}],
   [K, 'stocks.reglages', {reglages: {marge_jours: 5}}], [L, 'stocks.releve', {id: 'silo_atelier', valeur: 500, unite: 'kg', kg: 500, photo: PHOTO, chiffreLu: '500', choixExemple: 'jauge'}], [L, 'stocks.releve', {id: 'silo_atelier', valeur: '480', unite: 'kg', kg: 480, raison: 'panne'}],
-  [L, 'stocks.couloir', {id: 'silo4', longueurRestante: 30, hauteurFront: 3, photo: PHOTO, choixExemple: 'front'}], [L, 'stocks.bon', {id: 'autre', autre: 'Sel', date: J(-3), valeur: 8, unite: 't', kg: 8000, nBon: 'B12', chiffreLu: '8', raison: 'panne'}],
+  [L, 'stocks.couloir', {id: 'silo4', longueurRestante: 30, hauteurFront: 3, photo: PHOTO, choixExemple: 'front'}],
+  [L, 'stocks.inventaire', {inventaire: 'i1', fini: true, comptes: 2, pas_comptes: 1, lignes: [{id: 'silo_atelier', valeur: 450, unite: 'kg', recompte: true, source: 'dit', mots: 'quatre cent cinquante', photo: 'ph_1', avant: {melangeuse: 'oui', camion: 'non'}}, {id: 'silo9v2', valeur: 4, unite: 'sacs', entame: 0.5, source: 'tapé', mots: 'quatre sacs et demi'}, {id: 'silo4', valeur: 28, unite: 'm', hauteur: 3, mots: 'vingt-huit'}]}], [L, 'stocks.bon', {id: 'autre', autre: 'Sel', date: J(-3), valeur: 8, unite: 't', kg: 8000, nBon: 'B12', chiffreLu: '8', raison: 'panne'}],
   [L, 'veaux.naissance', {mere: '9901', sexe: 'Femelle', date: J(0), heure: '06:10', etatVeau: 'vivant', boucle: 'oui', numeroVeau: '99001', poids: '42,5', brix: 25, colostrumL: 4, colostrumHeure: '06:40', colostrumFacon: 'biberon', photos: {boucle: {photo: PHOTO, chiffreLu: {texte: '99001', confiance: 90}}}, remarque: 'facile'}],
   [L, 'veaux.buvee', {date: J(0), moment: 'matin', tous: 'non', pasBu: '99001, 99002', remarque: 'mou', photo: {photo: PHOTO}}],
   [K, 'veaux.allee_ecrire', {allee: [{type: 'niche', nom: '1', remarque: 'propre'}, {type: 'niche', nom: '2'}]}], [L, 'veaux.veau_ecrire', {numero: '99002', champs: {emplacement: '1', naissance: J(-5), sexe: 'Mâle', race: '66', robe: 'pie rouge', mere: '9902', remarque: 'petit'}}],
@@ -185,7 +187,11 @@ const NORMALES = [
   [L, 'veaux.suivi', {numero: '99002', resultat: 'mieux', raison: 'nuit', remarque: 'boit'}], [L, 'veaux.rehydratant', {numero: '99001', debut: J(0), jours: 2}], [L, 'veaux.traitement_fin', {numero: '99002', gueri: 'oui', remarque: 'bien'}],
   [K, 'veaux.plan_ecrire', {plan: {paliers: [{de: 1, a: 60, type: 'ple', litres: 3, moment: 'matin_soir', texte: 'ok'}]}}],
   [L, 'exemple.noter', {machine: '6R1', _a_valider: 'Plein 180 L sur le 6R1', _a_valider_lien: 'gnr'}], [X, 'equipe.valider', g => ({id: derniere(g, 'À valider', 0), decision: 'refuse', remarque: 'photo pas lisible'})],
-  [L, 'refus', {lots: {VL: 120, Maguelo: '30,5'}, porcherie: 4}]
+  [L, 'refus', {lots: {VL: 120, Maguelo: '30,5'}, porcherie: 4}],
+  [L, 'auge.evenement', {id: 'augeA1', type: 'jete', couloir: 'sud', valeur: '1,5', unite: 'godet', motif: 'chauffe', heure: '08:00'}], [L, 'auge.evenement', {id: 'augeA2', type: 'reste', couloir: 'tout', valeur: 3, unite: 'heure', kgConfirme: 700}],
+  [K, 'auge.nettoyage', {id: 'augeB1', date: J(-3), heure: '08:00', jete: {nord: {valeur: 1, unite: 'm3'}, sud: {}}, resteH: {nord: 2, sud: '1,5'}, resteConfirmeKg: 500}],
+  [K, 'auge.conversion', {id: 'augeC1', unite: 'godet', kgParUnite: 180, du: J(-9), methode: 'pesé'}], [L, 'auge.annuler', {id: 'augeA2'}],
+  [K, 'prepa.mode', {id: 'prepaA1', box: '3', mode: 'vl', du: J(0), motif: 'reprise'}], [K, 'prepa.recette', {du: J(0), ration_vl: 20, paille: 4, zeo: '1,5', code_paille: 'A901', code_zeo: 'A902', motif: 'essai'}],
 ];
 let nId = 0;
 const lancer = (g, [cle, action, d]) => g.appel(cle, action, {_ecriture: true, _id: 'n' + (++nId), _cree: T0, _envoi: T0, ...(typeof d === 'function' ? d(g) : d)});
