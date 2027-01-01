@@ -2168,6 +2168,26 @@ function mel_vlVaches_(f, auj) {
   return { v: v, source: src };
 }
 
+/* Fin de la phrase des heures enlevées. t en minutes depuis aujourd'hui 00:00. L'auge est suivie depuis maintenant : mélangeuses
+   qui restent aujourd'hui (part prépa ôtée), puis la ration de demain (T1). On dit la première fois que l'auge sera vide. */
+function mel_augeApres_(stockKg, C, nowMin, j0, mels, soir, ecart, T1) {
+  if (T1 === null) return "l'auge sera vide plus tôt.";
+  var t = nowMin, s = Math.max(0, stockKg), vide = null, suivante = null;
+  var livraisons = mels.map(function (kg, m) {
+    return { t: m >= 1 && soir !== null && soir !== undefined ? soir : j0.heure + m * ecart, kg: Math.max(0, kg - (m ? 0 : j0.prepaKg)) };
+  }).concat([{ t: T1, kg: 0 }]);
+  for (var i = 0; i < livraisons.length && vide === null; i++) {
+    var l = livraisons[i], reste = s - C * Math.max(0, l.t - t) / 60;
+    // avant la 1re mélangeuse du jour, enlever des heures ne change rien à l'auge : ce vide-là n'est pas compté
+    if ((i > 0 || l.t === T1) && reste < C / 10) { vide = t + s / C * 60; suivante = l.t; }
+    s = Math.max(0, reste) + l.kg; t = Math.max(t, l.t);
+  }
+  if (vide === null) return "il en restera moins à l'auge demain.";
+  var quand = function (m) { var dj = Math.floor(m / 1440); return dj === 0 ? "aujourd'hui" : dj === 1 ? (m % 1440 < 360 ? "cette nuit" : "demain") : "dans " + dj + " jours"; };
+  var txt = "l'auge sera vide " + quand(vide) + " vers " + mel_hhmm_(vide);
+  return txt + (suivante - vide >= 6 ? ", avant la ration prévue " + (suivante >= 1440 ? "demain " : "") + "à " + mel_hhmm_(suivante) + "." : ".");
+}
+
 /* --- le calcul du jour, en mode « semaine » (v0.5.9) --- */
 function mel_vlCalculSemaine_(f, tz, refus) {
   var now = new Date(), nowMs = now.getTime(), auj = Utilities.formatDate(now, tz, "yyyy-MM-dd"), nowMin = mel_min_(Utilities.formatDate(now, tz, "HH:mm"));
@@ -2317,7 +2337,10 @@ function mel_vlCalculSemaine_(f, tz, refus) {
       if (j0.mels[ir] < 50) { j0.mels.pop(); j0.nb--; plan.nbSemaine--; j0.soir = null; }
     }
     var hR = Math.round((dem - retire) / C * 10) / 10;
-    if (hR > 0) avert.push(String(hR).replace(".", ",") + " h de ration en moins aujourd'hui : il en restera moins à l'auge demain.");
+    if (hR > 0) {   // la suite de la phrase est calculée avec les kg d'avant et d'après : « il en restera moins » seulement s'il doit rester quelque chose
+      var dem1 = plan.jours[1] || {}, T1 = dem1.heure === null || dem1.heure === undefined ? null : 1440 + dem1.heure;
+      avert.push(String(hR).replace(".", ",") + " h de ration en moins aujourd'hui : " + mel_augeApres_(stock.kg, C, nowMin, j0, j0.mels, j0.soir, faits.length ? 0 : ecart2, T1));
+    }
   }
   if (fixesInfo && fixesInfo.manque > 0) avert.push("Trop pour les mélangeuses choisies (" + cap + " kg au plus chacune) : il manque " + fixesInfo.manque + " kg. Une mélangeuse de plus ?");
 
