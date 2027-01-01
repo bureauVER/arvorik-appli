@@ -267,3 +267,12 @@ textarea.mg-champ{width:100%;font-size:18px;line-height:1.35;resize:vertical}
 .mg-carte.pp-eff,#mg-depart [data-eff].mg-carte{padding:8px 16px;gap:0}
 .mg-ns{align-items:end}.mg-ns .mg-champ{min-width:0}
 .mg-cours .mg-minmax{background:#FFF1DE;color:#6B2E05;border-radius:10px;padding:6px 10px}
+/* Kevin, 01/01/2027 : la consigne de mélange, encadrée et d'une autre couleur ; « Retire… » ; les avis du calcul */
+.mg-consigne{font-size:21px;font-weight:800;line-height:1.25;border:3px solid;border-radius:12px;padding:6px 10px;overflow-wrap:anywhere}
+.mg-consigne.on{background:#FFE566;border-color:#17211B;color:#17211B}
+.mg-consigne.off{background:#B91C1C;border-color:#fff;color:#fff}
+.mg-gros .mg-bonde{font-size:18px;font-weight:700}
+.mg-gros .mg-q2.mg-retire{font-size:26px}.mg-gros .mg-q2.mg-retire.rouge{background:#B91C1C;border-radius:10px;padding:8px 10px}
+.mg-avisrc{display:flex;flex-direction:column;gap:6px}.mg-avisrc .mg-note{font-size:16px}
+.mg-avisrc .mg-note .mg-btn{display:block;width:100%;min-height:48px}
+.mg-avisrc [data-voircalcul]{min-height:44px}
