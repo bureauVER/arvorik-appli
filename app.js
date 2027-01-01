@@ -1235,6 +1235,7 @@ function entreePreparer(vue) {
 function sousNav(g, actif, titre) {
   const sn = $('#sousNav'), hote = actif ? rangeDans(actif) || actif : '';
   let l = [];
+  sn.classList.toggle('ranges', hote === 'melangeuse' || hote === 'ration');   // boutons de 44 px, à la ligne : pas de défilement de côté
   if (hote === 'melangeuse' || hote === 'ration') l = [hote, ...visibles().filter(n => rangeDans(n) === hote)];
   else if (g === 'plus' && (actif || titre) && actif !== 'kpi') {
     sn.innerHTML = `<button type="button" data-h="plus">‹ Plus</button><button type="button" aria-current="true" data-h="${actif ? 'm/' + esc(actif) : esc(location.hash.slice(1))}">${esc(actif ? (MODS[actif].titre || actif) : titre)}</button>`;
