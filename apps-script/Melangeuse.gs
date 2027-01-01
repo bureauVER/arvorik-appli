@@ -8,14 +8,14 @@
    Écrit dans la base de construction : Chargements, Consommations_jour, Plans validés,
    Chauffeur du jour, Bouses, MS_fourrages. Photos : Drive « Arvorik – photos appli / Mélangeuse ».
    Actions (socle : action « melangeuse.<action> ») :
-     plan, valider, chauffeur, pesee, corriger (v0.6.4), fin, bouses, ms
+     plan (v0.6.5 : + prete), valider, chauffeur, pesee, corriger (v0.6.4), fin, bouses, ms, semaine (v0.6.5 : Kevin, responsable)
    v0.4 : temps de chargement et de mélange de référence = médiane de l'historique sans les extrêmes (R3,
    alim_medianeTronquee_) ; validation au plus tard 8 h 30 (R8) ; chauffeur et rôles du jour lus dans le
    planning de Kevin, en LECTURE SEULE (R7, propriété de script PLANNING_URL) ; repli sur le choix manuel.
    v0.6.4 : une pesée se corrige ou s'annule (action corriger) : une ligne EN PLUS (type « correction » / « annulation »), la pesée
    d'origine reste telle quelle ; à la lecture, la plus grande version de chaque aliment compte seule (mel_vlFaitsJour_).
    ===================================================================== */
-var MEL_VERSION = "0.6.4";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
+var MEL_VERSION = "0.6.7";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
 /* Identifiant du Sheet en service (lecture seule) : propriété de script MEL_SHEET_ID (jamais dans le code : dépôt public). */
 var MEL_CHARG = "Chargements";
 var MEL_CONSO = "Consommations_jour";
@@ -35,7 +35,8 @@ var MEL_ENT_CHAUF = ["horodatage", "date", "prenom", "choisi_par"];
 var MEL_ENT_BOUSES = ["horodatage", "date", "heure", "prenom", "code_lot", "niveau", "photo", "raison_sans_photo", "exemple_choisi"];
 var MEL_ENT_MS = ["horodatage", "date", "heure", "prenom", "code_ferme", "fourrage", "vide_g", "frais_g", "sec_g", "ms_pct", "ms_en_vigueur_pct",
   "ecart_points", "chiffre_lu", "photo", "raison_sans_photo"];
-var MEL_LOTS = { VL_BREHAND: "Vaches laitières", PREPA: "Prépa vêlage", TAR_MAGUELO: "Maguelo taries", GEN_HANGAR: "Génisses hangar", GEN_PLEMY: "Génisses Plémy" };
+/* v0.6.5 : lecture stricte (seulement ces lots) */
+var MEL_LOTS = Object.assign(Object.create(null), { VL_BREHAND: "Vaches laitières", PREPA: "Prépa vêlage", TAR_MAGUELO: "Maguelo taries", GEN_HANGAR: "Génisses hangar", GEN_PLEMY: "Génisses Plémy" });
 /* codes de lot de la feuille « Réglages génisses » (colonnes K et L) → codes partagés */
 var MEL_LOT_FEUILLE = { hangar: "GEN_HANGAR", maguelo: "TAR_MAGUELO", box2: "PREPA", box3: "PREPA", velage: "PREPA", prepa: "PREPA" };
 /* Codes ferme de secours si la colonne Code du Sheet est vide : réglage « melangeuse.codes_secours »
@@ -115,9 +116,81 @@ function mod_melangeuse_plan_(u, p) {
     personnes: mel_personnes_(), tempsRef: mel_tempsReference_(),
     refus: refusJ, vl: vl,
     faits: faits, bouses: mel_bousesDuJour_(tz),
+    prete: mel_prete_(tournees, faits, ch.prenom, refusJ, validation, vl),
     ms: { jours: String(mel_reglage_("melangeuse.ms_jours", "1,4")), fourrages: f.analyses, faites: mel_msDuJour_(tz) },
     ms_alerte: mel_msAlerte_(f)
   };
+}
+
+/* v0.6.5 : « Ta mélangeuse est prête » : la prochaine mélangeuse des vaches laitières, pour le chauffeur du jour.
+   sure = false (« provisoire ») tant que les refus des vaches laitières ne sont pas notés ou que la ration attend Kevin ;
+   cause = "refus" | "validation" (les deux manquent : "refus", à faire en premier), null si sure.
+   null : rien à charger, déjà faite, chauffeur inconnu, ration pas calculée, ou Kevin a demandé d'attendre. */
+function mel_prete_(tournees, faits, chauffeur, refus, validation, vl) {
+  var etat = (validation || {}).etat, t = null;
+  if (!chauffeur || etat === "attendre" || etat === "refusee" || (vl && vl.erreur)) return null;
+  (tournees || []).forEach(function (x) { if (!t && /^VL/.test(String(x.id)) && !x.faitAilleurs && !(faits || {})[x.id] && (x.lignes || []).length) t = x; });
+  var cause = !(refus && refus.VL_BREHAND) ? "refus" : etat === "attente" ? "validation" : null;
+  return t ? { pour: String(chauffeur), tournee: t.id, sure: !cause, cause: cause } : null;
+}
+
+/* v0.6.5 : la semaine de Kevin : une étiquette par mélangeuse finie (ligne « fin » de Chargements, toutes tournées). Lecture seule. */
+var MEL_SEMAINE_JOURS_MAX = 31;
+function mod_melangeuse_semaine_(u, p) {
+  if (!mel_peutChoisirMel2_(u)) throw new Error("Cet écran est pour Kevin et les responsables.");
+  var tz = mel_tz_(), auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd"), iso = /^\d{4}-\d{2}-\d{2}$/;
+  var bon = function (d) { return iso.test(String(d)) && !isNaN(Date.parse(d + "T12:00:00Z")); };
+  var au = bon(p.au) ? String(p.au) : auj, du = bon(p.du) ? String(p.du) : mel_isoPlus_(au, -6);
+  if (du > au) throw new Error("Dates à l'envers : du " + du + " au " + au + ".");
+  if (mel_jours_(du, au) >= MEL_SEMAINE_JOURS_MAX) throw new Error(MEL_SEMAINE_JOURS_MAX + " jours au plus.");
+  var lignes = mel_lignesDepuis_(MEL_CHARG, du, tz), parId = Object.create(null), vus = Object.create(null), parJour = {};
+  mel_dernieresVersions_(lignes).forEach(function (o) {
+    if (String(o.type) === "fin") return;
+    var id = String(o.id_chargement || "").split("#")[0]; if (id) (parId[id] = parId[id] || []).push(o);
+  });
+  var compte = { total: 0, pesee: 0, declaree: 0, reprise: 0, autre: 0 }, cles = { "pesée": "pesee", "déclarée": "declaree", "reprise": "reprise" };
+  lignes.forEach(function (o) {
+    var d = mel_dateStr_(o.date, tz), ref = String(o.id_chargement || "");
+    if (String(o.type) !== "fin" || d < du || d > au || (ref && vus[ref])) return;
+    if (ref) vus[ref] = true;
+    var al = parId[ref.split("#")[0]] || [], e = mel_etiquette_(o, al);
+    var total = Number(o.pese_net_kg) || al.reduce(function (a, x) { return a + (Number(x.pese_net_kg) || 0); }, 0);
+    (parJour[d] = parJour[d] || []).push({ tournee: String(o.tournee || ""), etiquette: e, par: String(o.chauffeur || ""),
+      heure: mel_heureStr_(o.debut_distribution, tz) || mel_heureStr_(o.fin_distribution, tz) || mel_heureStr_(o.heure, tz),
+      total: Math.round(total), tapes: e === "pesée" ? al.filter(mel_tape_).length : 0 });
+    compte.total++; compte[cles[e] || "autre"]++;
+  });
+  var jours = [];
+  for (var j = du; j <= au && j <= auj; j = mel_isoPlus_(j, 1)) {   // les jours à venir ne sont pas rendus ; un jour sans mélangeuse : liste vide
+    jours.push({ date: j, chargements: (parJour[j] || []).sort(function (a, b) { var x = mel_min_(a.heure), y = mel_min_(b.heure); return (x === null ? 9999 : x) - (y === null ? 9999 : y); }) });
+  }
+  return { du: du, au: au, jours: jours, compte: compte };
+}
+/* D'où viennent les kilos : « origine » si elle est remplie ; sinon des lignes d'aliments = pesée ; sinon « manuel » ou « repris par Claude »
+   = reprise. Rien de tout ça : « à vérifier » (on ne devine pas). */
+function mel_etiquette_(fin, aliments) {
+  var o = mel_norm_(fin.origine);
+  if (/^pes/.test(o)) return "pesée";
+  if (/^declar/.test(o)) return "déclarée";
+  if (/^repri/.test(o)) return "reprise";
+  if (aliments.length) return "pesée";
+  if (/^\s*manuel/i.test(String(fin.ration || ""))) return "reprise";
+  for (var k in fin) if (typeof fin[k] === "string" && /repris(e|es)?\s+par\s+claude/i.test(fin[k])) return "reprise";
+  return "à vérifier";
+}
+/* Poids tapé à la main (dernière version de l'aliment). Avant la v0.6.4, sans marque : rien n'a été lu sur la photo, ou le poids lu a été corrigé. */
+function mel_tape_(o) {
+  if (String(o.type) === "annulation" || !(Number(o.pese_net_kg) > 0)) return false;
+  var m = mel_marque_({ marque: o.marque, exemple: o.exemple_choisi });
+  if (m) return m !== "lu";
+  return o.saisi_kg !== "" && o.saisi_kg !== undefined && (o.lu_photo_kg === "" || o.lu_photo_kg === undefined || String(o.corrige) === "oui");
+}
+/* Les lignes d'un onglet depuis une date : on lit la fin de l'onglet, de plus en plus loin, jusqu'à 20 lignes de suite plus vieilles que « du ». */
+function mel_lignesDepuis_(nom, du, tz) {
+  for (var n = 400; ; n *= 3) {
+    var l = mel_lignes_(nom, n);
+    if (l.length < n || l.slice(0, 20).every(function (o) { return mel_dateStr_(o.date, tz) < du; })) return l;
+  }
 }
 
 function mod_melangeuse_valider_(u, p) {
@@ -250,7 +323,7 @@ function mod_melangeuse_fin_(u, p) {
   if (rows.length) {
     var ent = sh.getRange(1, 1, 1, MEL_ENT_CONSO.length).getValues()[0];
     if (ent.join("|") !== MEL_ENT_CONSO.join("|")) throw new Error("Onglet Consommations_jour : en-têtes inattendus, rien n'est écrit.");
-    sh.getRange(sh.getLastRow() + 1, 1, rows.length, MEL_ENT_CONSO.length).setValues(rows);
+    sh.getRange(sh.getLastRow() + 1, 1, rows.length, MEL_ENT_CONSO.length).setValues(casesApi_(rows));
   }
   mel_journal_(u, "chargement", String(p.tournee) + " fini, " + rows.length + " ligne(s) de consommation");
   return mod_melangeuse_plan_(u, {});
@@ -990,7 +1063,7 @@ function mod_ration_decider_(u, p) {
   for (var i = 0; i < ids.length; i++) if (String(ids[i][0]) === String(p.id)) ligne = i + 2;
   if (ligne < 0) throw new Error("Proposition introuvable.");
   var tz = mel_tz_(), m = new Date(), auteur = String(sh.getRange(ligne, ent.indexOf("prenom") + 1).getValue());
-  var mettre = function (col, v) { var c = ent.indexOf(col); if (c >= 0) sh.getRange(ligne, c + 1).setValue(v); };
+  var mettre = function (col, v) { var c = ent.indexOf(col); if (c >= 0) sh.getRange(ligne, c + 1).setValue(caseApi_(v)); };
   mettre("statut", d); mettre("decide_par", u.prenom); mettre("decide_le", "'" + Utilities.formatDate(m, tz, "yyyy-MM-dd")); mettre("decision_commentaire", String(p.commentaire || "").slice(0, 500));
   mel_journal_(u, "décision proposition", p.id + " : " + d);
   if (auteur && mel_norm_(auteur) !== mel_norm_(u.prenom) && typeof messageApi_ === "function") { try { messageApi_(u.prenom, auteur, "Ta proposition " + p.id + " : " + d + " par Kevin." + (p.commentaire ? " « " + String(p.commentaire).slice(0, 200) + " »" : ""), "ration?onglet=propositions", "ration"); } catch (e) {} }
@@ -1022,7 +1095,8 @@ function mel_heureStr_(v, tz) { return v instanceof Date ? Utilities.formatDate(
 function mel_code_(code, nom) {
   var c = String(code || "").trim();
   if (/^(A\d{3}|P\d{2})$/.test(c)) return c;
-  return mel_codesSecours_()[String(nom || "").trim().toLowerCase()] || "";
+  var t = mel_codesSecours_(), k = String(nom || "").trim().toLowerCase();
+  return (Object.prototype.hasOwnProperty.call(t, k) && t[k]) || "";
 }
 function mel_nombre_(v, min, max, quoi) {
   var n = Number(String(v).replace(",", ".").replace(/\s/g, ""));
@@ -1058,7 +1132,7 @@ function mel_ajouter_(nom, entetes, o) {
       mel_journal_({ prenom: "serveur", role: "" }, "colonnes manquantes", nom + " : " + manque.join(", ") + " pas ajoutées (" + String(e.message || e).slice(0, 120) + ")");
     }
   }
-  sh.appendRow(ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }));
+  sh.appendRow(ent.map(function (e) { return o[e] === undefined ? "" : o[e]; }).map(caseApi_));
 }
 function mel_agrandir_(sh, colonnes) {
   if (typeof sh.getMaxColumns !== "function") return;
@@ -1362,7 +1436,7 @@ function mel_dernieresVersions_(lignes) {
 function mel_vlFaitsJour_(f, tz, auj, base) {
   var parNom = {}; base.forEach(function (b) { parNom[mel_norm_(b.aliment)] = b; });
   var cle = function (code, nom) { var c = String(code || "").toUpperCase(); if (c) for (var i = 0; i < base.length; i++) if (String(base[i].code).toUpperCase() === c) return mel_cleAliment_(base[i]); var b = parNom[mel_norm_(nom)]; return b ? mel_cleAliment_(b) : ""; };
-  var charges = {}, finis = {};
+  var charges = Object.create(null), finis = Object.create(null);
   var duJour = mel_lignes_(MEL_CHARG, 500).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && /^VL/.test(String(o.tournee)); });
   mel_dernieresVersions_(duJour).forEach(function (o) {
     var id = String(o.id_chargement || "").split("#")[0];

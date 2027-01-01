@@ -23,6 +23,13 @@
 const ARV = (self.ARVORIK = self.ARVORIK || {});
 ARV.modules = ARV.modules || {};
 
+/* ---------- INTERRUPTEUR (SD-3, 25/12/2026) ----------
+   true  : aucune dose, aucun produit, aucun rythme, aucun délai de l'ancienne base santé n'est affiché (elle n'a jamais été validée :
+           ces chiffres viennent seulement des cartes de la santé v6). Le signalement, les contrôles « mieux, pareil, pire » et les photos restent.
+   false : l'écran d'avant. (Même interrupteur dans modules/veaux.js pour « Veau malade ».) */
+const MASQUER_ANCIENNES_DOSES = true;
+const consigneTraitementTexte = qui => 'Pour le traitement : passe par Diagnostic (cartes validées) ou appelle ' + qui + '.';   // qui : 1er prénom du réglage sante.valideurs
+
 /* ---------- outils ---------- */
 const ORDRE = {vert: 0, jaune: 1, orange: 2, rouge: 3};
 const PRIX = /€|\bprix\b|montant|co[uû]t|\bcher\b|chère|tarif|factur|\bMCA\b/i;
@@ -40,6 +47,135 @@ const hhmm = d => (d || new Date()).toLocaleTimeString('fr-FR', {hour: '2-digit'
 const jour = d => { const x = d || new Date(); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
 const nouvelId = () => 'S' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
 const estKevin = u => ['kevin', 'admin'].includes(String((u || {}).role || '').toLowerCase());
+
+/* MASQUE:DEBUT – ce bloc est le MÊME dans apps-script/Sante.gs et modules/sante.js (tests/sante1_veaux_f6_gs_test.js casse s'ils diffèrent).
+   L'ancienne base santé n'a jamais été validée : ses doses, rythmes, délais et produits ne partent plus au téléphone.
+   Règle d'une phrase libre : un nombre (en chiffres ou en lettres), une unité, un mot de rythme, de durée, de délai ou de piqûre, ou un
+   produit de sa pharmacie → la phrase entière est retirée. Mieux vaut retirer trop. */
+var MASQUE_MOTS = new RegExp("\\b(?:" + [
+  "une?|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente|quarante|cinquante|soixante|cents?|mille|millions?|" +
+  "zero|septante|octante|nonante|milliards?|demie?s?|moities?|tiers|quarts?|doubles?|doubler|triples?|tripler|quintuples?|(?:diz|douz|quinz|vingt|trent|quarant|cinquant|soixant|cent)aines?|" +
+  "premiere?s?|seconde?s?|\\w+iemes?|quelques|plusieurs",
+  "[mcd]l|cc|mg|kg|ui|litres?|(?:milli|centi|deci)litres?|(?:milli|micro|kilo)?grammes?|kilos?|unites?|comprimes?|cachets?|pilules?|bolus|gelules?|capsules?|" +
+  "injecteurs?|seringues?|tubes?|flacons?|ampoules?|sachets?|bouteilles?|pots?|cuilleres?|cuillerees?|gouttes?|bouffees?|poches?|verres?|volumes?|pressions?|mcg|implants?|oblets?|sprays?|pulveris\\w*|mesures?|dos(?:e|es|age|ages|er)|posologies?",
+  "fois|jours?|journees?|quotidien\\w*|heures?|semaines?|mois|matins?|soirs?|midi|nuits?|pendant|durant|durees?|duree|renouvel\\w*|repet\\w*|refaire|chaque|toute?s les|tous les|" +
+  "(?:sur)?(?:len)?demain|minutes?|ans?|annees?|mensuel\\w*|hebdomadaire\\w*|journalier\\w*|recommencer|prolonger|poursuivre|redonner|" +
+  "traites?|laits?|laitieres?|viandes?|abattoirs?|abattages?|abattre|delais?|attentes?|attendre",
+  "veines?|\\w*veineu\\w*|perfus\\w*|i ?v|i ?m|s ?c|inject\\w*|piq\\w*|sous cutan\\w*|intramuscul\\w*"
+].join("|") + ")\\b");
+/* tournures sans danger, enlevées avant le contrôle */
+var MASQUE_NEUTRES = /\bdans l heure\b|\bbilan du jour\b|\baujourd hui\b|\bpremiers? jets?\b/g;
+/* questions dont l'aide est le mode d'emploi d'un examen (étapes photo) : une durée ou une goutte de réactif y reste permise */
+var MASQUE_EXAMENS = ["TEMP", "TEMPV", "BHB", "CMT", "BOUSE", "SG09_GRAVE", "SV01_SANG", "SV01_OEIL", "SG13_ASPECT", "MAMELLE", "SG08_GRADE", "SG08_MASTI", "SG18_GROS",
+  "BOITE", "SG05_APPUI", "SG05_PIED", "DEBOUT", "SG21_ASPECT", "SG17_TYPE", "SV03_CHAUD", "SG24_QUOI", "PHOTO"];
+var MASQUE_SOIN = /\b(?:dos(?:e|es|age|er)|posologies?|delais?|laits? \w+ \d|viandes?|abattoirs?|renouvel\w*|donn\w*|administr\w*|bolus|drench\w*|veines?|\w*veineu\w*|perfus\w*|i ?v|i ?m|s ?c|inject\w*|piq\w*)\b/;
+function masqueNorm_(texte) { return String(texte === undefined || texte === null ? "" : texte).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+function masqueMots_(texte) { return masqueNorm_(texte).replace(/[^a-z0-9]+/g, " ").trim(); }
+/* noms à reconnaître : nom entier (4 lettres ou plus) et, s'il en a 5, son premier mot */
+function masqueNoms_(b) {
+  var o = {}, l = [];
+  var ajoute = function (x) { var n = masqueMots_(x && typeof x === "object" ? x.nom || x.produit : x), m = n.split(" ")[0]; if (n.length > 3) o[n] = 1; if (m.length > 4 && m !== "produit") o[m] = 1; };
+  for (var k in (b && b.pharmacie) || {}) ajoute(b.pharmacie[k]);
+  [].concat((b && b.stock_ferme) || []).forEach(ajoute);
+  for (var n in o) l.push(n);
+  return l;
+}
+function masqueProduit_(noms, texte) { var t = " " + masqueMots_(texte) + " "; return noms.some(function (n) { return t.indexOf(" " + n + " ") >= 0; }); }
+function masqueChiffree_(noms, texte) {
+  var t = masqueMots_(texte);
+  if (t === "separer le lait") return false;                              // protection, sans chiffre : elle reste
+  t = t.replace(MASQUE_NEUTRES, " ");
+  return /[0-9%\u00b5\u03bc\u00bc-\u00be\u00b2\u00b3\u00b9\u2150-\u218f\u2460-\u24ff]/.test(masqueNorm_(texte)) || MASQUE_MOTS.test(t) || masqueProduit_(noms, texte);
+}
+/* jours de contrôle lus dans une phrase de recontrôle (« dans 2 jours », « demain ») ; duree = durée de traitement comptée */
+function masqueJours_(texte, duree) {
+  var x = masqueNorm_(texte), j = {}, m, i, l = [];
+  if ((m = x.match(/pendant (\d+) jours?/))) for (i = 1; i <= Math.min(+m[1], 10); i++) j[i] = 1;
+  var re = /(\d+)(?:\s*(?:a|ou)\s*\d+)?\s*jours?( apres la fin du traitement)?/g;
+  while ((m = re.exec(x))) { if (x.slice(Math.max(0, m.index - 9), m.index).indexOf("pendant") >= 0) continue; j[+m[1] + (m[2] ? (Number(duree) || 0) : 0)] = 1; }
+  if (/semaine/.test(x)) j[7] = 1;
+  if (/chaque jour/.test(x) && !/pendant/.test(x)) j[1] = j[2] = j[3] = 1;
+  if (/demain|\d+\s*h\b|heure|traite|repas|matin|soir|passage|24 h|tout de suite/.test(x)) j[1] = 1;
+  for (var k in j) if (+k > 0 && +k <= 60) l.push(+k);
+  return l.sort(function (a, b) { return a - b; });
+}
+/* la base servie : seulement les champs connus ; rien d'autre ne passe. consigne = phrase qui remplace un traitement */
+function masqueBase_(b, consigne, duree) {
+  if (!b || b.masque) return b;
+  var noms = masqueNoms_(b), libre = function (x) { return typeof x === "string" && !masqueChiffree_(noms, x) ? x : ""; };
+  var lignes = function (l) { return [].concat(l || []).map(libre).filter(function (x) { return x !== ""; }); };
+  var titre = function (x, secours) { return masqueProduit_(noms, x) || /\b(?:dos(?:e|es|age)|delais?|veines?)\b|\d\s*(?:ml|mg|cc|ui|l)\b/.test(masqueNorm_(x)) ? secours : x; };
+  var prendre = function (o, cles) { var r = {}; cles.forEach(function (k) { if (o && o[k] !== undefined) r[k] = o[k]; }); return r; };
+  var question = function (q) {
+    var r = prendre(q, ["cle", "commune", "texte", "type", "options", "unite", "auto", "materiel", "info", "si", "actif_si", "valeur_si_inactif", "obligatoire"]);
+    if (r.texte !== undefined) r.texte = titre(r.texte, r.texte ? "Question " + (r.cle || "") : r.texte);
+    var examen = q.type === "nombre" || !!q.materiel || MASQUE_EXAMENS.indexOf(q.cle) >= 0;
+    if (q.aide) r.aide = examen ? (MASQUE_SOIN.test(masqueMots_(q.aide)) || masqueProduit_(noms, q.aide) ? "" : q.aide) : libre(q.aide);
+    return r;
+  };
+  var recursif = function (o) {                                           // réglages de la ferme : jamais une phrase de soin
+    if (Array.isArray(o)) return o.map(recursif);
+    if (o && typeof o === "object") { var r = {}; for (var k in o) r[k] = recursif(o[k]); return r; }
+    return typeof o === "string" ? titre(o, "") : o;
+  };
+  var niveaux = {}, communes = {}, soins = {}, k;
+  for (k in b.niveaux || {}) {
+    niveaux[k] = prendre(b.niveaux[k], ["nom", "message_auto"]);
+    ["appel", "texte", "recontrole"].forEach(function (c) { niveaux[k][c] = libre(b.niveaux[k][c]); });
+  }
+  for (k in b.questions_communes || {}) communes[k] = question(b.questions_communes[k]);
+  for (k in b.soins_simples || {}) {
+    var s = b.soins_simples[k], reserve = Array.isArray(s.autorises) || !!s.autorises_reglage, cache = !!(s.produit || s.dose || masqueChiffree_(noms, s.nom));
+    soins[k] = prendre(s, ["autorises", "autorises_reglage"]);
+    soins[k].nom = cache && (!reserve || masqueChiffree_(noms, s.nom)) ? consigne : s.nom;
+    soins[k].texte = libre(s.texte); soins[k].statut = libre(s.statut); if (s.reserve) soins[k].reserve = libre(s.reserve);
+    if (cache) soins[k].masque = true;
+  }
+  var fiche = function (p) {
+    var r = prendre(p, ["id", "type", "population", "statut", "suivi_jours"]);
+    r.titre = titre(p.titre, "Fiche " + p.id); r.validation = prendre(p.validation, ["statut", "par", "date"]); r.masque = true;
+    r.sections = [{ titre: "Traitement", lignes: [consigne] }];
+    return r;
+  };
+  var chemin = function (c) {
+    var r = prendre(c, ["id", "si", "niveau", "renvoi", "pathologies", "soins", "suivi_jours"]), t = c.traitement, avant = [].concat(c.consigne || []);
+    r.quand = titre(c.quand, ""); r.appel = libre(c.appel); r.recontrole = libre(c.recontrole); r.consigne = lignes(avant);
+    if (r.consigne.length < avant.length) r.consigne.push(consigne);
+    if (t) { r.traitement = prendre(t, ["type", "ref", "etapes", "mode"]); r.traitement.texte = t.type === "protocole_valide" ? consigne : libre(t.texte) || (t.texte ? consigne : ""); }
+    if (c.variantes) r.variantes = c.variantes.map(function (v) { var x = prendre(v, ["id", "statut", "active", "a_valider_par"]); x.titre = libre(v.titre); x.consigne = lignes(v.consigne); return x; });
+    /* la phrase part, les jours de contrôle restent : « mieux, pareil, pire » est toujours rappelé aux mêmes dates */
+    if (!(c.suivi_jours && c.suivi_jours.length)) {
+      var j = masqueJours_(c.recontrole, duree); if (!j.length && c.niveau !== "vert") j = masqueJours_(((b.niveaux || {})[c.niveau] || {}).recontrole, duree);
+      if (j.length) { r.suivi_jours = j; r.suivi_lu = true; }
+    }
+    return r;
+  };
+  return { masque: true, meta: b.meta, niveaux: niveaux, questions_communes: communes, soins_simples: soins,
+    boutons: (b.boutons || []).map(function (x) { return prendre(x, ["id", "titre", "signes", "veau", "ajout"]); }),
+    signes: (b.signes || []).map(function (x) { var r = prendre(x, ["id", "nom", "population"]); r.a_savoir = lignes(x.a_savoir); r.questions = (x.questions || []).map(question); r.chemins = (x.chemins || []).map(chemin); return r; }),
+    protocoles_valides: (b.protocoles_valides || []).map(fiche), protocoles_pr: (b.protocoles_pr || []).map(fiche),
+    pharmacie: {}, pathologies: b.pathologies, reglages: recursif(b.reglages || {}), stock_ferme: [] };
+}
+/* MASQUE:FIN */
+const donneDose = (base, texte) => masqueChiffree_(masqueNoms_(base), texte);
+const aideMontree = (base, q, mesure) => !q.aide || !MASQUER_ANCIENNES_DOSES || !(mesure ? MASQUE_SOIN.test(masqueMots_(q.aide)) || masqueProduit_(masqueNoms_(base), q.aide) : donneDose(base, q.aide)) ? q.aide || '' : '';
+/* la base telle qu'on la garde et l'affiche : vidée ici aussi, si le serveur n'est pas encore à jour */
+const baseMasquee = (base, consigne, duree) => MASQUER_ANCIENNES_DOSES ? masqueBase_(base, consigne, duree) : base;
+/* F6 : l'ancienne base déjà gardée sur ce téléphone est vidée de ses doses et produits, tout de suite et même sans réseau (copie du module, et dernière
+   réponse gardée par le socle) ; version vide : la prochaine lecture reprend celle du serveur */
+function purgerAncienneBase(consigne, duree) {
+  if (!MASQUER_ANCIENNES_DOSES) return;
+  try {
+    const c = LS.lire(CLE_BASE);
+    if (c && c.base && !c.base.masque) { localStorage.removeItem(CLE_BASE); LS.ecrire(CLE_BASE, {version: '', recu: c.recu, base: baseMasquee(c.base, consigne, duree)}); }
+  } catch (e) { try { localStorage.removeItem(CLE_BASE); } catch (x) { /* mémoire bloquée */ } }
+  try {
+    const l = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('arvorik_c1_sante.base|') && !/"masque":true/.test(localStorage.getItem(k) || '')) l.push(k); }
+    l.forEach(k => localStorage.removeItem(k));
+  } catch (e) { /* mémoire bloquée */ }
+}
+/* lignes à afficher : toutes si l'interrupteur est à false, sinon sans celles qui donnent une dose */
+const sansDose = (base, lignes) => (lignes || []).filter(x => !MASQUER_ANCIENNES_DOSES || !donneDose(base, x));
 
 /* ---------- images de comparaison (même contenu que docs/images_categories.json) ----------
    groupe = galerie montrée à une étape ; remplit = réponses données quand le salarié touche une image de la catégorie. */
@@ -231,7 +367,7 @@ function joursDuTexte(t, dureeTraitement) {
 function joursSuivi(fiche, chemin, niveau, opts) {
   const o = opts || {}, propres = l => [...new Set((l || []).map(Number).filter(n => n > 0 && n <= 60))].sort((a, b) => a - b);
   if (fiche && Array.isArray(fiche.suivi_jours) && fiche.suivi_jours.length) return {jours: propres(fiche.suivi_jours), source: 'fiche'};
-  if (chemin && Array.isArray(chemin.suivi_jours) && chemin.suivi_jours.length) return {jours: propres(chemin.suivi_jours), source: 'chemin'};
+  if (chemin && Array.isArray(chemin.suivi_jours) && chemin.suivi_jours.length) return {jours: propres(chemin.suivi_jours), source: chemin.suivi_lu ? 'texte' : 'chemin'};
   const t = joursDuTexte(chemin && chemin.recontrole, o.duree);
   if (t.length) return {jours: t, source: 'texte'};
   if (niveau === 'vert') return {jours: [], source: 'aucun'};
@@ -496,8 +632,11 @@ ARV.modules.sante = {
 
   demo: {},
   _moteur: {cond, evaluer, preparer, produitsEtape, choixValide, pharmaParNom, signesDuBouton, IMAGES, ETAPES, PRIX, deBase, etapesDe, questionActive, questionVisible, autorise, imagesPermises, imageBloquee,
-    GRAVITE_PROPOSEE, graviteDe, problemesTries, joursDuTexte, joursSuivi, estValideur: (ctx, u) => estValideur(ctx, u)}
+    GRAVITE_PROPOSEE, graviteDe, donneDose, baseMasquee, purgerAncienneBase, problemesTries, joursDuTexte, joursSuivi, estValideur: (ctx, u) => estValideur(ctx, u)}
 };
+
+/* F6 : dès l'ouverture de l'appli, avant tout écran */
+purgerAncienneBase(consigneTraitementTexte(ARV.modules.sante.reglages['sante.valideurs'].defaut), 3);
 
 /* bloc demo : réponses de l'API en mode démo (clés « sante.xxx » et « xxx ») */
 const DEMO = {
@@ -662,11 +801,13 @@ function vue(el, ctx) {
 
   /* ---------- chargement : base (cache local + API) ---------- */
   async function charger() {
+    const duree = Number(reg(ctx, 'sante.suivi.duree_traitement_j', 3)) || 0;
+    purgerAncienneBase(CONSIGNE_TRAITEMENT, duree);
     const c = ctx.demo ? null : LS.lire(CLE_BASE);
     if (c && c.base) base = preparer(c.base);
     try {
       const r = await api('base', {version: c ? c.version : ''});
-      if (r && r.base) { base = preparer(r.base); if (!ctx.demo) LS.ecrire(CLE_BASE, {version: r.version || '', recu: Date.now(), base: r.base}); }
+      if (r && r.base) { const b = baseMasquee(r.base, CONSIGNE_TRAITEMENT, duree); if (!ctx.demo) LS.ecrire(CLE_BASE, {version: r.version || '', recu: Date.now(), base: b}); base = preparer(b); purgerAncienneBase(CONSIGNE_TRAITEMENT, duree); }
     } catch (e) {
       if (!base) erreurBase = e.message || String(e);
       else avertBase = 'Pas de réseau : base santé gardée sur le téléphone' + (c && c.recu ? ' (reçue le ' + new Date(c.recu).toLocaleDateString('fr-FR') + ')' : '') + '.';
@@ -877,12 +1018,12 @@ function vue(el, ctx) {
     el.innerHTML = `<div class="sante">${entete('Diagnostic · ' + animalTxt(), c.trouve ? 'Diagnostic probable' : 'Pas de diagnostic net', 'diag', true)}
       <div class="card sante-diag ${c.trouve ? '' : 'rien'}"><div class="sante-diag-t">${esc(c.titre)}</div>
         ${(c.pourquoi || []).length ? `<div class="mut">${esc(c.pourquoi.join(' · '))}</div>` : ''}${c.trouve ? '' : `<p>${esc(c.conseil)}</p>`}</div>
-      ${c.trouve ? `<div class="card sante-ferme"><h3>Ce qui a le mieux marché à la ferme</h3>
+      ${c.trouve ? `${MASQUER_ANCIENNES_DOSES ? `<div class="card sante-trait"><h3>Traitement</h3>${consigneTraitement()}</div>` : `<div class="card sante-ferme"><h3>Ce qui a le mieux marché à la ferme</h3>
         <p class="sante-ferme-t"><b>${esc(br.trt)} : ${esc(br.score)} réussis</b>${br.peu ? ' <span class="badge w">peu de cas</span>' : ''}</p>
         <p>Produits : ${esc(br.produits)}</p>
         <p class="mut">Toutes les « ${esc(br.titre.toLowerCase())} » : ${esc(br.toutes)} réussies (${esc(br.cas)} cas).${br.note ? ' ' + esc(br.note) : ''}</p>
         <p class="mut">Source : ${esc(AR.SOURCE)}. Réussi = pas retraité dans les 30 jours, encore là 60 jours après, lait et rumination revenus.</p>
-        <div class="alert w">${esc(AR.A_VALIDER)} Le soin à faire est celui de la fiche validée.</div></div>
+        <div class="alert w">${esc(AR.A_VALIDER)} Le soin à faire est celui de la fiche validée.</div></div>`}
         <button type="button" class="sante-go" data-act="dfiche">${f ? 'Suivre la fiche « ' + esc(f.nom) + ' »' : 'Choisir la fiche de soin'} ${fleche()}</button>` : ''}
       <button type="button" class="btn sante-large" data-act="dautre">${c.trouve ? 'Ce n\'est pas ça : choisir le problème' : 'Choisir le problème'}</button>
       <button type="button" class="btn sante-large" data-act="retour" data-vers="diag">Revenir aux vérifications</button></div>`;
@@ -962,7 +1103,7 @@ function vue(el, ctx) {
     const rougeDirect = S.chaine.length === 1 && (grav()[S.chaine[0]] || {}).couleur === 'rouge';
     el.innerHTML = `<div class="sante">${entete(animalTxt() + ' · ' + s.nom, 'Quelques vérifications', 'questions', true)}${pasapas(2)}
       ${rougeDirect ? blocAppel('rouge', true) : ''}${viaDiag}${via}${horizon.length ? `<div class="sante-info">Déjà lu dans Horizon : ${esc(horizon.join(' · '))}. Tu peux corriger.</div>` : ''}
-      ${(s.a_savoir || []).length ? `<details class="sante-savoir"><summary>À savoir</summary>${s.a_savoir.map(x => `<p>${esc(x)}</p>`).join('')}</details>` : ''}
+      ${sansDose(base, s.a_savoir).length ? `<details class="sante-savoir"><summary>À savoir</summary>${sansDose(base, s.a_savoir).map(x => `<p>${esc(x)}</p>`).join('')}</details>` : ''}
       ${qs.map(q => carte(q)).join('')}
       <div id="sante-msg"></div>
       <button type="button" class="sante-go" data-act="voir">Voir ce qu'il faut faire ${fleche()}</button></div>`;
@@ -986,7 +1127,7 @@ function vue(el, ctx) {
     }
     const src = S.src[k] === 'horizon' ? '<div class="sante-src">lu dans Horizon</div>' : S.src[k] === 'claude' ? '<div class="sante-src">noté au diagnostic : vérifie</div>' : S.src[k] === 'image' ? '<div class="sante-src">rempli par l\'image choisie : vérifie</div>' : '';
     return `<div class="card sante-q" id="sq-${esc(k)}" data-q="${esc(k)}"${questionVisible(q, S.rep) ? '' : ' hidden'}><div class="sante-qt">${esc(q.texte)}</div>${w}
-      ${q.aide && q.type !== 'photo' ? `<div class="mut">${esc(q.aide)}</div>` : ''}${q.materiel ? `<div class="mut">Matériel : ${esc(q.materiel)}</div>` : ''}
+      ${q.type !== 'photo' && aideMontree(base, q, q.type === 'nombre' || !!q.materiel || !!etapes()[q.cle]) ? `<div class="mut">${esc(q.aide)}</div>` : ''}${q.materiel ? `<div class="mut">Matériel : ${esc(q.materiel)}</div>` : ''}
       <div class="sante-srcz">${src}</div><div class="sante-lu"></div>${S.conf[k] ? `<div class="sante-ph" data-ph="${esc(k)}"></div>` : ''}</div>`;
   }
   function majCarte(k) {
@@ -1197,13 +1338,13 @@ function vue(el, ctx) {
     const sFin = signeCourant(), ch = S.resultats[sFin.id];
     const niv = ch ? ch.niveau : 'orange', nmax = niveauMax(), N = base.niveaux[nmax] || {}, Nf = base.niveaux[niv] || {};
     const manqueRenvoi = ch && ch.renvoi && !base._signes[ch.renvoi];
-    const consigne = ch ? (ch.consigne || []) : ["Aucune consigne trouvée dans la base : appelle Kevin."];
-    const soins = ch ? (ch.soins || []).map(id => Object.assign({id}, base.soins_simples[id] || {nom: id})) : [];
+    const consigne = ch ? consigneMontree(ch) : ["Aucune consigne trouvée dans la base : appelle Kevin."];
+    const soins = ch ? soinsMontres(ch) : [];
     const variantes = (ch && ch.variantes) || [], vActives = variantes.filter(v => v.active === true), vAttente = variantes.filter(v => v.active !== true);
     const pourquoi = resumeReponses();
-    const aSavoir = [].concat(...S.chaine.map(id => signe(id).a_savoir || []));
+    const aSavoir = sansDose(base, [].concat(...S.chaine.map(id => signe(id).a_savoir || [])));
     el.innerHTML = `<div class="sante">${entete(animalTxt(), 'Ce que tu fais maintenant', 'consigne', nmax !== 'rouge')}${pasapas(ch && ch.traitement && ch.traitement.type === 'protocole_valide' ? 4 : 3)}
-      <div class="sante-niv ${esc(nmax)}"><b>${esc(N.nom || nmax)}</b><span>${esc((ch && ch.appel) || N.appel || '')}</span></div>
+      <div class="sante-niv ${esc(nmax)}"><b>${esc(N.nom || nmax)}</b><span>${esc(sansDose(base, [(ch && ch.appel) || '', N.appel || '']).filter(Boolean)[0] || '')}</span></div>
       ${nmax === 'rouge' || nmax === 'orange' ? blocAppel(nmax, nmax === 'rouge') : ''}
       <div class="card sante-prob"><div class="mut">Hypothèse la plus probable</div><div class="sante-prob-t">${esc(ch ? ch.quand : 'Pas de consigne trouvée')}</div>
         ${(ch && ch.pathologies || []).length && base.pathologies ? `<div class="mut">${esc(ch.pathologies.map(p => base.pathologies[p]).filter(Boolean).join(' ; '))}</div>` : ''}
@@ -1212,16 +1353,16 @@ function vue(el, ctx) {
         ${consigne.map((c, i) => `<div class="sante-pas"><span class="n">${i + 1}</span><div><b>${esc(c)}</b></div></div>`).join('')}
         ${soins.map((x, i) => `<div class="sante-pas"><span class="n">${consigne.length + i + 1}</span><div><b>${esc(x.nom)}</b>
           ${x.texte ? `<small>${esc(x.texte)}</small>` : ''}${x.produit ? `<small>Produit : ${esc(x.produit)}</small>` : ''}
-          <small>Dose : ${esc(x.dose || "celle de l'étiquette du produit")}. ${esc(x.statut ? (/conseil/i.test(x.statut) ? 'Conseil de Claude, à valider par Kevin.' : x.statut) : 'Conseil de Claude, à valider par Kevin.')}</small>${blocReserve(x)}</div></div>`).join('')}
-        ${vActives.map(v => `<div class="sante-pas sante-variante"><span class="n">+</span><div><b>${esc(v.titre)}</b>${(v.consigne || []).map(c => `<small>${esc(c)}</small>`).join('')}<small>${esc(v.statut || '')}</small></div></div>`).join('')}
+          <small>${MASQUER_ANCIENNES_DOSES ? '' : `Dose : ${esc(x.dose || "celle de l'étiquette du produit")}. `}${esc(x.statut ? (/conseil/i.test(x.statut) ? 'Conseil de Claude, à valider par Kevin.' : x.statut) : 'Conseil de Claude, à valider par Kevin.')}</small>${blocReserve(x)}</div></div>`).join('')}
+        ${vActives.map(v => `<div class="sante-pas sante-variante"><span class="n">+</span><div><b>${esc(sansDose(base, [v.titre])[0] || 'Variante')}</b>${sansDose(base, v.consigne).map(c => `<small>${esc(c)}</small>`).join('')}<small>${esc(v.statut || '')}</small></div></div>`).join('')}
         ${manqueRenvoi ? `<div class="sante-pas"><span class="n">!</span><div><b>La fiche suivante n'est pas dans la base du téléphone : appelle Kevin.</b></div></div>` : ''}
         <button type="button" class="sante-fait" data-act="fait">${S.fait ? "C'est fait : suite (Horizon, contrôles)" : "C'est fait"}</button></div>
-      ${kevin && vAttente.length ? `<div class="sante-kevin">Kevin seulement – pas en service : ${vAttente.map(v => `<div><b>${esc(v.titre)}</b> (${esc(v.statut || 'en attente')}${v.a_valider_par ? ', à valider par ' + esc(v.a_valider_par) : ''})${(v.consigne || []).map(c => `<br>• ${esc(c)}`).join('')}</div>`).join('')}</div>` : ''}
+      ${kevin && vAttente.length ? `<div class="sante-kevin">Kevin seulement – pas en service : ${vAttente.map(v => `<div><b>${esc(sansDose(base, [v.titre])[0] || 'Variante')}</b> (${esc(v.statut || 'en attente')}${v.a_valider_par ? ', à valider par ' + esc(v.a_valider_par) : ''})${sansDose(base, v.consigne).map(c => `<br>• ${esc(c)}`).join('')}</div>`).join('')}</div>` : ''}
       ${blocTraitement(ch)}
-      <div class="card"><h3>Recontrôle</h3><p>${esc((ch && ch.recontrole) || Nf.recontrole || N.recontrole || '')}</p></div>
+      <div class="card"><h3>Recontrôle</h3><p>${esc(recontroleMontre(ch, nmax, (ch && ch.recontrole) || Nf.recontrole || N.recontrole || ''))}</p></div>
       ${nmax !== 'rouge' && nmax !== 'orange' ? blocAppel(nmax, false) : ''}
       ${aSavoir.length ? `<div class="sante-alerte"><b>À savoir :</b>${aSavoir.map(x => `<div>• ${esc(x)}</div>`).join('')}</div>` : ''}
-      <div class="sante-note">Antibiotiques et anti-inflammatoires : seulement selon le protocole validé par le vétérinaire. La dose est celle de la fiche validée ou de l'étiquette, jamais une autre.</div>
+      <div class="sante-note">Antibiotiques et anti-inflammatoires : seulement selon le protocole validé par le vétérinaire.${MASQUER_ANCIENNES_DOSES ? '' : " La dose est celle de la fiche validée ou de l'étiquette, jamais une autre."}</div>
       <div id="sante-enr" class="mut"></div>
       <button type="button" class="sante-noir" data-act="accueil">Retour à l'accueil</button></div>`;
     brancher();
@@ -1248,10 +1389,36 @@ function vue(el, ctx) {
       return lib + (typeof v === 'number' ? fr(v, 1) : v) + (q && q.unite ? ' ' + q.unite.replace('mmol/L', '') : '');
     }).join(' · ').replace(/\s+·/g, ' ·').trim();
   }
+  /* SD-3 : la consigne qui remplace l'ancien traitement, avec un bouton vers le Diagnostic v6 s'il est ouvert pour la personne */
+  const CONSIGNE_TRAITEMENT = consigneTraitementTexte(valideursNoms(ctx)[0] || 'Kevin');
+  /* cet écran peut être dessiné DANS la santé v6 (« Contrôles à revoir », « Photos ») : params.v05 fait alors dire « fermée » à ouvertPour,
+     on demande donc sans lui ; 'serveur' = santé v6 pas encore sur le serveur, le Diagnostic ne s'ouvrirait pas */
+  const v6Ouverte = () => (ctx.params || {}).v05 !== 'serveur' && v6(Object.assign({}, ctx, {params: Object.assign({}, ctx.params, {v05: 0})}), 'rendre');
+  function consigneTraitement() {
+    return `<p class="sante-masque"><b>${esc(CONSIGNE_TRAITEMENT)}</b></p>${v6Ouverte() ? '<button type="button" class="btn p" data-act="diag6">Ouvrir Diagnostic</button>' : ''}`;
+  }
+  function versDiag6(numero, cat) { ctx.aller('sante', {diag6: {numero: String(numero || ''), cat: norm(cat) === 'genisse' ? 'genisse' : cat || 'vache', source: 'signale'}}); }
+  /* recontrôle : la phrase de l'ancienne base si elle n'a pas de chiffre, sinon les jours de contrôle prévus */
+  function recontroleMontre(ch, nmax, texte) {
+    if (!MASQUER_ANCIENNES_DOSES || (texte && !donneDose(base, texte))) return texte;
+    const j = suiviPrevu(ch, nmax).controles;
+    return (j.length ? 'Contrôle « mieux, pareil, pire » prévu : ' + j.map(c => dateCourte(c.date)).join(', ') + '. ' : '') + 'Avant, demande à ' + (valideursNoms(ctx)[0] || 'Kevin') + ' quand la revoir.';
+  }
+  /* soins simples : ceux qui ont un produit ou une dose ne sont pas montrés, sauf un soin réservé (drench) pour garder son « Pas toi » ;
+     les autres (isoler, séparer le lait…) restent, sans texte chiffré */
+  function soinsMontres(ch) {
+    const l = (ch.soins || []).map(id => Object.assign({id}, base.soins_simples[id] || {nom: id}));
+    return MASQUER_ANCIENNES_DOSES ? l.filter(x => !donneDose(base, x.nom) && x.nom !== CONSIGNE_TRAITEMENT && ((!x.produit && !x.dose && !x.masque) || autorise(ctx, base, x, u).reserve)).map(x => Object.assign({}, x, {produit: '', texte: sansDose(base, [x.texte || ''])[0] || ''})) : l;
+  }
+  function consigneMontree(ch) {
+    const l = ch.consigne || [], m = sansDose(base, l);
+    return !m.includes(CONSIGNE_TRAITEMENT) && (m.length < l.length || soinsMontres(ch).length < (ch.soins || []).length) ? m.concat(CONSIGNE_TRAITEMENT) : m;
+  }
   function blocTraitement(ch) {
     if (!ch) return '';
     const t = ch.traitement || {};
     const titre = '<h3>Traitement</h3>';
+    if (MASQUER_ANCIENNES_DOSES) return `<div class="card sante-trait">${titre}${t.type !== 'protocole_valide' ? sansDose(base, [t.texte || "Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin."]).filter(x => x !== CONSIGNE_TRAITEMENT).map(x => `<p>${esc(x)}</p>`).join('') : ''}${consigneTraitement()}</div>`;
     if (t.type !== 'protocole_valide') return `<div class="card sante-trait">${titre}<p>${esc(t.texte || "Aucun antibiotique ni anti-inflammatoire sans l'accord de Kevin.")}</p></div>`;
     const fiche = base._fiches[t.ref];
     if (!fiche) return `<div class="card sante-trait">${titre}<p>${esc(t.texte)}</p><div class="alert w">Fiche ${esc(t.ref)} pas sur le téléphone : appelle Kevin avant de traiter.</div></div>`;
@@ -1297,7 +1464,7 @@ function vue(el, ctx) {
       signes: S.chaine.join(' > '), signe_noms: S.chaine.map(id => signe(id).nom).join(' > '),
       chemin: ch ? ch.id : '', quand: ch ? ch.quand : '', niveau: nmax, urgence: (base.niveaux[nmax] || {}).nom || nmax,
       reponses: S.rep, sources: S.src, pas_mesure: Object.keys(S.pasMesure).filter(k => S.pasMesure[k]),
-      photos, consigne: texteConsigne(ch), traitement: ch && ch.traitement ? (ch.traitement.texte || '') : '',
+      photos, consigne: texteConsigne(ch), traitement: MASQUER_ANCIENNES_DOSES ? CONSIGNE_TRAITEMENT : ch && ch.traitement ? (ch.traitement.texte || '') : '',
       message: S.urgentEnvoye ? (S.urgentEnvoye === 'rouge' ? 'urgent' : String(S.urgentEnvoye)) : '', base_version: (base.meta || {}).version || ''
     };
     const z = () => el.querySelector('#sante-enr');
@@ -1316,7 +1483,7 @@ function vue(el, ctx) {
   }
   function texteConsigne(ch) {
     if (!ch) return 'Aucune consigne trouvée : appeler Kevin.';
-    return [...(ch.consigne || []), ...(ch.soins || []).map(id => 'Soin : ' + ((base.soins_simples[id] || {}).nom || id))].join(' | ');
+    return [...consigneMontree(ch), ...soinsMontres(ch).map(x => 'Soin : ' + x.nom)].join(' | ');
   }
   function suivi(evenement) { api('suivi', {_ecriture: true, id: S.id, animal: S.numero, evenement, heure_locale: new Date().toISOString()}).catch(() => {}); }
 
@@ -1343,6 +1510,7 @@ function vue(el, ctx) {
   /* produits proposés par la consigne : fiche TS validée (produit « retenu ») + soins simples avec un produit */
   function produitsProposes(ch) {
     const out = [], t = (ch && ch.traitement) || {};
+    if (MASQUER_ANCIENNES_DOSES) return out;                       // SD-3 : aucun produit de l'ancienne base ; la personne écrit ce qu'elle a donné
     if (t.type === 'protocole_valide' && base._fiches[t.ref] && base._fiches[t.ref].etapes) {
       const f = base._fiches[t.ref], et = (t.etapes && t.etapes.length) ? t.etapes : f.etapes.map((_, i) => i + 1);
       et.forEach(n => { const r = produitsEtape(base, f.id, n, []); if (r) r.lignes.forEach(l => out.push({nom: l.nom, dose: l.dose || "celle de l'étiquette", delai: l.delaiLait || '', role: l.role, etape: n, etapeTitre: r.etape.titre})); });
@@ -1375,14 +1543,14 @@ function vue(el, ctx) {
     const photos = Object.entries(S.photos).filter(([, p]) => p.photo);
     el.innerHTML = `<div class="sante">${entete(animalTxt(), 'Saisis le traitement dans Horizon', 'consigne')}${pasapas(5)}
       <div class="card"><h3>Qu'as-tu donné ?</h3>
-        ${prods.length ? '' : '<p class="mut">La consigne ne donne pas de médicament.</p>'}
+        ${MASQUER_ANCIENNES_DOSES ? consigneTraitement() : prods.length ? '' : '<p class="mut">La consigne ne donne pas de médicament.</p>'}
         <div class="sante-opts n1">${prods.map((x, i) => `<button type="button" class="sante-opt" data-act="donne" data-i="${i}" aria-pressed="${!!(choisi && choisi.nom === x.nom && choisi.etape === x.etape)}"><b>${esc(x.nom)}</b><small class="sante-opt-sous">${esc(x.etape ? 'Étape ' + x.etape + ' · ' + x.role : x.role)}</small></button>`).join('')}
           <button type="button" class="sante-opt" data-act="donne" data-i="aucun" aria-pressed="${!!(choisi && !choisi.nom)}">Aucun médicament</button>
-          <button type="button" class="sante-opt" data-act="donne" data-i="autre" aria-pressed="${!!(choisi && choisi.autre)}">Un autre produit (écris-le)</button></div>
+          <button type="button" class="sante-opt" data-act="donne" data-i="autre" aria-pressed="${!!(choisi && choisi.autre)}">${MASQUER_ANCIENNES_DOSES ? 'Un médicament (écris son nom)' : 'Un autre produit (écris-le)'}</button></div>
         ${choisi && choisi.autre ? `<input class="sante-gros" id="sante-autre-prod" placeholder="Nom du produit" value="${esc(choisi.nom || '')}"><div class="alert w">Antibiotiques et anti-inflammatoires : seulement selon la fiche validée par le vétérinaire. Préviens ${esc(valideursNoms(ctx).concat(['Kevin']).join(' ou '))}.</div>` : ''}</div>
       ${aSaisir ? `<div class="card sante-hz"><h3>À saisir dans Horizon</h3>
         <dl class="sante-dl"><dt>Date</dt><dd>${esc(new Date().toLocaleDateString('fr-FR'))}</dd><dt>N° vache</dt><dd>${esc(S.numero)}</dd><dt>Maladie</dt><dd>${esc(maladie)}</dd>
-          <dt>Produit</dt><dd>${esc(choisi.nom)}</dd><dt>Dose</dt><dd>${esc(choisi.dose || "celle de l'étiquette")}</dd><dt>Délai d'attente lait</dt><dd>${esc(choisi.delai || 'voir la notice / Horizon')}</dd></dl>
+          <dt>Produit</dt><dd>${esc(choisi.nom)}</dd>${MASQUER_ANCIENNES_DOSES ? '' : `<dt>Dose</dt><dd>${esc(choisi.dose || "celle de l'étiquette")}</dd><dt>Délai d'attente lait</dt><dd>${esc(choisi.delai || 'voir la notice / Horizon')}</dd>`}</dl>
         <button type="button" class="sante-go" data-act="saisi" ${S.saisi ? 'disabled' : ''}>${S.saisi ? "Noté : c'est saisi dans Horizon" : "C'est saisi dans Horizon"}</button>
         <p class="mut">L'appli ne saisit rien dans Horizon. Demain, elle cherche ce traitement dans l'export « Traitements saisis » ; s'il manque, ${esc(valideursNoms(ctx).join(', ') || 'Kevin')} est prévenu.</p></div>`
       : choisi ? '<div class="alert o">Pas de médicament : rien à saisir dans Horizon.</div>' : ''}
@@ -1476,12 +1644,14 @@ function vue(el, ctx) {
       REVOIR = null;
       const qui = (r && r.message && r.message.length) ? r.message.join(', ') : valideursNoms(ctx).join(', ');
       el.querySelector('.sante-go').outerHTML = `<div class="alert ${CTRL.etat === 'pire' ? 'b' : 'o'}">${r && r.enAttente ? 'Pas de réseau : le contrôle partira dès que possible.' : 'Contrôle enregistré.'}
-        ${CTRL.etat === 'pire' ? ` Message envoyé à ${esc(qui)} : il décide de la suite.` : ''}</div>
+        ${CTRL.etat === 'pire' ? ` Message envoyé à ${esc(qui)} : il décide de la suite.` : ''}</div>${signeGrave(d.remarque)}
         ${CTRL.etat === 'pire' ? `<button type="button" class="sante-go" data-act="repasser" data-n="${esc(soin.animal)}">Refaire un passage santé pour ${esc(soin.animal)}</button>` : ''}
         <button type="button" class="sante-noir" data-act="onglet" data-o="revoir">Retour à la liste</button>`;
       if (CTRL.etat === 'pire' && ctx.bandeau) ctx.bandeau('PIRE : message envoyé à ' + qui + '.', 'w');
     } catch (e) { msg.innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; if (b) b.disabled = false; }
   }
+  /* remarque avec un signe grave (« couchée », « ne mange plus »…) : la même phrase que dans « Bovins à consulter » (integres.js) */
+  function signeGrave(texte) { const g = ARV.signeGrave; return g && g.est(texte) ? g.html : ''; }
   function ecranDecider(id) {
     const s0 = ((REVOIR && REVOIR.recents) || []).find(x => x.id === id) || ((REVOIR && REVOIR.dus) || []).map(d => d.soin).find(x => x.id === id);
     if (!s0) return ecranRevoir();
@@ -1640,6 +1810,8 @@ function vue(el, ctx) {
       if (a === 'etat') { CTRL.etat = b.dataset.v; el.querySelectorAll('.sante-etat').forEach(x => x.setAttribute('aria-pressed', String(x === b))); return; }
       if (a === 'ctl_proposer') { CTRL.proposer = b.checked; return; }
       if (a === 'enr_controle') return enregistrerControle();
+      if (a === 'diag6') return versDiag6(S && S.numero, S && S.cat);
+      if (a === 'repasser' && MASQUER_ANCIENNES_DOSES && v6Ouverte()) return versDiag6(b.dataset.n, CTRL && CTRL.soin ? CTRL.soin.categorie : '');
       if (a === 'repasser') { S = nouveauPassage(); S.numero = b.dataset.n; ONGLET = 'signaler'; return ecranSigne(); }
       if (a === 'decider') return ecranDecider(b.dataset.soin);
       if (a === 'voir_photos') { ONGLET = 'photos'; const i = el.querySelector('#sante-phn'); return ecranPhotos(b.dataset.n || (i ? i.value.trim() : '')); }

@@ -154,7 +154,8 @@
     return c ? liste(c.lignes).filter(function (l) { return l && l.id === id; })[0] || null : null;
   }
   /* voies possibles d'une ligne : la voie choisie à l'écran d'abord ; « IV ou IM ou SC » → ['IV', 'IM', 'SC'] */
-  function voiesDe(paquet, P, lp) {
+  function voiesDe(paquet, P, lp) { return voiesBrutes(paquet, P, lp).map(function (v) { return S6.C.estVeine(v) ? 'IV' : v; }); }   // « I.V. », « IVL »… : la veine
+  function voiesBrutes(paquet, P, lp) {
     if (lp.voie_choisie) return [lp.voie_choisie];
     if (lp.voie && lp.voie !== 'autre') return [lp.voie];
     var src = ligneSource(paquet, P, lp.ligne) || {};

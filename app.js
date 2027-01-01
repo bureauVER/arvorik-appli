@@ -49,7 +49,7 @@ const SAISIES_DEFAUT = {
   melangeuse: [{titre: 'Mélangeuse', sous: 'chargements et pesées du jour'}],
   sante: [{titre: 'Vache ou veau malade', sous: 'Qu\'est-ce qui ne va pas ?', params: {nouveau: 1}}],
   veaux: [{titre: 'Veaux', sous: 'buvées, colostrum, veau malade'}],
-  stocks: [{titre: 'Stocks', sous: 'photo de jauge, livraison'}],
+  stocks: [{titre: 'Inventaire des aliments', sous: 'à la main, photo si tu veux', params: {onglet: 'inventaire'}}, {titre: 'Bon de livraison', sous: 'photo du bon', params: {onglet: 'bons'}}],
   gnr: [{titre: 'Plein de GNR', sous: 'carnet des pleins', params: {onglet: 'plein'}}],
   pharmacie: [{titre: 'Pharmacie', sous: 'stock des médicaments'}]
 };
@@ -74,7 +74,7 @@ const DEMO = !CFG.apiUrl || !!demoParam;
 if (url.searchParams.get('cle')) { store.set('arvorik_cle', url.searchParams.get('cle')); url.searchParams.delete('cle'); history.replaceState(null, '', url.pathname + url.search + url.hash); }
 /* v0.4 : jeton d'appareil (connexion par code mail) d'abord ; l'ancien lien personnel (?cle=) en secours */
 const CLE = DEMO ? 'demo' : (store.get('arvorik_jeton') || store.get('arvorik_cle') || '');
-const MODE_CONNEXION = DEMO ? 'démo' : store.get('arvorik_jeton') ? 'code mail' : store.get('arvorik_cle') ? 'ancien lien personnel' : '';
+const MODE_CONNEXION = DEMO ? 'démo' : store.get('arvorik_jeton') ? (store.get('arvorik_entree') || 'code mail') : store.get('arvorik_cle') ? 'ancien lien personnel' : '';
 const BASE_APPLI = location.origin + location.pathname.replace(/index\.html$/, '');
 
 /* ---------- état ---------- */
@@ -90,6 +90,7 @@ const STATUT = {};                        // statut de chargement des modules
 let MODS = {};                            // modules utilisables (vrais modules + écrans intégrés non remplacés)
 let ORDRE = [];
 let nAttente = 0;                         // saisies qui attendent de partir
+let AUTRES = [];                          // v0.6.5 : saisies d'autres personnes gardées sur ce téléphone : [{qui, n}] ; elles ne partent pas
 let nRefus = 0;                           // v0.6.3 : saisies refusées par le serveur, gardées ici (« À corriger »)
 const PARAMS = {};
 const DERNIER = {};                       // dernier module ouvert par groupe
@@ -166,9 +167,20 @@ const fileAttente = {
     const f = lsFile(); if (f.some(x => x._id === id)) store.set('arvorik_file_v3', JSON.stringify(f.filter(x => x._id !== id)));
   }
 };
+/* v0.6.5 : une saisie ne part que sous le nom de la personne qui l'a faite. Celles des autres restent sur le téléphone, et l'écran le dit. */
+const aMoi = it => !!U.prenom && nrmPrenom(it.qui) === nrmPrenom(U.prenom);
+const nAutres = () => AUTRES.reduce((s, x) => s + x.n, 0);
+function phraseAutres({qui, n}) {
+  const s = n > 1, debut = `${n} saisie${s ? 's' : ''} `, attend = ` attend${s ? 'ent' : ''} : `, relit = `Kevin ${s ? 'les' : 'la'} relit.`;
+  if (!qui) return debut + 'sans prénom' + attend + relit;
+  const kevin = nrmPrenom(qui) === 'kevin' || PERSONNES.some(p => p.role === 'kevin' && nrmPrenom(p.prenom) === nrmPrenom(qui));
+  return debut + (/^[aeiouyàâéèêëîïôöûü]/i.test(qui) ? 'd\'' : 'de ') + qui + attend + qui + ' doit se reconnecter sur ce téléphone' + (kevin ? '.' : ', ou ' + relit);
+}
 async function majCompteur() {
-  const l = await fileAttente.lister();
-  nRefus = l.filter(x => x.refus).length; nAttente = l.length - nRefus;
+  const l = await fileAttente.lister(), miennes = l.filter(aMoi);
+  nRefus = miennes.filter(x => x.refus).length; nAttente = miennes.length - nRefus;
+  AUTRES = [];
+  l.filter(x => !aMoi(x)).forEach(x => { const a = AUTRES.find(y => nrmPrenom(y.qui) === nrmPrenom(x.qui)); if (a) a.n++; else AUTRES.push({qui: x.qui || '', n: 1}); });
   majBandeau(); if (vueCourante === 'appli') rendreFile(l);
   return nAttente;
 }
@@ -209,12 +221,15 @@ async function transport(action, donnees = {}) {
   return j;
 }
 function deconnecter(msg) {
-  store.del('arvorik_jeton'); store.del('arvorik_cle'); store.del('arvorik_profil');
+  store.del('arvorik_jeton'); store.del('arvorik_entree'); store.del('arvorik_cle'); store.del('arvorik_profil');
   cacheNettoyer(true); MEMO.clear(); store.del('arvorik_prechargement');   // v0.5.8 : plus aucun chiffre gardé sur ce téléphone
+  /* v0.6.5 : chiffres gardés par les modules eux-mêmes, et clé de la Partie Kevin (la base la redonne à Kevin) */
+  ['gnr_cache', 'stocks_etat', 'sante_base', 'sante_jour', 'sante_alertes', 'pharmacie_etat', 'pharmacie_alertes', 'repro_donnees', 'repro_resume', 'jeton_partie_kevin'].forEach(k => store.del('arvorik_' + k));
   /* v0.6.0 : santé v6 : diagnostics en cours, soins gardés (localStorage arvorik_s6_…) et paquet (IndexedDB arvorik_sante6) effacés.
      Les saisies en attente d'envoi restent dans la file (rien n'est perdu). */
   try { const l = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('arvorik_s6_')) l.push(k); } l.forEach(k => localStorage.removeItem(k)); } catch (e) {}
   try { const P = A.sante6 && A.sante6.paquet; if (P && typeof P.effacer === 'function') Promise.resolve(P.effacer()).catch(() => {}); } catch (e) {}
+  VUS.length = 0; vusGarder();             // v0.6.5 : écrans ouverts pas encore signalés : jamais notés au nom de la personne suivante
   U = {prenom: '', role: ''};
   ecranCle(msg);
 }
@@ -231,7 +246,7 @@ async function api(action, donnees = {}, nomModule) {
   if (!donnees._ecriture) return lire(action, donnees, nomModule);
   apresEcriture();
   const id = donnees._id || uid();
-  const d = {...donnees, _id: id, _ecriture: true, _cree: donnees._cree || Date.now()}; delete d._file;   // v0.6.0 : _cree = heure du geste
+  const d = {...donnees, _id: id, _ecriture: true, _qui: U.prenom, _cree: donnees._cree || Date.now()}; delete d._file;   // v0.6.0 : _cree = heure du geste
   const it = {_id: id, action, donnees: d, cree: Date.now(), qui: U.prenom, module: nomModule || ''};
   if (donnees._file || !navigator.onLine || nAttente > 0) {
     try { await fileAttente.ajouter(it); }
@@ -240,12 +255,12 @@ async function api(action, donnees = {}, nomModule) {
       if (!navigator.onLine) throw e;
       try { return await transport(action, d); } catch (x) { throw x instanceof ErreurReseau || occupee(x) ? e : x; }
     }
-    viderFile();
+    viderFile(); refusEnregistres(action, d, false);
     return {ok: true, enAttente: true, _id: id};
   }
-  try { return await transport(action, d); }
+  try { const r = await transport(action, d); refusEnregistres(action, d, true); return r; }
   catch (e) {
-    if (e instanceof ErreurReseau || occupee(e)) { await fileAttente.ajouter(it); return {ok: true, enAttente: true, _id: id}; }
+    if (e instanceof ErreurReseau || occupee(e)) { await fileAttente.ajouter(it); refusEnregistres(action, d, false); return {ok: true, enAttente: true, _id: id}; }
     throw e;
   }
 }
@@ -276,7 +291,11 @@ const LECTURES_GARDEES = new Set(['jour', 'socle.messages', 'kpi.tuiles', 'kpi.s
   'veaux.veau', 'stocks.etat', 'pharmacie.etat', 'pharmacie.alertes', 'pharmacie.consommation', 'repro.donnees', 'gnr.donnees', 'gnr.listes',
   'gnr.controle', 'rapports.liste', 'equipe.jour', 'equipe.a_valider', 'equipe.alertes', 'consignes.liste', 'consignes.alertes',
   /* v0.6.0 : santé v6 (affichage immédiat des soins à continuer, de la santé du troupeau et de la partie direction) */
-  'sante.v6_en_cours', 'troupeau.etat', 'sante_direction.etat', 'auge.etat', 'prepa.box']);
+  'sante.v6_en_cours', 'troupeau.etat', 'sante_direction.etat',
+  /* v0.6.5 : écran « La semaine » (Kevin et responsables), relu sans réseau */
+  'melangeuse.semaine', 'socle.urgents',
+  /* v0.6.6 : écrans de l'auge et prépa du box 3 */
+  'auge.etat', 'prepa.box']);
 /* chiffres sensibles (marges, coûts, prix) : sur le téléphone de Kevin seulement (choix de Kevin du 12/12/2026) */
 const LECTURES_KEVIN = /^(kevin|ration|stocks)\./;
 const FRAIS_MS = 20000;              // une réponse de moins de 20 s n'est pas redemandée
@@ -316,7 +335,9 @@ function apresEcriture() {
 /* « 0.5.10 » vient après « 0.5.8 » (comparaison chiffre par chiffre) */
 const versionAvant = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); } return false; };
 const ageTexte = ms => { const m = Math.round(ms / 60000); return m < 1 ? 'moins d\'une minute' : m < 60 ? m + ' min' : m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' j'; };
+/* v0.6.5 : _frais (ms) = la réponse gardée ne suffit pas, il faut celle d'une demande partie après cet instant. Sinon : erreur (jamais un vieux chiffre) */
 async function lire(action, donnees, nomModule) {
+  const depuis = Number(donnees._frais) || 0; if ('_frais' in donnees) { donnees = {...donnees}; delete donnees._frais; }
   if (DEMO || !LECTURES_GARDEES.has(action) || ACTIONS_ABSENTES.has(action)) return transport(action, donnees);
   const cle = cleLecture(action, donnees);
   if (nomModule) (PAR_MODULE[nomModule] = PAR_MODULE[nomModule] || new Set()).add(cle);
@@ -330,9 +351,10 @@ async function lire(action, donnees, nomModule) {
       if (c && avant !== JSON.stringify(r)) chiffresFrais(cle);
       return r;
     }).finally(() => { EN_COURS.delete(cle); setTimeout(majAge, 0); });
-    EN_COURS.set(cle, pr);
+    pr.debut = Date.now(); EN_COURS.set(cle, pr);
     return pr;
   };
+  if (depuis) { const v = EN_COURS.get(cle); if (v && v.debut < depuis) await v.catch(() => {}); return reseau(); }
   if (c && age < FRAIS_MS && Date.now() > frais) { noterChrono(action, 0, 'téléphone (frais)'); return c.r; }
   if (c && Date.now() > frais) {
     /* tout de suite : la réponse gardée ; derrière : la nouvelle (l'écran se met à jour tout seul) */
@@ -392,7 +414,7 @@ function redessiner(cible) {
   const y = scrollY;
   ageRemettre(); INTERAGI = false;
   const fin = () => requestAnimationFrame(() => scrollTo(0, y));
-  if (cible === 'module' && moduleCourant) rendreModule(moduleCourant).then(fin);
+  if (cible === 'module' && moduleCourant) rendreModule(moduleCourant, true).then(fin);
   else if (cible === 'accueil') rendreAccueil().then(fin);
 }
 /* écrans préparés d'avance : l'appli retient les lectures de chaque écran (jamais leurs chiffres ici) et,
@@ -427,7 +449,7 @@ function preparerEcrans() {
 
 let vidage = false, revider = false;
 async function viderFile() {
-  if (!CLE || !navigator.onLine) return;
+  if (!CLE || !U.prenom || !navigator.onLine) return;
   if (vidage) { revider = true; return; }                      // une saisie ajoutée pendant l'envoi part juste après
   vidage = true;
   try { do { revider = false; } while (await envoyerFile() && revider); }
@@ -437,9 +459,10 @@ async function viderFile() {
 async function envoyerFile() {
   for (const it of await fileAttente.lister()) {
     if (it.refus) continue;                                    // « À corriger » : attend la personne, ne bloque pas les autres
+    if (!aMoi(it)) continue;                                   // v0.6.5 : saisie d'une autre personne : elle attend son auteur
     try {
-      const r = await transport(it.action, it.donnees);
-      await fileAttente.retirer(it._id);
+      const r = await transport(it.action, {...it.donnees, _qui: it.qui});
+      await fileAttente.retirer(it._id); refusEnregistres(it.action, it.donnees, true);
       document.dispatchEvent(new CustomEvent('arvorik:envoye', {detail: {action: it.action, _id: it._id, reponse: r}}));
     } catch (e) {
       if (e instanceof ErreurReseau || occupee(e) || (e.reponse && (e.reponse.semaineTest || e.reponse.reconnecter))) return false;   // on réessaiera plus tard : gardée
@@ -456,17 +479,18 @@ async function envoyerFile() {
 function libelleSaisie(it) {
   const n = String(it.action || '').split('.')[0], m = MODS[n] || A.modules[n];
   try { const t = m && typeof m.decrireSaisie === 'function' && m.decrireSaisie(it.action, it.donnees || {}); if (t) return String(t); } catch (e) {}
+  if (it.action === 'messages.envoyer') return 'Message';
   return m && m.titre ? m.titre + ' (' + it.action.split('.').slice(1).join('.') + ')' : String(it.action || 'Saisie');
 }
 async function reessayerSaisie(id) {
-  const it = (await fileAttente.lister()).find(x => x._id === id); if (!it) return;
+  const it = (await fileAttente.lister()).find(x => x._id === id); if (!it || !aMoi(it)) return;
   const x = {...it}; delete x.refus;
   await fileAttente.garder(x); await majCompteur();
   document.dispatchEvent(new CustomEvent('arvorik:reessai', {detail: {action: it.action, _id: id}}));
   await viderFile();
 }
 async function abandonnerSaisie(id) {
-  const it = (await fileAttente.lister()).find(x => x._id === id); if (!it) return;
+  const it = (await fileAttente.lister()).find(x => x._id === id); if (!it || !aMoi(it)) return;
   if (!confirm(libelleSaisie(it) + ' : effacer cette saisie du téléphone ? Elle n\'ira jamais dans la base.')) return;
   await fileAttente.retirer(id); await majCompteur();
   document.dispatchEvent(new CustomEvent('arvorik:abandon', {detail: {action: it.action, _id: id}}));
@@ -512,7 +536,7 @@ declarerReglage('photos.dossier', 'Arvorik – photos appli', 'Nom du dossier Dr
 declarerReglage('images.bovin_malade_autorise', false, 'Images du livre « Le bovin malade » : les montrer (oui seulement après l\'accord écrit de l\'éditeur)', 'images');
 declarerReglage('images.taille_max_ko', 300, 'Images de comparaison : taille maximale envoyée telle quelle (au-delà : miniature)', 'images');
 declarerReglage('messages.chauffeur_du_jour', '', 'Chauffeur du jour (prénom) : reçoit les messages « au chauffeur »', 'messages');
-declarerReglage('acces.ancien_lien', true, 'Anciens liens personnels (?cle=) : « oui » = ils marchent encore (transition), « non » = coupés, connexion par code mail seulement', 'acces');
+declarerReglage('acces.ancien_lien', true, 'Anciens liens personnels (?cle=) : « oui » = ils marchent encore (transition), « non » = coupés, connexion par code seulement (Kevin ou mail)', 'acces');
 declarerReglage('acces.semaine_test', ['Kevin', 'Xavier'], 'Semaine de test : prénoms qui peuvent ouvrir l\'appli (séparés par ;). « non » ou « tous » = tout le monde. Kevin passe toujours', 'acces');
 declarerReglage('equipe.responsables', ['Xavier'], 'Responsables (chef d\'équipe) : valident les saisies « à valider », voient l\'écran Équipe, reçoivent les tâches reportées (séparés par ;)', 'equipe');
 declarerReglage('journal.archive_lignes', 20000, 'Historique : au-delà de ce nombre de lignes, les mois finis sont rangés dans un classeur par mois (rien n\'est effacé)', 'journal');
@@ -741,7 +765,8 @@ function majBandeau() {
   $('#bDemo').innerHTML = DEMO ? `<div class="demo">Mode démo${U.prenom ? ' (' + esc(U.prenom) + ')' : ''} : rien n'est enregistré.</div>` : '';
   const off = !navigator.onLine;
   $('#bReseau').innerHTML = ((off || nAttente) ? `<div class="off" id="enAttente">${off ? 'Pas de réseau. ' : ''}${nAttente ? nAttente + ' en attente d\'envoi.' : 'Tes saisies seront envoyées au retour du réseau.'}</div>` : '')
-    + (nRefus ? `<div class="err w" id="aCorriger"><span>${nRefus} saisie${nRefus > 1 ? 's' : ''} à corriger, gardée${nRefus > 1 ? 's' : ''} sur le téléphone.</span><button type="button" data-h2="appli">Voir</button></div>` : '');
+    + (nRefus ? `<div class="err w" id="aCorriger"><span>${nRefus} saisie${nRefus > 1 ? 's' : ''} à corriger, gardée${nRefus > 1 ? 's' : ''} sur le téléphone.</span><button type="button" data-h2="appli">Voir</button></div>` : '')
+    + (AUTRES.length ? `<div class="off" id="autresSaisies">${AUTRES.map(x => esc(phraseAutres(x))).join('<br>')}</div>` : '');
   /* v0.6.1 : une seule porte vers les messages = le bouton du bas « Messages (N) » ; N = ce qui reste affiché dans la liste, non lu */
   MSG.nonLus = MSG.liste.filter(m => !m.lu && m.de !== U.prenom).length;
   const lib = $('#libMsgBas'); if (lib) lib.textContent = MSG.nonLus ? 'Messages (' + MSG.nonLus + ')' : 'Messages';
@@ -1238,12 +1263,12 @@ function vueVide(g) {
   sousNav('', null); montrerVue('v-vide');
   majCourant(g);
 }
-async function rendreModule(n) {
+async function rendreModule(n, redessin) {
   INTERAGI = false; AGE_AFFICHE = 0; sansReseau = false; majAge();
   const hote = $('#v-module'), sec = document.createElement('section');
   sec.className = 'mod mod-' + n; sec.dataset.module = n;
   hote.replaceChildren(sec);
-  try { await MODS[n].rendre(sec, ctxPour(n, PARAMS[n])); }
+  try { await MODS[n].rendre(sec, Object.assign(ctxPour(n, PARAMS[n]), {redessin: !!redessin})); }
   catch (e) {
     if (actionAbsente(e)) { sec.insertAdjacentHTML('beforeend', carteMajServeur(MODS[n].enAttendant || '')); return; }
     console.error('Module ' + n + ' :', e);
@@ -1285,7 +1310,7 @@ function rendreMenu() {
   const k = modulesDuGroupe('kevin');
   if (k.length) h += `<div class="mn-groupe">Partie Kevin</div>` + k.map(mod).join('');
   h += `<div class="mn-groupe">Appli</div>` + item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '').replace('class="mn sous"', 'class="mn sous mn-pc"')
-    + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, (nAttente + nRefus) || '');
+    + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, (nAttente + nRefus + nAutres()) || '');
   L.innerHTML = h;
 }
 $('#menuListe') && $('#menuListe').addEventListener('click', e => { const b = e.target.closest('[data-mn]'); if (!b) return; if (!estOrdinateur()) menuOuvrir(false); naviguer(b.dataset.mn); });
@@ -1404,20 +1429,27 @@ function rendrePlus() {
   $('#plusKevin p').textContent = U.role === 'kevin' ? 'Visible par toi seul. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.' : 'Ouvert par Kevin. Les chiffres sont lus à la demande, jamais gardés sur le téléphone.';
   $('#plusKevinListe').innerHTML = k.map(n => entree('m/' + n, MODS[n].titre || n, MODS[n].sous || '', MODS[n].icone)).join('') || '<div class="card"><p class="mut">Le module Partie Kevin n\'est pas encore installé.</p></div>';
   $('#plusAppli').innerHTML = (U.role === 'kevin' ? entree('admin', 'Administration', 'personnes, droits, réglages, photos', ICONES.admin) : '')
-    + entree('appli', 'Cette appli', U.prenom + ' · version ' + (CFG.version || '') + ' · saisies en attente' + (DEMO ? ' · mode démo' : ''), ICONES.appli, (nAttente + nRefus) || '');   // v0.6.1 : prénom et version ici (plus dans l'en-tête)
+    + entree('appli', 'Cette appli', U.prenom + ' · version ' + (CFG.version || '') + ' · saisies en attente' + (DEMO ? ' · mode démo' : ''), ICONES.appli, (nAttente + nRefus + nAutres()) || '');   // v0.6.1 : prénom et version ici (plus dans l'en-tête)
 }
 document.addEventListener('click', e => { const t = e.target.closest('[data-h2]'); if (t) naviguer(t.dataset.h2); });
 
 /* ---------- Cette appli ---------- */
 /* v0.6.3 : ce qui attend, et ce que le serveur a refusé (« À corriger ») : rien ne part à la poubelle sans la personne */
+/* v0.6.5 : Kevin relit une saisie d'une autre personne (lecture seule : il refait lui-même ce qui compte) */
+function relireSaisie(it) {
+  const d = it.donnees || {}, dit = Object.keys(d).filter(k => k[0] !== '_' && d[k] !== null && d[k] !== '' && typeof d[k] !== 'object').map(k => `${k} : ${String(d[k]).slice(0, 200)}`);
+  return `<details><summary>${esc(it.qui || 'sans prénom')} · ${esc(new Date(it.cree).toLocaleDateString('fr-FR'))} ${esc(heure(new Date(it.cree)))} · ${esc(libelleSaisie(it))}</summary><div class="mut">${esc(dit.join(' ; '))}${d.photo ? ' ; avec sa photo' : ''}</div></details>`;
+}
 function rendreFile(l) {
   const z = $('#infoFile'); if (!z) return;
-  const refus = l.filter(x => x.refus), att = l.filter(x => !x.refus);
+  const refus = l.filter(x => x.refus && aMoi(x)), att = l.filter(x => !x.refus && aMoi(x)), autres = l.filter(x => !aMoi(x));
   z.innerHTML = (IDB.muet() ? '<div class="alert w">La mémoire du téléphone ne répond plus : la liste peut être incomplète. Ferme l\'appli et rouvre-la.</div>' : '') + (refus.length ? `<h3>À corriger : ${refus.length}</h3>` + refus.map(it => `<div class="alert w" data-saisie-refus="${esc(it._id)}"><b>À corriger · ${esc(libelleSaisie(it))}</b>
       <div>Saisie à ${esc(heure(new Date(it.cree)))}${it.donnees && it.donnees.photo ? ', avec sa photo' : ''}. Gardée sur le téléphone.</div><div>Le serveur a répondu : « ${esc(it.refus.message)} »</div>
       <div class="btns deux"><button class="btn p" type="button" data-reessayer="${esc(it._id)}">Réessayer</button><button class="btn" type="button" data-abandon="${esc(it._id)}">Je laisse tomber</button></div></div>`).join('') : '')
     + `<h3>Saisies en attente d'envoi : ${att.length}</h3>` + (att.length ? att.map(it => `<div class="kv"><span>${esc(libelleSaisie(it))}</span><b>${esc(heure(new Date(it.cree)))}</b></div>`).join('') + `<div class="btns"><button class="btn p" type="button" id="bRenvoyer">Renvoyer maintenant</button></div>`
-      : `<p class="mut">${refus.length ? 'Le reste est parti.' : 'Tout est envoyé.'}</p>`);
+      : `<p class="mut">${refus.length ? 'Le reste est parti.' : 'Tout est envoyé.'}</p>`)
+    + (autres.length ? `<div id="fileAutres"><h3>Saisies d'une autre personne : ${autres.length}</h3>` + AUTRES.map(x => `<div class="alert w">${esc(phraseAutres(x))}</div>`).join('')
+      + '<p class="mut">Gardées sur ce téléphone, pas envoyées. Rien n\'est effacé.</p>' + (U.role === 'kevin' ? autres.map(relireSaisie).join('') : '') + '</div>' : '');
 }
 $('#infoFile') && $('#infoFile').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1433,8 +1465,8 @@ async function rendreAppli() {
   $('#infoAppli').innerHTML = `<span>Connecté</span><b>${esc(U.prenom)} · ${esc(ROLES[U.role] || U.role)}</b><span>Version</span><b>${esc(CFG.version || '')}${API_VERSION ? ' · API ' + esc(API_VERSION) : ''}</b><span>Données</span><b>${DEMO ? 'démo (rien n\'est enregistré)' : 'base de la ferme'}</b><span>Réseau</span><b>${navigator.onLine ? 'oui' : 'non'}</b>`;
   rendreFile(await fileAttente.lister());
   $('#infoConnexion').innerHTML = `<h3>Connexion de ce téléphone</h3><div class="kv"><span>Par</span><b>${esc(MODE_CONNEXION || '—')}</b><span>Appareil</span><b>${esc(nomAppareil())}</b></div>`
-    + (DEMO ? '' : `<div class="btns"><button class="btn petit" type="button" id="bDeconnecter">Déconnecter ce téléphone</button></div><p class="mut">Pour te reconnecter, il faudra un nouveau code reçu par mail.</p>`);
-  const bd = $('#bDeconnecter'); if (bd) bd.addEventListener('click', () => { if (confirm('Déconnecter ce téléphone ?')) { deconnecter('Déconnecté. Tape ton adresse mail pour te reconnecter.'); } });
+    + (DEMO ? '' : `<div class="btns"><button class="btn petit" type="button" id="bDeconnecter">Déconnecter ce téléphone</button></div><p class="mut">Pour te reconnecter, il faudra un nouveau code${U.role === 'kevin' ? ' reçu par mail' : ' de Kevin'}.</p>`);
+  const bd = $('#bDeconnecter'); if (bd) bd.addEventListener('click', () => { if (confirm('Déconnecter ce téléphone ?')) { deconnecter(U.role === 'kevin' ? 'Déconnecté. Tape ton adresse mail pour te reconnecter.' : 'Déconnecté. Demande un code à Kevin pour te reconnecter.'); } });
   let ch = $('#infoChrono');
   if (!ch) { ch = document.createElement('div'); ch.className = 'card'; ch.id = 'infoChrono'; $('#infoFile').before(ch); }
   const ap = CHRONO.appels.filter(x => x.source === 'serveur'), moy = ap.length ? Math.round(ap.reduce((a, x) => a + x.ms, 0) / ap.length) : null;
@@ -1500,24 +1532,26 @@ const quandCourt = iso => { if (!iso) return '—'; const d = new Date(iso); ret
 async function adminPersonnes(C) {
   const r = await transport('socle.personnes', {});
   const ancien = r.ancienLien !== false;
-  C.innerHTML = `<div class="card"><h3>Personnes</h3><p class="mut">Une personne se connecte avec SON adresse mail (code reçu par mail). Seules les adresses écrites ici sont acceptées.</p>${(r.personnes || []).map(p => `<div class="adm-pers" data-p="${esc(p.prenom)}">
+  C.innerHTML = `<div class="card"><h3>Personnes</h3><p class="mut">« Faire entrer » donne un code à 6 chiffres : la personne le tape sur son téléphone. En secours, elle peut se connecter avec SON adresse mail, si elle est écrite ici.</p>${(r.personnes || []).map(p => `<div class="adm-pers" data-p="${esc(p.prenom)}">
       <div class="adm-ligne"><div class="t"><b>${esc(p.prenom)}</b><small>${p.actif === false ? 'coupé' : 'actif'} · ${(p.appareils || []).filter(a => a.actif).length} téléphone(s)</small></div>
       <select aria-label="Rôle de ${esc(p.prenom)}" data-role>${optionsRoles(p.role)}</select>
       ${ancien ? '<button class="btn petit" type="button" data-lien>Lien</button>' : ''}
       <button class="btn petit" type="button" data-actif="${p.actif === false ? 'oui' : 'non'}">${p.actif === false ? 'Activer' : 'Couper'}</button></div>
+      ${p.actif !== false && p.role !== 'kevin' ? `<button class="btn p adm-entrer" type="button" data-entrer>Faire entrer ${esc(p.prenom)}</button><div data-code></div>` : ''}
       <div class="adm-mail"><input class="champ" type="email" autocomplete="off" aria-label="Adresse mail de ${esc(p.prenom)}" placeholder="adresse mail (pour le code)" value="${esc(p.mail || '')}" data-mail><button class="btn petit p" type="button" data-mailok>OK</button></div>
       ${(p.appareils || []).map(a => `<div class="adm-app${a.actif ? '' : ' retire'}"><span>${esc(a.appareil)} · depuis le ${esc(quandCourt(a.cree))} · vu le ${esc(quandCourt(a.dernier))}${a.actif ? '' : ' · retiré'}</span>${a.actif ? `<button class="btn petit" type="button" data-retirer="${esc(a.id)}">Retirer</button>` : ''}</div>`).join('')}
     </div>`).join('')}
     <div id="admLien"></div></div>
     <div class="card"><h3>Ajouter une personne</h3><label for="admPrenom">Prénom</label><input id="admPrenom" class="champ" maxlength="40" autocomplete="off">
-      <label for="admMailNv">Adresse mail</label><input id="admMailNv" class="champ" type="email" autocomplete="off" placeholder="pour recevoir le code">
+      <label for="admMailNv">Adresse mail</label><input id="admMailNv" class="champ" type="email" autocomplete="off" placeholder="facultatif, en secours">
       <label for="admRole">Rôle</label><select id="admRole" class="champ">${optionsRoles('salarie')}</select>
       <div class="btns"><button class="btn p" type="button" id="admAjout">Ajouter</button></div><div id="admMsg"></div>
-      <p class="mut">La personne ouvre l'appli, tape son adresse mail et reçoit un code. « Retirer » un téléphone l'oblige à se reconnecter.${ancien ? ' Ancien lien personnel : encore accepté (réglage acces.ancien_lien).' : ' Anciens liens personnels : coupés.'}</p></div>`;
+      <p class="mut">Ensuite, touche « Faire entrer » à côté de son prénom. « Retirer » un téléphone : il faudra un nouveau code pour revenir.${ancien ? ' Ancien lien personnel : encore accepté (réglage acces.ancien_lien).' : ' Anciens liens personnels : coupés.'}</p></div>`;
   const montrerLien = (prenom, lien) => { $('#admLien').innerHTML = `<div class="alert i"><b>Lien de ${esc(prenom)}</b><div class="adm-lien">${esc(lien)}</div><button class="btn petit" type="button" id="admCopier">Copier</button></div>`; $('#admCopier').addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText(lien).then(() => bandeau('Lien copié.', 'o')).catch(() => {}); }); };
   C.querySelectorAll('.adm-pers').forEach(li => {
     const prenom = li.dataset.p;
     li.querySelector('[data-role]').addEventListener('change', async e => { try { await api('socle.personne_ecrire', {prenom, role: e.target.value, _ecriture: true}); bandeau('Rôle de ' + prenom + ' changé.', 'o'); } catch (x) { bandeau(x.message); } });
+    const be = li.querySelector('[data-entrer]'); if (be) be.addEventListener('click', () => faireEntrer(prenom, li, C));
     const bl = li.querySelector('[data-lien]'); if (bl) bl.addEventListener('click', async () => { try { const r2 = await transport('socle.lien', {prenom, appli: BASE_APPLI}); montrerLien(prenom, r2.lien); } catch (x) { bandeau(x.message); } });
     li.querySelector('[data-actif]').addEventListener('click', async e => { try { await api('socle.personne_ecrire', {prenom, actif: e.target.dataset.actif === 'oui', _ecriture: true}); adminPersonnes(C); } catch (x) { bandeau(x.message); } });
     li.querySelector('[data-mailok]').addEventListener('click', async () => {
@@ -1526,7 +1560,7 @@ async function adminPersonnes(C) {
       try { await transport('socle.personne_ecrire', {prenom, mail, _ecriture: true}); bandeau('Adresse de ' + prenom + (mail ? ' enregistrée.' : ' effacée.'), 'o'); } catch (x) { bandeau(x.message); }
     });
     li.querySelectorAll('[data-retirer]').forEach(b => b.addEventListener('click', async () => {
-      if (!confirm('Retirer ce téléphone ? ' + prenom + ' devra se reconnecter avec son adresse mail.')) return;
+      if (!confirm('Retirer ce téléphone ? ' + prenom + ' aura besoin d\'un nouveau code pour revenir.')) return;
       try { await transport('socle.appareil_retirer', {id: b.dataset.retirer, _ecriture: true}); bandeau('Téléphone retiré.', 'o'); adminPersonnes(C); } catch (x) { bandeau(x.message); }
     }));
   });
@@ -1537,6 +1571,23 @@ async function adminPersonnes(C) {
     try { const r2 = await transport('socle.personne_ecrire', {prenom, role: $('#admRole').value, mail, nouveau: true, appli: BASE_APPLI, _ecriture: true}); await adminPersonnes(C); if (r2.lien) montrerLien(prenom, r2.lien); chargerPersonnes(); }
     catch (x) { $('#admMsg').innerHTML = `<div class="alert b">${esc(x.message)}</div>`; }
   });
+}
+/* v0.6.5 : Kevin donne un code à une personne. Direct au serveur (jamais en file), montré ici seulement, jamais gardé sur le téléphone. */
+let minuterieCode = null;
+async function faireEntrer(prenom, li, C) {
+  const b = li.querySelector('[data-entrer]'), z = li.querySelector('[data-code]');
+  clearTimeout(minuterieCode); C.querySelectorAll('[data-code]').forEach(x => { x.innerHTML = ''; });   // un seul code en cours : l'ancien ne vaut plus
+  b.disabled = true; z.innerHTML = '<p class="mut">Code en préparation…</p>';
+  try {
+    const r = await transport('socle.code_entree', {prenom, _ecriture: true}), min = Number(r.minutes) || 15;
+    if (!r.code) throw new Error('Réponse incomplète : recommence.');
+    z.innerHTML = `<div class="alert i"><b>Code pour ${esc(r.prenom || prenom)}</b><div class="adm-code">${esc(r.code)}</div>
+      <div>Il marche ${esc(min)} minutes, une seule fois. Si tu en refais un, celui-ci ne vaut plus.</div>
+      <div><b>Sur iPhone :</b> 1. Ajoute l'icône. 2. Ouvre-la. 3. Tape le code.</div><div class="adm-lien">${esc(BASE_APPLI)}</div></div>`;
+    minuterieCode = setTimeout(() => { z.innerHTML = '<p class="mut">Le code est trop vieux. Refais-en un si besoin.</p>'; }, min * 60000);
+  } catch (x) {
+    z.innerHTML = `<div class="alert b">${esc(actionAbsente(x) ? 'Le serveur n\'est pas encore à jour : pas de code possible pour l\'instant. Le mail marche toujours.' : x instanceof ErreurReseau ? 'Pas de réseau : il en faut pour faire un code.' : x.message)}</div>`;
+  } finally { b.disabled = false; }
 }
 let droitsVue = {mode: 'personne', choix: ''};
 async function adminDroits(C) {
@@ -1717,6 +1768,15 @@ async function demoRepondre0(action, d) {
     case 'messages.lu': { const m = DEMO_ETAT.messages.find(x => x.id === d.id); if (m && !m.luPar.includes(u.prenom)) m.luPar.push(u.prenom); return {ok: true}; }
     case 'messages.chauffeur': DEMO_ETAT.reglages['messages.chauffeur_du_jour'] = String(d.prenom || ''); return {ok: true};
     case 'socle.personnes': kevin(); return {ok: true, ancienLien: reglage('acces.ancien_lien', true), personnes: DEMO_ETAT.personnes.map(p => ({...p, mail: (DEMO_ETAT.mails || {})[p.prenom] || '', appareils: (DEMO_ETAT.appareils || []).filter(a => a.prenom === p.prenom)}))};
+    case 'socle.code_entree': {
+      kevin(); const p = DEMO_ETAT.personnes.find(x => x.prenom === d.prenom); if (!p) throw new ErreurApi('Personne inconnue.');
+      return {ok: true, code: String(Math.floor(Math.random() * 1e6)).padStart(6, '0'), prenom: p.prenom, minutes: 15};   // démo : n'ouvre rien
+    }
+    case 'socle.urgents': return {ok: true, donnees: DEMO_ETAT.messages.filter(m => /^URGENT\b/.test(m.texte)).sort((a, b) => b.date - a.date).map(m => {
+      const reste = DEMO_ETAT.personnes.filter(p => p.actif !== false && p.prenom !== m.de && !m.luPar.includes(p.prenom) && (m.a === p.prenom || m.a === 'tous' || m.a === p.role || (m.a === 'salarie' && p.role === 'chauffeur'))).map(p => p.prenom);
+      const avec = n => (DEMO_ETAT.appareils || []).some(a => a.actif && a.prenom === n);
+      return {id: m.id, quand: ilYa((Date.now() - m.date) / 60000), texte: m.texte, a: m.a, luPar: m.luPar.slice(), pasLu: reste.filter(avec), sansAppli: reste.filter(n => !avec(n))};
+    })};
     case 'socle.appareils': kevin(); return {ok: true, appareils: DEMO_ETAT.appareils || []};
     case 'socle.appareil_retirer': { kevin(); const a = (DEMO_ETAT.appareils || []).find(x => x.id === d.id); if (!a) throw new ErreurApi('Appareil inconnu.'); a.actif = false; return {ok: true}; }
     case 'socle.vu': return {ok: true};
@@ -1773,7 +1833,7 @@ async function demoRepondre0(action, d) {
 }
 
 /* ---------- démarrage ---------- */
-/* ---------- connexion (v0.4) : adresse mail → code à 6 chiffres (15 min) → jeton d'appareil ---------- */
+/* ---------- connexion : code donné par Kevin (v0.6.5), ou en secours (v0.4) adresse mail → code à 6 chiffres (15 min) → jeton d'appareil ---------- */
 function nomAppareil() {
   const ua = navigator.userAgent || '';
   const sys = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'PC Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'appareil';
@@ -1783,16 +1843,89 @@ function nomAppareil() {
 }
 const cx = {mail: ''};
 function cxMsg(t, niveau = 'b') { $('#cxMsg').innerHTML = t ? `<div class="alert ${esc(niveau)}">${esc(t)}</div>` : ''; }
-function cxEtape(n) { $('#cxEtape1').classList.toggle('hide', n !== 1); $('#cxEtape2').classList.toggle('hide', n !== 2); }
+function cxEtape(n) { $('#cxEtape1').classList.toggle('hide', n !== 1); $('#cxEtape2').classList.toggle('hide', n !== 2); $('#cxKevin').classList.toggle('hide', n !== 1); }   // un seul champ « code » à la fois
+/* iPhone ou iPad (qui se dit « Mac ») dans Safari, pas depuis l'icône : la mémoire de Safari n'est sans doute pas celle de l'icône */
+const iphoneSansIcone = () => (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
+  && !(navigator.standalone || (self.matchMedia && matchMedia('(display-mode: standalone)').matches));
 /* v0.5 : semaine de test (réglage acces.semaine_test) : la personne n'a pas encore accès ; son téléphone reste reconnu */
 function ecranSemaineTest(msg) {
   $('#videTitre').textContent = 'Semaine de test';
   $('#videTexte').textContent = msg || 'L\'appli est en test cette semaine. Kevin te dira quand elle s\'ouvre pour toi.';
-  montrerVue('v-vide'); $('#barre').classList.add('hide'); $('#menu').classList.add('hide');
+  montrerVue('v-vide'); $('#barre').classList.add('hide'); $('#menu').classList.add('hide'); cartePreteFermer();
+}
+/* ---------- v0.6.5 : « Ta mélangeuse est prête », au-dessus de l'écran d'ouverture ----------
+   Le module mélangeuse décide : pret(ctx, {depuis}) → null, ou {pour, tournee, titre, sure, cause, alerte, aJour, heure, suite, aliments: [{nom, kg}],
+   total, ouvrir()} (docs/melangeuse.md). Fonction absente, null, erreur ou carte d'un autre : rien. Elle part au premier changement d'écran.
+   Elle est redemandée (garder : l'ancienne reste affichée en attendant) quand l'appli revient au premier plan et après les refus des vaches. */
+let preteVue = 0;                          // numéro de la dernière demande : une réponse en retard ne s'affiche pas
+let preteEcartee = false;                  // la personne l'a fermée, ou a changé d'écran : elle ne revient pas à chaque retour dans l'appli
+const preteAffichee = () => !!$('#cartePrete .prete');
+function cartePreteFermer() { preteVue++; if (preteAffichee()) { preteEcartee = true; $('#cartePrete').innerHTML = ''; } }
+const CAUSE_PRETE = {refus: 'Les refus ne sont pas encore notés : poids provisoires.', validation: 'Kevin n\'a pas encore validé la ration : poids provisoires.'};
+async function cartePrete(o = {}) {
+  const z = $('#cartePrete'), m = MODS.melangeuse;
+  if (!o.garder) cartePreteFermer();
+  if (!z || !m || typeof m.pret !== 'function' || !voit('melangeuse')) return;
+  const n = ++preteVue; let c = null;
+  try { c = await m.pret(ctxPour('melangeuse'), {depuis: o.depuis}); } catch (e) { if (!actionAbsente(e)) console.warn('Mélangeuse prête :', e); }
+  if (n !== preteVue) return;
+  cartePreteMontrer(c);
+  if (c && c.suite) c.suite.then(c2 => { if (n === preteVue && c2 !== undefined) cartePreteMontrer(c2); }).catch(() => {});
+}
+function cartePreteMontrer(c) {
+  const z = $('#cartePrete');
+  if (!c || !Array.isArray(c.aliments) || !c.aliments.length || typeof c.ouvrir !== 'function' || nrmPrenom(c.pour) !== nrmPrenom(U.prenom)) { z.innerHTML = ''; return; }
+  z.innerHTML = `<div class="card prete${c.sure ? '' : ' provisoire'}"><h2>${c.sure ? 'Ta mélangeuse est prête' : 'Ta mélangeuse : provisoire'}</h2>
+    ${c.titre || c.tournee ? `<div class="mut">${esc(c.titre || c.tournee)}</div>` : ''}${c.sure ? '' : `<div class="alert w">${CAUSE_PRETE[c.cause] || 'Poids provisoires.'}</div>`}
+    ${c.alerte ? `<div class="alert w" data-ms>${esc(c.alerte)}</div>` : ''}${c.aJour === false ? `<div class="alert w" data-vieux>Plan${c.heure ? ' de ' + esc(c.heure) : ''}, pas à jour.</div>` : ''}
+    <div class="kv">${c.aliments.map(a => `<span>${esc(a.nom)}</span><b>${esc(fr(a.kg))} kg</b>`).join('')}<span class="tot">Total</span><b class="tot">${esc(fr(c.total))} kg</b></div>
+    <div class="btns deux"><button class="btn p" type="button" id="preteOuvrir">Commencer</button><button class="btn" type="button" id="preteFermer">Plus tard</button></div></div>`;
+  preteEcartee = false;
+  $('#preteFermer').addEventListener('click', cartePreteFermer);
+  $('#preteOuvrir').addEventListener('click', async () => { cartePreteFermer(); try { await c.ouvrir(); } catch (e) { bandeau(e.message); } });
+}
+addEventListener('hashchange', cartePreteFermer);
+/* sur iPhone, l'icône rouvre l'appli là où elle était, sans la relancer : la carte est redemandée au retour. Écartée : seulement après 10 min d'absence. */
+let cacheeDepuis = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { cacheeDepuis = Date.now(); return; }
+  if (U.prenom && cacheeDepuis && (preteAffichee() || (moduleCourant !== 'melangeuse' && (!preteEcartee || Date.now() - cacheeDepuis > 10 * 60000)))) cartePrete({garder: true});
+});
+/* une saisie est enregistrée : refus des vaches laitières → la carte change (« provisoire » → « prête »). parti = arrivée au serveur ;
+   seulement gardée sur le téléphone : on ne touche qu'à une carte déjà affichée. */
+function refusEnregistres(action, d, parti) {
+  if (action !== 'refus.enregistrer' || !d || d.lot !== 'VL_BREHAND' || !U.prenom) return;
+  if (preteAffichee() || (parti && moduleCourant !== 'melangeuse')) cartePrete({garder: true, depuis: Date.now()});
 }
 function ecranCle(msg) {
   montrerVue('v-cle'); $('#barre').classList.add('hide'); $('#menu') && $('#menu').classList.add('hide');
+  cartePreteFermer();
+  const ip = iphoneSansIcone(); $('#cxIphone').classList.toggle('hide', !ip); $('#cxAide').classList.toggle('hide', ip);
   cxEtape(1); cxMsg(msg || '');
+  majCompteur().catch(() => {});             // v0.6.5 : saisies gardées ici, et de qui
+}
+/* jeton reçu (code de Kevin ou code mail) : gardé sur ce téléphone, puis l'appli repart avec */
+function cxGarderJeton(r, par) {
+  if (!r.jeton) throw new Error('Réponse incomplète : recommence.');
+  store.set('arvorik_jeton', r.jeton); store.set('arvorik_entree', par); store.del('arvorik_cle'); store.del('arvorik_profil');
+  cxMsg('C\'est bon, ' + (r.prenom || '') + ' : ce téléphone est reconnu.', 'o');
+  location.replace(location.pathname);
+}
+/* v0.6.5 : code donné par Kevin. Un serveur d'avant la 0.6.5 ne connaît pas auth.code : il répond « pas encore connecté » avec
+   « reconnecter », ce que le nouveau serveur ne met jamais sur auth.code. Le code part dans une liste : un vieux serveur, qui note
+   ses refus au journal, n'y recopie que les champs simples (le code n'y est donc jamais écrit). */
+let cxEntreeEnCours = false;
+async function cxEntrer() {
+  if (cxEntreeEnCours) return;
+  const code = $('#cxEntree').value.replace(/\D/g, '');
+  if (code.length !== 6) { cxMsg('Le code de Kevin a 6 chiffres.'); return; }
+  const b = $('#cxEntrer'); cxEntreeEnCours = true; b.disabled = true; cxMsg('Vérification du code…', 'i');
+  try { cxGarderJeton(await transport('auth.code', {code: [code], appareil: nomAppareil()}), 'code de Kevin'); }
+  catch (e) {
+    if (e instanceof ErreurReseau) cxMsg('Pas de réseau : réessaie. Si le code ne marche plus, demande un nouveau code à Kevin.');
+    else if ((e.reponse && e.reponse.reconnecter) || actionAbsente(e)) cxMsg('Le serveur n\'est pas encore à jour, préviens Kevin. En attendant, ton adresse mail marche toujours.', 'w');
+    else { cxMsg(e.message); if (!occupee(e)) $('#cxEntree').value = ''; }
+  } finally { cxEntreeEnCours = false; b.disabled = false; }
 }
 async function cxDemander() {
   const mail = $('#cxMail').value.trim().toLowerCase();
@@ -1812,15 +1945,14 @@ async function cxValider() {
   const b = $('#cxValider'); b.disabled = true;
   try {
     const r = await transport('auth.confirmer', {mail: cx.mail, code, appareil: nomAppareil()});
-    if (!r.jeton) throw new Error('Réponse incomplète : recommence.');
-    store.set('arvorik_jeton', r.jeton); store.del('arvorik_cle'); store.del('arvorik_profil');
-    cxMsg('C\'est bon, ' + (r.prenom || '') + ' : ce téléphone est reconnu.', 'o');
-    location.replace(location.pathname);
+    cxGarderJeton(r, 'code mail');
   } catch (e) {
     cxMsg(e instanceof ErreurReseau ? 'Pas de réseau : réessaie.' : e.message);
     if (/bloqu|nouveau code/i.test(e.message)) { $('#cxCode').value = ''; }
   } finally { b.disabled = false; }
 }
+$('#cxEntrer') && $('#cxEntrer').addEventListener('click', cxEntrer);
+$('#cxEntree') && $('#cxEntree').addEventListener('input', e => { const v = e.target.value.replace(/\D/g, '').slice(0, 6); e.target.value = v; if (v.length === 6) cxEntrer(); });
 $('#cxDemander') && $('#cxDemander').addEventListener('click', cxDemander);
 $('#cxRenvoyer') && $('#cxRenvoyer').addEventListener('click', () => { $('#cxMail').value = cx.mail; cxDemander(); });
 $('#cxChanger') && $('#cxChanger').addEventListener('click', () => { cxEtape(1); cxMsg(''); $('#cxMail').focus(); });
@@ -1893,6 +2025,7 @@ function lancerInterface() {
   const h0 = location.hash.slice(1) || (MODS.kpi && voit('kpi') ? 'm/kpi' : 'accueil');
   if (!location.hash.slice(1)) history.replaceState(null, '', '#' + h0);
   afficher(h0);
+  cartePrete({depuis: Date.now() - 5000});   // la lecture du même plan, partie à l'instant pour l'écran, suffit
   if (!CHRONO.ouverture) CHRONO.ouverture = Math.round(performance.now());
   majCompteur();
   viderFile();

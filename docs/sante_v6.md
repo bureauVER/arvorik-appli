@@ -209,6 +209,8 @@ Rappel : les réglages sont envoyés à tous les téléphones ; aucune donnée r
 - Démo : `S6.DEMO_PAQUET` (inventé) ; les actions `v6_*` sont ajoutées à `ARVORIK.modules.sante.demo`.
 
 ## 13. Tests
+- Santé 1 (25/12/2026) : `node tests/sante1_v6_*_test.js`, `node tests/sante1_alertes_troupeau_test.js`, `python3 tests/sante1_v6_playwright.py`,
+  `python3 tests/sante1_bout_en_bout_playwright.py` (salarié : aucun chemin ne montre l'ancienne base).
 - `node tests/sante6_moteur_test.js`, `sante6_doses_test.js`, `sante6_controles_test.js`, `sante6_paquet_test.js`, `sante6_gs_test.js`,
   `sante6_troupeau_gs_test.js`, `sante6_direction_test.js`, `pharmacie6_gs_test.js`, `sante6_noms_test.js`, `sante6_cas_test.js`.
 - `python3 tests/sante6_playwright.py [captures]`, `python3 tests/sante6_troupeau_playwright.py [captures]` (390 × 844, démo).
@@ -395,3 +397,46 @@ baisse encore (`aggrave_lait_baisse_pct` depuis la note) ou si une autre règle 
 `derniere_traite` « AAAA-MM-JJTHH:mm ») ; `quartiers.XX.conductivite_normale` (médiane J-14 à J-7) ; `ingestion_pct_fraiches` (ingestion
 des 24 h en % de la médiane des fraîches saines au même stade). Sans eux : retard lu dans « Pas venue au robot depuis 19 h », quartier le
 plus haut, « règles des fraîches » sans chiffre.
+
+## 17. Santé 1 « l'appli ne trompe plus » (25/12/2026)
+- **SD-1, veine** : jamais proposée à un salarié, quel que soit le paquet : écran, calcul, filtre du paquet, validation et « C'est fait »
+  au serveur. Sans autre voie permise : « En veine : pas par un salarié. » et la consigne d'appel.
+  - 26/12 : une seule règle, `S6.C.estVeine` (« I.V. », « i.v. lente », « IVL », « intra-veineuse », « jugulaire », « perfusion »…). Un salarié n'a que
+    des voies **connues** (`S6.C.codeVoie`) ; voie inconnue, ou texte qui dit la veine alors que le code ne la dit pas : « Voie pas claire sur la
+    carte : appelle Xavier ou Kevin. ». `voie: autre` sans texte = aucune voie écrite : la ligne reste ouverte, sans voie affichée.
+- **SD-2, carte incomplète** : ni dose, ni rythme, ni délai, dans le paquet du salarié comme à l'écran : « Carte incomplète : pas de dose.
+  Appelle… ». Les lignes complètes de la même carte restent. Kevin et Xavier lisent « Appelle le vétérinaire. ».
+  - Règle forte (`P.chiffree`) : toute phrase libre avec un nombre (même en lettres), une unité, un rythme, une durée, un délai ou une piqûre
+    est retirée ; la carte le dit (« Des consignes de cette carte ne sont pas montrées… »). D'un interdit, le début sans chiffre reste.
+    L'ancienne base suit la même règle (bloc `MASQUE`) : `tests/sante1_regle_forte_test.js` joue les mêmes phrases sur les deux filtres.
+  - Jamais « aucun délai » sur une carte incomplète : « Délai : carte incomplète, demande à Xavier. ».
+  - Réponses du serveur à un salarié (« Je valide », refus, « Fait », arrêt, « À continuer aujourd'hui », soins d'un animal) : rien d'une ligne
+    incomplète ou réservée, sauf la DATE de fin du lait et de la viande (il doit savoir quel lait jeter).
+  - **26/12, après le 2e contrôle** (remplace ce qui précède pour un SALARIÉ ; Kevin et Xavier : rien ne change). Test : `tests/sante1_v6_b1b2_test.js`.
+    - Le **statut de la carte** compte autant que les lignes : ni « complet » ni « appel_seul » = toutes ses lignes sont incomplètes
+      (`S6.C.ligneIncomplete`, même règle dans le filtre, le calcul et le serveur). « Sans objet » n'est plus servi non plus (= aucun délai).
+    - Carte incomplète : **aucune phrase libre** (`S6.paquet.phrases`). Exception : s'il reste une ligne complète à faire, ses interdictions
+      (« interdit… », « jamais… », « ne pas… »), coupées à « ( » ou « : ». Ligne incomplète : ni condition écrite (`condition.si` reste), ni voie.
+    - Les effets d'une règle en attente (QK) sur une ligne masquée ou une carte incomplète ne partent plus au téléphone.
+    - Serveur : une ligne incomplète envoyée ouverte par un vieux téléphone est refusée (hors réseau : gardée, avec alerte).
+  - **26/12, après le 3e contrôle** : complet = **écrit et vérifiable** ; tout le reste est incomplet (test : `tests/sante1_v6_e1e6_test.js`).
+    - Statut de carte absent, nul ou vide = carte incomplète.
+    - `S6.C.trous(ligne)` : produit, dose, voie ou délai vide, absent, illisible ou « à compléter » = ligne incomplète pour un salarié, même pas marquée.
+      « À compléter » dans le texte de la carte : levé seulement si une décision de Kevin est écrite sur la ligne (`decision_kevin`).
+    - Voies, **liste fermée de ce qui est permis** : à côté d'un code (« IM »), le texte de la voie ne peut que redire une voie du code. Autre voie
+      ou mot inconnu (« 1V », « E.V. », « dans le sang ») : ligne fermée, « appelle Xavier ou Kevin ».
+    - **Exception écrite (direction, 26/12)** : une phrase qui INTERDIT ou RÉSERVE la veine (« jamais en veine », « en veine : Kevin ou Xavier », « le
+      vétérinaire seulement ») n'est pas une proposition : elle reste affichée au salarié (ex. : carte M-02A). `S6.C.proposeVeine` fait la différence.
+  - `S6.paquet.FILTRE` entre dans la version servie : **à augmenter à chaque changement du filtre**, les téléphones redemandent le paquet.
+- **SD-14, « Fait » touché deux fois** : `S6.doses.tropTot`, même règle au téléphone et au serveur : une prise d'un autre jour, ou un
+  2e toucher moins de 2 minutes après la prise d'avant, n'est pas noté (« Trop tôt : … »). Une prise oubliée se rattrape.
+- **SD-8, alertes de troupeau** (`Sante6Troupeau.gs`) : **on ne répète pas la même alerte sur les mêmes faits ; tout fait nouveau parle, même en
+  pause** (chiffres des robots pas renouvelés). Fait nouveau : un animal de plus ou différent, une fiche de plus, un taux ou un total qui monte.
+  Rouge = ligne et URGENT ; orange = ligne. Une rouge éteinte est oubliée : si elle revient, elle reparle. Rien de nouveau : rappel URGENT au
+  3e jour de données nouvelles ; en pause, une ligne orange par jour pour Kevin, à partir de midi. L'écran dit « mêmes chiffres que le JJ/MM ».
+  **Un seul message URGENT par relevé** (Kevin, 26/12) : il cite chaque alerte à dire, les vaches nouvelles d'abord (`s6tTextesUrgent_`, 490 signes au
+  plus). S'il manque de place : « +4 autres » sur les vaches déjà dites, puis sur les nouvelles ; un 2e message seulement si les titres ne tiennent pas.
+  Réglages en tête du fichier : `S6T_URGENT_RAPPEL_JOURS`, `S6T_PAUSE_LIGNE_DES`. Mémoire : propriété `S6T_ROUGES`.
+- **Anciens écrans ouverts depuis la v6** (« Contrôles à revoir », « Photos ») : `params.v05` = 1, ou `'serveur'` si la v6 n'est pas encore
+  sur le serveur. Dans le premier cas, « Ouvrir Diagnostic » et « Refaire un passage » mènent au Diagnostic v6.
+- `Sante6.gs` et `Sante6Noyau.gs` se remplacent **ensemble** (le premier appelle `tropTot`, qui est dans le second) : `Sante6Noyau.gs` d'abord.
