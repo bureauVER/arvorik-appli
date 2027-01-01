@@ -129,7 +129,8 @@ function mod_melangeuse_plan_(u, p) {
     ms: { jours: String(mel_reglage_("melangeuse.ms_jours", "1,4")), fourrages: f.analyses, faites: mel_msDuJour_(tz) },
     ms_alerte: mel_msAlerte_(f)
   };
-  plan.commencees = mel_commencees_(tournees, faits, tz, auj, vl && vl.pasFinies);   // même sans chauffeur du jour choisi
+  var commencees = mel_commencees_(tournees, faits, tz, auj, vl && vl.pasFinies);   // même sans chauffeur du jour choisi
+  if (Object.keys(commencees).length) plan.commencees = commencees;
   if (f.sourceRation) { plan.sourceRation = f.sourceRation; plan.versionRation = f.versionRation || ""; }
   return plan;
 }
