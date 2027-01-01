@@ -89,6 +89,7 @@ meme(actions(f), l, 'deux fois « actions » : les mêmes numéros, les mêmes d
 meme(actions(F({id: f.id, reste: R2(2, 1), heure: '06:10'})).map(x => x.donnees.heure), ['06:10', '06:10', '06:10'], 'l\'heure changée part dans toutes les actions');
 ev = de(actions(F({reste: R2(2, 1), motifLundi: true})), 'auge.evenement');
 ok(ev.length === 2 && ev.every(x => x.donnees.motif === 'lundi'), 'reste du lundi demandé après coup : motif « lundi »');
+meme(de(actions(F({reste: R2(2, 1), motifLundi: true})), 'refus.enregistrer'), [], 'répondre au lundi oublié : aucun refus du jour (rien au chauffeur)');
 l = actions(F({reste: R2(2, 1), poids: '1000'})); r = un(l, 'refus.enregistrer');
 meme([r.resteMin, r.kgRestant, de(l, 'auge.evenement').reduce((s, x) => s + x.donnees.kgConfirme, 0)], [120, 1000, 1000], 'poids corrigé 1 000 kg à 500 kg/h : 120 minutes, et les parts font 1 000');
 l = actions(F({reste: R2(0, 0)}));
