@@ -490,6 +490,9 @@ function msAlerteHtml(A, kev, vl) {
   return `<div class="mg-note w mg-msal" role="status"><b>${MS_ALERTE_TXT}</b> La ration est calculée avec les valeurs de base${liste ? ' : ' + esc0(liste) : ''}. <b>${kev ? 'Vérifie l\'onglet Analyse MS.' : 'Préviens Kevin.'}</b></div>`;
 }
 
+/* l'écran « Ration » montre la même alerte (modules/ration.js) */
+A.msAlerteHtml = msAlerteHtml;
+
 /* bandeau de validation de la ration */
 function bandeauValidation(P, s) {
   const v = P.validation || {};
