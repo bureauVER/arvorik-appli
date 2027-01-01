@@ -22,8 +22,12 @@ const brut = R => R.reduce((a, x) => a + x.kgMS * 100 / x.ms, 0), partDe = (R, c
 const c = {localStorage: {getItem: () => null, setItem() {}, removeItem() {}}, console}; c.window = c; vm.createContext(c);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'modules', 'melangeuse.js'), 'utf8'), c, {filename: 'melangeuse.js'});
 const M = c.ARVORIK.modules.melangeuse, S = M.reglagesDe(null);
-['compenser', 'toleranceKg', 'toleranceDe', 'estPetit'].forEach(f => egal(D._copie[f].toString(), M[f].toString(), f + ' : la copie de calculs/ration_depart.js n\'est plus celle de modules/melangeuse.js'));
-['tolerance', 'tolerancePetits', 'petitsKg', 'cap', 'capMax'].forEach(k => egal(D.REGLAGES[k], S[k], 'réglage par défaut ' + k));
+/* « compenser » n'est plus une copie : dans l'appli il appelle le recalcul sous contraintes, et son secours plafonne à 11 000 (consignes-refonte,
+   décisions 1 et 2). Son secours reste comparé par les résultats, à plafond égal, sur les tirages du § 9. Les tolérances, elles, restent copiées. */
+['toleranceKg', 'toleranceDe', 'estPetit'].forEach(f => egal(D._copie[f].toString(), M[f].toString(), f + ' : la copie de calculs/ration_depart.js n\'est plus celle de modules/melangeuse.js'));
+['tolerance', 'tolerancePetits', 'petitsKg', 'cap'].forEach(k => egal(D.REGLAGES[k], S[k], 'réglage par défaut ' + k));
+egal(S.capMax, 11000, 'réglage par défaut capMax de l\'appli : 11 000 (décision 1)');
+egal(D.REGLAGES.capMax, 10500, 'capMax de l\'ancien calcul « Je pars de » : resté à 10 500 (contrat V2 § e : ration_depart.js pas touché)');
 
 /* ---------- 2. « Je pars de » un poids, un total ---------- */
 const R23 = ration(33.8, 39.1), regle = (R, total) => Object.fromEntries(R.map(x => [x.cle, total * partDe(R, x.cle)]));
@@ -154,7 +158,7 @@ for (let n = 0; n < 500; n++) {
   if (alea() < 0.15) l.push({cle: 'paille', nom: 'Paille', kg: Math.round(entre(50, 1500))});
   const y = D.dejaCharge(plein, l); assert.ok(y.ok, y.message + dit); sain(y, dit); l.forEach(x => assert.strictEqual(kg(y, x.cle), x.kg, 'un poids chargé ne bouge jamais' + dit));
   const base = plein.lignes.map(x => x.kgExact), ref = l.some(x => x.cle === 'paille') ? null : M.compenser({calcul: 'appli', plafondMax: 10500, lignes: plein.lignes.map(x => ({aliment: x.nom}))}, {lignes: plein.lignes.map(x => { const i = l.findIndex(w => w.cle === x.cle); return i < 0 ? null : {net: l[i].kg, seq: i + 1}; })}, base, S);
-  if (ref) { assert.ok(Math.abs(ref.total - y.lignes.reduce((a, x) => a + x.kgExact, 0)) < 1e-6 && y.lignes.every((x, i) => ordre.includes(x.cle) || Math.abs(x.kgExact - ref.cibles[i]) < 1e-9) && ref.equilibre === y.equilibre && ref.appelle === y.appelle, 'même résultat que l\'appli' + dit); note('comparé à l\'appli'); }
+  if (ref) { assert.ok(Math.abs(ref.total - y.lignes.reduce((a, x) => a + x.kgExact, 0)) < 1e-6 && y.lignes.every((x, i) => ordre.includes(x.cle) || Math.abs(x.kgExact - ref.cibles[i]) < 1e-9) && ref.equilibre === y.equilibre && (!ref.appelle || y.appelle), 'même résultat que le secours de l\'appli' + dit)   /* « appelle » : l'appli peut ne plus appeler Kevin (décision 2), jamais l'inverse */; note('comparé à l\'appli'); }
   if (y.total > 10500.5 && y.equilibre !== 'impossible' && !y.appelle) {   // seul cas : petits écarts tolérés par l'appli (règle 4), et c'est affiché
     const tol = l.reduce((a, x) => a + Math.max(10, x.kg * 0.05), 0); assert.ok(y.total - 10500 <= tol && y.auDessusDuPlafondKg > 0, 'au-dessus de 10 500 sans le dire' + dit); note('toléré');
   }

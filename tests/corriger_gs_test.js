@@ -1,8 +1,9 @@
 /* v0.6.4 – corriger ou annuler une pesée de la mélangeuse, côté serveur (Api.gs + Melangeuse.gs, faux services Google).
    Données INVENTÉES. Vérifie : ajout de lignes seulement (la pesée d'origine reste intacte), même correction reçue deux fois = une
    ligne, correction arrivée avant sa pesée, annuler puis repeser = compté une fois, pesée envoyée le lendemain = datée du bon jour,
-   limite de colonnes de la feuille (39 sur 39), marque d'un téléphone 0.6.3, fin (origine, auge), versions,
-   et réponses identiques à celles d'avant pour un téléphone 0.6.2 / 0.6.3 (comparées au code v0.6.3 si git l'a).
+   limite de colonnes de la feuille (39 sur 39, agrandie à 66), marque d'un téléphone 0.6.3, fin (origine, auge), versions,
+   et, pour le téléphone en ligne (1f4bb75), mêmes réponses que le serveur en ligne sauf la 2e mélangeuse : plus de report
+   (consignes-refonte, décision 2 ; contrat V2 § c). Comparé au code 1f4bb75 si git l'a.
    Usage : node tests/corriger_gs_test.js */
 'use strict';
 process.env.TZ = 'Europe/Paris';
@@ -16,6 +17,11 @@ const egal = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), m + (JSON.
 const VraieDate = Date, T0 = new VraieDate(process.env.ARV_HEURE || '2026-12-22T10:00:00').getTime();
 function figer(V) { const D = function (...a) { return a.length ? new V(...a) : new V(T0); }; D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; return D; }
 Date = figer(VraieDate);   // eslint-disable-line no-global-assign
+/* contrat V2 § a : les 19 colonnes de la refonte, à la fin, après les 47 en ligne */
+const COLS_V2 = ['mode_calcul', 'total_demande_kg', 'objectif_fin', 'reste_nord_h', 'reste_sud_h', 'reste_confirme_kg', 'plafond_prevu_kg', 'plafond_max_kg', 'kg_nord', 'kg_sud',
+  'origine_norme', 'heure_estimee', 'date_saisie_reelle', 'cible_depart_kg', 'ms_figee_pct', 'version_ration', 'source_ration', 'auteur', 'commande_id'];
+/* avant elles : 4 colonnes en ligne (0.6.4), puis les 4 de la photo lue deux fois (base de la refonte, pas encore en ligne) */
+const COLS_064 = ['marque', 'origine', 'auge_avant', 'auge_chauffe'], COLS_LOT3 = ['confiance', 'cas', 'lu_tel_kg', 'nb_aliments'];
 const p2 = n => String(n).padStart(2, '0'), iso = d => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate());
 const L = 'CLELEA00000000000001', JOUR = 864e5;
 const FICHIERS = ['apps-script/Api.gs', 'apps-script/Refus.gs', 'apps-script/Melangeuse.gs'];
@@ -48,7 +54,7 @@ const faits = g => JSON.parse(JSON.stringify(g.executer(`mel_vlFaitsJour_({histo
 let g = base(), r = g.appel(L, 'melangeuse.pesee', pesee());
 ok(r.ok && r.recu === true && !r.deja, 'pesée reçue : ' + JSON.stringify(r));
 egal(r.versions, {api: '0.6.8', melangeuse: '0.6.8'}, 'versions {api, melangeuse}'); ok(r.version === '0.6.8', 'version 0.6.8');
-egal(g.executer('MEL_ENT_CHARG.slice(-8).join()'), 'marque,origine,auge_avant,auge_chauffe,confiance,cas,lu_tel_kg,nb_aliments', '8 colonnes à la fin');
+egal(Array.from(g.executer('MEL_ENT_CHARG')).slice(39), COLS_064.concat(COLS_LOT3, COLS_V2), 'après les 39 : les 8 d\'avant, puis les 19 du contrat V2 § a, à la fin');
 egal(g.executer('MEL_ENT_CHARG.slice(0, 39).join().length') > 0 && g.executer('MEL_ENT_CHARG[38]'), 'autre_lot_kg', 'les 39 premières ne bougent pas');
 const origine = JSON.stringify(g.feuilles.Chargements.d[1]);
 const c1 = {...pesee(), n: 1, annule: false, net: 2400, saisi: 2400, marque: 'tapé', exemple: 'poids tapé'};
@@ -100,14 +106,14 @@ const sh = g.G.SpreadsheetApp.getActive().insertSheet('Chargements').largeur(39)
 sh.d.push(ent39.slice()); const vieille = ent39.map((e, i) => 'v' + i); sh.d.push(vieille.slice());
 let leve = false; try { sh.getRange(1, 40).setValue('x'); } catch (e) { leve = true; } ok(leve, 'la fausse feuille refuse la colonne 40 sur 39');
 r = g.appel(L, 'melangeuse.pesee', pesee()); ok(r.ok && r.recu, 'pesée acceptée sur l\'onglet de 39 colonnes : ' + (r.erreur || 'oui'));
-egal([sh.getMaxColumns(), sh.d[0].slice(38)], [47, ['autre_lot_kg', 'marque', 'origine', 'auge_avant', 'auge_chauffe', 'confiance', 'cas', 'lu_tel_kg', 'nb_aliments']], 'feuille agrandie à 47, en-têtes à la suite, sans trou');
+egal([sh.getMaxColumns(), sh.d[0].slice(38)], [66, ['autre_lot_kg'].concat(COLS_064, COLS_LOT3, COLS_V2)], 'feuille agrandie à 66 (47 + 19, contrat V2 § a), en-têtes à la suite, sans trou');
 egal(sh.d[1], vieille, 'anciennes lignes intactes'); egal(charg(g)[1].marque, 'lu', 'marque écrite dans la nouvelle colonne');
-g.appel(L, 'melangeuse.pesee', pesee({ordre: 2})); egal(sh.getMaxColumns(), 47, '2e pesée : la feuille ne grandit plus');
+g.appel(L, 'melangeuse.pesee', pesee({ordre: 2})); egal(sh.getMaxColumns(), 66, '2e pesée : la feuille ne grandit plus');
 /* Google refuse d'agrandir : le poids est écrit quand même, et le journal le dit */
 g = base(); { const s = g.G.SpreadsheetApp.getActive().insertSheet('Chargements').largeur(39); s.d.push(ent39.slice()); s.insertColumnsAfter = () => { throw new Error('refus'); };
   r = g.appel(L, 'melangeuse.pesee', pesee()); ok(r.ok && charg(g).length === 1 && charg(g)[0].pese_net_kg === 3010, 'agrandir impossible : le poids n\'est pas perdu');
   ok(g.journal().some(l => /colonnes manquantes|marque/.test(l.join(' '))), 'et le journal le dit'); }
-g = base(); g.appel(L, 'melangeuse.pesee', pesee()); egal(g.feuilles.Chargements.getMaxColumns(), 47, 'base neuve (onglet de 26 colonnes) : créé à la bonne largeur');
+g = base(); g.appel(L, 'melangeuse.pesee', pesee()); egal(g.feuilles.Chargements.getMaxColumns(), 66, 'base neuve (onglet de 26 colonnes) : créé à la bonne largeur');
 
 /* ---------- 5. marque ---------- */
 g = base();
@@ -123,16 +129,41 @@ ok(r.ok && Array.isArray(r.tournees) && r.faits, 'fin : répond le plan, comme a
 egal(g.executer('mel_vlCaps_()').capMax, 10500, 'plafond après erreur 10 500'); delete g.feuilles.Reglages; Object.keys(g.cache).forEach(k => delete g.cache[k]);
 egal(g.executer('mel_vlCaps_()').capMax, 11000, 'plafond après erreur : 11 000 aussi sans réglage');
 
-/* ---------- 7. téléphones 0.6.2 et 0.6.3 : mêmes réponses qu'avec l'ancien serveur ---------- */
-let vieux = null; try { vieux = base('v0.6.3', 200); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec v0.6.3 : ' + String(e.message).split('\n')[0]); }
+/* ---------- 7. le téléphone en ligne (1f4bb75) sur le serveur neuf ---------- */
+/* ses envois : mêmes champs que champsPesee() et terminer() de modules/melangeuse.js à 1f4bb75 */
+const tel = (o = {}) => pesee({seq: 1, marque: 'lu', exemple: 'poids lu', chauffeur: 'Léa', ...o});
+const telFin = (o = {}) => fin({chauffeur: 'Léa', dureeChargementMin: 30, dureeMelangeMin: 5, dureeTotaleMin: 50, facteurRefus: 1, noteRefus: '', dureeDistributionMin: 10, pauseMin: '', autreLot: null,
+  joursLots: {}, augeAvant: 'vide', augeChauffe: '', origine: 'pesée', lignes: [{ordre: 1, code: 'A902', aliment: 'Ensilage de maïs', lot: '', ms: 35, net: 3010}], ...o});
+const r1 = x => Math.round(x * 10) / 10;
+let vieux = null; try { vieux = base('1f4bb75', 200); } catch (e) { nSaute++; console.log('SAUTE  comparaison avec 1f4bb75 : ' + String(e.message).split('\n')[0]); }
 if (vieux) {
-  const neuf = base(null, 200), net = x => { const y = JSON.parse(JSON.stringify(x)); delete y.version; delete y.versions; delete y.heure; if (y.ms_alerte === null) delete y.ms_alerte; delete y.prete; if (Array.isArray(y.auges) && !y.auges.length) delete y.auges; if (y.vl) delete y.vl.heure; return JSON.stringify(y); };
-  const envois = [['melangeuse.plan', {}], ['melangeuse.pesee', pesee({_id: 'x1'})], ['melangeuse.pesee', pesee({_id: 'x1'})], ['melangeuse.pesee', pesee({_id: 'x2'})],
-    ['melangeuse.pesee', pesee({_id: 'x3', ordre: 2, exemple: '', _envoi: undefined})], ['melangeuse.pesee', pesee({_id: 'x4', ordre: 3, net: 'abc'})], ['melangeuse.pesee', pesee({_id: 'x5', ordre: 0})], ['melangeuse.pesee', pesee({_id: 'x6', ordre: 4, cible: ''})],
-    ['melangeuse.fin', fin({_id: 'x7'})], ['melangeuse.fin', fin({_id: 'x8'})], ['melangeuse.bouses', {_ecriture: true, _id: 'x9', niveau: 'normales'}], ['melangeuse.plan', {}], ['refus.jour', {}]];
-  envois.forEach(([a, d], i) => egal(net(neuf.appel(L, a, d)), net(vieux.appel(L, a, d)), `ancien téléphone, appel ${i + 1} (${a}) : même réponse`));
-  const cols = g2 => charg(g2).map(o => { const x = {...o}; ['horodatage', 'marque', 'origine', 'auge_avant', 'auge_chauffe', 'confiance', 'cas', 'lu_tel_kg', 'nb_aliments', 'photo'].forEach(k => delete x[k]); return x; });
-  egal(cols(neuf), cols(vieux), 'et mêmes lignes dans Chargements, colonnes ajoutées à part');
+  const neuf = base(null, 200), net = x => { const y = JSON.parse(JSON.stringify(x)); delete y.version; delete y.versions; delete y.heure; if (y.ms_alerte === null) delete y.ms_alerte; delete y.prete; if (Array.isArray(y.auges) && !y.auges.length) delete y.auges; if (y.vl) delete y.vl.heure; return y; };
+  /* seule différence permise (décision 2, contrat V2 § c « Plus aucun report ») : la 2e mélangeuse VL, une fois la 1re finie */
+  const sansMel2 = y => { const z = JSON.parse(JSON.stringify(y)); if (z.tournees) { delete z.tournees[1].pct; delete z.tournees[1].lignes; delete z.vl.deuxieme.kg; delete z.vl.melangeuses[1].total; } return z; };
+  const envois = [['melangeuse.plan', {}], ['melangeuse.pesee', tel({_id: 'x1'})], ['melangeuse.pesee', tel({_id: 'x1'})], ['melangeuse.pesee', tel({_id: 'x2'})],
+    ['melangeuse.pesee', tel({_id: 'x3', ordre: 2, marque: '', exemple: '', _envoi: undefined})], ['melangeuse.pesee', tel({_id: 'x4', ordre: 3, net: 'abc'})], ['melangeuse.pesee', tel({_id: 'x5', ordre: 0})], ['melangeuse.pesee', tel({_id: 'x6', ordre: 4, cible: ''})],
+    ['melangeuse.fin', telFin({_id: 'x7'})], ['melangeuse.fin', telFin({_id: 'x8'})], ['melangeuse.bouses', {_ecriture: true, _id: 'x9', niveau: 'normales'}], ['melangeuse.plan', {}], ['refus.jour', {}]];
+  let nReport = 0;
+  envois.forEach(([a, d], i) => {
+    const n = net(neuf.appel(L, a, d)), v = net(vieux.appel(L, a, d)), apres = i >= 8 && !!n.tournees;
+    if (!apres) return egal(JSON.stringify(n), JSON.stringify(v), `téléphone en ligne, appel ${i + 1} (${a}) : même réponse`);
+    nReport++;
+    egal(JSON.stringify(sansMel2(n)), JSON.stringify(sansMel2(v)), `téléphone en ligne, appel ${i + 1} (${a}) : même réponse hors 2e mélangeuse`);
+    /* ses kilos : le reste à charger, dans les proportions de la ration (base inventée), maïs compris */
+    const reste = n.vl.resteACharger, bt = n.vl.base.reduce((s, b) => s + b.kgBrut, 0), m2 = n.tournees[1];
+    const veut = n.vl.ordre.map(o => n.vl.base.find(b => b.cle === o.cle)).map(b => [b.code, r1(reste * b.kgBrut / bt)]).filter(l => l[1] > 0.5);
+    /* à 0,6 kg près par aliment : le serveur arrondit et fait tomber la somme juste */
+    const juste = m2.lignes.length === veut.length && veut.every(([c, x], k) => m2.lignes[k].code === c && Math.abs(m2.lignes[k].cible - x) <= 0.6), somme = m2.lignes.reduce((s, l) => s + l.cible, 0);
+    ok(juste && Math.abs(somme - reste) <= 0.5, `appel ${i + 1} : 2e mélangeuse sans report, proportions de la ration ${JSON.stringify(m2.lignes.map(l => [l.code, l.cible]))}, somme ${r1(somme)} pour ${reste}`);
+    egal([n.vl.deuxieme.kg, n.vl.melangeuses[1].total, m2.pct], [reste, reste, Math.round(reste / (n.vl.vaches * bt) * 1000) / 1000], `appel ${i + 1} : son total est le reste à charger`);
+    ok(reste === v.vl.resteACharger && !v.tournees[1].lignes.some(l => l.code === 'A902') && m2.lignes.some(l => l.code === 'A902'),
+      `appel ${i + 1} : même reste que le serveur en ligne, qui, lui, reportait (plus de maïs dans sa 2e mélangeuse)`);
+  });
+  egal(nReport, 4, 'la comparaison après la fin a bien porté sur 4 réponses');
+  /* Chargements : rien d'effacé ni de changé dans les 43 colonnes en ligne ; les neuves (4 de la photo, 19 du contrat) sont à part */
+  const cols = g2 => charg(g2).map(o => { const x = {...o}; ['horodatage', 'photo'].concat(COLS_LOT3, COLS_V2).forEach(k => delete x[k]); return x; });
+  egal(cols(neuf), cols(vieux), 'mêmes lignes dans Chargements sur les 43 colonnes en ligne');
+  egal([vieux.feuilles.Chargements.d[0].length, neuf.feuilles.Chargements.d[0].slice(0, 43)], [43, vieux.feuilles.Chargements.d[0]], 'les 43 en-têtes en ligne ne bougent pas, les neufs sont à la suite');
   egal(neuf.feuilles.Consommations_jour.d.map(l => l.slice(0, 15)), vieux.feuilles.Consommations_jour.d.map(l => l.slice(0, 15)), 'et mêmes lignes dans Consommations_jour');
 }
 console.log(`corriger_gs_test : ${nOk} OK, ${nKo} ECHEC, ${nSaute} sauté`);

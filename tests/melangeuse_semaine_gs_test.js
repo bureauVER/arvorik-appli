@@ -9,6 +9,10 @@ process.env.TZ = 'Europe/Paris';
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 const fixture = process.argv[2];
+/* horloge figée un mardi à 7 h : les refus du test sont notés à 5 h ; joué en pleine nuit, celui du jour était dans l'avenir. Autre heure : ARV_HEURE=… */
+const VraieDate = Date, T0 = new VraieDate(process.env.ARV_HEURE || '2026-12-22T07:00:00').getTime();
+function figer(V) { const D = function (...a) { return a.length ? new V(...a) : new V(T0); }; D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; return D; }
+Date = figer(VraieDate);   // eslint-disable-line no-global-assign
 const brut = fixture ? JSON.parse(fs.readFileSync(fixture, 'utf8')) : require('./alim_feuille_fictive.js')();
 const REEL = !!fixture;
 let DateVm = Date;   // les dates doivent venir du contexte vm (comme dans Apps Script), sinon « instanceof Date » échoue
@@ -84,7 +88,8 @@ const ctx = {
   ScriptApp: {AuthMode: {FULL: 1}}
 };
 vm.createContext(ctx);
-DateVm = vm.runInContext('Date', ctx);
+ctx.Date = figer(vm.runInContext('Date', ctx));
+DateVm = ctx.Date;
 MEL = fauxClasseur(brut, true); BASE = fauxClasseur({}, false);
 const racine = path.join(__dirname, '..');
 ['apps-script/Api.gs', 'apps-script/Refus.gs', 'apps-script/Melangeuse.gs'].forEach(f => vm.runInContext(fs.readFileSync(path.join(racine, f), 'utf8'), ctx, {filename: f}));

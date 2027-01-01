@@ -5,6 +5,10 @@
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; }, egal = (a, b, m) => { assert.deepStrictEqual(a, b, m); n++; };
 const TZ = 'Europe/Paris';
+/* date figée : « fait le 06/11 », sans année, vaut le dernier 06/11 passé ; l'attente « année d'aujourd'hui » devenait fausse au 1er janvier. */
+const VraieDate = Date, T0 = new VraieDate('2026-12-06T12:00:00').getTime();
+function figer(V) { const D = function (...a) { return a.length ? new V(...a) : new V(T0); }; D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; return D; }
+Date = figer(VraieDate);   // eslint-disable-line no-global-assign
 const parts = d => Object.fromEntries(new Intl.DateTimeFormat('fr-FR', {timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false}).formatToParts(d).map(p => [p.type, p.value]));
 const formatDate = (d, tz, f) => { const p = parts(d); return f.replace(/'([^']*)'/g, (m, x) => '\u0001' + x + '\u0002').replace('yyyy', p.year).replace('MM', p.month).replace('dd', p.day).replace('HH', p.hour === '24' ? '00' : p.hour).replace('mm', p.minute).replace(/\u0001([^\u0002]*)\u0002/g, '$1'); };
 const AUJ = formatDate(new Date(), TZ, 'yyyy-MM-dd');
