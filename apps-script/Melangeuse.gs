@@ -2278,7 +2278,20 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   if (nbTj === 1) plan.avert = plan.avert.map(function (a) { return a.replace("Même avec 2 mélangeuses pleines chaque jour", "Avec 1 seule mélangeuse par jour (ton choix)"); });
   plan.avert.forEach(function (a) { avert.push(a); });
   var j0 = plan.jours[0], cmd0 = KS && KS.cmd;   // cmd0 : commande à charger aujourd'hui, à la place KS.rang des mélangeuses qui restent
-  if (cmd0) j0.mels = j0.mels.filter(function (x, i) { return i <= KS.rang || x >= 1; });
+  if (cmd0) {
+    j0.mels = j0.mels.filter(function (x, i) { return i <= KS.rang || x >= 1; });
+    /* pas de 2e mélangeuse de quelques dizaines de kilos après celle de Kevin (le planning la créait pour gagner une heure). Moins
+       de 100 kg : enlevée si la commande couvre le besoin du jour (0 : commande pleine, besoin pas calculé). Plus : enlevée aussi
+       si elle couvre le besoin, sauf si Kevin a choisi lui-même 2 mélangeuses ou des heures. */
+    var somme = function (l) { return l.reduce(function (a, x) { return a + x; }, 0); };
+    var enTrop = somme(j0.mels.slice(KS.rang + 1)), couvre = somme(j0.mels.slice(0, KS.rang + 1)) - somme(KS.prepa) >= KS.besoin;
+    var choisi = !!(Number(P.nb_melangeuses) || quand || fixesInfo);
+    if (enTrop > 0 && couvre && (enTrop < 100 || (KS.besoin > 0 && !choisi))) {
+      j0.mels = j0.mels.slice(0, KS.rang + 1); j0.kg -= enTrop;
+    }
+    var nb0 = j0.deja + j0.mels.length;   // le nombre du jour suit les mélangeuses gardées (une de 0 kg ne compte pas non plus)
+    plan.nbSemaine -= j0.nb - nb0; j0.nb = nb0; if (j0.mels.length < 2) j0.soir = null;
+  }
   if (fixesInfo && fixesInfo.manque > 0) avert.push("Trop pour les mélangeuses choisies (" + cap + " kg au plus chacune) : il manque " + fixesInfo.manque + " kg. Une mélangeuse de plus ?");
 
   /* mélangeuses du jour : faites, puis à faire */
