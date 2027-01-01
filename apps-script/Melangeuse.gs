@@ -129,6 +129,8 @@ function mod_melangeuse_plan_(u, p) {
     ms: { jours: String(mel_reglage_("melangeuse.ms_jours", "1,4")), fourrages: f.analyses, faites: mel_msDuJour_(tz) },
     ms_alerte: mel_msAlerte_(f)
   };
+  var commencees = mel_commencees_(tournees, faits, tz, auj, vl && vl.pasFinies);   // même sans chauffeur du jour choisi
+  if (Object.keys(commencees).length) plan.commencees = commencees;
   if (f.sourceRation) { plan.sourceRation = f.sourceRation; plan.versionRation = f.versionRation || ""; }
   return plan;
 }
@@ -148,10 +150,10 @@ function mel_prete_(tournees, faits, chauffeur, refus, validation, vl) {
 /* v0.6.7 : la mélangeuse de la carte a déjà des pesées au serveur (autre téléphone, autre personne) : prete.commencee = {id, par, heure (1re pesée)}.
    Même règle que mel_vlFaitsJour_ : pas finie, dernière pesée de moins de 45 min. Pesées annulées : pas comptées. Le reste de prete ne change pas.
    Arrêtée depuis plus longtemps avec des aliments qui manquent (pasFinies) : prete.commencee = {id, par, heure, pasFinie: {n, sur, kg}}. */
-function mel_enCours_(prete, tz, auj, pasFinies) {
+function mel_enCours_(prete, tz, auj, pasFinies, qui, lignes) {
   if (!prete) return prete;
   var par = Object.create(null), fini = Object.create(null), now = mel_min_(Utilities.formatDate(new Date(), tz, "HH:mm")), der = null;
-  mel_dernieresVersions_(mel_lignes_(MEL_CHARG, 300).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && /^VL/.test(String(o.tournee)); })).forEach(function (o) {
+  mel_dernieresVersions_((lignes || mel_lignes_(MEL_CHARG, 300)).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && (qui ? String(o.tournee) === qui : /^VL/.test(String(o.tournee))); })).forEach(function (o) {
     var id = String(o.id_chargement || "").replace(/^'/, "").split("#")[0], h = mel_heureStr_(o.heure, tz);
     if (String(o.type) === "fin") { fini[id] = true; return; }
     if (String(o.type) === "annulation" || mel_min_(h) === null) return;
@@ -162,6 +164,20 @@ function mel_enCours_(prete, tz, auj, pasFinies) {
   if (der) prete.commencee = { id: der.id, par: der.par, heure: der.heure };
   else if (pasFinies && pasFinies.length) { var y = pasFinies[pasFinies.length - 1]; prete.commencee = { id: y.id, par: y.par, heure: y.heure, pasFinie: { n: y.n, sur: y.sur, kg: y.kg } }; }
   return prete;
+}
+
+/* Deux téléphones sur la même mélangeuse : {tournee: commencee} pour chaque mélangeuse commencée et pas finie, chauffeur du jour choisi ou pas.
+   Vaches : la prochaine à faire (« VL » peut devenir « VL1 ») ; les autres tournées : la leur. */
+function mel_commencees_(tournees, faits, tz, auj, pasFinies) {
+  var out = {}, lignes = mel_lignes_(MEL_CHARG, 300), vaches = false;
+  (tournees || []).forEach(function (t) {
+    var vl = /^VL/.test(String(t.id));
+    if (t.faitAilleurs || (faits || {})[t.id] || (vl && vaches)) return;
+    if (vl) vaches = true;
+    var c = mel_enCours_({}, tz, auj, vl ? pasFinies : null, vl ? "" : String(t.id), lignes).commencee;
+    if (c) out[t.id] = c;
+  });
+  return out;
 }
 
 /* v0.6.5 : la semaine de Kevin : une étiquette par mélangeuse finie (ligne « fin » de Chargements, toutes tournées). Lecture seule. */

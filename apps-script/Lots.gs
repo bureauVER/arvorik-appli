@@ -250,8 +250,16 @@ function lots_commandeDuJour_(c, auj) {
   out.entree = entree; out.total = r.total; out.tournee = r.tournee;
   out.lignes = r.lignes.map(function (l) { return { code: l.code, nom: l.nom, kg: l.kg, ms: ms[l.code] || "" }; });
   out.alerte = (mode === "vl" ? "Box 3 en prépa vêlage : rien pour lui dans le prémix." : mode ? "Box 3 à l'arrêt : rien pour lui dans le prémix."
-    : "Mode du box 3 pas connu : rien pour lui dans le prémix, vérifie avant de distribuer.") + " Sa part est enlevée : " + lots_fr_(r.total) + " kg au lieu de " + lots_fr_(c.total) + " kg.";
+    : "Mode du box 3 pas connu : rien pour lui dans le prémix, vérifie avant de distribuer.") + " Sa part est enlevée";
+  /* les deux chiffres comptent les mêmes aliments que le total de « Je charge » : la paille rechargée en route aussi, et c'est dit */
+  var ap = lots_ecran_(out), av = lots_ecran_(c);
+  out.alerte += ap && av ? " : " + lots_fr_(ap.kg) + " kg au lieu de " + lots_fr_(av.kg) + " kg" + (ap.paille || av.paille ? ", paille comprise." : ".") : ".";
   return out;
+}
+/* le total que « Je charge » affiche pour cette commande du prémix (toutes les lignes de sa tournée) ; null si elle n'est pas lisible */
+function lots_ecran_(c) {
+  var t = lots_essai_(function () { return lots_tournee_("PREMIX", c); }, null);
+  return t ? { kg: lots_kg_(t.lignes.reduce(function (s, l) { return s + l.cible; }, 0)), paille: t.lignes.some(function (l) { return !!l.lot; }) } : null;
 }
 
 /* ---------- la tournée pour la mélangeuse ---------- */

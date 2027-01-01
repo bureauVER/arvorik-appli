@@ -297,6 +297,22 @@ def gros(T):
     note(t.ch()['lignes'][MIN]['net'] == 0 and t.rc() and 'Minéral' in t.texte('.rc'), f"9. minéral « pas chargé » : dit à l'écran ({t.texte('.rc')[:160]!r})"); note(not t.err, f'9. aucune erreur {t.err[:2]}')
 
 
+def juste_apres(T):
+    """après « J'ai compris », les aliments chargés juste ne rouvrent pas l'écran (arrondis de balance) ; un nouveau trop l'ouvre toujours"""
+    plan = copy.deepcopy(PLAN)
+    for l, k in zip(plan['tournees'][0]['lignes'], (450, 195, 293, 2842, 676, 3008, 2596)): l['cible'] = k
+    for trop in (False, True):
+        t = T(plan=plan); p = t.p; t.commencer(); t.charger_(450, 195, 295, 2955); note(t.rc(), 'D1. herbe + 4 % : l\'écran s\'ouvre'); t.continuer()
+        if trop:
+            t.peser(round(t.cibles()[SOJA] * 1.15 / 5) * 5); note(t.rc(), 'D1. puis soja + 15 % : l\'écran se rouvre'); continue
+        rouverts = []
+        for i in (SOJA, BAS, HAUT):
+            c = t.cibles()[i]; t.peser(5 * round(c / 5))
+            if t.rc(): rouverts.append(i); t.continuer()
+        note(not rouverts, f'D1. les trois suivants chargés juste : l\'écran ne se rouvre pas ({rouverts})')
+        note(not t.err, f'D1. aucune erreur de page {t.err[:2]}')
+
+
 # ------------------------------------------------------------------ 6
 def kevin_photo(T):
     R = {'melangeuse.photos_pesee': 'non', 'melangeuse.photos': 'non'}
@@ -373,7 +389,7 @@ def mots(T):
     note(len(VUS) > 50 and not mauvais, f'8. {len(VUS)} écrans relus : ni « Appelle Kevin », ni « mélangeuse suivante », ni « demain » {mauvais[:3]}')
 
 
-PARTIES = [normal, soja, rajout_tout, refuse_apres, mineral, stock, gros, kevin_photo, box3, coupure, ancienne_version, mots]
+PARTIES = [normal, soja, rajout_tout, refuse_apres, mineral, stock, gros, kevin_photo, box3, coupure, ancienne_version, juste_apres, mots]
 
 
 def main():
