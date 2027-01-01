@@ -133,6 +133,7 @@ function commande() {
   return {id: s.id, _id: s.id, depart: s.depart, lignes: s.lignes, total: Number(s.total) || somme(s.lignes), prepaKg: s.prepaKg, equilibre: s.equilibre, etat: 'parti', heure: String(s.heure || ''), serveur: true, suivante: !!s.attend};
 }
 const somme = l => Math.round(l.reduce((a, x) => a + (Number(x.kg) || 0), 0) * 10) / 10;
+const brutVache = () => (V().base || []).reduce((a, x) => a + (Number(x.kgBrut) || 0), 0);   // pour dire un écart en kg par vache
 const plafond = () => Number(V().cap) > 0 ? Number(V().cap) : MAX;
 const pleine = () => Math.min(MAX, plafond());
 
@@ -217,7 +218,7 @@ function calculManque() {
   const v = nombre(S.val); if (!S.dep || !S.dep.ok) return S.dep;
   if (v === null) return S.val.trim() ? {ok: false, message: 'Écris seulement des chiffres.'} : null;
   if (!S.choix) return null;
-  const o = {plafond: plafond(), autres: autres(), kevin: true};
+  const o = {plafond: plafond(), autres: autres(), kevin: true, brutVache: brutVache()};
   let p = D().ilMenManque(S.dep, {cle: S.al, kg: v, choix: S.choix, par: S.par || undefined}, o);
   if (!p.ok) return p;
   if (S.ramene && p.total > pleine()) p = Object.assign(D().ajusterPlanMS(p, {}, {plafond: pleine()}), {equilibre: p.equilibre === 'impossible' ? 'possible' : p.equilibre, messages: ['Ramenée à ' + kg(pleine()) + ' kg, mêmes proportions.']});
@@ -414,7 +415,7 @@ function manque() {
     <h3>On fait quoi ?</h3><div id="cmd-choix" class="cmd-temps"></div><div id="cmd-res"></div></div><div class="cmd-pied" id="cmd-pied"></div>`;
 }
 function majChoix() {
-  const v = nombre(S.val), zero = v === 0, ch = D().choixManque(S.dep, S.al, {kg: v === null ? undefined : v, autres: autres()});
+  const v = nombre(S.val), zero = v === 0, ch = D().choixManque(S.dep, S.al, {kg: v === null ? undefined : v, autres: autres(), kevin: true, brutVache: brutVache()});
   if (S.choix && !ch.choix.includes(S.choix)) S.choix = '';
   EL.querySelector('#cmd-zero').innerHTML = b('rien', 'Je n\'en ai pas du tout', {on: zero});
   EL.querySelector('#cmd-choix').innerHTML = ch.remplacants.map(x => b('choix', 'Remplacer par ' + esc(x.nom) + ' (même matière sèche)', {v: 'remplacer|' + x.cle, on: S.choix === 'remplacer' && S.par === x.cle, c: 'g'})).join('')
