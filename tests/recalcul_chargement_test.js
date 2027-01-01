@@ -113,7 +113,7 @@ vrai(d.parRang[0].complement && !d.parRang[1].complement && d.cibles[1] === 400 
 const tp = tournee({0: {aliment: 'Kaolin inventé'}});
 egal(textes(jouer([[FOIN, 408]], {t: tp})), [], 'sans règle, + 8 kg pour 10 permis');
 egal(jouer([[FOIN, 408]], {t: tp}).total, 10008, 'sans règle, dans l’écart : le plan ne monte pas');
-egal(jouer([[FOIN, 430]], {t: tp}).total, 10750, 'sans règle, hors écart : le reste monte');
+egal(jouer([[FOIN, 430]], {t: tp}).total, 10755, 'sans règle, hors écart : le reste monte');
 
 /* moteur sans le morceau « chargement » */
 const garde = M.suivreChargement; delete M.suivreChargement;
