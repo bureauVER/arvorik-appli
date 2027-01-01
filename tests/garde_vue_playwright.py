@@ -4,7 +4,7 @@
    tolerance : trop haut : « C'est bon » ou « Corriger » avant tout recalcul et tout message ; trop bas : « Je complète » / « Je continue » / « Corriger » ; juste : aucun toucher.
    arretee   : 1 aliment sur 7 pesé, puis plus rien pendant 50 min : pas « faite » ; la carte de Tom et l'écran de Kevin le disent ; Léa peut finir.
    corrige   : un aliment « déclaré », après « Terminé » : Kevin le voit sur son écran, le corrige dans « La semaine ».
-   depart    : l'appli rouvre l'écran pendant que « Commencer » vérifie le plan : le toucher n'est pas perdu."""
+   depart    : l'appli rouvre l'écran pendant que la page ouverte par « Commencer » vérifie le plan : « Préparer » démarre."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lot2_bout_en_bout_playwright as L
@@ -13,7 +13,7 @@ from lot2_bout_en_bout_playwright import KEVIN, LEA, TOM, note, rond
 
 def pret(M):
     s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x')
-    l = M.tel(s, LEA); l.carte(); l.p.click('#preteOuvrir'); l.p.wait_for_selector('.mg-mode .mg-liste'); return s, l, [rond(x['cible']) for x in l.ch()['t']['lignes']]
+    l = M.tel(s, LEA); l.carte(); L.commencer(l); return s, l, [rond(x['cible']) for x in l.ch()['t']['lignes']]
 
 
 def retour(l, i, n, quoi):
@@ -42,7 +42,7 @@ def tolerance(M):
     note(l.ch()['seq'] == 0 and not l.de('pesee') and not l.ch().get('trop') and not s.feuille('Messages'), f'{haut} lu pour {b[0]} : rien gardé, rien recalculé, pas de message à Kevin')
     note(L.mille(haut) in d and 'de trop' in d and "C'est bon" in d and 'Corriger' in d, f'et l\'écran demande : {d!r}'); r = p.evaluate("[...document.querySelectorAll('#mg-bon, #mg-tape')].map(b => b.getBoundingClientRect()).map(x => [Math.round(x.height), Math.round(x.bottom)])"); note(all(h >= 44 and y <= 844 for h, y in r), f'deux gros boutons, à l\'écran ({r})')
     p.click('#mg-tape'); p.fill('#mg-val', str(b[0])); p.click('#mg-ok'); note(l.pesees(1) and l.ch()['lignes'][0]['net'] == b[0] and not l.ch().get('trop'), '« Corriger » : le bon poids est noté, le reste n\'a pas bougé'); l.attendre(lambda: s.feuille('Chargements')); x = s.feuille('Chargements')[0]; note((x['marque'], x['pese_net_kg']) == ('tapé', b[0]), f"au serveur : tapé, {x['pese_net_kg']} kg"); note(not s.feuille('Messages'), 'aucun message à Kevin')
-    haut = rond(b[1] * 1.2); l.photo(haut); p.wait_for_selector('#mg-bon'); p.click('#mg-bon'); note(l.pesees(2) and l.ch()['lignes'][1]['net'] == haut and bool(l.ch().get('trop')), '« C\'est bon » : gardé, et le reste est recalculé'); p.wait_for_selector('#mg-compris'); p.click('#mg-compris')
+    haut = rond(b[1] * 1.2); l.photo(haut); p.wait_for_selector('#mg-bon'); p.click('#mg-bon'); note(l.pesees(2) and l.ch()['lignes'][1]['net'] == haut and bool(l.ch().get('trop')), '« C\'est bon » : gardé, et le reste est recalculé'); p.wait_for_selector('[data-continue]'); p.click('[data-continue]')
     c = p.evaluate("[...document.querySelectorAll('.mg-tete3 .mg-kg')].map(x => x.textContent)[0]"); n = int(L.nb(c)); bas = rond(n * 0.85); l.photo(bas); p.wait_for_selector('[data-manque]'); p.wait_for_timeout(500); d = dit(); l.image('trop_bas'); note(l.ch()['seq'] == 2 and 'Il manque' in d and 'Je complète' in d and 'Je continue' in d and 'Corriger' in d, f'{bas} lu pour {n} : rien gardé, trois choix')
     p.click('#mg-tape'); note(p.is_visible('#mg-val') and not p.locator('[data-manque]').count(), '« Corriger » : on tape le bon poids'); p.fill('#mg-val', str(rond(n))); p.click('#mg-ok'); note(l.pesees(3), 'et il est gardé')
     n = int(L.nb(p.evaluate("[...document.querySelectorAll('.mg-tete3 .mg-kg')].map(x => x.textContent)[0]"))); l.touchers(); l.photo(rond(n)); note(l.pesees(4) and p.evaluate('window.__t') == 1, 'dans la tolérance : 1 toucher (la photo), comme avant'); note(not l.err, f'aucune erreur {l.err[:2]}')
@@ -75,7 +75,8 @@ def depart(M):
     s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x'); l = M.tel(s, LEA); l.carte(); l.p.wait_for_timeout(1500); lent = []
     l.ctx.route(s.url + '/exec', lambda r: lent.append(r) if '"melangeuse.plan"' in (r.request.post_data or '') else r.continue_()); l.p.click('#preteOuvrir'); l.attendre(lambda: lent); l.p.wait_for_timeout(300)
     l.p.evaluate("dispatchEvent(new HashChangeEvent('hashchange'))"); l.p.wait_for_timeout(300); [r.continue_() for r in lent]; l.ctx.unroute(s.url + '/exec')   # ce que fait l'appli quand sa connexion répond en retard
-    note(l.attendre(lambda: bool(l.ch())), '« Commencer », puis l\'appli rouvre l\'écran pendant la vérification du plan : le chargement démarre quand même'); note(not l.err, f'aucune erreur {l.err[:2]}')
+    l.p.wait_for_selector('#mg-go'); l.p.wait_for_timeout(700); note(l.ch() is None, '« Commencer » ouvre la page sans rien démarrer, même rouverte par l\'appli')
+    l.p.click('#mg-go'); note(l.attendre(lambda: bool(l.ch())), '« Commencer », l\'appli rouvre l\'écran pendant la vérification du plan, puis « Préparer » : le chargement démarre'); note(not l.err, f'aucune erreur {l.err[:2]}')
 
 
 if __name__ == '__main__': L.main((cache, tolerance, arretee, corrige, depart))
