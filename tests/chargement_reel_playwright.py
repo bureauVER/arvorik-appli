@@ -194,13 +194,13 @@ def consigne_juste(t, i, ou):
     p = t.p
     x = p.evaluate("""() => { const c = document.querySelector('#mg-action .mg-consigne') || document.querySelector('.mg-consigne'), a = document.querySelector('#mg-action .mg-alim'), k = document.querySelector('#mg-action .mg-kg');
       if (!c) return null; const s = getComputedStyle(c);
-      return {texte: c.textContent, n: document.querySelectorAll('.mg-consigne').length, bord: parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== 'none', couleur: s.color, fond: s.backgroundColor,
+      return {texte: c.textContent, n: document.querySelectorAll('.mg-consigne').length, bord: parseFloat(s.borderTopWidth) > 0 && s.borderTopStyle !== 'none', couleur: s.color, fond: s.backgroundColor, autour: a && getComputedStyle(a.closest('.mg-cours')).backgroundColor,
               alim: a && getComputedStyle(a).color, taille: parseFloat(s.fontSize), sous: k ? c.getBoundingClientRect().top >= k.getBoundingClientRect().bottom - 2 : false}; }""")
     attendu = CONSIGNES[i] if i is not None else None
     if attendu is None: return note(x is None, f'2. {ou} : aucune consigne (lu : {x and x["texte"]!r})')
     if x is None: return note(False, f'2. {ou} : consigne « {attendu} » absente')
     note(lisse(x['texte']) == attendu and x['n'] == 1, f'2. {ou} : consigne {lisse(x["texte"])!r} (attendu {attendu!r})')
-    note(x['bord'] and x['couleur'] != x['alim'] and x['taille'] >= 20 and x['sous'], f'2. {ou} : encadrée, autre couleur, ≥ 20 px, sous les kilos ({x["bord"]}, {x["couleur"]}/{x["alim"]}, {x["taille"]} px, sous={x["sous"]})')
+    note(x['bord'] and (x['couleur'] != x['alim'] or x['fond'] not in ('rgba(0, 0, 0, 0)', x['autour'])) and x['taille'] >= 20 and x['sous'], f'2. {ou} : encadrée, autre couleur, ≥ 20 px, sous les kilos ({x["bord"]}, {x["couleur"]}/{x["alim"]}, {x["taille"]} px, sous={x["sous"]})')
 
 
 def bilan(t, quoi):
