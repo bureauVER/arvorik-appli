@@ -132,14 +132,16 @@ const T3 = {calcul: 'appli', plafondMax: 11000, lignes: CLES.map((k, i) => ({cod
 const neuf = pesees => { const lignes = CLES.map(() => null); pesees.forEach(([k, net], n) => { lignes[CLES.indexOf(k)] = {net, seq: n + 1}; });
   const r = M2.compenser(T3, {lignes}, base, s2), o = {r}; CLES.forEach((k, i) => { o[k] = r.cibles[i]; }); return o; };
 vrai(neuf(A).r.m4, 'V2 : le recalcul passe par le moteur');
-const libre = CLES.filter(k => k !== 'orge').reduce((x, k) => x + PLAN[k], 0), kA = (11000 - 235) / libre;
+/* lot 1 (Kevin, 01/01) : un aliment pesé est jugé sur la cible qu'il montrait (contrat § 3.1) : le foin chargé juste (360 pour 358) n'est plus à
+   compléter après le trop d'orge ; seuls les aliments qui restent montent */
+const libre = CLES.filter(k => k !== 'orge' && k !== 'foin').reduce((x, k) => x + PLAN[k], 0), kA = (11000 - 360 - 235) / libre;
 let n = neuf(A);
 ['mineral', 'herbe', 'soja', 'plemy', 'silo4'].forEach(k => vrai(Math.abs(n[k] - PLAN[k] * kA) <= 5.05, `trop d'orge, ${NOMS[k]} : ${n[k]} au lieu de ${Math.round(PLAN[k] * kA)}`));
 vrai(n.r.total <= 11000 && n.r.total >= 10990, 'trop d\'orge : la mélangeuse monte à 11 000 kg (arrondis de 5 kg), jamais au-dessus : ' + n.r.total); vrai(!n.r.appelle, 'jamais « Appelle Kevin »');
 const lg = k => n.r.compromis.lignes.find(x => x.code === 'A80' + CLES.indexOf(k));
 egal(lg('orge').aCharger, 0, 'orge : rien à rajouter'); egal(lg('orge').etat, 'exces', 'orge : excès dit'); proche(lg('orge').ecartKg, 235 - 164 * kA, 'orge : excès restant en kg');
-vrai(Math.abs(lg('foin').aCharger - (358 * kA - 360)) <= 5.05, 'foin déjà chargé : on propose d\'en rajouter (écart de plus de 3 %) : ' + lg('foin').aCharger);
-for (const net of [164, 170]) { n = neuf([['foin', 360], ['orge', net]]); CLES.filter(k => k !== 'foin' && k !== 'orge').forEach(k => proche(n[k], PLAN[k], `orge ${net} (dans la tolérance) : ${NOMS[k]} ne bouge pas`)); }
+egal(lg('foin').aCharger, 0, 'foin chargé juste : rien à rajouter'); egal(lg('foin').etat, 'bon', 'foin chargé juste : jamais cité');
+for (const net of [164, 170]) { n = neuf([['foin', 360], ['orge', net]]); CLES.filter(k => k !== 'foin' && k !== 'orge').forEach(k => proche(n[k], PLAN[k], `orge ${net} (dans l'écart accepté, plan de 10 000) : ${NOMS[k]} ne bouge pas`)); }
 const kP = (11000 - 4718) / (10000 - 3218); n = neuf([['plemy', 4718]]);
 ['foin', 'orge', 'mineral', 'herbe', 'soja', 'silo4'].forEach(k => vrai(Math.abs(n[k] - PLAN[k] * kP) <= 5.05, `Plémy + 1 500 : ${NOMS[k]} recalculé, ${n[k]} au lieu de ${Math.round(PLAN[k] * kP)}`));
 vrai(!n.r.appelle && n.r.total <= 11000 && n.r.total >= 10990, 'Plémy + 1 500 : 11 000 kg, pas « Appelle Kevin »');
