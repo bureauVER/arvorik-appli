@@ -1,5 +1,5 @@
 """v0.6.3 – « les refus ne trompent plus » (téléphone 390 × 844, vraie appli en mode démo, valeurs FICTIVES, micro imité par le clavier) :
-1. assistant : pour chaque lot, la même consigne que l'écran Refus (Plémy et Maguelo : on jette ; VL : hangar à paille + lame orange) ;
+1. assistant : pour chaque lot, la même consigne que l'écran Refus (Plémy et Maguelo : on jette ; VL : fumière de la métha + lame orange) ;
 2. « c'est surtout de la paille » compris du premier coup ;
 3. brouillon par lot : 2 réponses et 1 photo reviennent après un autre lot, un autre onglet, un autre écran, un rechargement ;
    et la même, pile sur les limites 1 h et 2 h, juste en dessous et juste au-dessus, pour un petit lot (E2) ;
@@ -89,8 +89,8 @@ def main():
                 if c == 'GEN_PLEMY': pg.locator('.as-consigne').scroll_into_view_if_needed(); pg.screenshot(path=str(CAPT / '1_plemy_vocal.png'))
                 ecrire(pg, 'annule')
             for c in ('GEN_PLEMY', 'TAR_MAGUELO'):
-                note('on les jette' in dit[c] and 'Vide-les' not in dit[c], f'1. {c}, vocal « ça chauffe » : on jette, pas le hangar à paille ({dit[c]})')
-            note('hangar à paille' in dit['VL_BREHAND'] and 'lame orange' in dit['VL_BREHAND'], '1. VL, vocal « ça chauffe » : hangar à paille et lame orange')
+                note('on les jette' in dit[c] and 'Mets-les' not in dit[c] and 'fumière' not in dit[c], f'1. {c}, vocal « ça chauffe » : on jette, pas la fumière ({dit[c]})')
+            note('fumière de la métha' in dit['VL_BREHAND'] and 'hangar à paille' not in dit['VL_BREHAND'] and 'lame orange' in dit['VL_BREHAND'], '1. VL, vocal « ça chauffe » : fumière de la métha et lame orange')
             ecrire(pg, 'refus de la prépa, 3 heures, ça chauffe pas')      # et la phrase du grattage en retard
             pg.evaluate('ARVORIK.demoAlim.refus.lots.VL_BREHAND.grattage.jours = 6'); ecrire(pg, 'annule')
             ecrire(pg, 'refus des VL, 3 heures, ça chauffe pas'); gratt = pg.inner_text('.as-consigne > div'); ecrire(pg, 'annule')

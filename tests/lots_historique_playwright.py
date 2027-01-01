@@ -157,7 +157,8 @@ class Tel:
 
     # --- « Préparer », onglets prémix et Plémy
     def lots(s, onglet):
-        s.ouvrir('accueil'); s.p.click('.pp-entree [data-f="calculer"]'); s.p.wait_for_selector(f'.pp [data-f="onglet"][data-v="{onglet}"]')
+        # lot 2 : la carte « Préparer » n'est plus sur l'accueil, elle est en haut de l'écran Préparer
+        s.ouvrir('m/preparer'); s.p.click('.pp-entree [data-f="calculer"]'); s.p.wait_for_timeout(1500); s.p.wait_for_selector(f'.pp [data-f="onglet"][data-v="{onglet}"]')
         s.p.click(f'.pp [data-f="onglet"][data-v="{onglet}"]'); s.p.wait_for_selector('.pl .pl-lot'); s.p.wait_for_timeout(900)
     def kilos(s): return [[r[0], nb(r[1])] for r in s.p.evaluate("[...document.querySelectorAll('.pl-res tbody tr, .pl .pp-res tbody tr')].map(t => [t.dataset.code, t.cells[1].innerText])")]
     def total(s):
@@ -342,7 +343,7 @@ def box3(M):
     note(r.get('ok') is False, f'B. 02/01 : le serveur refuse une commande qui sert encore le box 3 (passé en prépa) : ok={r.get("ok")} {str(r.get("erreur", ""))[:90]}')
     # téléphone sans réseau le 02 avec la lecture de la veille
     s2 = ferme_box(M); u = M.tel(s2); u.lots('PREMIX'); u.p.clock.set_system_time(datetime.datetime.fromisoformat(J2 + 'T08:00:00+01:00')); u.coupe = True
-    u.p.evaluate("location.hash = 'accueil'"); u.p.wait_for_timeout(600); u.p.click('.pp-entree [data-f="calculer"]'); u.p.wait_for_selector('.pp [data-v="PREMIX"]'); u.p.click('.pp [data-f="onglet"][data-v="PREMIX"]'); u.p.wait_for_selector('.pl .pl-lot'); u.p.wait_for_timeout(900)
+    u.p.evaluate("location.hash = 'messages'"); u.p.wait_for_timeout(300); u.p.evaluate("location.hash = 'm/preparer'"); u.p.wait_for_timeout(600); u.p.click('.pp-entree [data-f="calculer"]'); u.p.wait_for_timeout(1500); u.p.wait_for_selector('.pp [data-v="PREMIX"]'); u.p.click('.pp [data-f="onglet"][data-v="PREMIX"]'); u.p.wait_for_selector('.pl .pl-lot'); u.p.wait_for_timeout(900)
     x = u.texte('.pl'); u.photo('B5_sans_reseau_02.png')
     note('BOX3' not in u.lotcodes() or avertit_box3(x), f'B. 02/01 sans réseau (dernière lecture du 01/01) : box 3 retiré ou alerte sur le box 3 ({u.lotcodes()}, « dernière lecture » dit : {"dernière lecture" in x})')
     # de retour en « maguelo » plus tard : il revient
@@ -371,12 +372,12 @@ def ferme_histo(M):
 
 
 def historique(M):
-    s = ferme_histo(M); k = M.tel(s); k.ouvrir('accueil')
+    s = ferme_histo(M); k = M.tel(s); k.ouvrir('m/preparer')
     k.p.evaluate("window.__t = 0; addEventListener('pointerdown', () => window.__t++, true)")
     k.p.click('.pp-entree .pp-dire'); k.p.fill('.pp-entree .pp-dire', "qu'est-ce que j'ai distribué lundi à Plémy ?"); k.p.click('.pp-entree [data-f="calculer"]')
     k.p.wait_for_selector('.hi .hi-jour'); k.p.wait_for_timeout(900); n = k.p.evaluate('window.__t')
     x = k.texte('.hi .hi-rep'); k.photo('H1_lundi_plemy.png')
-    note(n <= 2, f'H. depuis l\'accueil : {n} touchers (2 au plus)')
+    note(n <= 2, f'H. depuis la carte « Préparer » : {n} touchers (2 au plus)')
     note(bool(re.search(r'Lundi 8/03, à Plémy : 730 kg pour 60 génisses, à 9 h 40 \(Léa\)', x)), f'H. la phrase : {x[:130]!r}')
     note(all(m in x for m in ('Foin inventé', '640', 'Maïs inventé', '90')) and '12,2 kg par tête' in x and re.search(r'pesé|confirmé', x), 'H. aliments, kg par tête, origine')
     k.forme('H. écran historique', '.hi')
@@ -388,7 +389,10 @@ def historique(M):
 
 
 def rattrapage(M):
-    s = ferme_histo(M); k = M.tel(s); k.ouvrir('m/historique'); k.p.wait_for_selector('.hi-q'); k.p.wait_for_timeout(700)
+    s = ferme_histo(M); k = M.tel(s)
+    def questions():   # lot 2 : les jours à compléter ne sont lus qu'au toucher
+        k.ouvrir('m/historique'); k.p.click('.hi [data-f="completer"]'); k.p.wait_for_selector('.hi-q')
+    questions(); k.p.wait_for_timeout(700)
     cles = lambda: k.p.evaluate("[...document.querySelectorAll('.hi-q')].map(q => q.dataset.cle)")
     C = cles(); note(len(C) == 4 and C == [f'2027-03-0{j}|VL_BREHAND' for j in (9, 8, 7, 6)], f'R. 4 questions au plus, la plus récente d\'abord {C}')
     coche = k.p.evaluate("document.querySelectorAll('.hi-q [aria-pressed=\"true\"], .hi-q input:checked').length")
@@ -414,7 +418,7 @@ def rattrapage(M):
     note(n == 3 and len(L) == 1 and L[0].get('origine_norme') == 'confirmé' and float(L[0]['pese_net_kg']) == 6010, f"R. kilos donnés : « confirmé », 6 010 kg ({n} aliments, {[(x.get('origine_norme'), x.get('pese_net_kg')) for x in L]})")
     q(7).locator('[data-v="rien"]').click(); q(7).locator('[data-f="envoyer"]').click(); k.p.wait_for_timeout(2000)
     J = s.feuille('Jours_sans'); note(len(J) == 1 and J[0]['date'] == '2027-03-07' and not ligne(7), f"R. « rien ce jour-là » : Jours_sans, aucune mélangeuse ({[(x['date'], x['lot']) for x in J]})")
-    k.ouvrir('m/historique'); k.p.wait_for_selector('.hi-q'); k.p.wait_for_timeout(900); C = cles(); x = k.texte('.hi-ratt')
+    questions(); k.p.wait_for_timeout(900); C = cles(); x = k.texte('.hi-ratt')
     note(not any(c.startswith(('2027-03-07', '2027-03-08', '2027-03-09')) for c in C) and C[0].startswith('2027-03-06') and len(C) == 4, f'R. rouvert : les jours répondus (dont « rien ») ne reviennent pas {C}')
     # sans réseau : 3 réponses, 3 envois au retour, une fois chacune
     k.coupe = True
@@ -423,12 +427,13 @@ def rattrapage(M):
     note(len(s.feuille('Jours_sans')) == 1, 'R. sans réseau : rien d\'écrit encore'); k.coupe = False
     k.p.evaluate('ARVORIK.socle.viderFile()'); k.p.wait_for_timeout(3000)
     J = s.feuille('Jours_sans'); note(sorted(x['date'][-2:] for x in J) == ['04', '05', '06', '07'], f"R. réseau revenu : 3 envois de plus, une fois chacun {[x['date'][-5:] for x in J]}")
-    # chauffeur et salarié : ni tuile, ni adresse, ni serveur
+    # lot 2, décision de Kevin : chauffeur et salarié LISENT le distribué ; le rattrapage reste à Kevin
     for cle, qui in ((LEA, 'chauffeur'), (XAVIER, 'salarié')):
         c = M.tel(s, cle); c.ouvrir('accueil')
-        note(c.p.locator('[data-aller="historique"]').count() == 0 and 'Ce qui a été distribué' not in c.texte(), f'R. {qui} : pas de tuile')
+        note(c.p.locator('[data-aller="historique"]').count() == 0 and 'Ce qui a été distribué' not in c.texte(), f'R. {qui} : pas de tuile à l\'accueil')
         c.ouvrir('m/historique'); c.p.wait_for_timeout(900)
-        note(c.p.locator('.hi-q, .hi-ratt, .hi-jour').count() == 0 and not [d for d in c.appels if str(d.get('action', '')).startswith('historique.')], f'R. {qui} : même par l\'adresse, ni questions ni historique')
+        note(c.p.locator('.hi .hi-jours').count() == 1 and c.p.locator('.hi-q, .hi-ratt, [data-f="completer"]').count() == 0
+             and sorted({str(d.get('action')) for d in c.appels if str(d.get('action', '')).startswith('historique.')}) == ['historique.jour'], f'R. {qui} : il lit le distribué, ni questions ni « Compléter »')
         avant = (len(s.feuille('Chargements')), len(s.feuille('Jours_sans')))
         r = [s.appel(cle, 'historique.trous'), s.appel(cle, 'historique.rien', {'id': 'PIRATE00001', 'date': '2027-03-03', 'lot': 'VL_BREHAND'}),
              s.appel(cle, 'melangeuse.declarer', {'id': 'PIRATE00002', 'date': '2027-03-03', 'heure': '08:00', 'lot': 'VL_BREHAND', 'origine': 'confirmé', 'total': 100, 'lignes': [{'aliment': 'Foin inventé', 'code': 'A901', 'kg': 100}]})]

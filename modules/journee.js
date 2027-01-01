@@ -28,6 +28,20 @@ const noterEnCours = (ctx, id) => { try { const l = enCours(ctx); if (!l.include
 let J = null;           // dernière journée lue (mémoire seulement)
 const AUTO_ESSAYE = {};  // tâches « auto » déjà vérifiées (une fois par ouverture de l'appli)
 
+/* La page Refus réunit « Auge 6 h » et « Refus de tous les lots » : une seule tâche à l'écran, comptée une fois.
+   Les deux restent séparées dans la base : « Fait » et « Annuler » agissent sur les deux. Une seule des deux : comme avant. */
+const PAIRE_REFUS = ['auge6h', 'refus'];
+const reunies = ctx => !!(A.refusPage && ctx.voit('refus') && J && PAIRE_REFUS.every(id => J.taches.some(t => t.id === id)));
+const liees = (ctx, id) => PAIRE_REFUS.includes(id) && reunies(ctx) ? PAIRE_REFUS : [id];
+function tachesVues(ctx) {
+  const T = J.taches || [];
+  if (!reunies(ctx)) return T;
+  const [a, r] = PAIRE_REFUS.map(id => T.find(t => t.id === id)), fait = a.fait && r.fait ? {...r.fait, base: !!(a.fait.base || r.fait.base)} : null;
+  const reste = [a, r].filter(t => !t.fait), etat = fait ? 'fait' : ['urgent', 'retard'].find(e => reste.some(t => t.etat === e)) || 'a_faire';
+  const une = {...r, titre: 'Refus', module: 'refus', fait, etat, urgent: !!(a.urgent || r.urgent), reporteeDe: (reste.find(t => t.reporteeDe) || {}).reporteeDe || ''};
+  const ici = T.find(t => PAIRE_REFUS.includes(t.id));
+  return T.filter(t => t === ici || !PAIRE_REFUS.includes(t.id)).map(t => t === ici ? une : t);
+}
 function etatAffiche(ctx, t) {
   if (t.etat !== 'fait' && t.etat !== 'urgent' && enCours(ctx).includes(t.id) && t.etat !== 'retard') return 'en_cours';
   return t.etat || (t.fait ? 'fait' : 'a_faire');
@@ -78,12 +92,13 @@ async function verifierAuto(ctx, redessiner) {
   if (!J) return;
   const l = J.taches.filter(t => t.auto && !t.fait && t.module && !AUTO_ESSAYE[J.date + t.id] && ctx.voit(t.module));
   for (const t of l) {
-    const tu = await ctx.tuileModule(t.module);
+    const module = t.id === 'auge6h' && reunies(ctx) ? 'refus' : t.module;   // page Refus : sa tuile « ok » coche les deux
+    const tu = await ctx.tuileModule(module);
     if (!tu || tu.etat !== 'ok' || AUTO_ESSAYE[J.date + t.id]) continue;
     AUTO_ESSAYE[J.date + t.id] = true;      // v0.6.8 : essayée seulement quand c'est fait (sinon, faite après l'ouverture, elle ne se cochait pas)
     try {
       if (J.attente) { J = await faitAttente(ctx, t.id, true); redessiner(); continue; }
-      const r = await ctx.api('journee.fait', {tache: t.id, auto: 'écran ' + (tu.titre || t.module) + (tu.sous ? ' : ' + tu.sous : ''), _ecriture: true});
+      const r = await ctx.api('journee.fait', {tache: t.id, auto: 'écran ' + (tu.titre || module) + (tu.sous ? ' : ' + tu.sous : ''), _ecriture: true});
       if (r && r.taches) J = r; else t.fait = {par: ctx.utilisateur.prenom, a: ctx.heure(), auto: true}, t.etat = 'fait';
       redessiner();
     } catch (e) { console.error('Ma journée (auto) :', e); }
@@ -93,7 +108,7 @@ async function verifierAuto(ctx, redessiner) {
 function dessiner(el, ctx, alertesTel) {
   const {esc} = ctx;
   if (!J) { el.innerHTML = '<div class="card"><p class="mut">Ma journée : chargement…</p></div>'; return; }
-  const T = J.taches || [], faits = T.filter(t => t.fait).length, total = T.length;
+  const T = tachesVues(ctx), faits = T.filter(t => t.fait).length, total = T.length;
   const pct = total ? Math.round(faits * 100 / total) : 0;
   const vues = new Set();
   /* alertes de la base + alertes des modules du téléphone ; une seule fois chacune (même module et même id, ou même texte) */
@@ -133,18 +148,28 @@ function brancher(el, ctx, redessiner) {
   el.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b || !J) return;
     if (b.dataset.fait || b.dataset.defaire) {
-      const id = b.dataset.fait || b.dataset.defaire, fait = !!b.dataset.fait, t = J.taches.find(x => x.id === id);
-      if (!t) return;
+      const id = b.dataset.fait || b.dataset.defaire, fait = !!b.dataset.fait;
+      const ts = liees(ctx, id).map(i => J.taches.find(x => x.id === i)).filter(t => t && !!t.fait !== fait);
+      if (!ts.length) return;
       b.disabled = true;
-      const avant = {fait: t.fait, etat: t.etat};
-      t.fait = fait ? {par: ctx.utilisateur.prenom, a: ctx.heure()} : null; t.etat = fait ? 'fait' : (t.reporteeDe ? 'retard' : t.urgent ? 'urgent' : 'a_faire');
+      const avant = ts.map(t => [t, t.fait, t.etat]);
+      ts.forEach(t => { t.fait = fait ? {par: ctx.utilisateur.prenom, a: ctx.heure()} : null; t.etat = fait ? 'fait' : (t.reporteeDe ? 'retard' : t.urgent ? 'urgent' : 'a_faire'); });
       redessiner();
+      let envoyees = 0, attend = false, dernier = null;
       try {
-        if (J.attente) { J = await faitAttente(ctx, id, fait); redessiner(); return; }
-        const r = await ctx.api('journee.fait', {tache: id, fait, _ecriture: true});
-        if (r && r.taches) { J = r; redessiner(); }
-        if (r && r.enAttente) msg('Pas de réseau : c\'est noté sur le téléphone, ça partira au retour du réseau.', 'w');
-      } catch (x) { t.fait = avant.fait; t.etat = avant.etat; redessiner(); msg(x.message, 'b'); }
+        for (const t of ts) {
+          if (J.attente) J = await faitAttente(ctx, t.id, fait);
+          else {
+            const r = await ctx.api('journee.fait', {tache: t.id, fait, _ecriture: true});
+            if (r && r.taches) dernier = r;
+            if (r && r.enAttente) attend = true;
+          }
+          envoyees++;
+        }
+        if (dernier && !attend) J = dernier;
+        redessiner();
+        if (attend) msg('Pas de réseau : c\'est noté sur le téléphone, ça partira au retour du réseau.', 'w');
+      } catch (x) { avant.slice(envoyees).forEach(([t, f, e]) => { t.fait = f; t.etat = e; }); redessiner(); msg(x.message, 'b'); }
       return;
     }
     if (b.dataset.ouvrirT) {

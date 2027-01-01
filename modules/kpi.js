@@ -1,11 +1,10 @@
 /* Arvorik v0.5.5 – « Accueil Arvorik » : la page où tout le monde arrive en ouvrant l'appli (et en touchant « Arvorik » en
-   haut à gauche). Des chiffres qu'Horizon ne montre pas, présentés autrement, dans cet ordre :
+   haut à gauche). Des chiffres qu'Horizon ne montre pas, présentés autrement, dans cet ordre (des chiffres seulement : les écrans sont dans le menu) :
    1. À surveiller : les indicateurs d'Horizon et les alertes, SEULEMENT quand ils sont orange ou rouges (rien si tout va bien ;
       « Voir les indicateurs normaux » en bas).
-   2. Écrans : raccourcis selon le métier (santé, veaux ; mélangeuse, refus, stocks), avec leur état du moment.
-   3. Lait : hier (export du matin) + moyenne 7 jours (vaches traites, lait 7 %, égout et lait aux veaux par vache et en %).
-   4. Ration : moyenne des 3 derniers jours (MS distribuée par vache avec le robot, efficacité, concentré total, rumination…).
-   5. Santé du mois : dernier mois complet, mois en cours, même mois l'an dernier, repère (mammites, maladies du vêlage,
+   2. Lait : hier (export du matin) + moyenne 7 jours (vaches traites, lait 7 %, égout et lait aux veaux par vache et en %).
+   3. Ration : moyenne des 3 derniers jours (MS distribuée par vache avec le robot, efficacité, concentré total, rumination…).
+   4. Santé du mois : dernier mois complet, mois en cours, même mois l'an dernier, repère (mammites, maladies du vêlage,
       cellules, boiteries, veaux, antibiotiques, lait jeté).
    - Couleur + mot (Normal / À surveiller / Problème) : jamais la couleur seule. Seuils réglables par Kevin.
    - Toucher une tuile = le graphique : courbe + moyenne 7 jours (7 j, 30 j, 12 mois, depuis 2024, estimé en gris pointillé),
@@ -197,8 +196,6 @@ function tuileHtml(ctx, t) {
     ${t.note && t.vieux ? `<span class="kt-note">${esc(t.note)}</span>` : ''}
   </button>`;
 }
-/* raccourcis vers les écrans, selon le profil (les tuiles des modules, avec leur état du moment) */
-const RACCOURCIS = {direction: ['sante', 'melangeuse', 'refus', 'veaux', 'stocks'], vaches: ['sante', 'veaux'], melangeuse: ['melangeuse', 'refus', 'stocks'], robots: ['sante']};   // « Ma journée » est dans la barre du bas
 let voirTout = false;
 function blocHtml(ctx, titre, sous, T, vide) {
   const {esc} = ctx;
@@ -227,25 +224,10 @@ function vueTuiles(ctx) {
   const groupes = [...new Set(sante.map(t => t.def.groupe))];
   const bSante = sante.length ? `<h3 class="kpi-g">Santé du mois <small>dernier mois complet, mois en cours, repère</small></h3>` +
     groupes.map(g => `<h4 class="kpi-sg">${esc(g)}</h4><div class="kpi-grille">${sante.filter(t => t.def.groupe === g).map(t => tuileHtml(ctx, t)).join('')}</div>`).join('') : '';
-  const bRacc = `<div class="kpi-racc" data-racc></div>`;
   const att = enAttente.length ? `<details class="card kpi-attente"><summary><b>En attente de données (${enAttente.length})</b> <span class="mut">ces tuiles s'allumeront quand la donnée arrivera</span></summary>
     <ul>${enAttente.map(t => `<li><b>${esc(t.def.titre)}</b>${t.def.aide ? ` <span class="mut">– ${esc(t.def.aide)}</span>` : ''}</li>`).join('')}</ul></details>` : '';
   const rien = !prets.length ? '<p class="mut">Aucun indicateur pour l\'instant. Kevin choisit ceux que tu vois.</p>' : '';
-  return `${resume}${bAl}${bRacc}${bLait}${bRation}${bSante}${bVoir}${rien}${att}${D.kevin ? vueEtat(ctx) : ''}`;
-}
-/* tuiles des écrans (raccourcis) : remplies après coup, chaque module donne son état */
-async function remplirRaccourcis(el, ctx) {
-  const z = el.querySelector('[data-racc]'); if (!z || !D) return;
-  const S = window.ARVORIK && window.ARVORIK.socle, MODS = S && S.modules ? S.modules() : {};
-  const l = [...new Set((D.profils || [D.profil]).flatMap(p => RACCOURCIS[p] || []))].filter(n => MODS[n] && ctx.voit(n));
-  if (!l.length) return;
-  const T = await Promise.all(l.map(async n => { let t = null; try { t = await ctx.tuileModule(n); } catch (e) { t = null; } return [n, t || {titre: MODS[n].titre || n}]; }));
-  if (!z.isConnected) return;
-  z.innerHTML = `<h3 class="kpi-g">Écrans</h3><div class="kpi-racc-l">${T.map(([n, t]) => {
-    const etat = ['a_faire', 'ok', 'alerte'].includes(t.etat) ? t.etat : '';
-    const pil = t.badge !== undefined && t.badge !== null && t.badge !== '' ? t.badge : etat === 'a_faire' ? 'À faire' : etat === 'ok' ? 'Fait' : '';
-    return `<button type="button" class="tuile ${etat}" data-aller="${ctx.esc(n)}"><span class="ic">${MODS[n].icone || ''}</span><span class="tx"><b>${ctx.esc(t.titre || MODS[n].titre || n)}</b>${t.sous ? `<span>${ctx.esc(t.sous)}</span>` : ''}</span>${pil !== '' ? `<span class="pil">${ctx.esc(pil)}</span>` : ''}</button>`;
-  }).join('')}</div>`;
+  return `${resume}${bAl}${bLait}${bRation}${bSante}${bVoir}${rien}${att}${D.kevin ? vueEtat(ctx) : ''}`;
 }
 function vueEtat(ctx) {
   const {esc} = ctx, e = D.etat || {}, L = [];
@@ -465,7 +447,6 @@ function dessiner() {
     <p class="mut kpi-sous">${nav}${D && vue === 'tuiles' ? `KPI de la ferme · mis à jour ${esc(D.maj || '–')}` : ''}${vue === 'tuiles' ? ' <button class="btn petit" type="button" data-actualiser>Actualiser</button>' : ''}</p>
     <div class="kpi-msg" role="status">${erreur ? `<div class="alert b">${esc(erreur)}</div>` : ''}</div>${corps}`;
   if (vue === 'detail') brancherGraphe(el);
-  if (vue === 'tuiles' && D) remplirRaccourcis(el, ctx);
 }
 async function charger() {
   try { D = await CTX.api('kpi.tuiles', {}); attente = false; erreur = ''; }

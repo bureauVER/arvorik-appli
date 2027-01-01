@@ -1,4 +1,23 @@
-# Module Refus (v0.5.9)
+# Module Refus
+
+## La page unique (lot 2, Kevin 01/01/2027) — `modules/refus_page.js`, `refus_page.css`
+`A.refusPage.rendre(el, ctx)` remplace les onglets et les questions lot par lot (`modules/refus.js` délègue ; l'ancien écran reste le
+secours si la page ne se charge pas). La règle, les contrôles et les envois sont dans `A.refusEnvoi` (docs/auge.md).
+- **Vert « Encore bon : on repousse au fond »** : vaches nord et sud (0 ½ 1 2 3 4 h, ± ½ h), poids estimé qu'on peut corriger, génisses.
+- **Rouge « Plus bon : fumière de la métha »** : vaches nord et sud (godet, heures, m³, kg ; changer d'unité vide les nombres), génisses
+  en heures, « Pourquoi » seulement si on a jeté. Partie vaches cachée sans le droit « Refus jetés ».
+- Lundi : case « Grand nettoyage du lundi », jamais cochée d'avance. Kevin : le reste de lundi oublié, une autre date (jour passé :
+  vaches seules), photos et « Vu », poids du godet et du m³, tableau de décision.
+- Photos (4, jamais obligatoires, ouvertes avant 9 h) : elles partent seulement avec ce qui reste ; sinon elles restent à l'écran.
+- Repliés : autres lots (`<section data-place="autres-lots">`, place du lot 3), grattage (ligne orange si c'est dû).
+- Un seul bouton, collé en bas. Après l'envoi : ce qui est noté, la consigne, l'heure de fin, « Voir la mélangeuse ».
+- Brouillon : `localStorage` `arvorik_refus_page_<qui>` (démo : `…_demo_<qui>`), photos dans le coffre « refus » (`rp:<qui>:<case>`).
+  Celui d'un jour d'avant n'est jamais envoyé : la page le dit.
+- Anciens liens : `params.bloc` = `auge` (photos ouvertes), `auge_jete` (partie rouge), `auge_lundi` (case), suivi une fois par `params.t`.
+
+**Les chapitres suivants décrivent l'écran d'avant (secours) et les règles, toujours valables.**
+
+# Écran d'avant (v0.5.9)
 
 ## v0.6.1 (Kevin, 20/12/2026)
 - Après les refus des VL, sous le planning des mélangeuses : bouton **« Avant la mélangeuse › »** : ouvre la page du même nom dans la
