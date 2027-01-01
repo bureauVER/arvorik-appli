@@ -1356,8 +1356,10 @@ function mel_vlCaps_() {
 function mel_peutChoisirMel2_(u) { return !!(u && (u.role === "kevin" || u.role === "admin" || u.responsable)); }
 var MEL_ORDRE = "Ordre_chargement";
 var MEL_ENT_ORDRE = ["horodatage", "date", "prenom", "tournee", "ordre"];
-/* ordre de base (celui du soir du 07/12) : mots-clés des noms d'aliments (le premier qui correspond compte) */
-var MEL_ORDRE_VL_DEFAUT = ["paille", "mineral", "melange|orge|farine", "herbe", "soy|soja|correcteur", "plemy", "mais"];
+/* ordre de base (Kevin, consigne 15) : [mots-clés des noms d'aliments, rang]. La liste est lue de haut en bas, le premier mot trouvé compte
+   (« mélange minéral » = minéral, « maïs Plémy » = Plémy) ; le rang, lui, donne l'ordre de chargement : foin ou paille, orge-farine,
+   minéral, herbe, soja, maïs silo, maïs Plémy en dernier. */
+var MEL_ORDRE_VL_DEFAUT = [["foin|paille", 0], ["mineral", 2], ["melange|orge|farine", 1], ["herbe", 3], ["soy|soja|correcteur", 4], ["plemy", 6], ["mais", 5]];
 
 function mel_vlActif_() { return !/^(non|feuille|off|0)$/i.test(String(mel_reglage_("melangeuse.vl_calcul", "appli"))); }
 function mel_min_(s) { var m = /^(\d{1,2})[:h](\d{2})/.exec(String(s || "").trim()); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
@@ -1525,8 +1527,8 @@ function mel_rangOrdre_(lignes, enr) {
   var rangDefaut = function (l) {
     var n = mel_norm_(l.aliment);
     for (var i = 0; i < MEL_ORDRE_VL_DEFAUT.length; i++) {
-      var mots = MEL_ORDRE_VL_DEFAUT[i].split("|");
-      for (var j = 0; j < mots.length; j++) if ((" " + n + " ").indexOf(mots[j]) >= 0) return i;
+      var mots = MEL_ORDRE_VL_DEFAUT[i][0].split("|");
+      for (var j = 0; j < mots.length; j++) if ((" " + n + " ").indexOf(mots[j]) >= 0) return MEL_ORDRE_VL_DEFAUT[i][1];
     }
     return 99;
   };
