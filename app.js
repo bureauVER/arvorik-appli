@@ -1654,6 +1654,18 @@ async function adminReglages(C) {
   const lignes = {};
   (r.liste || []).forEach(x => { lignes[x.cle] = x; });
   Object.keys(REGISTRE).forEach(k => { if (!lignes[k]) lignes[k] = {cle: k, valeur: '', description: REGISTRE[k].titre, module: REGISTRE[k].module}; });
+  /* chargement : consignes et écarts ont leur carte, en haut ; la clé brute n'est alors plus dans la liste */
+  const cleCh = 'melangeuse.consignes_chargement', zoneCh = document.createElement('div'), gardeCh = (lignes[cleCh] || {}).valeur || '';
+  const carteCh = !!A.reglagesChargement && A.reglagesChargement.poser(zoneCh, {
+    lire: () => gardeCh,
+    /* envoi direct, jamais par la file : sans réseau, Kevin doit lire « Pas enregistré » */
+    ecrire: async o => {
+      const valeur = JSON.stringify(o);
+      await transport('socle.reglage_ecrire', {cle: cleCh, valeur, description: 'Chargement : consignes et écarts', module: 'melangeuse', _ecriture: true, _id: uid(), _qui: U.prenom, _cree: Date.now()});
+      apresEcriture(); REGLAGES[cleCh] = valeur;
+      try { const p = JSON.parse(store.get('arvorik_profil')); if (!DEMO && p) { p.reglages[cleCh] = valeur; store.set('arvorik_profil', JSON.stringify(p)); } } catch (e) {}
+    }});
+  if (carteCh) delete lignes[cleCh];
   const parModule = {};
   Object.values(lignes).forEach(x => { const m = x.module || x.cle.split('.')[0]; (parModule[m] = parModule[m] || []).push(x); });
   C.innerHTML = Object.keys(parModule).sort().map(m => `<div class="card"><h3>${esc((MODS[m] && MODS[m].titre) || m)}</h3>${parModule[m].sort((a, b) => a.cle.localeCompare(b.cle)).map(x => {
@@ -1663,6 +1675,7 @@ async function adminReglages(C) {
         ? `<textarea id="rg-${esc(x.cle)}" class="champ adm-json" rows="4" spellcheck="false">${esc(x.valeur)}</textarea>`
         : `<input id="rg-${esc(x.cle)}" class="champ" value="${esc(x.valeur)}" placeholder="${esc(def || (reg && reg.defautTexte) || '')}">`}<button class="btn petit p" type="button">OK</button></div></div>`;
   }).join('')}</div>`).join('') + '<p class="mut">Vide = valeur par défaut (option « proposé » du formulaire). Jamais de prix ici.</p>';
+  if (carteCh) C.prepend(zoneCh);
   C.querySelectorAll('.adm-reg').forEach(d => d.querySelector('button').addEventListener('click', async () => {
     const cle = d.dataset.cle, valeur = d.querySelector('input, textarea').value.trim();
     /* v0.5 : un réglage JSON (plan lacté, tâches de Ma journée…) doit rester du JSON valable ; il n'est plus coupé à 1 000 caractères */
