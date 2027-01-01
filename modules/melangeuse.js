@@ -1606,7 +1606,10 @@ function suite(ch, t, s, i, avant, geste) {
     const vus = new Set(String(ch.recalculVu || '').split('|'));
     /* « gros » compare au plan de départ : qui charge la cible montrée (montée) n'a rien fait de travers */
     const juste = code => (ap.m4.rangs[code] || []).every(k => !ch.lignes[k] || !ch.lignes[k].hors);
-    const neuf = ap.m4.cle.split('|').filter(Boolean).some(x => !vus.has(x) && !(x.split(':')[1] === 'gros' && juste(x.split(':')[0])));
+    /* écran déjà compris, puis un aliment chargé juste : les arrondis de la balance peuvent faire naître un petit complément ; on ne rouvre
+       pas (il reste dit dans la ligne « Recalculé en direct »). Le minéral trop chargé, lui, ouvre toujours. */
+    const sage = geste === 'peser' && !!ch.recalculVu && l && !l.hors && !l.raison;
+    const neuf = ap.m4.cle.split('|').filter(Boolean).some(x => !vus.has(x) && !(x.split(':')[1] === 'gros' && juste(x.split(':')[0])) && (!sage || x.startsWith('mineral:')));
     if (ap.m4.ouvrir && (neuf || geste === 'rajouter' && ap.compromis.lignes.some(x => x.complement))) { ch.trop = {m4: true}; return; }
   } else if (ouvreEcranTrop(avant, ap, i, geste, bouge)) {
     ch.trop = {i: ap.causeI, net: ch.lignes[ap.causeI].net, prevu: ap.prevuTrop, avant: rest.map(k => [k, avant.cibles[k]])};
