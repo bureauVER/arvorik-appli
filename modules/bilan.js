@@ -13,7 +13,7 @@ const nb = (v, d) => v === '' || v === null || v === undefined ? '—' : Number(
 const jj = iso => String(iso).slice(8, 10) + '/' + String(iso).slice(5, 7);
 const plus = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 const borne = t => t ? jj(t) + ' à ' + Number(t.slice(11, 13)) + ' h ' + t.slice(14, 16) : 'pas connu';
-const BOUTONS = {historique: ['Noter la mélangeuse', {rattrapage: 1}], melangeuse: ['Voir la mélangeuse', {}], auge_lundi: ['Noter le nettoyage', {}], auge_jete: ['Donner le poids du godet', {}]};
+const BOUTONS = {historique: ['Noter la mélangeuse', {rattrapage: 1}], melangeuse: ['Voir la mélangeuse', {}], auge_lundi: ['Noter le nettoyage', {}], auge_jete: ['Donner le poids du godet', {poids: 1}]};
 
 let CTX = null, EL = null, LUNDI = '', R = null, MSG = null, TOUR = 0, OCCUPE = false;
 
