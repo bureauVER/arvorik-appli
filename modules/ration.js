@@ -32,6 +32,7 @@ const nouvelId = p => p + Date.now().toString(36) + Math.random().toString(36).s
 
 let CTX = null, EL = null, E = null;     // E = {qui, ref: rationref.etat, al: aliments.etat}
 let ONGLET = 'ration', ANCIEN_OUVERT = false;
+let MSAL = null;                          // {qui, a} : « ms_alerte » de ration.etat (analyses de matière sèche pas lues)
 let CHANGE = null;                       // formulaire « Changer un aliment »
 let APERCU = null;                       // écran avant / après : {type: 'ration'|'ms'|'aliment', …}
 let MSF = {};                            // saisies en cours de l'onglet Matière sèche : {code: {correction, jour}} (texte)
@@ -42,6 +43,7 @@ const CHANGEE = 'La ration a changé depuis que tu as ouvert l\'écran. Voici la
 
 const qui = () => ((CTX || {}).utilisateur || {}).prenom || '';
 const estKevin = ctx => /^(kevin|admin)$/.test(((ctx || {}).utilisateur || {}).role || '');
+const ancienneFeuille = () => !BRANCHEE() || !!(E && E.ref && E.ref.source === 'feuille');
 const moteur = () => A.calculs && A.calculs.moteur && A.calculs.moteur.rationDuJour;
 const aliments = () => (E && E.al && E.al.aliments) || [];
 const fiche = code => aliments().find(a => a.code === code) || null;
@@ -177,6 +179,19 @@ async function ecrire(action, donnees) {
   await charger(CTX);
   return 'parti';
 }
+/* Tant que l'ancienne feuille sert, l'écran dit aussi, comme elle, que des analyses de matière sèche ne sont pas lues. La phrase est
+   celle de modules/melangeuse.js. Lue à côté : l'écran n'attend pas, et une lecture en échec ne montre rien. */
+const msAlerte = () => ancienneFeuille() && MSAL && MSAL.qui === qui() && typeof A.msAlerteHtml === 'function' ? A.msAlerteHtml(MSAL.a, true) : '';
+async function lireMsAlerte(ctx) {
+  if (!ancienneFeuille()) return;
+  const moiIci = (ctx.utilisateur || {}).prenom || '';
+  let r;
+  try { r = await ctx.api('ration.etat', {}); } catch (e) { return; }
+  if (CTX !== ctx) return;                     // un autre écran ou une autre personne depuis
+  MSAL = {qui: moiIci, a: (r || {}).ms_alerte || null};
+  const z = EL && EL.querySelector('#rt-msal');
+  if (z) z.innerHTML = msAlerte();             // seul ce bloc change : une saisie en cours n'est pas touchée
+}
 const GARDE = 'Gardé sur le téléphone, pas encore parti. Ça partira tout seul au retour du réseau.';
 
 /* ---------- écran ---------- */
@@ -195,6 +210,7 @@ async function rendre(el, ctx) {
     throw e;
   }
   dessiner();
+  lireMsAlerte(ctx);
 }
 function dessiner() {
   if (!EL || !EL.isConnected) return;
@@ -207,12 +223,13 @@ function dessiner() {
   }
   const onglets = [['ration', 'Ration'], ['ms', 'Matière sèche'], ['aliments', 'Aliments']]
     .map(([k, t]) => `<button type="button" role="tab" data-o="${k}" aria-selected="${ONGLET === k}">${t}</button>`).join('');
-  const feuille = !BRANCHEE() || (E && E.ref && E.ref.source === 'feuille');
+  const feuille = ancienneFeuille();
   let corps;
   if (!E) corps = `<div class="card">${ERREUR ? `<div class="alert b">${esc(ERREUR)}</div><button type="button" class="btn" data-a="relire">Réessayer</button>` : '<p class="mut">Lecture de la ration…</p>'}</div>`;
   else if (APERCU) corps = htmlApercu();
   else corps = ONGLET === 'ration' ? htmlRation() : ONGLET === 'ms' ? htmlMS() : htmlAliments();
   EL.innerHTML = `<div class="rt">
+    <div id="rt-msal">${msAlerte()}</div>
     ${feuille ? '<div class="alert w rt-feuille">La mélangeuse des vaches lit encore l\'ancienne feuille.</div>' : ''}
     <div class="rt-onglets" role="tablist">${onglets}</div>
     ${ATTENTE ? `<div class="alert w" role="status">${ATTENTE} saisie${ATTENTE > 1 ? 's gardées' : ' gardée'} sur le téléphone, pas encore partie${ATTENTE > 1 ? 's' : ''}. Les chiffres ci-dessous ne ${ATTENTE > 1 ? 'les' : 'la'} comptent pas encore.</div>` : ''}
@@ -533,7 +550,7 @@ function clic(ev) {
   if (d.a !== 'moins' && d.a !== 'plus') TOUR++;
   if (d.o) { ONGLET = d.o; APERCU = null; dire(''); return; }
   switch (d.a) {
-    case 'relire': ERREUR = ''; dessiner(); charger(CTX).then(dessiner, e => dire(e.message)); return;
+    case 'relire': ERREUR = ''; dessiner(); charger(CTX).then(() => { dessiner(); lireMsAlerte(CTX); }, e => dire(e.message)); return;
     case 'ancien': ANCIEN_OUVERT = true; dessiner(); return;
     case 'changer': CHANGE = {rangees: [rangee('')], du: auj(), motif: ''}; dire(''); return;
     case 'autre': CHANGE.rangees.push(rangee('')); dessiner(); return;
