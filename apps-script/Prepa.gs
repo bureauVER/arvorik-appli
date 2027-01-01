@@ -166,14 +166,14 @@ function prepa_completer_(r, x, auj, der, derJ, base) {
   r.jour = tient ? k : 0; r.jourSur = tient ? sur : 0; r.aFaire = !tient;   // jour 1 = celui de la prépa ; 0 = une prépa est à faire
   if (tient) r.note = "Box 3 : rien à garder, " + (k === 1 ? "la prépa d'aujourd'hui est faite" : "jour " + k + " sur " + sur + " de la prépa du " + prepa_jj_(der)) + ". Prochaine le " + prepa_jj_(r.prochaine) + ".";
   if (x.pourquoi === "recette") {
-    r.alerte = "Recette de la prépa pas enregistrée : l'appli ne garde rien pour le box 3. Préviens Kevin avant de charger.";
-    if (!tient) r.note = "Box 3 : recette de la prépa pas enregistrée. Appelle Kevin.";
+    r.alerte = "Recette de prépa absente : Kevin doit l'enregistrer. Rien n'est gardé pour le box 3.";
+    if (!tient) r.note = r.alerte;
   } else if (x.pourquoi === "vaches") {
     r.alerte = "Box 3 : nombre de vaches pas rempli. L'appli ne garde rien pour le box 3 (0 kg). Avant de charger, tape-le dans « Avant la mélangeuse » (0 si le box est vide).";
     if (!tient) r.note = "Box 3 : nombre de vaches pas rempli, 0 kg gardé. Tape-le dans « Avant la mélangeuse ».";
   } else if (x.pourquoi) {
-    r.alerte = "Box 3 : la prépa n'est pas calculée (une partie de l'appli manque). L'appli ne garde rien. Préviens Kevin avant de charger.";
-    if (!tient) r.note = "Box 3 : prépa pas calculée. Appelle Kevin.";
+    r.alerte = "Box 3 : prépa pas calculée (une partie de l'appli manque). Rien n'est gardé pour le box 3.";
+    if (!tient) r.note = r.alerte;
   } else if (x.vieux && !tient) r.alerte = "Box 3 : " + prepa_vaches_(x.vaches) + ", compté il y a " + x.age + " jours. Recompte avant de charger.";
   return r;
 }

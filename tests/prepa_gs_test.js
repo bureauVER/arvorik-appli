@@ -135,7 +135,8 @@ partie('3. une ligne PREPA / PREMIX du 9 ne décale pas la prépa du 10', () => 
 partie('3. recette effacée', () => {
   const g = monde({depart: 10}); modes(g); compter(g, 1); g.feuilles.Ration_reference.d.splice(1); a(10); const p = g.plan();
   ok(p.vl.prepa.kg === 0 && p.vl.prepaJour === 0 && part(p) === 0, 'recette effacée : 0 kg gardé, rien de deviné', {kg: p.vl.prepa.kg, part: part(p)});
-  ok(alertes(p).some(x => /Recette de la prépa pas enregistrée/i.test(x)), 'recette effacée : l\'alerte est dite', alertes(p));
+  ok(alertes(p).some(x => /Recette de prépa absente : Kevin doit l'enregistrer\. Rien n'est gardé pour le box 3\./.test(x)), 'recette effacée : l\'alerte est dite', alertes(p));
+  ok(/Recette de prépa absente : Kevin doit l'enregistrer\./.test(etapes(p)) && !/appelle kevin/i.test(JSON.stringify(p)), 'recette effacée : le chauffeur lit quoi faire, sans « Appelle Kevin »', etapes(p));
   ok(vl(p).length > 0 && total(p) > 1000 && !/Garder \d/.test(etapes(p)), 'recette effacée : le plan des vaches s\'affiche', total(p));
 });
 partie('3. les kilos des vaches avec ou sans prépa', () => {
