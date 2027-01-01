@@ -2334,7 +2334,10 @@ function mel_vlCalculSemaine_(f, tz, refus) {
     var dem = retire;
     for (var ir = j0.mels.length - 1; ir >= (jours[0].kgFixes ? 1 : 0) && retire >= 1; ir--) {
       var qr = Math.round(Math.min(retire, Math.max(0, j0.mels[ir] - (ir ? 0 : j0.prepaKg)))); j0.mels[ir] -= qr; j0.kg -= qr; retire -= qr;
-      if (j0.mels[ir] < 50) { j0.mels.pop(); j0.nb--; plan.nbSemaine--; j0.soir = null; }
+      if (j0.mels[ir] < 50 && (ir || !j0.prepaKg)) {   // jamais la mélangeuse qui porte la part de la prépa ; une mélangeuse retirée est dite
+        var num0 = j0.deja + ir + 1, k0 = j0.mels.pop(); j0.nb--; plan.nbSemaine--; j0.soir = null;
+        avert.push("La " + num0 + (num0 === 1 ? "re" : "e") + " mélangeuse" + (k0 >= 1 ? " (" + Math.round(k0) + " kg)" : "") + " est supprimée.");
+      }
     }
     var hR = Math.round((dem - retire) / C * 10) / 10;
     if (hR > 0) {   // la suite de la phrase est calculée avec les kg d'avant et d'après : « il en restera moins » seulement s'il doit rester quelque chose
