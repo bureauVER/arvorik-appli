@@ -34,7 +34,7 @@ let CTX = null, EL = null, ETAT = null, ERREUR = '', SERVEUR_VIEUX = false, ATTE
 const contexte = () => CTX || (A.socle && A.socle.ctx && A.socle.ctx('auge_jete'));
 const moi = () => ((contexte() || {}).utilisateur || {}).prenom || '';
 const estKevin = () => /^(kevin|admin)$/.test(((contexte() || {}).utilisateur || {}).role || '');
-const vierge = () => ({couloir: '', unite: 'godet', q: '', motif: '', panneau: '', reste: {nord: '', sud: ''}, date: '', heure: '', conv: {unite: 'godet', kg: '', du: '', methode: ''}, annuler: '', fait: null});
+const vierge = () => ({couloir: '', unite: 'godet', q: '', motif: '', panneau: '', reste: {nord: '', sud: ''}, pk: null, date: '', heure: '', conv: {unite: 'godet', kg: '', du: '', methode: ''}, annuler: '', fait: null});
 
 /* ---------- gardé sur le téléphone : mes saisies pas encore relues sur le serveur, et les derniers taux connus ---------- */
 const cle = () => 'arvorik_auge_jete_' + ((contexte() || {}).demo ? 'demo_' : '') + nomme(moi());
@@ -112,7 +112,7 @@ async function enregistrer(lignes, message) {
     for (const l of lignes) {
       const id = nouvelId(), d = Object.assign({_id: id, _cree: m.getTime(), id, valeur: '', unite: '', motif: 'autre', chauffe: ''}, l);
       if (autre) { d.date = date; if (heure) d.heure = heure; }
-      noter({id, date, heure, type: d.type, couloir: d.couloir, valeur: d.valeur, unite: d.unite, motif: d.motif, chauffe: d.chauffe, auteur: moi()});
+      noter({id, date, heure, type: d.type, couloir: d.couloir, valeur: d.valeur, unite: d.unite, motif: d.motif, chauffe: d.chauffe, auteur: moi(), kg_confirme: d.kgConfirme});
       try { await ecrire('auge.evenement', d); }
       catch (e) { retirer(id); throw e; }
       faites.push(id);
@@ -143,15 +143,62 @@ async function petit(type, couloir) {
   const envoi = enregistrer([{type, couloir}], `Noté : ${TYPES[type].toLowerCase()}, ${couloir === 'tout' ? 'les deux couloirs' : 'couloir ' + couloir}.`);
   dessiner(); await envoi; dessiner();
 }
+/* ---------- le reste à l'auge : des heures par couloir, puis le poids total que la personne confirme ou remplace ---------- */
+const heures = c => { const v = nombre(F.reste[c]); return v >= 0 && v <= 48 ? v : null; };
+/* chaque couloir = la moitié du troupeau ; null = un couloir manque, ou le taux n'est pas connu */
+function estime() {
+  const n = heures('nord'), s = heures('sud'), k = num((taux() || {}).kg);
+  return n === null || s === null || !(k > 0) ? null : arrondi((n + s) / 2 * k);
+}
+/* le poids confirmé, ou null. « C'est juste » ne vaut plus si l'estimation a changé. */
+function confirme() {
+  const p = F.pk; if (!p) return null;
+  if (p.mode === 'juste') return p.kg === estime() ? p.kg : null;
+  const v = nombre(p.texte); return v <= 50000 ? v : null;
+}
+function manqueReste() {
+  if (futur()) return PAS_PASSEE;
+  for (const c of ['nord', 'sud']) if (F.reste[c] !== '' && heures(c) === null) return `Heures au ${c} : le nombre n'est pas bon.`;
+  if (heures('nord') === null || heures('sud') === null) return 'Dis ce qui reste au nord et au sud (0 s\'il ne reste rien).';
+  if (!ETAT && !ERREUR && !taux()) return 'Chargement…';
+  if (F.pk && F.pk.mode === 'tape' && confirme() === null) return 'Le poids écrit n\'est pas bon.';
+  if (estime() !== null && confirme() === null) return 'Touche « C\'est juste », ou écris le bon poids.';
+  return '';
+}
+const poidsNote = () => { const kg = confirme(); return kg === null ? '' : 'Poids noté : ' + fr(kg) + ' kg.'; };
+function htmlPoids() {
+  if (heures('nord') === null || heures('sud') === null || (!ETAT && !ERREUR && !taux())) return '';
+  const e = estime(), texte = F.pk && F.pk.mode === 'tape' ? F.pk.texte : '';
+  const champ = titre => `<label>${titre}<input type="text" inputmode="decimal" autocomplete="off" data-champ="poids" value="${esc(texte)}"></label>`;
+  const dit = `<p class="aj-poids aj-dit">${esc(poidsNote())}</p>`;
+  if (e === null) return `<p><b>Kilos à préciser</b> : le poids d'une heure de ration n'est pas connu. Les heures seront notées.</p>${champ('Si tu connais le poids, écris-le (kg)')}${dit}`;
+  return `<p class="aj-env">Il reste environ <b>${fr(e)} kg</b> en tout</p>
+    <button type="button" class="aj-b aj-juste" data-a="juste" aria-pressed="${!!F.pk && F.pk.mode === 'juste' && confirme() !== null}">C'est juste</button>
+    ${champ('Ou écris le bon poids (kg)')}${dit}`;
+}
+/* sans refaire le champ où la personne écrit */
+function majReste() {
+  const z = EL.querySelector('.aj-kg'); if (!z) return;
+  if (!z.contains(document.activeElement)) z.innerHTML = htmlPoids();
+  const d = z.querySelector('.aj-dit'), j = z.querySelector('.aj-juste'), m = manqueReste();
+  if (d) d.textContent = poidsNote();
+  if (j) j.setAttribute('aria-pressed', !!F.pk && F.pk.mode === 'juste' && confirme() !== null);
+  EL.querySelector('[data-a="reste"]').disabled = !!m;
+  EL.querySelector('.aj-manque').textContent = m;
+}
 async function noterReste() {
-  const l = ['nord', 'sud'].map(c => ({c, q: nombre(F.reste[c])})).filter(x => x.q >= 0)
-    .map(x => ({type: 'reste', couloir: x.c, valeur: x.q, unite: 'heure'}));
-  if (!l.length) return contexte().bandeau('Mets les heures d\'au moins un couloir.', 'w');
-  const garde = F.reste;
-  F.panneau = ''; F.reste = {nord: '', sud: ''};
-  const envoi = enregistrer(l, 'Noté : reste à l\'auge, ' + l.map(x => `${x.couloir} ${fr(x.valeur)} h`).join(', ') + '.');
+  if (occupe || manqueReste()) return;
+  const nord = heures('nord'), sud = heures('sud'), kg = confirme();
+  const l = [['nord', nord], ['sud', sud]].map(([couloir, valeur]) => ({type: 'reste', couloir, valeur, unite: 'heure'}));
+  if (kg !== null) {   // sa part au prorata des heures, moitié-moitié si 0 h partout ; le sud prend ce qui manque au total
+    const h = nord + sud, cent = x => Math.round(x * 100) / 100;
+    l[0].kgConfirme = cent(h > 0 ? kg * nord / h : kg / 2); l[1].kgConfirme = cent(kg - l[0].kgConfirme);
+  }
+  const garde = {reste: F.reste, pk: F.pk};
+  F.panneau = ''; F.reste = {nord: '', sud: ''}; F.pk = null;
+  const envoi = enregistrer(l, `Noté : reste à l'auge, nord ${fr(nord)} h, sud ${fr(sud)} h${kg === null ? ', kilos à préciser' : ', ' + fr(kg) + ' kg'}.`);
   dessiner();
-  if (!await envoi) { F.reste = garde; F.panneau = 'reste'; }
+  if (!await envoi) { Object.assign(F, garde); F.panneau = 'reste'; }
   dessiner();
 }
 async function annuler(id) {
@@ -205,7 +252,7 @@ function ligne(e) {
   const date = String(e.date).slice(0, 10), q = num(e.valeur), att = ATTENTE[e.id], annul = ATTENTE['an-' + e.id];
   const duServeur = 'kg' in e || 'kg_convertis' in e;
   let kg = num(e.kg_confirme) ?? num(e.kg) ?? num(e.kg_convertis);
-  if (!duServeur && q !== null && e.unite) { const k = kilos(q, e.unite, e.couloir, date); if (k !== null) kg = k; }
+  if (!duServeur && num(e.kg_confirme) === null && q !== null && e.unite) { const k = kilos(q, e.unite, e.couloir, date); if (k !== null) kg = k; }
   if (kg !== null && q !== null && e.unite !== 'kg' && num(e.kg_confirme) === null) kg = arrondi(kg);
   const quoi = [TYPES[e.type] || e.type, q !== null && e.unite ? quantite(q, e.unite) : '', MOTIFS[e.motif] ? MOTIFS[e.motif].titre.toLowerCase() : ''].filter(Boolean).join(' · ');
   const poids = q === null ? (kg !== null ? fr(kg) + ' kg' : '') : e.unite === 'kg' ? '' : kg !== null ? 'environ ' + fr(kg) + ' kg' : 'kg à préciser';
@@ -234,13 +281,17 @@ function htmlQte(nom, valeur, label) {
     <input type="text" inputmode="decimal" autocomplete="off" data-champ="${nom}" value="${esc(valeur)}" placeholder="0" aria-label="${esc(label)}">
     <button type="button" class="aj-b aj-pm" data-pm="${nom}" data-s="1" aria-label="${esc(label)} : plus">+</button></div>`;
 }
-const pret = () => !!F.couloir && !!F.motif && nombre(F.q) > 0 && (!F.date || F.date <= iso(new Date()));
-const manque = () => !F.couloir ? 'Touche le couloir.' : !(nombre(F.q) > 0) ? 'Mets la quantité.' : !F.motif ? 'Dis pourquoi.' : '';
+const PAS_PASSEE = 'Cette heure n\'est pas encore passée.';
+const futur = () => F.date === iso(new Date()) && F.heure > hm(new Date());
+const pret = () => !!F.couloir && !!F.motif && nombre(F.q) > 0 && (!F.date || F.date <= iso(new Date())) && !futur();
+const manque = () => futur() ? PAS_PASSEE : !F.couloir ? 'Touche le couloir.' : !(nombre(F.q) > 0) ? 'Mets la quantité.' : !F.motif ? 'Dis pourquoi.' : '';
 function htmlPanneau() {
   if (F.panneau === 'repousse' || F.panneau === 'par_dessus') return `<div class="aj-carte"><h3>${F.panneau === 'repousse' ? 'Repoussé' : 'Ration par-dessus'} : quel couloir ?</h3>
     <div class="aj-3">${Object.keys(COULOIRS).map(c => `<button type="button" class="aj-b" data-petit="${F.panneau}" data-c="${c}">${COULOIRS[c]}</button>`).join('')}</div></div>`;
   if (F.panneau === 'reste') return `<div class="aj-carte"><h3>Il reste à l'auge (heures)</h3>${['nord', 'sud'].map(c => `<div class="aj-reste"><b>${COULOIRS[c]}</b>${htmlQte('reste-' + c, F.reste[c], 'Heures au ' + c)}</div>`).join('')}
-    <button type="button" class="aj-b aj-fort" data-a="reste">Noter le reste</button></div>`;
+    <div class="aj-kg">${htmlPoids()}</div>
+    <button type="button" class="aj-b aj-fort" data-a="reste" ${manqueReste() ? 'disabled' : ''}>Noter le reste</button>
+    <p class="aj-aide aj-manque">${esc(manqueReste())}</p></div>`;
   if (F.panneau === 'date') return `<div class="aj-carte"><h3>Une autre date</h3>
     <label>Date<input type="date" data-champ="date" value="${esc(F.date)}" max="${iso(new Date())}"></label>
     <label>Heure<input type="time" data-champ="heure" value="${esc(F.heure)}"></label>
@@ -291,6 +342,7 @@ function ajuster() {
   if (p) p.textContent = phrasePoids(nombre(F.q), F.unite);
   if (b) b.disabled = !pret();
   if (a) a.textContent = pret() ? '' : manque();
+  majReste();
 }
 function saisir(ev) {
   const i = ev.target.closest('input[data-champ]'); if (!i) return;
@@ -298,7 +350,8 @@ function saisir(ev) {
   if (c === 'q') { F.q = v; F.fait = null; }
   else if (c === 'date') F.date = v > iso(new Date()) ? iso(new Date()) : v;
   else if (c === 'heure') F.heure = v;
-  else if (c.startsWith('reste-')) F.reste[c.slice(6)] = v;
+  else if (c.startsWith('reste-')) { F.reste[c.slice(6)] = v; F.pk = null; F.fait = null; }   // heures changées : à reconfirmer
+  else if (c === 'poids') F.pk = v.trim() ? {mode: 'tape', texte: v.trim()} : null;
   else F.conv[c.slice(5)] = v;
   ajuster();
 }
@@ -309,13 +362,14 @@ function clic(ev) {
   else if (x.unite) { if (F.unite !== x.unite) { F.unite = x.unite; F.q = ''; } F.fait = null; }     // 2 godets ne deviennent pas 2 kg
   else if (x.pm) {
     const reste = x.pm.startsWith('reste-') ? x.pm.slice(6) : '', pas = reste ? 0.5 : UNITES[F.unite].pas, avant = nombre(reste ? F.reste[reste] : F.q);
-    const n = isNaN(avant) ? (Number(x.s) > 0 ? pas : 0) : Math.max(0, avant + Number(x.s) * pas), t = String(Math.round(n * 100) / 100).replace('.', ',');
-    if (reste) F.reste[reste] = t; else { F.q = n > 0 ? t : ''; F.fait = null; }
+    const n = isNaN(avant) ? (Number(x.s) > 0 ? pas : 0) : Math.min(reste ? 48 : Infinity, Math.max(0, avant + Number(x.s) * pas)), t = String(Math.round(n * 100) / 100).replace('.', ',');
+    if (reste) { F.reste[reste] = t; F.pk = null; F.fait = null; } else { F.q = n > 0 ? t : ''; F.fait = null; }
   }
   else if (x.a === 'jeter') return jeter();
   else if (x.p) { F.panneau = F.panneau === x.p ? '' : x.p; F.fait = null; }
   else if (x.petit) return petit(x.petit, x.c);
   else if (x.a === 'reste') return noterReste();
+  else if (x.a === 'juste') F.pk = {mode: 'juste', kg: estime()};
   else if (x.a === 'date-ok') F.panneau = '';
   else if (x.a === 'date-non') { F.date = ''; F.heure = ''; F.panneau = ''; }
   else if (x.conv) F.conv.unite = x.conv;
@@ -360,7 +414,7 @@ function brancher() {
     lundi: {date: '', fait: true, demanderReste: false, borne: null}, droits: {passe: estKevin()}}));
   D.etat = etat;
   D.evenement = d => {
-    if (!S.evenements.some(e => e.id === d.id)) { const m = new Date(Number(d._cree) || Date.now()); S.evenements.push({id: d.id, date: d.date || iso(m), heure: d.heure || (d.date && d.date < iso(m) ? '' : hm(m)), type: d.type, couloir: d.couloir, valeur: d.valeur, unite: d.unite, motif: d.motif, chauffe: d.chauffe, auteur: moi()}); }
+    if (!S.evenements.some(e => e.id === d.id)) { const m = new Date(Number(d._cree) || Date.now()); S.evenements.push({id: d.id, date: d.date || iso(m), heure: d.heure || (d.date && d.date < iso(m) ? '' : hm(m)), type: d.type, couloir: d.couloir, valeur: d.valeur, unite: d.unite, motif: d.motif, chauffe: d.chauffe, auteur: moi(), kg_confirme: d.kgConfirme}); }
     return etat();
   };
   D.annuler = d => { const e = S.evenements.find(x => x.id === d.id); if (e) e.annule_le = iso(new Date()); return etat(); };
