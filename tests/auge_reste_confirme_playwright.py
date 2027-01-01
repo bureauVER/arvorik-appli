@@ -29,7 +29,8 @@ def main():
                     s.c.route('**/exec', s.route)
                     s.c.route('**/config.js', s.conf)
                 def conf(s, r):
-                    t = (ICI.parent / 'config.js').read_text(encoding='utf8'); t = re.sub(r'apiUrl: "[^"]*"', f'apiUrl: "{s.b.url}/exec"', t)
+                    t = (ICI.parent / 'config.js').read_text(encoding='utf8').replace('"refus_page+css", ', '');   # lot 2 : l'ancien écran ; la page unique a son test
+                    t = re.sub(r'apiUrl: "[^"]*"', f'apiUrl: "{s.b.url}/exec"', t)
                     t = re.sub(r'"auge_(jete|lundi)\+css",\s*', '', t)
                     r.fulfill(content_type='application/javascript', body=t.replace('"refus+css",', '"refus+css", "auge_jete+css", "auge_lundi+css",'))
                 def route(s, r):
