@@ -227,7 +227,7 @@ egal(A('combien il reste de paille ?', {intention: 'refus', champs: {}, manque: 
   M.refus.LOTS.forEach(l => ['chauffe', 'paille'].forEach(q => {
     const x = dl({lotCode: l.code, [q]: 'oui'}), sec = ['GEN_PLEMY', 'TAR_MAGUELO'].includes(l.code);
     ok(x.jete && /jette tous les refus/.test(x.detail), `${l.nom}, ${q} : on jette tout`);
-    ok(/Vide-les au hangar à paille/.test(x.detail) === !sec, `${l.nom}, ${q} : ${sec ? 'pas de hangar à paille' : 'hangar à paille'}`);
+    ok(/Mets-les dans la fumière de la métha/.test(x.detail) === !sec, `${l.nom}, ${q} : ${sec ? 'pas de fumière' : 'fumière de la métha'}`);
     ok(/lame orange/.test(x.detail) === ['VL_BREHAND', 'PREPA'].includes(l.code), `${l.nom}, ${q} : lame orange seulement VL et prépa`);
   }));
   ok(/Puis gratte l'auge aujourd'hui, à la lame orange\.$/.test(dl({lotCode: 'VL_BREHAND', chauffe: 'non'}).detail), 'VL, dernier grattage trop vieux : même phrase que l\'écran Refus');
