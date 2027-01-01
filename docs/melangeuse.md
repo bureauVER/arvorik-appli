@@ -1,5 +1,15 @@
 # Module Mélangeuse (v0.7.0)
 
+## Chargement : consignes et écarts acceptés (décisions de Kevin du 01/01/2027)
+
+Ces règles **remplacent** « 2 % ou 10 kg », « 3 % », le plafond de 10 500 kg et « Appelle Kevin » cités plus bas dans l'historique.
+
+- **Sous chaque aliment et ses kilos**, la consigne encadrée (« Programme 1 · mélanger ON », « Programme 2 · mélanger ON », « Mélanger OFF »), puis « Bon de … à … kg » (minéral : « Pas plus de X kg », X = cible + 2 %). Rien pour la paille des génisses, les minéraux en sac, ZeoBooster, kaolin.
+- **Écarts acceptés sans message** (en moins / en trop) : foin broyé 15 / 25 kg ; orge-farine 20 / 20 ; minéral 20 kg / 2 % ; Dual Soy 20 / 20 ; herbe 100 / 100 ; maïs 150 / 150. Jamais plus de 20 % de la cible. Kevin les change dans Réglages (`melangeuse.consignes_chargement`) ; copiés au début du chargement (`ch.regles`). Les règles sont dans `calculs/moteur/chargement.js`. Aliment sans règle : l'ancienne tolérance.
+- **En dessous** : « Il manque X kg : complète » (Je complète / Je continue). **Au-dessus**, premier aliment ou minéral : « Retire X kg » (J'ai retiré / Je garde) ; sinon « C'est bon » / « Corriger ».
+- Toucher un autre aliment pendant une question : le poids est noté sur l'aliment en cours et l'autre s'ouvre, en un toucher ; si ce poids convient seulement à l'aliment touché, la photo le suit.
+- **Après** : le reste est recalculé (10 000 kg au plus ; **11 000 kg** seulement après une erreur de chargement). Aucun écran ne s'ouvre tout seul : avis en haut, « Compléter », « Voir le calcul ».
+
 > **v0.6.4 (25/12/2026, décision de Kevin)** : le plafond après un aliment trop chargé passe de 11 000 à **10 500 kg** (`melangeuse.vl_max_ajuste_kg`, défaut du code et réglage de la base). Les proportions sont gardées, le reste monte ; un écart dans la tolérance (la plus grande de : le % de l'aliment, 10 kg ; ± 5 % pour les additifs) est seulement noté ; les autres aliments ne descendent jamais sous le plan de départ ; si un vrai trop ne tient pas sous 10 500 kg : « Appelle Kevin ». Une pesée se corrige ou s'annule jusqu'à « Terminé » (`melangeuse.corriger`, qui ajoute une ligne). Les mentions « 11 000 » plus bas décrivent l'état d'avant la v0.6.4.
 
 ## v0.6.7 – la photo va plus vite et se trompe moins (téléphone)
@@ -36,7 +46,7 @@
 |---|---|---|
 | `A.commande` | `{rendre(el, ctx, plan), visible(ctx)?}` | onglet « Mélangeuse », en premier (`data-o="commande"`) ; Kevin arrive dessus, sauf s'il charge lui-même ou si le serveur n'est pas à jour. Sans `visible` : Kevin seulement. `rendre` est rappelé à chaque dessin de l'onglet ; `el` est un bloc neuf et vide à chaque fois |
 | `A.prepaBox` | `{rendre(el, ctx, plan)}` | bloc sur la page « Avant la mélangeuse », sous la prépa |
-| `A.melPont.demarrer(t, facteur, note)` | → `true` / `false` | ouvre « Je charge » avec la tournée `t`. `false` : chargement déjà en cours, ou écran de la mélangeuse pas ouvert |
+| `A.melPont.demarrer(t, facteur, note)` | → `true` / `false` | ouvre « Je charge » avec la tournée `t`. `false` : chargement déjà en cours, écran de la mélangeuse pas ouvert, ou mélangeuse commencée ailleurs (la page le dit, « Je charge quand même ») |
 | `A.melPont.poserPlan(P)` | → plan affiché | remplace le plan par la réponse du serveur, avec les mélangeuses finies sur ce téléphone. Ne redessine pas |
 | `A.melPont.tourneeVL(P, t, totalKg, prepaKg, titre)`, `.avantCalcul(e)`, `.prochaineVL(P)` | fonctions de calcul, inchangées | `prochaineVL` : la prochaine mélangeuse des vaches pas faite, ou `null` |
 | `A.demoMel` | `{action: d => réponse}` | actions du mode démo (`commander`, `declarer`, `pluie`…), ajoutées avant ou après `melangeuse.js` ; elles passent devant celles du module. Celles du module : `A.modules.melangeuse.demoBase` |
@@ -49,6 +59,7 @@
   neuf. Changé : la page s'ouvre et le dit, rien ne démarre. Pas de réponse : départ sur le plan gardé, « Plan de 7 h 10, pas à jour » ; si la réponse arrive
   après, différente, avant la première photo : retour à la page.
 - **2e mélangeuse** (`VL2`…) : « Ta 2e mélangeuse : prévue à 18 h 00 », « Voir », jamais de départ en un toucher avant l'heure.
+- **Deux téléphones** : `melangeuse.plan` rend `commencees` = `{tournee: {id, par, heure, pasFinie?}}`, chauffeur du jour choisi ou pas. La page le dit avant de charger ; « Je charge quand même » démarre (jamais bloquant). Après un départ, le plan est relu sans faire attendre.
 - **Déjà commencée** : `prete.commencee = {id, par, heure}` (pesées d'aujourd'hui, pas finie, dernière de moins de 45 min) : « Léa a commencé cette mélangeuse
   à 7 h 12. », sur la carte et sur la page. Sur le téléphone qui charge : pas de carte.
 
@@ -263,12 +274,12 @@ La ration est lue dans la feuille mélangeuse en service (identifiant dans la pr
 - **Bandeau des refus** : « Attends : ne charge pas avant 10 h 00 » ou « Prépare maintenant », avec qui l'a saisi et à quelle heure.
 - **Bouses pas encore notées** : rappel au chauffeur, avec le nom du salarié des vaches du planning, et un bouton « Noter les bouses » (R14).
 - **Ration ajustée aux refus (VL)** : facteur = heures à couvrir d'après les refus ÷ heures à couvrir de la feuille. Appliqué tout seul (R13), et noté (`facteur_refus`, `note_refus`).
-- **Chrono**, tolérance (normale et petits ingrédients), « Habituel : chargement X min · mélange Y min » (médianes).
+- **Chrono**, « Habituel : chargement X min · mélange Y min » (médianes).
 - **Plan de chargement** dans l'ordre imposé : `#`, aliment, cible kg, pesé kg.
 - **Ingrédient en cours** :
   - « Fais la tare (zéro), puis charge : l'écran doit afficher X kg net » (R12) ;
   - photo de l'écran de pesée (`ctx.photoEtape`, `lireChiffre: true`, `exemples: 'ecran_pesee'`, presque obligatoire) ; le chiffre lu remplit la case et reste corrigeable ;
-  - écart à la cible ; hors tolérance : « ajoute environ X kg » ou « trop chargé de X kg », et le bouton devient « Garder quand même » ;
+  - écart à la cible : voir « consignes et écarts acceptés » en haut ;
   - « Pas chargé (0 kg) », avec confirmation.
 - **Temps de mélange** imposé (5 min) : compte à rebours, bouton bloqué jusqu'à la fin.
 - **Distribution** : étapes à cocher, puis « Distribution finie » → écriture des consommations.
@@ -368,6 +379,7 @@ Codes ferme : colonne Code de la feuille. Secours : réglage `melangeuse.codes_s
 | `melangeuse.heure_limite` | `08:30` | R8 |
 | `melangeuse.sans_validation` | `veille` | R8 ; autre valeur : `attendre` |
 | `melangeuse.temps_melange_min` | 5 | R11 |
+| `melangeuse.consignes_chargement` | vide (défauts du code) | Kevin, 01/01/2027 : consignes et écarts acceptés par aliment |
 | `melangeuse.lecture` | `net` | R12 ; `total` si la pesée affiche le cumul |
 | `melangeuse.tolerance_pct` | 2 | proposé |
 | `melangeuse.tolerance_petits_pct` | 5 | R9 |

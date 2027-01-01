@@ -126,7 +126,7 @@ if (v) {
   egal(v.appel(K, 'jour').reglage.vaches, '150', 'preuve : l\'ancien serveur montrait la vieille copie');
 }
 /* sans clé : refus, mais les versions se voient (contrôle de la mise en ligne) */
-r = JSON.parse(g.G.doGet({parameter: {action: 'jour'}}).s); egal([r.ok, r.version, r.versions, r.sante === undefined], [false, '0.7.0', {api: '0.7.0', melangeuse: '0.7.0'}, true], 'sans clé : refusé, versions visibles');
+r = JSON.parse(g.G.doGet({parameter: {action: 'jour'}}).s); egal([r.ok, r.version, r.versions, r.sante === undefined], [false, '0.7.1', {api: '0.7.1', melangeuse: '0.7.1'}, true], 'sans clé : refusé, versions visibles');
 
 /* ---------- 4. l'écran « Tableau » ---------- */
 (async () => {

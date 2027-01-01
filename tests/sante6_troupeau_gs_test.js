@@ -159,8 +159,8 @@ const vConf = (/version:\s*"([^"]+)"/.exec(conf) || [])[1], vSw = (/const VERSIO
 const S6 = require(path.join(RACINE, 'sante6/contrat.js'));
 /* v0.7.0 : le téléphone et le serveur (Api.gs) passent en 0.7.0. Le contrat santé commun (contrat.js = Sante6Noyau.gs) n'a pas changé : il reste
    en 0.6.1. Rien ne compare ces numéros pendant l'exécution (contrôle qualité du 25/12/2026) ; ce test fixe les trois valeurs attendues. */
-ok(vConf === '0.7.0' && vSw === vConf, `même version sur le téléphone : config ${vConf}, sw ${vSw}`);
-ok(vApi === '0.7.0', `version du serveur : API ${vApi}`);
+ok(vConf === '0.7.1' && vSw === vConf, `même version sur le téléphone : config ${vConf}, sw ${vSw}`);
+ok(vApi === '0.7.1', `version du serveur : API ${vApi}`);
 ok(S6.C.VERSION_APPLI === '0.6.1', `contrat santé inchangé : ${S6.C.VERSION_APPLI}`);
 const NOYAU = ['contrat', 'moteur', 'horizon', 'doses', 'controles', 'paquet', 'demo'];
 const posH = NOYAU.map(n => html.indexOf('src="sante6/' + n + '.js"'));

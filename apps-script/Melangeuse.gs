@@ -15,7 +15,7 @@
    v0.6.4 : une pesée se corrige ou s'annule (action corriger) : une ligne EN PLUS (type « correction » / « annulation »), la pesée
    d'origine reste telle quelle ; à la lecture, la plus grande version de chaque aliment compte seule (mel_vlFaitsJour_).
    ===================================================================== */
-var MEL_VERSION = "0.7.0";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
+var MEL_VERSION = "0.7.1";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
 /* Identifiant du Sheet en service (lecture seule) : propriété de script MEL_SHEET_ID (jamais dans le code : dépôt public). */
 var MEL_CHARG = "Chargements";
 var MEL_CONSO = "Consommations_jour";
@@ -129,6 +129,8 @@ function mod_melangeuse_plan_(u, p) {
     ms: { jours: String(mel_reglage_("melangeuse.ms_jours", "1,4")), fourrages: f.analyses, faites: mel_msDuJour_(tz) },
     ms_alerte: mel_msAlerte_(f)
   };
+  var commencees = mel_commencees_(tournees, faits, tz, auj, vl && vl.pasFinies);   // même sans chauffeur du jour choisi
+  if (Object.keys(commencees).length) plan.commencees = commencees;
   if (f.sourceRation) { plan.sourceRation = f.sourceRation; plan.versionRation = f.versionRation || ""; }
   return plan;
 }
@@ -148,10 +150,10 @@ function mel_prete_(tournees, faits, chauffeur, refus, validation, vl) {
 /* v0.6.7 : la mélangeuse de la carte a déjà des pesées au serveur (autre téléphone, autre personne) : prete.commencee = {id, par, heure (1re pesée)}.
    Même règle que mel_vlFaitsJour_ : pas finie, dernière pesée de moins de 45 min. Pesées annulées : pas comptées. Le reste de prete ne change pas.
    Arrêtée depuis plus longtemps avec des aliments qui manquent (pasFinies) : prete.commencee = {id, par, heure, pasFinie: {n, sur, kg}}. */
-function mel_enCours_(prete, tz, auj, pasFinies) {
+function mel_enCours_(prete, tz, auj, pasFinies, qui, lignes) {
   if (!prete) return prete;
   var par = Object.create(null), fini = Object.create(null), now = mel_min_(Utilities.formatDate(new Date(), tz, "HH:mm")), der = null;
-  mel_dernieresVersions_(mel_lignes_(MEL_CHARG, 300).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && /^VL/.test(String(o.tournee)); })).forEach(function (o) {
+  mel_dernieresVersions_((lignes || mel_lignes_(MEL_CHARG, 300)).filter(function (o) { return mel_dateStr_(o.date, tz) === auj && (qui ? String(o.tournee) === qui : /^VL/.test(String(o.tournee))); })).forEach(function (o) {
     var id = String(o.id_chargement || "").replace(/^'/, "").split("#")[0], h = mel_heureStr_(o.heure, tz);
     if (String(o.type) === "fin") { fini[id] = true; return; }
     if (String(o.type) === "annulation" || mel_min_(h) === null) return;
@@ -162,6 +164,20 @@ function mel_enCours_(prete, tz, auj, pasFinies) {
   if (der) prete.commencee = { id: der.id, par: der.par, heure: der.heure };
   else if (pasFinies && pasFinies.length) { var y = pasFinies[pasFinies.length - 1]; prete.commencee = { id: y.id, par: y.par, heure: y.heure, pasFinie: { n: y.n, sur: y.sur, kg: y.kg } }; }
   return prete;
+}
+
+/* Deux téléphones sur la même mélangeuse : {tournee: commencee} pour chaque mélangeuse commencée et pas finie, chauffeur du jour choisi ou pas.
+   Vaches : la prochaine à faire (« VL » peut devenir « VL1 ») ; les autres tournées : la leur. */
+function mel_commencees_(tournees, faits, tz, auj, pasFinies) {
+  var out = {}, lignes = mel_lignes_(MEL_CHARG, 300), vaches = false;
+  (tournees || []).forEach(function (t) {
+    var vl = /^VL/.test(String(t.id));
+    if (t.faitAilleurs || (faits || {})[t.id] || (vl && vaches)) return;
+    if (vl) vaches = true;
+    var c = mel_enCours_({}, tz, auj, vl ? pasFinies : null, vl ? "" : String(t.id), lignes).commencee;
+    if (c) out[t.id] = c;
+  });
+  return out;
 }
 
 /* v0.6.5 : la semaine de Kevin : une étiquette par mélangeuse finie (ligne « fin » de Chargements, toutes tournées). Lecture seule. */
@@ -751,14 +767,23 @@ function mel_vlOrdre_(f) {
   var l = (f.ration100 || []).slice().sort(function (a, b) { return (a.ordre || 0) - (b.ordre || 0); });
   return { enr: null, cles: l.map(mel_cleAliment_) };
 }
-/* le remplaçant d'un aliment (ration de l'appli) sur les lignes des vaches : le téléphone s'en sert quand on en manque */
+/* le remplaçant d'un aliment et son maximum brut par vache (ration de l'appli) sur les lignes des vaches : le téléphone s'en sert
+   quand on en manque, et pour ne jamais dépasser le maximum. Avec l'ancienne feuille : ni l'un ni l'autre. */
 function mel_poserRemplacants_(f, tournees) {
   var v = mel_rationVersion_(f); if (!v) return;
-  var par = Object.create(null);
-  v.lignes.forEach(function (l) { if (l.compense_par) par[String(l.code).toUpperCase()] = String(l.compense_par); });
+  var par = Object.create(null), max = Object.create(null);
+  v.lignes.forEach(function (l) {
+    var code = String(l.code).toUpperCase();
+    if (l.compense_par) par[code] = String(l.compense_par);
+    if (l.ou === "melangeuse" && Number(l.max_brut_kg) > 0) max[code] = Number(l.max_brut_kg);
+  });
   (tournees || []).forEach(function (t) {
     if (String(t.id).indexOf("VL") !== 0) return;
-    (t.lignes || []).forEach(function (l) { var c = par[String(l.code).toUpperCase()]; if (c) l.compensePar = c; });
+    (t.lignes || []).forEach(function (l) {
+      var code = String(l.code).toUpperCase();
+      if (par[code]) l.compensePar = par[code];
+      if (max[code]) l.maxBrut = max[code];
+    });
   });
 }
 function mel_valeurs_(ss, nom, lignes, cols) {
@@ -2152,6 +2177,26 @@ function mel_vlVaches_(f, auj) {
   return { v: v, source: src };
 }
 
+/* Fin de la phrase des heures enlevées. t en minutes depuis aujourd'hui 00:00. L'auge est suivie depuis maintenant : mélangeuses
+   qui restent aujourd'hui (part prépa ôtée), puis la ration de demain (T1). On dit la première fois que l'auge sera vide. */
+function mel_augeApres_(stockKg, C, nowMin, j0, mels, soir, ecart, T1) {
+  if (T1 === null) return "l'auge sera vide plus tôt.";
+  var t = nowMin, s = Math.max(0, stockKg), vide = null, suivante = null;
+  var livraisons = mels.map(function (kg, m) {
+    return { t: m >= 1 && soir !== null && soir !== undefined ? soir : j0.heure + m * ecart, kg: Math.max(0, kg - (m ? 0 : j0.prepaKg)) };
+  }).concat([{ t: T1, kg: 0 }]);
+  for (var i = 0; i < livraisons.length && vide === null; i++) {
+    var l = livraisons[i], reste = s - C * Math.max(0, l.t - t) / 60;
+    // avant la 1re mélangeuse du jour, enlever des heures ne change rien à l'auge : ce vide-là n'est pas compté
+    if (i === livraisons.length - 1 && reste < C / 10) { vide = t + s / C * 60; suivante = l.t; }
+    s = Math.max(0, reste) + l.kg; t = Math.max(t, l.t);
+  }
+  if (vide === null) return "il en restera moins à l'auge demain.";
+  var quand = function (m) { var dj = Math.floor(m / 1440); return dj === 0 ? "aujourd'hui" : dj === 1 ? (m % 1440 < 360 ? "cette nuit" : "demain") : "dans " + dj + " jours"; };
+  var txt = "l'auge sera vide " + quand(vide) + " vers " + mel_hhmm_(vide);
+  return txt + (suivante - vide >= 6 ? ", avant la ration prévue " + (suivante >= 1440 ? "demain " : "") + "à " + mel_hhmm_(suivante) + "." : ".");
+}
+
 /* --- le calcul du jour, en mode « semaine » (v0.5.9) --- */
 function mel_vlCalculSemaine_(f, tz, refus) {
   var now = new Date(), nowMs = now.getTime(), auj = Utilities.formatDate(now, tz, "yyyy-MM-dd"), nowMin = mel_min_(Utilities.formatDate(now, tz, "HH:mm"));
@@ -2295,14 +2340,22 @@ function mel_vlCalculSemaine_(f, tz, refus) {
     plan.nbSemaine -= j0.nb - nb0; j0.nb = nb0; if (j0.mels.length < 2) j0.soir = null;
   }
   if (retire && j0.mels.length && !cmd0) {
-    var dem = retire;
+    var dem = retire, otes = 0;   // otes : kg des mélangeuses retirées, en plus de ce qui était demandé
     for (var ir = j0.mels.length - 1; ir >= (jours[0].kgFixes ? 1 : 0) && retire >= 1; ir--) {
       var qr = Math.round(Math.min(retire, Math.max(0, j0.mels[ir] - (ir ? 0 : j0.prepaKg)))); j0.mels[ir] -= qr; j0.kg -= qr; retire -= qr;
-      if (j0.mels[ir] < 50) { j0.mels.pop(); j0.nb--; plan.nbSemaine--; j0.soir = null; }
+      if (j0.mels[ir] < 50 && (ir || !j0.prepaKg)) {   // jamais la mélangeuse qui porte la part de la prépa ; une mélangeuse retirée est dite
+        var num0 = j0.deja + ir + 1, k0 = j0.mels.pop(); j0.kg -= k0; otes += k0; j0.nb--; plan.nbSemaine--; j0.soir = null;
+        avert.push("La " + num0 + (num0 === 1 ? "re" : "e") + " mélangeuse" + (k0 >= 1 ? " (" + Math.round(k0) + " kg)" : "") + " est supprimée.");
+      }
     }
-    var hR = Math.round((dem - retire) / C * 10) / 10;
-    if (hR > 0) avert.push(String(hR).replace(".", ",") + " h de ration en moins aujourd'hui : il en restera moins à l'auge demain.");
+    var hR = Math.round((dem - retire + otes) / C * 10) / 10;
+    if (retire && !cmd0 && jours[0].kgFixes && !(hR > 0)) avert.push("Mélangeuse pleine choisie : − 1 h ne change rien.");
+    if (hR > 0) {   // la suite de la phrase est calculée avec les kg d'avant et d'après : « il en restera moins » seulement s'il doit rester quelque chose
+      var dem1 = plan.jours[1] || {}, T1 = dem1.heure === null || dem1.heure === undefined ? null : 1440 + dem1.heure;
+      avert.push(String(hR).replace(".", ",") + " h de ration en moins aujourd'hui : " + mel_augeApres_(stock.kg, C, nowMin, j0, j0.mels, j0.soir, faits.length ? 0 : ecart2, T1));
+    }
   }
+  if (retire && cmd0) avert.push("Taille choisie par Kevin : − 1 h ne change rien.");
   if (fixesInfo && fixesInfo.manque > 0) avert.push("Trop pour les mélangeuses choisies (" + cap + " kg au plus chacune) : il manque " + fixesInfo.manque + " kg. Une mélangeuse de plus ?");
 
   /* mélangeuses du jour : faites, puis à faire */

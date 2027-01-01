@@ -273,7 +273,7 @@ function kpiEcrireTable_(lu, jours) {
   dates.forEach(function (d) { parRang[rang[d]] = d; });
   var derniere = dates.reduce(function (m, d) { return Math.max(m, rang[d]); }, 1);
   kpiAgrandir_(sh, derniere, titres.reduce(function (m, t) { return Math.max(m, col[t] + 1); }, 0));
-  manque.forEach(function (t) { sh.getRange(1, col[t] + 1, 1, 1).setValues([[t]]).setFontWeight("bold"); });
+  manque.forEach(function (t) { sh.getRange(1, col[t] + 1, 1, 1).setValues(casesApi_([[t]])).setFontWeight("bold"); });
   var ecrire = function (dd, colonnes) {
     kpiBlocs_(dd.map(function (d) { return rang[d]; })).forEach(function (l) {
       kpiBlocs_(colonnes).forEach(function (c) {

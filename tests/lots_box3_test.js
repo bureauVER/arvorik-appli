@@ -55,6 +55,10 @@ partie('« Je charge » le lendemain : la part du box 3 est enlevée, et dite', 
   const sans = moteur(g, L1);
   egal(t.lignes.filter(l => l.code !== 'A011').map(l => [l.code, l.cible]), sans.lignes.filter(l => l.kg > 0.5 && l.code !== 'A011').map(l => [l.code, l.kg]), 'les kilos sont ceux d\'un prémix sans box 3');
   ok(cmd.total > sans.total && somme(t.lignes.filter(l => l.code !== 'A011').map(l => l.cible)) <= sans.total, 'donc moins que la commande de la veille', [cmd.total, sans.total]);
+  const phrase = x => ((x && x.alerte || '').match(/: ([\d\s,]+) kg au lieu de ([\d\s,]+) kg(, paille comprise)?\./) || []), n = s => Number(String(s).replace(/\s/g, '').replace(',', '.'));
+  egal([n(phrase(t)[1]), !!phrase(t)[3]], [somme(t.lignes.map(l => l.cible)), t.lignes.some(l => l.lot)], 'D3 : « X kg » = le total affiché, paille dite si elle est dedans');
+  const v = ferme(); v.bien(K, 'lots.commander', ordre(v, 'AVANT00001', avecBox3(24))); v.vider(); const avant = somme(premix(v).lignes.map(l => l.cible));
+  egal([n(phrase(t)[2]), t.lignes.some(l => l.lot)], [avant, true], 'D3 : « au lieu de Y » = le total affiché avant, avec la même paille');
   const u = ferme(); u.bien(K, 'lots.commander', ordre(u, 'ARRET00001', avecBox3(24)));
   u.bien(K, 'prepa.mode', {id: 'MODEARRET1', box: 'box3', mode: 'arret', du: AUJ, motif: 'test'}); u.vider();
   ok(!box3(premix(u)) && /à l'arrêt/.test(premix(u).alerte), 'box 3 arrêté après la commande : enlevé aussi', premix(u).alerte);
