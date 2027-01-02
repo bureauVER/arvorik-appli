@@ -108,7 +108,7 @@ class T5(Tel):
     def stock(self, code, kg):
         self.p.click('[data-stock-ouvrir]'); self.p.click(f'[data-stock="{code}"]'); self.p.fill('#rc-kg', str(kg)); self.p.click('[data-stock-ok]'); self.p.wait_for_timeout(120); self.vu()
     def melange(self, auge='vide'): self.p.click('#mg-melok'); self.vu(); self.p.click(f'[data-auge={auge}]'); self.p.wait_for_selector('#mg-fin'); self.vu()
-    def terminer(self): self.p.click('#mg-fin'); self.p.wait_for_selector('#mg-suiv'); self.attendre(lambda: self.de('melangeuse.fin')); self.vu(); return self.de('melangeuse.fin')[-1]
+    def terminer(self): self.p.evaluate('(() => { const n = Date.now; window.__now = n; Date.now = () => n() + 61000; })()'); self.p.click('#mg-fin'); self.p.wait_for_selector('#mg-suiv'); self.p.evaluate('Date.now = window.__now'); self.attendre(lambda: self.de('melangeuse.fin')); self.vu(); return self.de('melangeuse.fin')[-1]
     def tel_quel(self): return json.dumps([self.texte('#mg-action'), self.nets(), self.ch().get('nonCompletables'), self.ch().get('stocks')], ensure_ascii=False)
 
 
@@ -275,7 +275,8 @@ def box3(T):
     t = T(plan=pb); p = t.p; t.commencer(); t.charger_(*KG); p.click('#mg-melok'); p.wait_for_selector('#mg-nord')
     n, s = int(p.input_value('#mg-nord')), int(p.input_value('#mg-sud'))
     note((n, s) == (3400, 6300), f'5. 10 000 kg dont 300 au box 3 : 35 / 65 de 9 700 → 3 400 / 6 300 ({n} / {s})')
-    p.fill('#mg-autre', '0'); note((p.input_value('#mg-nord'), p.input_value('#mg-sud')) == ('3500', '6500'), f"5. rien pour le box 3 : 3 500 / 6 500 ({p.input_value('#mg-nord')} / {p.input_value('#mg-sud')})")
+    p.once('dialog', lambda d: d.accept()); p.fill('#mg-autre', '0'); p.evaluate('document.activeElement.blur()'); p.wait_for_timeout(400)   # 0.7.3 : 0 se confirme
+    note((p.input_value('#mg-nord'), p.input_value('#mg-sud')) == ('3500', '6500'), f"5. rien pour le box 3 : 3 500 / 6 500 ({p.input_value('#mg-nord')} / {p.input_value('#mg-sud')})")
     cmd = copy.deepcopy(PLAN); cmd['tournees'][0]['commande'] = {'id': 'CMD1', 'nordKg': 3000, 'sudKg': 7000}
     t = T(plan=cmd); p = t.p; t.commencer(); t.charger_(*KG); p.click('#mg-melok'); p.wait_for_selector('#mg-nord')
     note((p.input_value('#mg-nord'), p.input_value('#mg-sud')) == ('3000', '7000'), f"5. commande de Kevin : 3 000 / 7 000 gardés ({p.input_value('#mg-nord')} / {p.input_value('#mg-sud')})")
@@ -296,7 +297,7 @@ def coupure(T):
     if t.nets()[SOJA] == 340: t.photo_complement(400)
     note(t.nets()[SOJA] == 400, f'7. tuée pendant la lecture de la photo du rajout : soja {t.nets()[SOJA]} (attendu 400)')
     for i in (BAS, HAUT): t.peser(t.cibles()[i])
-    t.melange(); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv'); final = t.nets()
+    t.melange(); p.evaluate('(() => { const n = Date.now; window.__now = n; Date.now = () => n() + 61000; })()'); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv'); p.evaluate('Date.now = window.__now'); final = t.nets()
     t.coupe = False; t.ouvrir(3); t.attendre(lambda: not t.file(), 8000)
     b = base(t); note(t.file() == [] and not b['refus'] and [float(l['pese_net_kg']) for l in b['derniers']] == final and float(b['fin']['pese_net_kg']) == sum(final), f"7. réseau revenu : tout est dans la base ({[l['pese_net_kg'] for l in b['derniers']]} pour {final})")
     note(not t.err, f'7. aucune erreur de page {t.err[:2]}')

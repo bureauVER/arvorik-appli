@@ -128,7 +128,7 @@ def prete(T):
     t = T(prenom='Léa', role='chauffeur'); t.ouvrir('appli'); p = t.p; r = p.evaluate(PRET)
     note(r == {'tournee': 'VL2', 'sure': False, 'total': 10000, 'n': 7}, f'5. chauffeur du jour : 7 aliments, 10 000 kg, provisoire ({r})')
     p.evaluate('window.__r.ouvrir()'); p.wait_for_selector('#mg-go')
-    note('VL2' in t.txt('.mg-tete') and p.locator('.mg-puce.on').inner_text() == 'VL2' and 'Commencer' in t.txt('#mg-go'), f"5. ouvrir() : ce chargement ({t.txt('.mg-tete')!r})")
+    note('VL2' in t.txt('.mg-tete') and re.match(r'VL ?2\b', t.txt('.mg-puce.on')) and 'Commencer' in t.txt('#mg-go'), f"5. ouvrir() : ce chargement ({t.txt('.mg-tete')!r})")
     t2 = T(prenom='Tom', role='salarie'); t2.ouvrir('appli'); note(t2.p.evaluate(PRET) is None, '5. autre salarié : rien')
     t3 = T(prenom='Léa', role='chauffeur', plan={'date': str(AUJ - datetime.timedelta(days=1))}); t3.ouvrir('appli'); note(t3.p.evaluate(PRET) is None, "5. plan d'hier : rien")
     # le vrai plan du jour gardé sur le téléphone, puis plus de réseau, puis l'appli rouverte

@@ -98,8 +98,20 @@ class Tel:
         if self.p.locator('#mg-bon').count(): self.p.click('#mg-bon')
         assert self.attendre(lambda: self.seq() > n0), f'{n} pas gardé : ' + self.lu()
         self.p.wait_for_timeout(100)
-    def finir(self): self.p.click('#mg-melok'); self.p.click('[data-auge=vide]'); self.p.click('#mg-fin'); self.p.wait_for_selector('#mg-suiv')
-    def puces(self): return [lisse(x) for x in self.p.locator('.mg-puce').all_inner_texts()]
+    def finir(self):
+        """0.7.3 : jusqu'à « Terminé ». Prépa guidée (contrat § F) : « Vaches servies », « C'est ajouté », 3 min (horloge avancée), « Fait » par box.
+           « Terminé » plus d'une minute après le début de la distribution, comme en vrai (sinon : « C'est vraiment fini ? »)."""
+        p = self.p; p.click('#mg-melok'); p.click('[data-auge=vide]')
+        p.evaluate('(() => { const n = Date.now; let plus = 0; window.__now = n; window.__avance = s => { plus += s * 1000; }; Date.now = () => n() + plus; })()')
+        for _ in range(12):
+            p.wait_for_selector('#mg-servi, #mg-ajoute, #mg-prepachrono, #mg-boxfait, #mg-fin')
+            if p.locator('#mg-servi').count(): p.click('#mg-servi')
+            elif p.locator('#mg-ajoute').count(): p.click('#mg-ajoute')
+            elif p.locator('#mg-prepachrono').count(): p.evaluate('__avance(181)'); p.wait_for_selector('#mg-prepachrono', state='detached')
+            elif p.locator('#mg-boxfait').count(): p.click('#mg-boxfait')
+            else: break
+        p.evaluate('__avance(61)'); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv'); p.evaluate('Date.now = window.__now')
+    def puces(self): return [lisse(x) for x in self.p.locator('.mg-puce > span').all_inner_texts()]   # 0.7.3 : le nom seul (la liste du jour écrit aussi kilos et heure)
 
     def ouvrir(self, n=''):
         self.p.goto(self.base + f'index.html?x={n}#m/melangeuse')
@@ -231,7 +243,7 @@ def refus_en_ligne(T):
     t.refuse.clear(); t.refuse['melangeuse.fin'] = 'Fin refusée pour le test.'
     for n in (777, 510):
         t.garder(n)
-    p.click('#mg-melok'); p.click('[data-auge=vide]'); p.click('#mg-fin'); t.attendre(lambda: any(d.get('action') == 'melangeuse.fin' for d in t.appels)); p.wait_for_timeout(500)
+    p.click('#mg-melok'); p.click('[data-auge=vide]'); p.evaluate('(() => { const n = Date.now; window.__now = n; Date.now = () => n() + 61000; })()'); p.click('#mg-fin'); p.evaluate('Date.now = window.__now'); t.attendre(lambda: any(d.get('action') == 'melangeuse.fin' for d in t.appels)); p.wait_for_timeout(500)
     txt = lisse(p.inner_text('#mg-action'))
     note('Chargement enregistré' not in txt and 'À corriger' in txt and len(t.file()) == 2, f'5. fin de chargement refusée : gardée, pas dite « enregistrée » ({txt[:90]!r})')
     t.ouvrir(1); p.evaluate("ARVORIK.socle.aller('appli')"); p.wait_for_selector('[data-abandon]'); p.locator('[data-abandon]').first.click(); p.wait_for_timeout(300)
