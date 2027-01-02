@@ -57,13 +57,26 @@ function v7Faux() {
       ligne('V-03', 2, 'anti_inflammatoire', 1, 'P-804', 'FAUX Quatre', {voie: 'SC', voies: ['SC'], voies_salarie: ['SC'], mode: 'fixe', dose_fixe: 5, unite: 'mL'})
     ])
   };
+  /* tarissement : la phrase qui interdit est sur l'obturateur ; M-05B n'est visé par aucune règle avant l'ajout */
+  const interdit = {condition: {texte: 'FAUX : jamais si mammite clinique en cours', si: []}};
+  cartes['M-05A'].besoins.push(besoin('obturateur', 'FAUX obturateur', [choix('M-05A', 'obturateur', 1, 'P-805', 'FAUX Bouchon', ['M-05A#3'], interdit)]));
+  cartes['M-05A'].lignes.push(ligne('M-05A', 3, 'obturateur', 1, 'P-805', 'FAUX Bouchon'));
+  cartes['M-05B'] = carte('M-05B', [besoin('antibiotique', 'FAUX antibiotique', [choix('M-05B', 'antibiotique', 1, 'P-806', 'FAUX Six', ['M-05B#1'])]),
+    besoin('obturateur', 'FAUX obturateur', [choix('M-05B', 'obturateur', 1, 'P-805', 'FAUX Bouchon', ['M-05B#3'], interdit)])], [
+    ligne('M-05B', 1, 'antibiotique', 1, 'P-806', 'FAUX Six', {texte_source: DEUX, delai: {lait: delai(48, 'notice', 'FAUX 2 j après le vêlage', 'velage'), viande: delai(240)}}),
+    ligne('M-05B', 3, 'obturateur', 1, 'P-805', 'FAUX Bouchon')], {v7: {change: true, note_encyclopedie: NOTE4}});
+  /* M-05B#2 : l'autre des deux dates */
+  cartes['M-05B'].besoins[0].choix[0].lignes.push('M-05B#2');
+  cartes['M-05B'].lignes.push(ligne('M-05B', 2, 'antibiotique', 1, 'P-806', 'FAUX Six', {texte_source: DEUX, delai: {lait: delai(480, 'notice', 'FAUX 20 j après le traitement'), viande: delai(240)}}));
   const produits = {};
-  [['P-801', 'FAUX Cepravin'], ['P-802', 'FAUX Autre'], ['P-803', 'FAUX Trois'], ['P-804', 'FAUX Quatre']].forEach(([id, nom]) => {
+  [['P-805', 'FAUX Bouchon'], ['P-806', 'FAUX Six'], ['P-801', 'FAUX Cepravin'], ['P-802', 'FAUX Autre'], ['P-803', 'FAUX Trois'], ['P-804', 'FAUX Quatre']].forEach(([id, nom]) => {
     produits[id] = {id, code: '', nom, statut: id === 'P-801' ? 'a_finir' : 'garde', classes: [], remplace_par: null,
       conditionnement: {unite: 'seringue', contenance: 1, unite_contenance: 'seringue'}, ordonnance: {statut: id === 'P-801' ? 'declaree' : 'recue', texte: 'FAUX'}, noms_horizon: []};
   });
   return {format: 'arvorik-cartes-v7-1', version: 'v7.0-FAUX-2027-01-02', base_paquet: 'FAUX-base-1', cartes, produits,
-    regles: [{id: 'N-01', texte: 'FAUX rappel', type: 'rappel', niveau: 'rappel', quand: {}, si: [], demander: [], message: 'FAUX', appel: null}],
+    regles: [{id: 'N-01', texte: 'FAUX rappel', type: 'rappel', niveau: 'rappel', quand: {}, si: [], demander: [], message: 'FAUX', appel: null},
+      {id: 'N-19', texte: 'FAUX : interdit avec une mammite.', type: 'interdit', niveau: 'bloquant', quand: {produits: ['P-801']}, message: 'FAUX : pas ce produit.', appel: 'formule',
+        si: [{fait: 'etat.mammite_clinique', op: '=', valeur: true}], demander: [{fait: 'etat.mammite_clinique', question: 'FAUX mammite en cours ?', type: 'oui_non'}]}],
     arbres: {}, ordonnances_a_photographier: [], exceptions_s03: [], accords_a_demander: []};
 }
 
@@ -104,6 +117,28 @@ ok(/7 lignes sur 7|lignes sur \d+ identiques à la v7/.test(bon.rapport) && /del
 const qk = P.reglages.filter(q => q.id === 'QK-02')[0];
 ok(qk.options.every(o => !o.effets.length) && /QK-02, option « A » : ligne X-01#2/.test(bon.rapport) && S6.paquet.preparer(P, {'sante.v6.qk02': 'A'}).cartes['X-01'].lignes[1].max_par_point_ml === 7,
   'effet d\'une règle en attente qui écraserait la v7 : retiré et signalé');
+
+/* ---------- prudence de la direction : mammite en cours → aucun produit de tarissement ---------- */
+{
+  require(path.join(RACINE, 'sante6', 'doses.js')); require(path.join(RACINE, 'sante6', 'controles.js')); require(path.join(RACINE, 'sante6', 'choix.js')); require(path.join(RACINE, 'sante6', 'paquet.js'));
+  const prep = S6.paquet.preparer(P, {});
+  const ctx = mammite => ({maintenant: '2027-01-05T08:00:00+01:00', animal: {numero: '0000', categorie: 'vache', poids_kg: 700, poids_source: 'pese', gestante: true, gestation_j: 220},
+    etat: mammite === undefined ? {} : {mammite_clinique: mammite}, en_cours: [], utilisateur: {prenom: 'Essai', role: 'salarie', direction: false}, reglages: {},
+    reponses_securite: mammite === undefined ? {} : {'etat.mammite_clinique': mammite}});
+  ['M-05A', 'M-05B'].forEach(code => {
+    ok(S6.choix.choisir(prep, code, ctx(), null).questions.some(q => q.fait === 'etat.mammite_clinique'), code + ' : la question « mammite en cours ? » est posée');
+    const oui = S6.choix.choisir(prep, code, ctx(true), null);
+    ok(!oui.lignes.length && oui.besoins.every(b => b.etat !== 'retenu') && oui.besoins[0].etat === 'appeler' && /jamais si mammite clinique en cours/.test(oui.besoins[0].appel.texte),
+      code + ' : mammite « oui » → aucun produit, « appeler » avec la phrase de la v7');
+    ok(S6.choix.choisir(prep, code, ctx(false), null).lignes.length === 2, code + ' : mammite « non » → antibiotique et obturateur');
+  });
+  ok(/ajout de prudence de la direction, 02\/01\/2027/.test(bon.rapport) && /N-19/.test(bon.rapport), 'rapport : l\'écart voulu est noté');
+  const p = JSON.parse(fs.readFileSync(bon.sortie, 'utf8'));
+  p.regles.filter(r => r.id === 'N-19')[0].quand.produits = ['P-801'];
+  const r = lancer(['--verifier', ecrire('sans_prudence', p), '--v7', ecrire('v7', v7Faux())]);
+  ok(r.code === 1 && /N-19 : marque « quand » absente/.test(r.texte) && /M-05B, mammite en cours.*produit encore proposé/.test(r.texte), '--verifier refuse un paquet sans l\'ajout de prudence');
+  refuse(avec(v => { v.regles = v.regles.filter(x => x.id !== 'N-19'); }), /Règle N-19 \(mammite en cours\) absente/, 'règle N-19 absente de la v7 : refusé');
+}
 
 /* ---------- --verifier : une valeur changée d'un chiffre ---------- */
 const v7f = ecrire('v7', v7Faux());

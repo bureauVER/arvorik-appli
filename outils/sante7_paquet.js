@@ -4,12 +4,13 @@
 
      node outils/sante7_paquet.js --base <paquet.json> --v7 <v7.json> [--cas <cas_douteux.json>] [--retouches <arbres.json>]
           [--reglages <reglages.json>] [--version <v>] [--noms <fichier>] --sortie <fichier.json>
-     node outils/sante7_paquet.js --verifier <paquet.json> --v7 <v7.json> [--reglages <reglages.json>] [--noms <fichier>]
+     node outils/sante7_paquet.js --verifier <paquet.json> --v7 <v7.json> [--reglages <reglages.json>] [--noms <fichier>] [--rapport <fichier.md>]
      node outils/sante7_paquet.js --essai-sans-base --v7 <v7.json> --sortie <fichier.ESSAI.json>
 
    Assemblage : le paquet de base, puis les cartes, arbres, produits et règles de la v7 (aucun champ de dose, voie, rythme,
    durée ou délai n'est touché). Les seuls ajouts sont des marques, chacune prouvée par un texte de la v7 (texte pas retrouvé =
-   refus). Au moindre écart le paquet est refusé.
+   refus). Un seul ajout change une règle, sur décision de la direction du 02/01/2027 : mammite en cours, aucun produit de
+   tarissement. Au moindre écart le paquet est refusé.
    Code de sortie : 0 bon ; 1 refusé (écrit sous <sortie>.NON_CONFORME.json) ; 2 erreur d'usage. Rapport à côté de la sortie
    (controle_paquet_v7.md). */
 'use strict';
@@ -49,6 +50,51 @@ const DEMANDES_CHOIX = [
   {carte: 'RE-01', besoin: 'prostaglandine', produit_nom: /dinolytic/i, question: 'Il y a du pus au contrôle ?', motif: /pus au contrôle/i}
 ];
 const APPELER_AVANT = [{carte: 'PI-02B', besoin: 'antibiotique', motif: /(Appeler Kevin ou Xavier[^.]*\.)\s*S['’]ils ne sont pas disponibles\s*:/}];
+/* AJOUT DE PRUDENCE DE LA DIRECTION (02/01/2027), le seul qui change une règle : mammite en cours → aucun produit de
+   tarissement. La v7 l'interdit dans le texte des choix ; sa règle bloquante ne visait qu'un produit. La règle est étendue à
+   tous les produits des cartes de tarissement (elle pose alors sa question sur chacune) ; les fichiers v7 ne changent pas. */
+const ORIGINE_PRUDENCE = 'ajout de prudence de la direction, 02/01/2027';
+const CARTES_TARISSEMENT = ['M-05', 'M-05A', 'M-05B'];
+const REGLE_MAMMITE = 'N-19';
+const FAIT_MAMMITE = 'etat.mammite_clinique';
+const PHRASE_MAMMITE = 'jamais si mammite clinique en cours';
+const SORTIE_MAMMITE = `Pas de tarissement sans avis (mammite en cours : « ${PHRASE_MAMMITE} » ; ou produit manquant). ` +
+  'Appeler Kevin ou Xavier ; s\'ils sont absents, demander conseil au vétérinaire par téléphone.';
+const MESSAGE_MAMMITE = `Mammite en cours : aucun produit de tarissement (« ${PHRASE_MAMMITE} »). Appeler Kevin ou Xavier ; s'ils sont absents, demander conseil au vétérinaire par téléphone.`;
+/* cartes (déjà copiées) et règles de la v7 → règles copiées, avec l'ajout */
+function prudence(cartes, reglesV7, reel, poser, erreurs) {
+  const regles = copie(reglesV7 || []);
+  const codes = CARTES_TARISSEMENT.filter(c => cartes[c]);
+  if (reel) CARTES_TARISSEMENT.filter(c => !cartes[c]).forEach(c => erreurs.push(`Carte ${c} absente de la v7 : la prudence « mammite en cours » ne peut pas être posée.`));
+  if (!codes.length) return regles;
+  const regle = regles.filter(r => r.id === REGLE_MAMMITE)[0];
+  const surLaMammite = x => x && x.fait === FAIT_MAMMITE;
+  if (!regle || regle.type !== 'interdit' || regle.niveau !== 'bloquant' || !(regle.quand && (regle.quand.produits || []).length) ||
+      !(regle.si || []).some(surLaMammite) || !(regle.demander || []).some(surLaMammite)) {
+    erreurs.push(`Règle ${REGLE_MAMMITE} (mammite en cours) absente ou différente de ce qui est attendu : la prudence du tarissement ne peut pas être posée.`);
+    return regles;
+  }
+  const produits = regle.quand.produits.slice(), sorties = [];
+  codes.forEach(code => {
+    const besoins = cartes[code].besoins || [];
+    const preuve = [].concat(...besoins.map(b => (b.choix || []).map(ch => (ch.condition || {}).texte))).filter(t => String(t || '').toLowerCase().indexOf(PHRASE_MAMMITE) >= 0)[0];
+    if (!preuve) { erreurs.push(`${code} : la phrase « ${PHRASE_MAMMITE} » n'est pas retrouvée dans la v7.`); return; }
+    besoins.forEach(b => {
+      (b.choix || []).forEach(ch => { if (ch.produit && (ch.lignes || []).length && produits.indexOf(ch.produit) < 0) produits.push(ch.produit); });
+      sorties.push({code, b, preuve});
+    });
+  });
+  const marque = (carte, ou, champ, avant, apres, preuve) => poser(carte, ou, champ, avant, apres, preuve, ORIGINE_PRUDENCE);
+  sorties.forEach(({code, b, preuve}) => {
+    const si = {type: 'appeler', texte: SORTIE_MAMMITE};
+    marque(code, code + '/' + b.id, 'si_rien', copie(b.si_rien), si, preuve);
+    b.si_rien = copie(si);
+  });
+  const preuve = (sorties[0] || {}).preuve || '';
+  const nouveau = {quand: Object.assign({}, regle.quand, {produits}), texte: `${regle.texte} Tarissement : ${PHRASE_MAMMITE}, quel que soit le produit.`, message: MESSAGE_MAMMITE};
+  Object.keys(nouveau).forEach(k => { marque('', regle.id, k, copie(regle[k]), nouveau[k], preuve); regle[k] = copie(nouveau[k]); });
+  return regles;
+}
 const nomFait = (code, besoin) => ('etat.v7_' + code + '_' + besoin).toLowerCase().replace(/-/g, '_');
 
 /* « N j après le vêlage si … ; sinon M j après le traitement » → {velage, traitement} en heures, ou null */
@@ -64,7 +110,7 @@ const departLait = l => (l.delai.lait.depart === 'velage' ? 'velage' : 'derniere
 
 /* cartes de la v7 (forme entière) → mêmes cartes avec les marques, la liste des marques et les preuves manquantes.
    reel : les cartes que l'ordre nomme doivent être là (une carte absente est un refus, jamais un oubli silencieux). */
-function marquer(cartesV7, reel) {
+function marquer(cartesV7, reel, reglesV7) {
   const cartes = S6.paquet.completer({arbres: {}, cartes: copie(cartesV7)}).cartes;
   const marques = [], erreurs = [];
   const carteDe = code => {
@@ -72,7 +118,7 @@ function marquer(cartesV7, reel) {
     if (reel) erreurs.push(`Carte ${code} absente de la v7 : sa marque ne peut pas être posée.`);
     return null;
   };
-  const poser = (carte, ou, champ, avant, apres, preuve) => marques.push({carte, ou, champ, v7: avant, paquet: apres, preuve});
+  const poser = (carte, ou, champ, avant, apres, preuve, origine) => marques.push({carte, ou, champ, v7: avant, paquet: apres, preuve, origine: origine || ''});
 
   /* tarissement : toujours les 4 quartiers */
   const aQuartiers = Object.keys(cartes).filter(code => PREUVE_QUARTIERS.test(((cartes[code].v7) || {}).note_encyclopedie || ''));
@@ -150,7 +196,8 @@ function marquer(cartesV7, reel) {
     poser(d.carte, chs[0].id, 'appeler_avant', chs[0].appeler_avant, avant, qui);
     chs[0].appeler_avant = avant;
   });
-  return {cartes, marques, erreurs};
+  const regles = prudence(cartes, reglesV7, reel, poser, erreurs);
+  return {cartes, regles, marques, erreurs};
 }
 
 /* ---------------------------------------------------------------- journal ---------------------------------------------------------------- */
@@ -244,12 +291,12 @@ function assembler(entrees, opts, J) {
   if (reel && (Object.keys(base.arbres || {}).length !== 80 || Object.keys(base.cartes || {}).length !== 50))
     J.erreurs.push(`Paquet de base : ${Object.keys(base.arbres || {}).length} arbres et ${Object.keys(base.cartes || {}).length} cartes (attendu 80 et 50).`);
   const paquet = copie(base);
-  const M = marquer(v7.cartes, reel);
+  const M = marquer(v7.cartes, reel, v7.regles);
   J.erreurs.push(...M.erreurs); J.marques = M.marques;
   Object.assign(paquet.cartes, M.cartes);
   Object.assign(paquet.arbres, copie(v7.arbres || {}));
   Object.assign(paquet.produits, copie(v7.produits || {}));
-  (v7.regles || []).forEach(r => {
+  M.regles.forEach(r => {
     const i = paquet.regles.findIndex(x => x.id === r.id);
     if (i >= 0) paquet.regles[i] = copie(r); else paquet.regles.push(copie(r));
   });
@@ -301,7 +348,7 @@ function assembler(entrees, opts, J) {
 
 /* --essai-sans-base : pour essayer l'outil sans le paquet de base (jamais pour la ferme) */
 function assemblerSansBase(v7, opts, J) {
-  const M = marquer(v7.cartes, !estFaux(v7.base_paquet));
+  const M = marquer(v7.cartes, !estFaux(v7.base_paquet), v7.regles);
   J.erreurs.push(...M.erreurs); J.marques = M.marques;
   const produits = copie(v7.produits || {});
   const creer = (id, nom) => { if (id && !produits[id]) produits[id] = {id, code: '', nom: nom || id, statut: 'garde', classes: [], remplace_par: null, ordonnance: {statut: 'recue', texte: 'ESSAI'}, noms_horizon: []}; };
@@ -311,7 +358,7 @@ function assemblerSansBase(v7, opts, J) {
   });
   Object.values(produits).forEach(p => { if (p.remplace_par) creer(p.remplace_par, p.remplace_par); });
   const paquet = {format: C.FORMAT_PAQUET_2, version: 'ESSAI-sans-base', source: {construit_le: new Date().toISOString(), v7: v7.version || ''}, formule_appel: O6.FORMULE,
-    arbres: copie(v7.arbres || {}), cartes: M.cartes, produits, regles: copie(v7.regles || []), declencheurs: [], preremplissage: {}, reglages: [],
+    arbres: copie(v7.arbres || {}), cartes: M.cartes, produits, regles: M.regles, declencheurs: [], preremplissage: {}, reglages: [],
     direction: {a_completer: [], annexe_e: [], questions: [], ordonnances: [], relecture: [], v7: {ordonnances_a_photographier: copie(v7.ordonnances_a_photographier || []),
       exceptions_s03: copie(v7.exceptions_s03 || []), accords_a_demander: copie(v7.accords_a_demander || []), cas_ouverts: []}}};
   return {paquet: S6.paquet.completer(paquet), reel: false};
@@ -334,7 +381,8 @@ function controlerIdentite(paquet, v7, reglages, marques, J, opts) {
   let total = 0;
   const noter = (carte, ou, champ, a, b, etat) => {
     const k = [carte, ou, champ, montre(a), montre(b)].join('|');
-    if (!ecarts.has(k)) ecarts.set(k, {carte, ou, champ, v7: a, paquet: b, etat, permis: permise.has(ou + '|' + champ) && egal(permise.get(ou + '|' + champ), b)});
+    if (!ecarts.has(k)) ecarts.set(k, {carte, ou, champ, v7: a, paquet: b, etat, permis: permise.has(ou + '|' + champ) && egal(permise.get(ou + '|' + champ), b),
+      origine: (marques.filter(m => m.ou === ou && m.champ === champ)[0] || {}).origine || ''});
     return ecarts.get(k).permis;
   };
   const etats = [['sans réglage', {}]];
@@ -367,7 +415,11 @@ function controlerIdentite(paquet, v7, reglages, marques, J, opts) {
       differences(ref[code], c, '', []).filter(d => d.champ !== 'lignes' && d.champ !== 'besoins').forEach(d => noter(code, code, d.champ, d.v7, d.paquet, etat));
     });
     Object.keys(v7.produits || {}).forEach(id => { if (!egal(v7.produits[id], p.produits[id])) noter('', id, 'produit', v7.produits[id], p.produits[id], etat); });
-    (v7.regles || []).forEach(x => { const y = p.regles.filter(z => z.id === x.id)[0]; if (!egal(x, y)) noter('', x.id, 'regle', x, y, etat); });
+    (v7.regles || []).forEach(x => {
+      const y = p.regles.filter(z => z.id === x.id)[0];
+      if (!y) noter('', x.id, 'regle', x, y, etat);
+      else differences(x, y, '', []).forEach(d => noter('', x.id, d.champ, d.v7, d.paquet, etat));
+    });
     const arbres = S6.paquet.completer({arbres: copie(v7.arbres || {}), cartes: {}}).arbres;
     Object.keys(arbres).forEach(a => {
       if (egal(arbres[a], p.arbres[a])) return;
@@ -380,7 +432,7 @@ function controlerIdentite(paquet, v7, reglages, marques, J, opts) {
   const p = S6.paquet.preparer(paquet, {});
   const trouver = m => {
     const c = p.cartes[m.carte] || {};
-    let o = (c.lignes || []).filter(l => l.id === m.ou)[0];
+    let o = m.carte ? (c.lignes || []).filter(l => l.id === m.ou)[0] : p.regles.filter(r => r.id === m.ou)[0];
     (c.besoins || []).forEach(b => { if (m.carte + '/' + b.id === m.ou) o = b; (b.choix || []).forEach(ch => { if (ch.id === m.ou) o = ch; }); });
     return m.champ.split('.').reduce((x, k) => (x ? x[k] : undefined), o);
   };
@@ -529,6 +581,33 @@ function controlerP3(paquet, J, reglages) {
   J.p3 = cas;
 }
 
+/* mammite en cours : aucun produit de tarissement, pour personne, quel que soit le stock ; la question est posée */
+function controlerMammite(paquet, J, reglages) {
+  const prep = S6.paquet.preparer(paquet, reglages || {});
+  const stocks = [stockDe(prep, 1000), stockDe(prep, 0), null];
+  let cas = 0;
+  CARTES_TARISSEMENT.filter(c => prep.cartes[c]).forEach(code => {
+    let demandee = false;
+    [false, true].forEach(direction => stocks.forEach((stock, is) => [true, false].forEach(oui => {
+      const ctx = contexte({categorie: 'vache', poids_kg: 700, gestante: true, gestation_j: 220, jours_lactation: 300}, direction);
+      const repondu = (fait, v) => { ctx.reponses_securite[fait] = v; if (fait.indexOf('etat.') === 0) ctx.etat[fait.slice(5)] = v; };
+      let r = S6.choix.choisir(prep, code, ctx, stock);
+      for (let tour = 0; tour < 12 && r.v7 && r.questions.length; tour++) {
+        r.questions.forEach(q => { if (q.fait === FAIT_MAMMITE) { demandee = true; repondu(q.fait, true); } else repondu(q.fait, repondre(q, oui)); });
+        r = S6.choix.choisir(prep, code, ctx, stock);
+      }
+      repondu(FAIT_MAMMITE, true);                       // mammite connue (par l'arbre, ou répondue) : rien ne sort
+      r = S6.choix.choisir(prep, code, ctx, stock);
+      const P = S6.doses.prescrire(prep, code, ctx, {stock});
+      const proposes = (P.lignes || []).filter(l => ['ok', 'texte', 'reserve', 'a_completer'].indexOf(l.etat) >= 0).map(l => l.ligne).concat(r.lignes || []);
+      cas++;
+      if (proposes.length) J.erreurs.push(`${code}, mammite en cours, ${direction ? 'direction' : 'salarié'}, stock ${is + 1}, réponses ${oui ? 'oui' : 'non'} : produit encore proposé (${Array.from(new Set(proposes)).join(', ')}).`);
+    })));
+    if (!demandee) J.erreurs.push(`${code} : la question « mammite en cours » n'est jamais posée.`);
+  });
+  J.mammite = cas;
+}
+
 /* ---------------------------------------------------------------- tous les contrôles ---------------------------------------------------------------- */
 /* paquet : forme entière, tel qu'il sera relu depuis le fichier. marques et références viennent de la v7. */
 function controlerTout(paquet, v7, opts, J) {
@@ -544,7 +623,7 @@ function controlerTout(paquet, v7, opts, J) {
     comptes.taille = Buffer.byteLength(JSON.stringify(S6.paquet.compacter(paquet)), 'utf8');
   } else comptes = O6.controler(paquet, J, {reel, noms, regle_iv: true, attendu: opts.attendu});
   comptes.lignes = Object.keys(paquet.cartes).reduce((n, c) => n + paquet.cartes[c].lignes.length, 0);
-  const marques = opts.marques || (() => { const M = marquer(v7.cartes, reel); J.erreurs.push(...M.erreurs); J.marques = M.marques; return M.marques; })();
+  const marques = opts.marques || (() => { const M = marquer(v7.cartes, reel, v7.regles); J.erreurs.push(...M.erreurs); J.marques = M.marques; return M.marques; })();
   controlerIdentite(paquet, v7, opts.reglages, marques, J, opts);
   J.erreurs.push(...effetsInterdits(paquet, v7));
   /* forme compacte : exactement la même chose après l'aller-retour */
@@ -553,6 +632,8 @@ function controlerTout(paquet, v7, opts, J) {
   controlerDelais(paquet, v7, J, reel);
   controlerP1(paquet, J, reel);
   controlerP3(paquet, J, opts.reglages);
+  if (!opts.essai) controlerMammite(paquet, J, opts.reglages);
+  J.erreurs = Array.from(new Set(J.erreurs));
   /* paquet du salarié : rien de réservé à la direction */
   const sal = S6.paquet.filtrer(paquet, 'salarie', opts.reglages || {});
   if (sal.direction) J.erreurs.push('version salarié : bloc direction présent.');
@@ -575,7 +656,9 @@ function rapport(paquet, comptes, J, sortie) {
   liste('Erreurs', J.erreurs);
   const ligneEcart = e => `carte ${e.carte || '—'}, ${e.ou}, champ « ${e.champ} » : v7 = ${montre(e.v7)} → paquet = ${montre(e.paquet)}`;
   liste('Écarts non permis avec la v7', J.ecarts.filter(e => !e.permis).map(ligneEcart));
-  liste('Écarts avec la v7 : les seuls ajouts de l\'outil', J.ecarts.filter(e => e.permis).map(ligneEcart));
+  liste('Écarts voulus : ' + ORIGINE_PRUDENCE + ' (mammite en cours → aucun produit de tarissement)', J.ecarts.filter(e => e.permis && e.origine).map(ligneEcart));
+  L.push('', `Essais « mammite en cours » sur les cartes de tarissement : ${J.mammite || 0} situations.`);
+  liste('Écarts voulus : marques de l\'outil', J.ecarts.filter(e => e.permis && !e.origine).map(ligneEcart));
   L.push('', 'Preuve de chaque ajout (texte de la v7) :', '');
   const preuves = new Map();
   J.marques.forEach(m => { const k = m.preuve; if (!preuves.has(k)) preuves.set(k, new Set()); preuves.get(k).add(`${m.ou} (${m.champ})`); });
@@ -594,7 +677,7 @@ function lireArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--essai-sans-base') o.essai = true;
-    else if (/^--(base|v7|cas|retouches|reglages|version|noms|sortie|verifier)$/.test(a)) {
+    else if (/^--(base|v7|cas|retouches|reglages|version|noms|sortie|verifier|rapport)$/.test(a)) {
       if (argv[i + 1] === undefined || /^--/.test(argv[i + 1])) throw new Error('Valeur manquante après ' + a);
       o[a.slice(2)] = argv[++i];
     } else if (a === '--aide' || a === '-h' || a === '--help') o.aide = true;
@@ -636,6 +719,10 @@ function principal(argv) {
     if (paquet.source && paquet.source.base !== v7.base_paquet) J.erreurs.push(`Paquet fabriqué sur « ${paquet.source.base} » : la v7 est écrite sur « ${v7.base_paquet} ».`);
     const reel = !(estFaux(paquet.version) && estFaux(v7.base_paquet));
     const comptes = controlerTout(paquet, v7, {reel, noms, reglages, retouches: null}, J);
+    if (o.rapport) {
+      if (!/\.md$/.test(o.rapport) || dansUnDepot(o.rapport)) { console.error('Refus : le rapport est un fichier .md, hors de tout dépôt.'); return 2; }
+      fs.writeFileSync(o.rapport, rapport(paquet, comptes, J, o.verifier));
+    }
     console.log(JSON.stringify(comptes));
     J.avertissements.forEach(e => console.log('AVERTISSEMENT ' + e));
     J.erreurs.forEach(e => console.log('ERREUR ' + e));
