@@ -1,6 +1,6 @@
 """Test navigateur du module Veaux v0.5 (niches), appli intégrée en mode démo (vrai socle), téléphone 390 × 844 et ordinateur 1280 × 900.
    python3 tests/veaux_playwright.py [dossier_captures]
-   Kerian (salarié) : niches, taxi à lait, fiche d'un veau, veau malade (photo OBLIGATOIRE : refus sans photo, puis photo),
+   Kerian (salarié) : niches, taxi à lait, fiche d'un veau, veau malade (photo possible, jamais obligatoire),
    « Vaccin fait », pas de consignes « à valider » visibles. Kevin : plan lacté modifié en haut de l'écran (totaux recalculés),
    consignes de l'Excel « à valider par le vétérinaire » puis validée, vue tableau (ordinateur). Xavier : voit les consignes à valider.
    Échoue s'il y a une erreur console, un écran « Cet écran a un problème » ou un « € »."""
@@ -72,9 +72,7 @@ def main():
         p.wait_for_function("document.querySelector('#vxMf') && !/Chargement/.test(document.querySelector('#vxMf').textContent)")
         verif(p.locator('#vxMf option').count() >= 2, 'fiches validées pour les veaux proposées (démo : fiche inventée)')
         p.select_option('#vxMf', 'TSV-DEMO'); p.wait_for_selector('.vx-fiche-soin')
-        p.click('.vx-form [data-ok]'); p.wait_for_selector('.vx-msg .alert')
-        verif('Photo obligatoire' in p.inner_text('.vx-msg'), 'veau malade sans photo : refusé (' + p.inner_text('.vx-msg') + ')')
-        verif(p.locator('.pe-passer').count() == 0, 'photo obligatoire : pas de « continuer sans photo »')
+        verif(p.inner_text('.pe-passer') == 'Continuer sans photo', 'H-8 : la photo est possible, jamais obligatoire')
         with p.expect_file_chooser() as fc: p.click('.pe-prendre')
         fc.value.set_files(str(PNG))
         p.wait_for_selector('.pe-apercu:not(.hide)')

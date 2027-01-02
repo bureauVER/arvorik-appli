@@ -106,3 +106,11 @@
   .vx-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
   .vx-taxi-gros b{font-size:34px}
 }
+/* H-8 : réponses de santé, veau absent, « n'a pas bu » */
+.vx-autre .btn,.vx-reponse-b{min-height:64px;font-size:18px}
+.vx-autre-f input{font-size:18px;min-height:48px}
+.vx-pb{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font-size:18px}
+.vx-pb b{min-width:64px}
+.vx-pb .btn{min-height:48px;width:auto;flex:1 1 110px;margin:0}
+.vx-pb-2{flex:1 0 100%;font-weight:700;color:var(--vx-rouge,#B91C1C)}
+.vx-vieux{font-size:18px}
