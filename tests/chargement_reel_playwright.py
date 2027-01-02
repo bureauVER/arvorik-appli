@@ -1,13 +1,17 @@
 """Lot 1 – LE CHARGEMENT RÉEL (390 × 844, lecteur de photo imité, ration INVENTÉE).
    Écran : vrai socle, API imitée (classe Tel de pesee_v063_playwright.py). Versions (11 et 12) : les VRAIS .gs sur les faux services Google.
    CHROME=… python3 tests/chargement_reel_playwright.py [captures] ; SEULEMENT=reel,foin,second,sans_baisse,retour,mineral,plafond,ordre,autres,reglage,coupure,versions,mixte
-   Rien n'est lu dans le code du lot : les attentes viennent des décisions de Kevin et du contrat (§ 5, § 8, § 10)."""
+   Rien n'est lu dans le code du lot : les attentes viennent des décisions de Kevin et du contrat (§ 5, § 8, § 10).
+   0.7.3 : « Terminé » dans la minute demande « C'est vraiment fini ? » : l'essai répond Oui (l'essai était rouge avant la 0.7.4).
+   0.7.4 : le départ se fait par le gros bouton (l'ancienne version servie en 11 et 12 garde « Commencer ») ; « Changer l'ordre » n'est plus chez le chauffeur :
+   la partie 7 « avant de charger » est jouée avec Kevin (« Détail du jour »)."""
 import copy, http.server, io, json, os, pathlib, re, subprocess, sys, tarfile, tempfile, threading, traceback, urllib.request, urllib.parse
 ICI = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(ICI))
 CAPT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/chargement_reel'); CAPT.mkdir(parents=True, exist_ok=True)
 sys.argv = [sys.argv[0], str(CAPT)]
 from pesee_v063_playwright import Tel, LECTEUR, API, lisse, note, ok, ko   # noqa: E402
+import mel_ecrans as mel
 from test_socle import serveur, Calme   # noqa: E402
 from playwright.sync_api import sync_playwright   # noqa: E402
 
@@ -101,6 +105,10 @@ class T(Tel):
         if regl: self.regl[CLE_REGLAGE] = regl
         self.p.evaluate('p => localStorage.setItem("arvorik_profil", p)', json.dumps(self.profil))
         self.ouvrir('r')
+
+    def commencer(self):
+        if self.base_neuve(): return super().commencer()
+        self.p.click('#mg-go'); self.p.wait_for_selector('#mg-val', state='attached')   # la version d'avant, sans les gros boutons
 
     def compter(self):
         self.p.evaluate("window.__touchers = 0; if (!window.__ecoute) { window.__ecoute = true; document.addEventListener('click', e => { if (e.isTrusted) window.__touchers++; }, true); }")
@@ -218,7 +226,7 @@ def reste_est(t, attendu, total, quoi, depuis=1):
 def finir(t):
     p = t.p
     t.fermer_ecran()
-    p.click('#mg-melok'); p.click('[data-auge=vide]'); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv')
+    p.click('#mg-melok'); p.click('[data-auge=vide]'); mel.guide(p); mel.terminer(p); p.wait_for_selector('#mg-suiv')
 
 
 def pesees(t): return [d for d in t.appels if d.get('action') == 'melangeuse.pesee']
@@ -226,7 +234,7 @@ def pesees(t): return [d for d in t.appels if d.get('action') == 'melangeuse.pes
 
 # ---------- 1 et 2 : le chargement réel ----------
 def reel():
-    t = T(); t.compter(); t.p.click('#mg-go'); t.p.wait_for_selector('#mg-val', state='attached')
+    t = T(); t.compter(); t.commencer()
     ecarts = [-10, +10, -15, +60, +3, -100, +80]
     for i, d in enumerate(ecarts):
         t.fermer_ecran()
@@ -387,7 +395,7 @@ def plafond():
 
 # ---------- 7 : l'ordre ----------
 def ordre():
-    t = T(); p = t.p
+    t = T(prenom='Kevin', role='kevin'); p = t.p; mel.detail(p)
     b = p.locator('#mg-ordre')
     note(b.count() == 1, '7. avant de charger : « Changer l\'ordre »')
     if b.count():

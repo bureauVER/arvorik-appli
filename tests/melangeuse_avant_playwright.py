@@ -5,10 +5,15 @@ tout de suite, sans rien envoyer (vaches, heure, jusqu'à quand, heures de ratio
 un salarié ne choisit pas « matin / soir », Kevin oui ; les chiffres tapés restent quand on change de personne (rechargement) ;
 « Mélangeuse de 10 t » part tout de suite à 10 000 kg, dit s'il faut une 2e mélangeuse, Kevin choisit, la base garde le choix ;
 « Préparer la mélangeuse » depuis la page charge les kg de la page ; 10 t avec 100 vaches : pas de 2e mélangeuse.
-Usage : python3 tests/melangeuse_avant_playwright.py [dossier des captures]   (défaut : /tmp/mel_avant). Échoue s'il y a une erreur console."""
+Usage : python3 tests/melangeuse_avant_playwright.py [dossier des captures]   (défaut : /tmp/mel_avant). Échoue s'il y a une erreur console.
+0.7.3 (l'essai était rouge avant la 0.7.4) : les étapes guidées de la prépa et « C'est vraiment fini ? » avant la fin.
+0.7.4 : « Avant la mélangeuse », « Préparer » et « Mélangeuse de 10 t » sont à Kevin seul (Contrôle). Un salarié qui touche « Avant la mélangeuse » sur Refus arrive sur
+les boutons. Deux contrôles n'ont plus de place : « Kevin choisit » vu par un salarié, et les chiffres tapés gardés quand une autre personne prend le téléphone."""
 import os, re, sys, json, pathlib, datetime
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright, expect
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mel_ecrans as mel
 
 PARIS = ZoneInfo("Europe/Paris")
 PAGE = pathlib.Path(__file__).resolve().parent / "alim.html"
@@ -41,6 +46,21 @@ def nouvelle_page(nav):
     page.goto(URL)
     return page
 
+def refus_de(page, qui):
+    """les refus des VL saisis par « qui », jusqu'au bouton « Avant la mélangeuse » """
+    page.select_option("#t-qui", qui)
+    page.click(".t-barre [data-v=refus]")
+    for k in ("entree", "fond"):
+        page.click(f"[data-photo={k}] .t-demo-ph")
+    page.click(".rf-h[data-min='120']")
+    page.click("#rf-conf [data-conf=oui]")
+    page.click("[data-bloc=q3] [data-v=oui]")
+    page.click("[data-bloc=q3b] [data-v=non]")
+    page.click("[data-bloc=q3c] [data-v=non]")
+    page.click("#rf-voir")
+    expect(page.locator("#rf-avant")).to_have_text("Avant la mélangeuse ›")
+    page.click("#rf-avant")
+
 def charger_tout(page):
     """mode chargement : chaque aliment (la photo suffit), mélange, distribution (part prépa gardée), fin"""
     n = page.locator(".mg-grille > div").count() // 4 - 1
@@ -56,19 +76,16 @@ with sync_playwright() as p:
 
     print("· refus VL (Paul) → « Avant la mélangeuse » : tout déjà rempli")
     page = nouvelle_page(nav)
-    page.select_option("#t-qui", "Paul|salarie")
-    page.click(".t-barre [data-v=refus]")
-    for k in ("entree", "fond"):
-        page.click(f"[data-photo={k}] .t-demo-ph")
-    page.click(".rf-h[data-min='120']")
-    page.click("#rf-conf [data-conf=oui]")
-    page.click("[data-bloc=q3] [data-v=oui]")
-    page.click("[data-bloc=q3b] [data-v=non]")
-    page.click("[data-bloc=q3c] [data-v=non]")
-    page.click("#rf-voir")
-    expect(page.locator("#rf-avant")).to_have_text("Avant la mélangeuse ›")
-    page.click("#rf-avant")
-    expect(page.locator(".mg-onglets [data-o=avant]")).to_have_attribute("aria-selected", "true")
+    refus_de(page, "Kevin|kevin")
+    expect(page.locator("[data-page=avant] .mg-tete h2")).to_have_text("Avant la mélangeuse")
+    verif(True, "Kevin : « Avant la mélangeuse » sur Refus ouvre la page")
+    page.context.close()
+    page = nouvelle_page(nav)
+    refus_de(page, "Paul|salarie")
+    expect(page.locator(".mg-b4").first).to_be_visible()
+    verif(page.locator("#av-go, #mg-controle").count() == 0, "salarié : il arrive sur les boutons")
+    page.select_option("#t-qui", "Kevin|kevin")
+    mel.avant(page)
     expect(page.locator(".mg-tete h2")).to_have_text("Avant la mélangeuse")
     expect(page.locator(".mg-note.ok").first).to_contain_text("Refus notés par Paul")
     for sel, val in (("#av-vaches", "100"), ("#av-hD", "09:30"), ("#av-marge", "3"), ("#av-prepa", "8"), ("#av-fin", "09:30"), ("#av-heures", "24")):
@@ -119,13 +136,10 @@ with sync_playwright() as p:
     page.click("[data-nb='2']")
     expect(page.locator("#av-res")).to_contain_text("Mélangeuse 2")
     verif(nb(page.locator("#av-res .mg-kv b").nth(1).inner_text()) > 0, "2 mélangeuses : la 2e a des kg")
-    expect(page.locator("#av-res .mg-d2")).to_contain_text("Kevin choisit")   # Paul est salarié
-    expect(page.locator("#av-res [data-q2]")).to_have_count(0)
     verif("vaches" not in params(page) and "heures" not in params(page), "rien envoyé pendant les changements : %s" % params(page))
     page.screenshot(path=str(SORTIE / "02_avant_change.png"), full_page=True)
 
-    print("· Kevin : les chiffres tapés restent ; il choisit « à l'heure que je choisis » (15 h 30) ; mélangeuse de 10 t")
-    page.select_option("#t-qui", "Kevin|kevin")
+    print("· Kevin choisit « à l'heure que je choisis » (15 h 30) ; mélangeuse de 10 t")
     expect(page.locator("#av-res [data-q2]")).to_have_count(2)
     expect(page.locator("#av-vaches")).to_have_value("200")
     expect(page.locator("#av-marge")).to_have_value("5")
@@ -160,7 +174,7 @@ with sync_playwright() as p:
     charger_tout(page)
     expect(page.locator("#mg-autre")).to_have_value("350")   # part de la prépa gardée sur la 10 t
     page.click("[data-auge=vide]")   # v0.6.4 : l'état de l'auge = la distribution commence
-    page.click("#mg-fin")
+    mel.guide(page); mel.terminer(page)
     expect(page.locator(".mg-note.ok").filter(has_text="Chargement enregistré")).to_be_visible()
     expect(page.locator("#mg-action .mg-d2")).to_contain_text(": à la suite")
     page.screenshot(path=str(SORTIE / "05_dix_tonnes_fini.png"), full_page=True)
@@ -170,6 +184,10 @@ with sync_playwright() as p:
     page = nouvelle_page(nav)
     page.select_option("#t-qui", "Léa|chauffeur")
     page.click(".t-barre [data-v=melangeuse]")
+    expect(page.locator(".mg-b4").first).to_be_visible()
+    verif(page.locator("#mg-10t, #mg-avant, #mg-controle").count() == 0, "chauffeur : ni « 10 t » ni « Avant », les boutons")
+    page.select_option("#t-qui", "Kevin|kevin")
+    mel.detail(page)
     expect(page.locator("#mg-go")).to_have_text("Préparer la mélangeuse")
     expect(page.locator("#mg-10t")).to_have_text("Mélangeuse de 10 t")
     expect(page.locator("#mg-avant")).to_be_visible()
@@ -185,8 +203,9 @@ with sync_playwright() as p:
     page.context.close()
 
     page = nouvelle_page(nav)
-    page.select_option("#t-qui", "Léa|chauffeur")
+    page.select_option("#t-qui", "Kevin|kevin")
     page.click(".t-barre [data-v=melangeuse]")
+    mel.detail(page)
     page.click("#mg-10t")
     expect(page.locator(".mg-mode-plan summary")).to_contain_text("10 000 kg")
     expect(page.locator(".mg-mode .mg-d2")).to_contain_text("Pas besoin d'une 2e mélangeuse")

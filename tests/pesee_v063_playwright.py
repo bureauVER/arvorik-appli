@@ -12,10 +12,14 @@
    7. cas normal : photo lue du premier coup = 1 toucher par aliment (la photo ; 2 avant la v0.6.7).
    8. mélangeuse finie : « faite » tout de suite (réponse en route, sans réseau, vieux plan, page rechargée), pas relancée sans confirmation ;
    9. téléphone qui ne peut plus rien garder (plein, ou mémoire muette) : envoi direct avec du réseau ; sans réseau, on dit quoi faire.
-   Chaque partie est indépendante : un échec n'arrête pas les autres."""
+   Chaque partie est indépendante : un échec n'arrête pas les autres.
+   0.7.3 : « Terminé » dans la minute demande « C'est vraiment fini ? » : l'essai répond Oui (l'essai était rouge avant la 0.7.4).
+   0.7.4 : le chauffeur n'a plus que les 4 gros boutons : la puce devient le bouton, « Agrandir » devient le bouton « En cours », « Recommencer » et sa confirmation
+   deviennent la question « Tu en refais une ? » ; la page « Avant la mélangeuse » se joue avec Kevin (le chauffeur ne l'a plus)."""
 import copy, datetime, json, os, pathlib, re, sys, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_socle import serveur, png_chiffres
+import mel_ecrans as mel
 from playwright.sync_api import sync_playwright, expect
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
@@ -98,14 +102,17 @@ class Tel:
         if self.p.locator('#mg-bon').count(): self.p.click('#mg-bon')
         assert self.attendre(lambda: self.seq() > n0), f'{n} pas gardé : ' + self.lu()
         self.p.wait_for_timeout(100)
-    def finir(self): self.p.click('#mg-melok'); self.p.click('[data-auge=vide]'); self.p.click('#mg-fin'); self.p.wait_for_selector('#mg-suiv')
-    def puces(self): return [lisse(x) for x in self.p.locator('.mg-puce').all_inner_texts()]
+    def finir(self): self.p.click('#mg-melok'); self.p.click('[data-auge=vide]'); mel.guide(self.p); mel.terminer(self.p); self.p.wait_for_selector('#mg-suiv')
+    def puces(self):
+        """les mélangeuses du jour qui ont quelque chose, ✓ quand elles sont faites (les gros boutons)"""
+        mel.boutons(self.p)
+        return [lisse(x) for x in self.p.locator('.mg-b4:not([data-etat=rien]) b').all_inner_texts()]
 
     def ouvrir(self, n=''):
         self.p.goto(self.base + f'index.html?x={n}#m/melangeuse')
-        self.p.wait_for_selector('.mg-corps #mg-action, .mg-mode', timeout=10000)
+        self.p.wait_for_selector('.mg-corps .mg-b4, .mg-corps #mg-action, .mg-mode', timeout=10000)
 
-    def commencer(self): self.p.click('#mg-go'); self.p.wait_for_selector('#mg-val', state='attached')
+    def commencer(self, cle=None): mel.charger(self.p, cle); self.p.wait_for_selector('#mg-val', state='attached')
 
     def lire(self, *n, delai=60):
         self.dernier = next((x for x in reversed(n) if x is not None), None)
@@ -185,7 +192,8 @@ def rechargement(T):
     p.click('#mg-stop'); p.wait_for_selector('#mg-rallume'); p.click('#mg-rallume'); p.wait_for_timeout(300)
     note(p.is_visible('.pe-apercu img') and "J'ai lu 80 kg" in t.lu(), '4. « Stop » puis « Je rallume » : photo et chiffre encore là')
     p.click('#mg-reduire'); p.wait_for_timeout(200)
-    note("J'ai lu 80 kg" in t.lu(), '4. « Réduire » : pareil'); p.click('#mg-agrandir')
+    etat = mel.etat(p, 'VL'); mel.charger(p, 'VL'); p.wait_for_selector('#mg-lu')
+    note(etat[0] == 'en_cours' and "J'ai lu 80 kg" in t.lu(), f'4. « Réduire » : le bouton dit « En cours », on le touche : photo et chiffre encore là ({etat})')
     p.click('[data-manque=continue]'); expect(p.locator('.mg-alim')).to_contain_text('Herbe test'); t.attendre(lambda: t.pesees())
     note(len((t.pesees()[0].get('photo') or {}).get('base64', '')) > 100, '4. la photo retrouvée part avec la pesée')
     t.lire(777, delai=60000); t.photo(); t.attendre_lu('Je lis la photo'); p.wait_for_timeout(300); t.ouvrir(2); p.wait_for_timeout(400)
@@ -231,7 +239,7 @@ def refus_en_ligne(T):
     t.refuse.clear(); t.refuse['melangeuse.fin'] = 'Fin refusée pour le test.'
     for n in (777, 510):
         t.garder(n)
-    p.click('#mg-melok'); p.click('[data-auge=vide]'); p.click('#mg-fin'); t.attendre(lambda: any(d.get('action') == 'melangeuse.fin' for d in t.appels)); p.wait_for_timeout(500)
+    p.click('#mg-melok'); p.click('[data-auge=vide]'); mel.terminer(p); t.attendre(lambda: any(d.get('action') == 'melangeuse.fin' for d in t.appels)); p.wait_for_timeout(500)
     txt = lisse(p.inner_text('#mg-action'))
     note('Chargement enregistré' not in txt and 'À corriger' in txt and len(t.file()) == 2, f'5. fin de chargement refusée : gardée, pas dite « enregistrée » ({txt[:90]!r})')
     t.ouvrir(1); p.evaluate("ARVORIK.socle.aller('appli')"); p.wait_for_selector('[data-abandon]'); p.locator('[data-abandon]').first.click(); p.wait_for_timeout(300)
@@ -275,47 +283,47 @@ GEN = {'id': 'GEN', 'titre': 'Génisses test', 'court': 'Génisses', 'lots': ['G
 
 def deja_faite(T):
     def tel():
-        t = T(); t.replanifier(dict(PLAN, tournees=PLAN['tournees'] + [GEN]), 'g'); t.p.wait_for_selector('.mg-puce >> nth=1'); return t
+        t = T(); t.replanifier(dict(PLAN, tournees=PLAN['tournees'] + [GEN]), 'g'); t.p.wait_for_selector('.mg-b4[data-b4=GEN]'); return t
     # a. « Tournée suivante » avant la réponse du serveur
     t = tel(); p = t.p; t.commencer(); t.charger(105, 777, 510); t.retenir.add('melangeuse.fin'); t.finir()
-    note(t.puces() == ['✓ VL', 'Génisses'], f'8. finie : ✓ tout de suite, réponse encore en route ({t.puces()})')
     p.click('#mg-suiv'); p.wait_for_timeout(200)
-    note(t.puces() == ['✓ VL', 'Génisses'] and 'Génisses test' in p.inner_text('.mg-tete'), f'8. « Tournée suivante » avant la réponse : ✓ reste ({t.puces()})')
-    p.locator('.mg-puce').first.click(); txt = lisse(p.inner_text('.mg-corps')); t.image('8_faite_gardee.png')
-    note('Chargement fait' in txt and 'Gardé sur le téléphone' in txt, '8. elle est dite faite, « Gardé sur le téléphone »')
-    t.lacher(); p.wait_for_timeout(600); txt = lisse(p.inner_text('.mg-corps'))
-    note(t.puces() == ['✓ VL', 'Génisses'] and 'Chargement fait' in txt and 'Gardé sur le téléphone' not in txt, '8. la réponse arrive : l\'écran suit tout seul, sans toucher')
+    note(t.puces() == ['✓ VL', 'Génisses'], f'8. finie : ✓ tout de suite, réponse encore en route ({t.puces()})')
+    note(mel.etat(p, 'GEN')[0] == 'a_faire', '8. « Retour aux mélangeuses » : la suivante est à faire')
+    e, txt = mel.etat(p, 'VL'); t.image('8_faite_gardee.png')
+    note(e == 'faite' and 'Faite' in txt and 'Gardé sur le téléphone' in txt, f'8. elle est dite faite, « Gardé sur le téléphone » ({txt!r})')
+    t.lacher(); p.wait_for_timeout(600); txt = lisse(p.inner_text('.mg-b4[data-b4=VL]'))
+    note(t.puces() == ['✓ VL', 'Génisses'] and 'Faite' in txt and 'Gardé sur le téléphone' not in txt, f'8. la réponse arrive : l\'écran suit tout seul, sans toucher ({txt!r})')
     # b. réseau coupé, page rechargée avec le vieux plan gardé
     t = tel(); p = t.p; t.commencer(); t.charger(105, 777, 510); t.attendre(lambda: len(t.pesees()) == 3); t.ctx.set_offline(True); t.finir(); p.click('#mg-suiv'); p.wait_for_timeout(200)
     note(t.puces() == ['✓ VL', 'Génisses'], f'8. sans réseau : ✓ ({t.puces()})')
-    p.locator('.mg-puce').first.click(); t.reponse = False; n = len(t.dialogues)
-    note(lisse(p.inner_text('#mg-go')) == 'Recommencer un chargement', f"8. sans réseau, sur la faite : {p.inner_text('#mg-go')!r}")
-    p.click('#mg-go'); p.wait_for_timeout(200)
-    note(len(t.dialogues) == n + 1 and 'déjà faite' in t.dialogues[-1] and p.locator('.mg-mode').count() == 0, f'8. la relancer demande un oui ; non = rien ({t.dialogues[-1:]})')
+    mel.charger(p, 'VL'); p.wait_for_selector('#mg-question'); q = lisse(p.inner_text('#mg-question'))
+    note('déjà faite' in q and 'Tu en refais une ?' in q and p.locator('.mg-mode').count() == 0, f'8. sans réseau, la relancer demande un oui ({q!r})')
+    p.click('#mg-q-non'); p.wait_for_timeout(200)
+    note(p.locator('#mg-question').count() == 0 and p.locator('.mg-mode').count() == 0 and t.puces() == ['✓ VL', 'Génisses'], '8. « Non » = rien')
     t.coupe = True; t.ctx.set_offline(False); t.ouvrir(7); p.wait_for_timeout(400)
     note(t.puces() == ['✓ VL', 'Génisses'], f'8. page rechargée, serveur muet, vieux plan : toujours ✓ ({t.puces()})')
     t.coupe = False; p.evaluate('ARVORIK.socle.viderFile()'); t.attendre(lambda: 'VL' in t.faits); p.wait_for_timeout(500)
     note(t.puces() == ['✓ VL', 'Génisses'] and t.file() == [], '8. réseau revenu : partie, toujours ✓')
     # c. fin refusée puis laissée tomber : à refaire
-    t = tel(); p = t.p; t.refuse['melangeuse.fin'] = 'Non.'; t.commencer(); t.charger(105, 777, 510); t.finir(); p.wait_for_timeout(400); p.click('#mg-suiv'); p.locator('.mg-puce').first.click()
-    note('À corriger' in p.inner_text('.mg-corps') and t.puces()[0] == '✓ VL', '8. fin refusée : faite, « À corriger »')
+    t = tel(); p = t.p; t.refuse['melangeuse.fin'] = 'Non.'; t.commencer(); t.charger(105, 777, 510); t.finir(); p.wait_for_timeout(400); p.click('#mg-suiv'); p.wait_for_timeout(200)
+    note('À corriger' in p.inner_text('.mg-b4[data-b4=VL]') and t.puces()[0] == '✓ VL', '8. fin refusée : faite, « À corriger »')
     p.evaluate("ARVORIK.socle.aller('appli')"); p.click('[data-abandon]'); p.wait_for_timeout(300); p.evaluate("ARVORIK.socle.aller('melangeuse')"); p.wait_for_timeout(500)
     note(t.puces() == ['VL', 'Génisses'], f'8. laissée tomber : à faire de nouveau ({t.puces()})')
     # d. la 2e VL chargée d'abord : le serveur renumérote (faite = VL1) ; la marque du téléphone ne cache pas celle qui reste
     t = T(); p = t.p; v = t.plan['tournees'][0]; t.replanifier(dict(PLAN, tournees=[dict(v, id='VL1', court='VL 1'), dict(v, id='VL2', court='VL 2')]), 'd')
     t.finie = lambda d: t.faits.update(VL1={'chauffeur': 'Matteo', 'fin': d['fin'], 'duree': 1, 'hors': 0})
-    p.locator('.mg-puce').nth(1).click(); t.commencer(); t.charger(105, 777, 510); t.finir(); p.wait_for_timeout(500); p.click('#mg-suiv'); p.wait_for_timeout(200)
+    t.commencer('VL2'); t.charger(105, 777, 510); t.finir(); p.wait_for_timeout(500); p.click('#mg-suiv'); p.wait_for_timeout(200)
     note(t.puces() == ['✓ VL 1', 'VL 2'], f'8. renumérotée par le serveur : l\'autre reste à faire ({t.puces()})')
     note(not t.err, f'8. aucune erreur de page {t.err[:2]}')
     # e. page « Avant la mélangeuse » : la mélangeuse finie sans réseau est comptée
-    t = T(); p = t.p
-    c = t.ctx.new_page(); c.goto((RACINE / 'tests' / 'alim.html').as_uri() + '?melangeuse.vl_calcul=appli&melangeuse.vl_planning=semaine&melangeuse.vl_max_kg=10000&qui=Kevin&vue=melangeuse'); c.wait_for_selector('#mg-10t')
+    t = T(prenom='Kevin', role='kevin'); p = t.p
+    c = t.ctx.new_page(); c.goto((RACINE / 'tests' / 'alim.html').as_uri() + '?melangeuse.vl_calcul=appli&melangeuse.vl_planning=semaine&melangeuse.vl_max_kg=10000&qui=Kevin&vue=melangeuse'); mel.detail(c); c.wait_for_selector('#mg-10t')
     plan = c.evaluate("ARVORIK.modules.melangeuse.demo.vljour({vaches: 200})"); c.close(); t.replanifier(plan, 'e')
-    p.click('#mg-avant'); av = lisse(p.inner_text('.av-tot b')); p.click('.mg-onglets [data-o=chargement]')
-    p.click('#mg-go'); p.wait_for_selector('#mg-val', state='attached'); t.attendre(lambda: any(d.get('action') == 'melangeuse.plan' for d in t.appels)); t.ctx.set_offline(True)
+    mel.avant(p); av = lisse(p.inner_text('.av-tot b'))
+    t.commencer(); t.attendre(lambda: any(d.get('action') == 'melangeuse.plan' for d in t.appels)); t.ctx.set_offline(True)
     while p.locator('#mg-val').count():
         n = int(re.sub(r'\D', '', p.inner_text('.mg-kg'))); t.charger(n)
-    t.finir(); p.click('.mg-onglets [data-o=avant]'); ap = lisse(p.inner_text('.av-tot b')); txt = lisse(p.inner_text('.mg-corps')); t.image('8_avant_hors_reseau.png')
+    t.finir(); mel.avant(p); ap = lisse(p.inner_text('.av-tot b')); txt = lisse(p.inner_text('.mg-corps')); t.image('8_avant_hors_reseau.png')
     k = lambda x: int(re.sub(r'\D', '', x))
     note('1 mélangeuse déjà faite' in txt and k(ap) < k(av) - 1000, f'8. page « Avant », sans réseau : 1 déjà faite, reste {ap} (avant {av})')
 
@@ -335,7 +343,7 @@ def dix_tonnes(nav):
     vus, rep = [], [False]
     p.on('dialog', lambda d: (vus.append(lisse(d.message)), d.accept() if rep[0] else d.dismiss()))
     p.goto((RACINE / 'tests' / 'alim.html').as_uri() + '?melangeuse.vl_calcul=appli&melangeuse.vl_planning=semaine&melangeuse.vl_max_kg=10000&qui=Kevin&vue=melangeuse')
-    p.wait_for_selector('#mg-10t')
+    mel.detail(p); p.wait_for_selector('#mg-10t')
     p.evaluate("() => { const D = ARVORIK.modules.melangeuse.demo, f = D.vljour; window.__vl = []; D.vljour = d => { window.__vl.push(d); return f(d); }; }")
     plan = lambda: p.evaluate("JSON.stringify([ARVORIK.modules.melangeuse.demo.plan().tournees.map(t => [t.id, t.lignes]), ARVORIK.demoAlim.mel.vlParams || {}])")
     avant = plan()
@@ -344,15 +352,15 @@ def dix_tonnes(nav):
     rep[0] = True; p.click('#mg-10t'); p.wait_for_function('window.__vl.length === 1'); p.wait_for_timeout(300)
     note(p.evaluate('window.__vl[0].dixT') == 1 and plan() != avant and p.inner_text('#mg-annuler10') == 'Annuler la 10 t', '6. « oui » : la 10 t part, « Annuler la 10 t » est là')
     p.screenshot(path=str(CAPT / '6_annuler_10t.png'), full_page=True)
-    p.click('#mg-annuler10'); p.wait_for_selector('#mg-10t'); p.wait_for_timeout(300)
+    p.click('#mg-annuler10'); p.wait_for_selector('.mg-b4'); p.wait_for_timeout(300)
     note(plan() == avant and p.evaluate('window.__vl[1].dixT') == 'auto' and 'annulée' in p.inner_text('#mg-msg'), '6. annulée : le plan et les réglages du serveur sont ceux d\'avant')
     # depuis la page « Avant », avec des réglages déjà posés puis changés, et la 2e mélangeuse choisie
-    p.evaluate("ARVORIK.modules.melangeuse.demo.vljour({vaches: 90, mel2Quand: 'soir', mel2Heure: '15:00', nb: 2})"); p.click('[data-v=melangeuse]'); p.wait_for_selector('#mg-avant'); avant = plan()
+    p.evaluate("ARVORIK.modules.melangeuse.demo.vljour({vaches: 90, mel2Quand: 'soir', mel2Heure: '15:00', nb: 2})"); mel.detail(p); p.wait_for_selector('#mg-avant'); avant = plan()
     p.click('#mg-avant'); p.fill('#av-vaches', '200'); p.click('#av-10t'); p.wait_for_selector('.mg-mode .mg-d2'); p.wait_for_timeout(300); note(plan() != avant, '6. page « Avant » : 200 vaches envoyées avec la 10 t')
     if p.locator('.mg-mode [data-q2=matin]').count(): p.click('.mg-mode [data-q2=matin]'); p.wait_for_timeout(300)
-    p.click('#mg-annuler10'); p.wait_for_selector('#mg-10t'); p.wait_for_timeout(300)
+    p.click('#mg-annuler10'); p.wait_for_selector('.mg-b4'); p.wait_for_timeout(300)
     note(plan() == avant, f'6. annulée : 90 vaches et 2e mélangeuse à 15 h reviennent')
-    p.click('#mg-10t'); p.wait_for_selector('.mg-mode'); p.click('[data-photo] .t-demo-ph'); p.wait_for_selector('#mg-garde'); p.wait_for_timeout(300)
+    mel.detail(p); p.click('#mg-10t'); p.wait_for_selector('.mg-mode'); p.click('[data-photo] .t-demo-ph'); p.wait_for_selector('#mg-garde'); p.wait_for_timeout(300)
     note(p.locator('#mg-annuler10').count() == 0, '6. après une pesée : plus de « Annuler la 10 t »')
     c.close()
 
@@ -365,7 +373,7 @@ def main():
         def partie(nom, f, *a):
             print('· ' + nom)
             ts = []
-            def T(): ts.append(Tel(nav, base)); return ts[-1]
+            def T(**o): ts.append(Tel(nav, base, **o)); return ts[-1]
             try: f(*(a or (T,)))
             except Exception as e: note(False, f'{nom} : arrêté ({str(e).splitlines()[0][:160]})'); os.environ.get('DETAIL') and traceback.print_exc()
             for t in ts: t.ctx.close()
