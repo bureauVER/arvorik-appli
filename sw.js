@@ -85,7 +85,7 @@ async function alertesDemander(acces, corps) {
   } finally { clearTimeout(t); }
 }
 async function alertesSignal() {
-  let titre = 'Ration changée. Ouvre l\'appli.';
+  let titre = 'Ration changée. Ouvre l\'appli.', tag = 'arvorik-ration', data = {};
   try {
     const acces = await alertesLire();
     if (acces && acces.cle && acces.api) {
@@ -93,19 +93,21 @@ async function alertesSignal() {
       try { const s = await self.registration.pushManager.getSubscription(); if (s) endpoint = s.endpoint; } catch (e) {}
       const j = await alertesDemander(acces, {action: 'alertes.code', endpoint});
       const code = j && j.ok && /^[A-HJ-NP-Z2-9]{4}$/.test(j.code) ? j.code : '';
-      if (j && j.essai) titre = 'Essai : les alertes marchent.' + (code ? ' Code ' + code : '');
+      if (j && j.sante && j.sante.titre) { titre = String(j.sante.titre); tag = 'arvorik-sante'; data = {lien: String(j.sante.lien || '')}; }
+      else if (j && j.essai) titre = 'Essai : les alertes marchent.' + (code ? ' Code ' + code : '');
       else if (code) titre = 'Ration changée, code ' + code;
     }
   } catch (e) { /* sans réseau ou serveur muet : le texte général */ }
-  await self.registration.showNotification(titre, {tag: 'arvorik-ration', renotify: true, icon: './icons/icon-192.png', badge: './icons/icon-192.png', lang: 'fr'});
+  await self.registration.showNotification(titre, {tag, data, renotify: true, icon: './icons/icon-192.png', badge: './icons/icon-192.png', lang: 'fr'});
 }
 self.addEventListener('push', e => e.waitUntil(alertesSignal()));
 self.addEventListener('notificationclick', e => {
+  const lien = (e.notification.data && e.notification.data.lien) || 'melangeuse';
   e.notification.close();
   e.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(async l => {
     const c = l.find(x => x.url.startsWith(self.registration.scope));
-    if (c) { c.postMessage({arvorik: 'melangeuse'}); try { await c.focus(); return; } catch (x) {} }
-    return self.clients.openWindow('./#m/melangeuse');
+    if (c) { c.postMessage({arvorik: lien}); try { await c.focus(); return; } catch (x) {} }
+    return self.clients.openWindow('./#m/' + lien);
   }));
 });
 /* le navigateur change l'adresse d'envoi : on se réabonne avec la même clé et on le dit au serveur (l'appli le refait aussi à l'ouverture) */
