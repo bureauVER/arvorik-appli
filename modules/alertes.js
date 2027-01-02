@@ -74,7 +74,7 @@ async function abonnement() {
 }
 async function envoyerAbonnement(s) {
   await garderAcces();
-  return api('alertes.abonner', {endpoint: s.endpoint, appareil: appareil(), _ecriture: true});
+  return api('alertes.abonner', {endpoint: s.endpoint, appareil: appareil(), sante: true, _ecriture: true});   // sante : ce téléphone sait afficher un appel santé
 }
 /* appelé DANS le toucher, avec PRET déjà là */
 async function allumer() {
@@ -106,7 +106,7 @@ async function oublier() {
   const s = await abonnement(); if (s) await s.unsubscribe();
 }
 /* à l'ouverture et au retour : l'abonnement et la clé sont remis à jour (une fois par jour au serveur) */
-const SUIVI = 'arvorik_alertes_suivi';
+const SUIVI = 'arvorik_alertes_suivi_s';   // marque changée (santé) : chaque téléphone se réabonne une fois
 const marqueDe = s => new Date().toDateString() + '|' + jeton().slice(-8) + '|' + s.endpoint.slice(-40);
 async function suivre() {
   if (demo() || !lu(VOULU)) return;
@@ -237,9 +237,12 @@ function demarrer() {
   setTimeout(attendre, 500);
   if (!jeton()) oublier().catch(() => {});
 }
-/* toucher la notification alors que l'appli est ouverte : l'écran Mélangeuse */
+/* toucher la notification alors que l'appli est ouverte : l'écran Mélangeuse, ou le lien santé (« sante_appel?id=… ») */
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
-  if (e.data && e.data.arvorik === 'melangeuse' && prenom()) socle().aller('melangeuse');
+  const m = /^([a-z0-9_]+)(?:\?([\w=&%.-]*))?$/.exec(String((e.data && e.data.arvorik) || ''));
+  if (!m || !prenom()) return;
+  const params = {}; new URLSearchParams(m[2] || '').forEach((v, k) => { params[k] = v; });
+  socle().aller(m[1], params);
 });
 A.alertes = {oublier, cas};
 demarrer();

@@ -1,0 +1,55 @@
+/* APPLI-18, tâche 25 : le signal santé (Push.gs › push_sante_). VRAIS .gs sur les faux services Google ; tout est INVENTÉ.
+   Usage : node tests/h4_push_gs_test.js */
+'use strict';
+process.env.TZ = 'Europe/Paris';
+const crypto = require('crypto'), vm = require('vm'), F = require('./faux_google');
+let ko = 0, n = 0;
+const dire = (c, m) => { n++; if (!c) ko++; console.log((c ? 'OK    ' : 'ECHEC ') + m); };
+const g = F.creer({colonnes: 26}), G = g.G;
+const signes = b => Array.from(b).map(x => x > 127 ? x - 256 : x);
+G.Utilities.computeHmacSha256Signature = (v, k) => signes(crypto.createHmac('sha256', Buffer.from(k.map(x => x & 255))).update(Buffer.from(v.map(x => x & 255))).digest());
+let partis = [], casse = false;
+G.UrlFetchApp = {fetchAll: l => { if (casse) throw new Error('réseau'); return l.map(q => { partis.push(q); return {getResponseCode: () => 201}; }); }};
+let heure = '2027-01-05T08:00:00';
+const V = vm.runInContext('Date', G), D = function (...a) { return a.length ? new V(...a) : new V(heure); };
+D.prototype = V.prototype; D.now = () => new Date(heure).getTime(); D.parse = V.parse; D.UTC = V.UTC; G.Date = D;
+['apps-script/Api.gs', 'apps-script/Push.gs'].forEach(f => g.charger([f]));
+let decision = 'A';
+G.coderation_ = () => ({code: 'K7M4', decision});
+const K = 'KEVINTESTANCIENLIEN1', X = 'XAVIERTESTANCIENLI1', L = 'LEATESTANCIENLIEN01';
+g.props.API_CLES = JSON.stringify({[K]: {prenom: 'Kevin', role: 'kevin', actif: true}, [X]: {prenom: 'Xavier', role: 'salarie', actif: true}, [L]: {prenom: 'Léa', role: 'chauffeur', actif: true}});
+g.personnes([{prenom: 'Kevin', role: 'kevin'}, {prenom: 'Xavier', role: 'salarie'}, {prenom: 'Léa', role: 'chauffeur'}]);
+g.executer('ecrireReglageApi_')({prenom: 'Kevin', role: 'kevin'}, 'acces.semaine_test', 'non', '', 'test');
+const EK = 'https://fcm.googleapis.com/fcm/send/TEL-KEVIN', EX = 'https://web.push.apple.com/TEL-XAVIER', EL = 'https://updates.push.services.mozilla.com/wpush/v2/TEL-LEA';
+const abonner = (c, ep, sante) => g.appel(c, 'alertes.abonner', Object.assign({endpoint: ep, appareil: 'Essai', _ecriture: true}, sante ? {sante: true} : {}));
+const sante = (p, urgent) => { partis = []; return g.executer('push_sante_')(p, '9801 : Léa a besoin de toi', 'sante_appel?id=apX', urgent); };
+const code = (c, ep) => g.appel(c, 'alertes.code', {endpoint: ep});
+
+abonner(K, EK, false); abonner(X, EX, false);
+dire(sante(['Kevin', 'Xavier']) === 0 && partis.length === 0, 'vieux téléphones (sans « sante ») : pas prévenus');
+dire(code(K, EK).sante === undefined, 'et rien à lire pour eux');
+abonner(K, EK, true); abonner(X, EX, true); abonner(L, EL, true);
+dire(sante(['Kevin', 'Xavier']) === 2 && partis.length === 2 && !partis.some(q => q.url === EL), 'Kevin et Xavier prévenus, pas Léa');
+dire(partis.every(q => q.headers.Topic === 'sante' && q.payload === ''), 'signal vide, Topic « sante »');
+let r = code(K, EK);
+dire(r.sante && r.sante.titre === '9801 : Léa a besoin de toi' && r.sante.lien === 'sante_appel?id=apX' && r.code === 'K7M4', 'alertes.code rend le titre et le lien, le code de la ration ne change pas');
+dire(code(K, EK).sante === undefined, 'lu une fois, puis effacé');
+dire(sante(['kevin']) === 1 && partis[0].url === EK, '« kevin » désigne la personne au rôle Kevin');
+heure = '2027-01-05T23:30:00';
+dire(sante(['Kevin', 'Xavier'], false) === 0 && partis.length === 0, 'la nuit : rien');
+dire(sante(['Kevin', 'Xavier'], true) === 2, 'urgent la nuit : part');
+heure = '2027-01-05T04:59:00'; dire(sante(['Kevin']) === 0, 'avant 5 h : rien');
+heure = '2027-01-05T08:00:00';
+g.executer('ecrireDroitApi_')('Xavier', 'sante', false);
+dire(sante(['Kevin', 'Xavier']) === 1 && partis[0].url === EK, 'écran Santé retiré à Xavier : plus prévenu');
+g.executer('ecrireDroitApi_')('Xavier', 'sante', null);
+g.executer('ecrireDroitApi_')('Xavier', 'melangeuse', false);
+dire(sante(['Xavier']) === 1, 'sans l\'écran Mélangeuse mais avec la santé : prévenu quand même');
+g.executer('ecrireDroitApi_')('Xavier', 'melangeuse', null);
+casse = true; dire(sante(['Kevin']) === 0 && g.executer('push_ids_()').length === 3, 'service d\'envoi en panne : pas d\'erreur, rien retiré'); casse = false;
+/* la ration marche comme avant */
+partis = []; g.executer('push_verifier_')('Kevin'); decision = 'B'; partis = []; g.executer('push_verifier_')('Kevin');
+dire(partis.length === 2 && partis.every(q => q.headers.Topic === 'ration'), 'ration changée : Xavier et Léa, Topic « ration » comme avant');
+r = code(L, EL); dire(r.code === 'K7M4' && r.sante === undefined && r.essai === undefined, 'leur code : la ration seulement');
+console.log(`\n${n - ko} OK, ${ko} échec(s)`);
+process.exit(ko ? 1 : 0);
