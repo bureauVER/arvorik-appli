@@ -601,7 +601,7 @@ function texteCourtApi_(v, n) { return String(v === null || v === undefined ? ""
    (le téléphone effacerait ses chiffres), et jamais une liste vide qui serait ensuite réécrite. */
 function propLireApi_(nom) {
   try { return PropertiesService.getScriptProperties().getProperty(nom); }
-  catch (e) { if (typeof console !== "undefined") console.warn("propriété " + nom + " : " + String(e && e.message).slice(0, 150)); throw new Error("Serveur occupé, réessaie."); }
+  catch (e) { if (typeof console !== "undefined") console.warn("propriété " + nom + " : " + String(e && e.message).slice(0, 150)); throw new Error("Serveur occupé, une opération est en cours, réessaie."); }
 }
 /* lue une seule fois par appel (gardée avec l'appel ; oubliée à la prise du verrou et à toute écriture de clé ou de réglage) */
 var PROPS_HORS_APPEL = null;   // même mémoire pour un calcul lancé par un déclencheur (pas d'appel en cours)

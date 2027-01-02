@@ -65,7 +65,7 @@ partie('B4 : panne de lecture des propriétés', () => {
     e.panne = motif; e.ecrites = [];
     for (const action of ['melangeuse.pouls', 'melangeuse.plan']) {
       const r = g.appel(cle, action, {});
-      ok(!r.ok && r.erreur === 'Serveur occupé, réessaie.' && !r.reconnecter, `${quoi} illisible, ${action} : « Serveur occupé », pas « reconnecter »`, r);
+      ok(!r.ok && r.erreur === 'Serveur occupé, une opération est en cours, réessaie.' && !r.reconnecter, `${quoi} illisible, ${action} : « Serveur occupé », pas « reconnecter »`, r);
     }
     ok(!e.ecrites.some(k => /^API_/.test(k)), 'aucune liste réécrite', e.ecrites);
   }
