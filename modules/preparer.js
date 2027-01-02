@@ -8,6 +8,7 @@
 (function () {
 'use strict';
 const A = window.ARVORIK = window.ARVORIK || {};
+const ENSEMBLE = '2027-01-02';   // à partir de ce jour, la prépa vêlage c'est le box 2 ET le box 3, toujours ensemble
 const CLE = 'arvorik_preparer_v1', CLE_ETAT = 'arvorik_preparer_etat_v1', CLE_EFF = 'arvorik_effectifs_v1';
 const M = () => window.ARV_MOTEUR || {};
 const ROLE_KEVIN = /^(kevin|admin)$/;
@@ -16,7 +17,7 @@ const LOTS_TABS = [['VL', 'Vaches'], ['PREMIX', 'Prémix'], ['GEN_PLEMY', 'Plém
 const LOTS = {VL_BREHAND: ['Vaches laitières', 'vaches'], BOX2: ['Box 2', 'vaches'], BOX3: ['Box 3', 'vaches'], BOX_VELAGE: ['Box vêlage', 'vaches'],
   TAR_MAGUELO: ['Maguelo', 'taries'], GEN_HANGAR: ['Génisses du hangar', 'génisses'], GEN_PLEMY: ['Plémy', 'génisses'], PORCHERIE: ['Porcherie', 'porcs']};
 
-let CTX = null, EL = null, S = null, ETAT = null, ETAT_ERR = '', PLAN = null, MEM = null, T_OUVERT = null, occupe = false;
+let CTX = null, EL = null, S = null, ETAT = null, ETAT_ERR = '', PLAN = null, MEM = null, T_OUVERT = null, occupe = false, PLJ = null;
 
 /* ---------- petits outils ---------- */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -28,6 +29,10 @@ const auj = () => jourIso(new Date());
 const plusJours = n => { const d = new Date(); d.setDate(d.getDate() + n); return jourIso(d); };
 const hNow = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const isoNow = () => auj() + 'T' + hNow();
+const ensemble = () => auj() >= ENSEMBLE;
+const desBox = () => ensemble() ? 'des box 2 et 3' : 'du box 3';
+const lesBox = () => ensemble() ? 'les box 2 et 3' : 'le box 3';
+const codesBox = () => ensemble() ? ['BOX2', 'BOX3'] : ['BOX3'];
 const hFr = s => { const m = /(\d{1,2}):(\d\d)\s*$/.exec(String(s || '')); return m ? Number(m[1]) + ' h ' + m[2] : '—'; };
 const jjmm = d => String(d).slice(8, 10) + '/' + String(d).slice(5, 7);
 const quand = iso => { if (!iso) return ''; const d = String(iso).slice(0, 10); return (d === auj() ? "aujourd'hui" : d === plusJours(1) ? 'demain' : 'le ' + jjmm(d)) + ' à ' + hFr(iso); };
@@ -46,7 +51,8 @@ const b = (f, t, o = {}) => `<button type="button" class="pp-b${o.p ? ' p' : ''}
 
 /* ---------- envoyer : tout de suite, sinon gardé sur le téléphone (même _id : jamais compté deux fois) ---------- */
 const ENCOURS = new Set();
-async function envoyer(ctx, action, d, x, retenir) {
+/* sansFile : un serveur d'avant qui ne connaît pas l'action → x.etat « absent », rien n'est mis de côté (l'appelant a un autre chemin) */
+async function envoyer(ctx, action, d, x, retenir, sansFile) {
   const corps = Object.assign({}, d, {_ecriture: true, _id: x._id});
   let rep = null;
   x.etat = 'envoi'; x.repart = {action, d}; ENCOURS.add(x._id); retenir();
@@ -56,7 +62,8 @@ async function envoyer(ctx, action, d, x, retenir) {
     if (x.etat === 'parti') rep = r;
   } catch (e) {
     x.etat = 'echec'; x.erreur = e.message || String(e);
-    if (ctx.actionAbsente && ctx.actionAbsente(e)) {
+    if (ctx.actionAbsente && ctx.actionAbsente(e) && sansFile) x.etat = 'absent';
+    else if (ctx.actionAbsente && ctx.actionAbsente(e)) {
       try { await ctx.api(action, Object.assign({}, corps, {_file: true})); x.etat = 'vieux'; x.erreur = ''; } catch (y) { x.erreur = y.message || String(y); }
     }
   }
@@ -136,7 +143,7 @@ async function effectifs(el, ctx, codes, o = {}) {
   await verifierEff(ctx);
   dessiner();
 }
-/* un nombre tapé dans une ligne « Modifier » mais pas validé par OK, ou changé dans « Prépa box 3 » et pas enregistré : rien ne part avec l'ancien */
+/* un nombre tapé dans une ligne « Modifier » mais pas validé par OK, ou changé dans l'écran de la prépa et pas enregistré : rien ne part avec l'ancien */
 function aEnregistrer() {
   const i = [...document.querySelectorAll('.pp-lot-saisie input')].find(x => x.value.trim() !== x.defaultValue.trim());
   if (i) return `${i.getAttribute('aria-label')} : touche d'abord OK (ou remets ${i.defaultValue || 'la case vide'}).`;
@@ -219,7 +226,7 @@ const CARTE = new WeakMap();
    L'ÉCRAN
    ===================================================================== */
 const VIDE = () => ({date: auj(), onglet: 'VL', demande: null, texte: '', mode: 'taille', total: '', jour: '', heure: '', unite: 'h', nord: '', sud: '', resteSaisi: false, resteTouche: false, resteLe: '', juste: null, poids: '',
-  plafond: '', prepa: null, stocks: [], stockOuvert: false, choix: '', nordFixe: null, sudFixe: null, pour: null, orange: new Set(), avis: '', montrer: false, msg: null});
+  plafond: '', prepa: null, nb: 1, part: null, prepa1: null, ns: [{}, {}], refaire: null, annuler: '', stocks: [], stockOuvert: false, choix: '', nordFixe: null, sudFixe: null, pour: null, orange: new Set(), avis: '', montrer: false, msg: null});
 
 function depuisDemande(r, texte) {
   const s = VIDE(); if (!r) return s;
@@ -301,10 +308,12 @@ function calculer() {
   const entrees = rationBrute(ETAT), R = m.rationDuJour(entrees);
   if (!R.ok) return {ok: false, message: R.message};
   const v = vaches(), dist = distribution(), r = reste(R), aDist = resteALaDistribution(r, dist), margePct = nombre(ETAT.margePct) ?? 3;
-  const prevu = S.plafond.trim() === '' ? plafondDefaut() : nombre(S.plafond), max = Math.max(prevu || 0, nombre(plafonds().max) || 11000), pl = {prevu, max};
+  const prevu = S.plafond.trim() === '' ? plafondDefaut() : nombre(S.plafond), max = Math.max(prevu || 0, nombre(plafonds().max) || 11000), deux = deuxMels();
+  /* 2 mélangeuses : le total et l'heure de fin se calculent sur les deux réunies ; chaque mélangeuse est ensuite posée seule (partager) */
+  const pl = deux ? {prevu: 2 * prevu, max: 2 * max} : {prevu, max};
   const prepa = prepaTexte().trim() === '' ? 0 : nombre(prepaTexte());
   if (!(prevu > 0)) return {ok: false, message: 'Écris le maximum de la mélangeuse, en kg.', r, R};
-  if (prepa === null) return {ok: false, message: 'Part du box 3 : écris des chiffres.', r, R};
+  if (prepa === null) return {ok: false, message: 'Part ' + desBox() + ' : écris des chiffres.', r, R};
   const conso = v ? {vaches: v, margePct, distribution: dist, resteKg: aDist.total} : null;
   let p, propositions = [], total = nombre(S.total);
   if (S.mode === 'jusqua') {
@@ -337,6 +346,7 @@ function calculer() {
     : typeof m.mineralPlus === 'function' && typeof m.reglesChargement === 'function' ? m.mineralPlus(cibleMin, m.reglesChargement(CTX.reglage ? CTX.reglage('melangeuse.consignes_chargement', '') : ''))
     : typeof m.mineralMax === 'function' ? m.mineralMax(cibleMin, nombre(CTX.reglage ? CTX.reglage('melangeuse.mineral_alerte_pct', 5) : 5) ?? 5) : null;
   const stocks = {}; S.stocks.forEach(x => { const n = nombre(x.kg); if (x.code && n !== null) stocks[x.code] = n; });
+  if (deux && Object.keys(stocks).length) return {ok: false, message: '« Il ne me reste que… » marche avec 1 mélangeuse. Enlève-le, ou touche « 1 mélangeuse ».', r, R};
   if (Object.keys(stocks).length) {
     if (typeof m.compromis !== 'function') return {ok: false, message: 'Le recalcul « il ne me reste que » n\'est pas encore dans l\'appli.', r, R};
     const cibles = {}; p.lignes.forEach(l => { cibles[l.code] = l.kg; });
@@ -354,7 +364,8 @@ function calculer() {
   const plan = {ok: true, R, r, total: tot, lignes, prepaKg: prepa, prepaMin: p.prepaMin, fin: p.fin, manqueMin: p.manqueMin, nb: p.nb, alertes, mineralMax: minMax,
     vaches24: v && typeof m.consoHeure === 'function' ? Math.max(0, tot - prepa) / (m.consoHeure(R, {vaches: 1, margePct}) * 24) : null,
     aChoisir: propositions.length && !S.choix ? propositions : null, propositions, plafondPrevu: prevu};
-  /* nord et sud : la ration des vaches seulement (part du box 3 enlevée d'abord) */
+  if (deux) return partager(plan, {R, prevu, max, aDist, cles, ms, cat});
+  /* nord et sud : la ration des vaches seulement (part de la prépa enlevée d'abord) */
   if (typeof m.nordSud === 'function') {
     const vl = Math.max(0, tot - prepa);
     if (S.pour !== vl) { S.pour = vl; S.nordFixe = S.sudFixe = null; }
@@ -368,6 +379,51 @@ function calculer() {
   }
   return plan;
 }
+const deuxMels = () => S.nb === 2 && !S.refaire;
+/* Les 2 mélangeuses : chacune posée par le moteur ; leurs totaux font exactement le total demandé (à 5 kg près comme pour une seule). */
+function partager(g, o) {
+  const m = M(), {R, prevu, max, aDist} = o, faux = message => ({ok: false, message, r: g.r, R, deux: true});
+  const T = m.arrondi(g.total), prepa = g.prepaKg;
+  let k1 = S.part === null ? m.arrondi(T / 2) : S.part.n === 1 ? nombre(S.part.v) : nombre(S.part.v) === null ? null : T - nombre(S.part.v);
+  if (k1 === null || !(k1 > 0) || !(T - k1 > 0)) return faux('Partage : écris les kilos d\'une mélangeuse, moins que ' + kg(T) + ' kg.');
+  k1 = Math.round(k1 * 10) / 10;
+  const p1 = S.prepa1 === null ? Math.min(prepa, k1) : S.prepa1.trim() === '' ? 0 : nombre(S.prepa1);
+  if (p1 === null || p1 > prepa) return faux('Part ' + desBox() + ' sur la VL 1 : pas plus de ' + kg(prepa) + ' kg.');
+  const parts = [k1, Math.round((T - k1) * 10) / 10], preps = [p1, Math.round((prepa - p1) * 10) / 10], mels = [];
+  for (let i = 0; i < 2; i++) {
+    const nom = 'VL ' + (i + 1);
+    if (preps[i] > parts[i]) return faux(nom + ' : ' + kg(parts[i]) + ' kg, moins que sa part de prépa (' + kg(preps[i]) + ' kg).');
+    const q = m.taille(R, {totalKg: parts[i], prepaKg: preps[i], plafonds: {prevu, max}});
+    if (!q.ok) return faux(nom + ' : ' + q.message);
+    const lignes = q.lignes.map(l => ({cle: String(o.cles[l.code] || l.code), code: l.code, nom: l.nom, kg: l.kg, ms: o.ms[l.code]}));
+    mels.push({num: i + 1, voulu: parts[i], lignes, prepaKg: preps[i]});
+  }
+  /* les petits aliments (arrondis au demi-kilo) : l'écart va sur le plus gros de la VL 2, pour que la somme tombe juste */
+  const somme = l => Math.round(l.reduce((a, x) => a + x.kg, 0) * 10) / 10, ecart = Math.round((T - somme(mels[0].lignes) - somme(mels[1].lignes)) * 10) / 10;
+  if (ecart) { const gros = mels[1].lignes.reduce((a, l) => l.kg > a.kg ? l : a); gros.kg = Math.round((gros.kg + ecart) * 10) / 10; }
+  mels.forEach((x, i) => {
+    let cumul = 0;
+    x.lignes = x.lignes.filter(l => l.kg > 0).map(l => Object.assign(l, {cumul: cumul += l.kg}));
+    x.total = somme(x.lignes); x.trop = x.total > prevu;
+    const min = x.lignes.filter(l => o.cat[l.code] === 'mineral').reduce((a, l) => a + l.kg, 0);
+    x.mineralMax = !(min > 0) ? null : typeof m.mineralPlus === 'function' && typeof m.reglesChargement === 'function'
+      ? m.mineralPlus(min, m.reglesChargement(CTX.reglage ? CTX.reglage('melangeuse.consignes_chargement', '') : ''))
+      : typeof m.mineralMax === 'function' ? m.mineralMax(min, nombre(CTX.reglage ? CTX.reglage('melangeuse.mineral_alerte_pct', 5) : 5) ?? 5) : null;
+    x.vl = Math.max(0, x.total - x.prepaKg);
+    /* nord et sud : le reste à l'auge compte pour la 1re seulement (il est déjà rattrapé quand la 2e passe) */
+    const q = typeof m.nordSud === 'function' && x.vl > 0 ? m.nordSud({totalKg: x.vl, resteNordKg: i ? 0 : aDist.nord, resteSudKg: i ? 0 : aDist.sud, partNordPct: partNord(), pasKg: 50}) : {ok: false};
+    if (q.ok) {
+      const t = S.ns[i], fixe = t.nord !== undefined ? nombre(t.nord) : t.sud !== undefined ? nombre(t.sud) : undefined;
+      const autre = fixe === undefined || fixe === null || fixe > x.vl ? null : Math.round((x.vl - fixe) * 10) / 10;
+      x.nord = fixe === undefined ? q.nordKg : autre === null ? null : t.nord !== undefined ? fixe : autre;
+      x.sud = fixe === undefined ? q.sudKg : autre === null ? null : t.nord !== undefined ? autre : fixe;
+      x.alertesNS = q.alertes || [];
+    }
+  });
+  let alertes = g.alertes.filter(a => a.code !== 'PLAFOND_PREVU');
+  if (g.propositions.length) alertes = alertes.filter(a => a.code !== 'TROP_POUR_UNE').concat({code: 'TROP_POUR_DEUX', niveau: 'orange', texte: '2 mélangeuses pleines ne suffisent pas pour tenir jusqu\'à l\'heure demandée.'});
+  return Object.assign(g, {deux: true, mels, total: Math.round((mels[0].total + mels[1].total) * 10) / 10, alertes, propositions: [], aChoisir: null, lignes: mels[0].lignes.concat(mels[1].lignes)});
+}
 /* pourquoi « Envoyer » est bloqué ; '' = prêt */
 function bloque(p) {
   if (!p || !p.ok) return 'rien';
@@ -375,6 +431,11 @@ function bloque(p) {
   if (!p.r.connu && !p.r.vide) return p.r.message;
   if (p.r.connu && p.r.confirme === null) return 'Confirme d\'abord le reste à l\'auge : « C\'est juste », ou écris le bon poids.';
   if (p.vl !== undefined && p.nord === null) return 'Nord et sud : écris un nombre pas plus grand que la ration des vaches.';
+  if (p.deux) {
+    const t = p.mels.find(x => x.trop); if (t) return 'VL ' + t.num + ' : ' + kg(t.total) + ' kg, plus que les ' + kg(p.plafondPrevu) + ' kg qu\'elle prend. Baisse-la.';
+    const n = p.mels.find(x => x.nord === null); if (n) return 'VL ' + n.num + ', nord et sud : pas plus que la ration des vaches (' + kg(n.vl) + ' kg).';
+    if (libres().length < 2) return 'Déjà ' + (3 - libres().length) + ' mélangeuses faites aujourd\'hui : touche « 1 mélangeuse ».';
+  }
   if (!p.lignes.length) return 'Aucun aliment à charger.';
   return '';
 }
@@ -382,23 +443,24 @@ function bloque(p) {
 /* ---------- ce que CE téléphone retient de sa commande, pour aujourd'hui ---------- */
 function mem() {
   if (!MEM) MEM = lire(CLE, null);
-  if (!MEM || MEM.date !== auj() || MEM.qui !== qui(CTX)) MEM = {date: auj(), qui: qui(CTX), cmd: null, auge: [], resteSig: ''};
+  if (!MEM || MEM.date !== auj() || MEM.qui !== qui(CTX)) MEM = {date: auj(), qui: qui(CTX), cmd: null, auge: [], annul: [], resteSig: ''};
   return MEM;
 }
 const retenir = () => ecrire(CLE, MEM);
-const suivis = () => { const m = mem(); return [m.cmd].concat(m.auge).filter(Boolean); };
+const suivis = () => { const m = mem(); return [m.cmd].concat(m.auge, m.annul || []).filter(Boolean); };
 function suivre(d, etat) {
   if (!d || !d._id) return;
   if (effMaj(d._id, etat, d.erreur)) {
     if (CTX && EL && EL.isConnected) {
       if (etat === 'parti' && ETAT && lotsDe(d.reponse).length) ETAT.effectifs = d.reponse;
-      if (etat === 'parti') chargerEtat().then(redessiner); else redessiner();   // parti : la part du box 3 a pu changer
+      if (etat === 'parti') chargerEtat().then(redessiner); else redessiner();   // parti : la part de la prépa a pu changer
     }
     return;
   }
   if (!CTX) return;
   const x = suivis().find(y => y._id === d._id); if (!x) return;
-  x.etat = etat; x.erreur = etat === 'refus' ? String(d.erreur || '') : ''; x.heure = hNow(); retenir(); majResultat();
+  x.etat = etat; x.erreur = etat === 'refus' ? String(d.erreur || '') : ''; x.heure = hNow(); if (etat === 'parti' && d.reponse && d.reponse.dit) x.dit = String(d.reponse.dit); retenir(); majResultat(); majPosees();
+  if (etat === 'parti' && /^melangeuse\./.test(String(d.action))) { if (d.reponse && d.reponse.tournees) poserJour(d.reponse); else chargerJour(); }
 }
 if (typeof document !== 'undefined' && document.addEventListener)
   [['envoye', 'parti'], ['refuse', 'refus'], ['reessai', 'garde'], ['abandon', 'laisse']].forEach(([ev, etat]) => document.addEventListener('arvorik:' + ev, e => suivre(e.detail, etat)));
@@ -421,7 +483,76 @@ function etatTxt(x) {
   if (x.etat === 'laisse') return ['orange', 'Pas envoyée : tu l\'as laissée tomber.'];
   return ['rouge', 'Pas envoyée : ' + (x.erreur || 'erreur') + ' Les kilos restent à l\'écran, réessaie.'];
 }
-const signature = p => p.lignes.map(l => l.code + ':' + l.kg).join('|') + '/' + (p.nord ?? '') + '/' + (p.sud ?? '');
+const sig1 = x => x.lignes.map(l => l.code + ':' + l.kg).join('|') + '/' + (x.nord ?? '') + '/' + (x.sud ?? '') + '/' + (x.prepaKg ?? '');
+const signature = p => p.deux ? '2#' + p.mels.map(sig1).join('#') : sig1(p);
+
+/* ---------- les commandes déjà posées aujourd'hui (le plan du jour du serveur) ---------- */
+const jourDuPlan = () => PLJ && (!PLJ.date || String(PLJ.date).slice(0, 10) === auj()) ? PLJ : null;
+const faites = () => { const P = jourDuPlan(); return ((((P || {}).vl || {}).melangeuses) || []).filter(x => x.fait).length; };
+/* les numéros (1 à 3) pas encore faits aujourd'hui : on n'envoie jamais un numéro fait (ce serait une mélangeuse de plus) */
+function libres() {
+  const P = jourDuPlan(), pris = new Set(((((P || {}).vl || {}).melangeuses) || []).filter(x => x.fait).map((x, i) => Number(x.num) || i + 1));
+  return [1, 2, 3].filter(n => !pris.has(n));
+}
+/* Kevin a touché « 1 mélangeuse » alors que 2 sont posées : l'envoi remplace la 1re et annule les autres */
+const aAnnuler = () => S.nbDit && S.nb === 1 && !S.refaire && estKevin(CTX) ? posees().slice(1) : [];
+function posees() {
+  const P = jourDuPlan(), v = (P && P.vl) || {};
+  let l = Array.isArray(v.commandes) ? v.commandes.filter(x => !x.date || x.date === auj()) : v.commande ? [v.commande] : [];
+  if (!P && ETAT && ETAT.commande && Number(ETAT.commande.total) > 0 && !perime()) l = [ETAT.commande];
+  const partis = new Set((mem().annul || []).filter(x => x.etat === 'parti').map(x => x.cible));
+  return l.filter(x => x && x.id && !partis.has(x.id)).map((x, i) => {
+    const t = (((P || {}).tournees) || []).find(y => y.commande && y.commande.id === x.id);
+    return {id: x.id, numero: Number(x.numero || (t && t.commande.numero)) || faites() + i + 1, total: Number(x.total) || 0, heure: x.heure, prepaKg: x.prepaKg};
+  }).sort((a, b) => a.numero - b.numero);
+}
+function htmlPosees() {
+  const l = posees(), kev = estKevin(CTX);
+  if (!l.length) return '';
+  const attente = id => (mem().annul || []).filter(x => x.cible === id).pop();
+  return `<div class="pp-carte pp-posees"><h3>Déjà envoyée${l.length > 1 ? 's' : ''} au chauffeur</h3>${l.map(c => {
+    const a = attente(c.id), nom = 'VL ' + c.numero;
+    return `<div class="pp-posee" data-cmd="${esc(c.id)}" data-numero="${c.numero}"><p><b>${nom} : ${kg(c.total)} kg</b>${c.heure ? ' · envoyée à ' + esc(hFr(c.heure)) : ''}</p>`
+      + (a && /^(envoi|garde|vieux)$/.test(a.etat) ? note('orange', a.etat === 'envoi' ? 'J\'annule…' : 'Annulation gardée sur ce téléphone, pas encore partie.')
+        : (a && /^(echec|refus)$/.test(a.etat) ? note('rouge', 'Pas annulée : ' + a.erreur) : '')
+        + (!kev ? '' : S.annuler === c.id ? `<p><b>Annuler la ${nom} ?</b></p><div class="pp-2">${b('annulernon', 'Non, la garder')}${b('annuleroui', 'Oui, annuler la ' + nom, {v: c.id, off: occupe})}</div>`
+          : `<div class="pp-2">${b('refaire', 'Refaire la ' + nom, {v: c.id, on: !!S.refaire && S.refaire.id === c.id})}${b('annuler', 'Annuler la ' + nom, {v: c.id})}</div>`)) + '</div>';
+  }).join('')}<p class="pp-pt">${l.length > 1 ? 'Deux mélangeuses neuves les remplacent. Une seule remplace la ' + ('VL ' + l[0].numero) + '.' : 'Envoyer à nouveau la remplace.'}</p></div>`;
+}
+function majPosees() {
+  const z = EL && EL.isConnected && S && EL.querySelector('#pp-posees'); if (z) z.innerHTML = htmlPosees();
+}
+function poserJour(P) { if (!P || !P.tournees) return; PLJ = P; majPosees(); majResultat(); }
+/* le plan demandé maintenant (une commande a pu partir d'un autre téléphone) ; sans réseau : le dernier gardé */
+async function chargerJour() {
+  try { poserJour(await CTX.api('melangeuse.plan', {_frais: Date.now()})); }
+  catch (e) { try { poserJour(await CTX.api('melangeuse.plan', {})); } catch (x) {} }
+}
+/* le socle a reçu un plan plus neuf : la liste des commandes posées suit */
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('arvorik:ration', e => { const P = e.detail && e.detail.plan; if (P && CTX && S) poserJour(P); });
+async function annulerCmd(id) {
+  const c = posees().find(x => x.id === id); if (!c || occupe || !estKevin(CTX)) return;
+  const m = mem(), x = {_id: id + '-annule', cible: id, etat: 'envoi'};
+  m.annul = (m.annul || []).filter(y => y.cible !== id).concat(x);
+  S.annuler = ''; if (S.refaire && S.refaire.id === id) finRefaire();
+  /* l'état « 2 mélangeuses parties » ne serait plus vrai */
+  if (m.cmd && (m.cmd._id === id || (m.cmd.ids || []).includes(id))) m.cmd = null;
+  occupe = true; retenir(); majPosees(); majResultat();
+  try {
+    const rep = await envoyer(CTX, 'melangeuse.commander', {id, annule: true, numero: c.numero, date: auj()}, x, retenir);
+    if (rep) { if (A.melPont && A.melPont.poserPlan) A.melPont.poserPlan(rep); poserJour(rep); }
+  } finally { occupe = false; }
+  majPosees(); majResultat();
+}
+function refaire(id) {
+  const c = posees().find(x => x.id === id); if (!c) return;
+  if (!S.refaire) S.avant = {mode: S.mode, total: S.total, prepa: S.prepa};
+  S.refaire = {id: c.id, numero: c.numero}; S.mode = 'taille'; S.total = String(c.total); S.annuler = ''; S.choix = ''; S.nordFixe = S.sudFixe = null;
+  S.prepa = c.prepaKg === null || c.prepaKg === undefined || c.prepaKg === '' ? null : String(c.prepaKg);
+  S.stocks = []; S.stockOuvert = false;
+  redessiner();
+}
+function finRefaire() { if (!S.refaire) return; Object.assign(S, S.avant || {}); S.refaire = null; S.pour = null; }
 
 /* ---------- envoyer au chauffeur ---------- */
 /* le reste saisi ou corrigé ici : une ligne par couloir */
@@ -442,23 +573,73 @@ async function commander() {
   const reste = aEnregistrer(), ze = EL && EL.querySelector('#pp-envoi');
   if (ze) ze.querySelectorAll('[data-pasgarde]').forEach(x => x.remove());
   if (reste) { if (ze) ze.insertAdjacentHTML('afterbegin', note('orange', reste, ' data-pasgarde')); return; }
-  const m = mem(), id = 'K' + nid(), sig = signature(p);
-  const lignes = p.lignes.map(l => ({cle: l.cle, code: l.code, aliment: l.nom, kg: l.kg, ms: l.ms}));
-  const d = {id, date: auj(), depart: {type: 'preparer', mode: S.mode}, lignes, total: Math.round(lignes.reduce((a, l) => a + l.kg, 0) * 10) / 10, prepaKg: p.prepaKg, equilibre: null, plafondMax: p.plafondPrevu,
-    demande: {texte: S.texte.slice(0, 300), mode: S.mode, totalKg: nombre(S.total), cible: S.mode === 'jusqua' ? S.jour + 'T' + S.heure : null, unite: S.unite, nord: nombre(S.nord), sud: nombre(S.sud), resteKg: p.r.connu ? p.r.confirme : null, stocks: S.stocks.filter(x => x.code)}};
-  if (p.nord !== undefined && p.nord !== null) { d.nordKg = p.nord; d.sudKg = p.sud; }
-  const message = {titre: 'Mélangeuse des vaches', total: d.total, lignes: p.lignes.map(l => ({nom: l.nom, kg: l.kg})), lien: location.origin + location.pathname + '#m/melangeuse'};
-  if (p.mineralMax !== null) message.mineral = {max: p.mineralMax};
-  if (d.nordKg !== undefined) { message.nordKg = d.nordKg; message.sudKg = d.sudKg; }
-  const x = m.cmd = {_id: id, etat: 'envoi', total: d.total, sig, message};
+  if (p.deux) return commander2(p);
+  const m = mem(), id = 'K' + nid(), sig = signature(p), d = corps(p, p, id);
+  const enTrop = aAnnuler().map(c => c.id);
+  if (S.refaire) d.numero = S.refaire.numero;
+  else if (enTrop.length) d.numero = posees()[0].numero;
+  const message = partage(p, p, d, S.refaire ? 'Mélangeuse VL ' + S.refaire.numero : 'Mélangeuse des vaches');
+  const x = m.cmd = {_id: id, etat: 'envoi', total: d.total, sig, message, numero: d.numero};
   occupe = true; retenir(); majResultat();
   try {
     const rep = await envoyer(CTX, 'melangeuse.commander', d, x, retenir);
+    if (S.refaire && /^(parti|garde|vieux)$/.test(x.etat)) { x.sig = ''; x.refaite = true; finRefaire(); redessiner(); }
+    if (rep && rep.dit) { x.dit = String(rep.dit); retenir(); }
     majResultat();
     await noterReste(p);
     if (rep && A.melPont && A.melPont.poserPlan) A.melPont.poserPlan(rep);
+    if (rep) { if (rep.tournees) poserJour(rep); else chargerJour(); }
   } finally { occupe = false; }
+  /* la nouvelle est partie (ou gardée) : les autres sont annulées, après elle */
+  if (/^(parti|garde|vieux)$/.test(x.etat)) for (const id of enTrop) await annulerCmd(id);
   majResultat();
+}
+/* une mélangeuse telle qu'elle part (p : le calcul ; q : cette mélangeuse) */
+function corps(p, q, id) {
+  const lignes = q.lignes.map(l => ({cle: l.cle, code: l.code, aliment: l.nom, kg: l.kg, ms: l.ms}));
+  const d = {id, date: auj(), depart: {type: 'preparer', mode: S.mode}, lignes, total: Math.round(lignes.reduce((a, l) => a + l.kg, 0) * 10) / 10, prepaKg: q.prepaKg, equilibre: null, plafondMax: p.plafondPrevu,
+    demande: {texte: S.texte.slice(0, 300), mode: S.mode, totalKg: nombre(S.total), cible: S.mode === 'jusqua' ? S.jour + 'T' + S.heure : null, unite: S.unite, nord: nombre(S.nord), sud: nombre(S.sud), resteKg: p.r.connu ? p.r.confirme : null, stocks: S.stocks.filter(x => x.code)}};
+  if (q.nord !== undefined && q.nord !== null) { d.nordKg = q.nord; d.sudKg = q.sud; }
+  return d;
+}
+function partage(p, q, d, titre) {
+  const message = {titre, total: d.total, lignes: q.lignes.map(l => ({nom: l.nom, kg: l.kg})), lien: location.origin + location.pathname + '#m/melangeuse'};
+  if (q.mineralMax !== null) message.mineral = {max: q.mineralMax};
+  if (d.nordKg !== undefined) { message.nordKg = d.nordKg; message.sudKg = d.sudKg; }
+  return message;
+}
+/* serveur trop vieux pour commander_jour, connu d'avance (sinon c'est la réponse « Action inconnue » qui le dit) */
+function vieuxServeur() {
+  const v = /(\d+)\.(\d+)\.(\d+)/.exec(String((CTX.versionServeur && CTX.versionServeur()) || ''));
+  return !!v && Number(v[1]) * 1e6 + Number(v[2]) * 1e3 + Number(v[3]) < 7003;
+}
+async function commander2(p) {
+  const m = mem(), base = nid(), nums = libres(), sig = signature(p);
+  const mels = p.mels.map((q, i) => {
+    const d = corps(p, q, 'K' + base + '-' + (i + 1));
+    return {id: d.id, numero: nums[i], lignes: d.lignes, total: d.total, prepaKg: d.prepaKg, nordKg: d.nordKg, sudKg: d.sudKg, depart: d.depart, equilibre: null, demande: d.demande, plafondMax: d.plafondMax};
+  });
+  const messages = p.mels.map((q, i) => partage(p, q, mels[i], 'Mélangeuse VL ' + mels[i].numero));
+  const x = m.cmd = {_id: 'J' + base, ids: mels.map(y => y.id), etat: 'envoi', total: p.total, sig, messages, numeros: mels.map(y => y.numero)};
+  occupe = true; retenir(); majResultat();
+  try {
+    let rep = null;
+    /* sans réseau et serveur connu d'avant : la file le garderait pour rien */
+    const ancien = vieuxServeur() && (!enLigne(CTX) || (CTX.enAttente && CTX.enAttente() > 0));
+    if (!ancien) rep = await envoyer(CTX, 'melangeuse.commander_jour', {date: auj(), mels}, x, retenir, true);
+    if (ancien || x.etat === 'absent') {
+      const d = Object.assign({}, mels[0]); delete d.numero; d.date = auj();
+      Object.assign(x, {_id: d.id, ids: [d.id], total: d.total, numeros: [mels[0].numero], messages: messages.slice(0, 1), seule: 'La 2e (' + kg(mels[1].total) + ' kg) n\'est PAS partie : le serveur n\'est pas à jour. Renvoie les 2 après la mise à jour.'});
+      retenir();
+      rep = await envoyer(CTX, 'melangeuse.commander', d, x, retenir);
+    }
+    if (rep && rep.dit) { x.dit = String(rep.dit); retenir(); }
+    majResultat();
+    if (/^(parti|garde|vieux)$/.test(x.etat)) await noterReste(p);
+    if (rep && A.melPont && A.melPont.poserPlan) A.melPont.poserPlan(rep);
+    if (rep) { if (rep.tournees) poserJour(rep); else chargerJour(); }
+  } finally { occupe = false; }
+  majPosees(); majResultat();
 }
 async function renvoyer() {
   const x = mem().cmd; if (!x || occupe) return;
@@ -478,8 +659,6 @@ function htmlTete() {
   const dite = ((ETAT && ETAT.alertes) || []).some(a => a && a.code === 'SOURCE_FEUILLE');
   if (ETAT && ETAT.source === 'feuille' && !dite) out.push(note('orange', 'Ration de l\'ancienne feuille, pas celle de l\'appli.', ' data-source="feuille"'));
   ((ETAT && ETAT.alertes) || []).forEach(a => out.push(note('orange', typeof a === 'string' ? a : a.texte || a.message || '', a && a.code === 'SOURCE_FEUILLE' ? ' data-source="feuille"' : '')));
-  const c = ETAT && ETAT.commande, x = mem().cmd;
-  if (c && Number(c.total) > 0 && !(x && x._id === c.id) && !perime()) out.push(note('bleu', 'Déjà envoyée au chauffeur : ' + kg(c.total) + ' kg' + (c.heure ? ' à ' + hFr(c.heure) : '') + '. Envoyer à nouveau la remplace.'));
   return out.join('');
 }
 function htmlMode() {
@@ -487,6 +666,28 @@ function htmlMode() {
   return `<div class="pp-carte"><div class="pp-3">${[['taille', 'Taille'], ['jusqua', 'Tranquille jusqu\'à'], ['inverse', 'Avec ça, jusqu\'à quand']].map(x => b('mode', x[1], {v: x[0], on: S.mode === x[0]})).join('')}</div>`
     + (S.mode === 'jusqua' ? `<div class="pp-3">${jours.map(x => b('jour', x[1], {v: x[0], on: S.jour === x[0]})).join('')}</div>${S.jour && !jours.some(x => x[0] === S.jour) ? '<p>Le ' + jjmm(S.jour) + '</p>' : ''}${champ('heure', 'À quelle heure ?', S.heure, {type: 'time'})}`
       : champ('total', S.mode === 'inverse' ? 'J\'ai ces kilos (kg)' : 'Taille de la mélangeuse (kg)', S.total)) + '</div>';
+}
+function htmlNombre() {
+  if (S.refaire) return `<div class="pp-carte pp-refaire"><h3>Tu refais la VL ${S.refaire.numero}</h3><p class="pp-pt">Les autres mélangeuses ne bougent pas.</p>${b('refairenon', 'Ne pas la refaire')}</div>`;
+  return `<div class="pp-carte pp-nb"><h3>Combien de mélangeuses ?</h3><div class="pp-2">${[1, 2].map(n => b('nb', n + ' mélangeuse' + (n > 1 ? 's' : ''), {v: n, on: S.nb === n})).join('')}</div></div>`;
+}
+/* le partage des 2 : hors du résultat, pour que le champ tapé ne soit pas redessiné */
+function htmlPartage2() {
+  if (!deuxMels()) return '';
+  return `<div class="pp-carte pp-partage2"><h3>Partage</h3><div class="pp-2">${champ('part1', 'VL 1 (kg)', '')}${champ('part2', 'VL 2 (kg)', '')}</div>
+    ${champ('prepa1', 'Dont pour ' + lesBox() + ', sur la VL 1 (kg)', '')}<p class="pp-pt pp-prepa2"></p></div>`;
+}
+/* les champs du partage suivent le calcul, sauf celui qu'on tape */
+function majPartage(p) {
+  const z = EL.querySelector('.pp-partage2'); if (!z) return;
+  z.hidden = !(p.ok || p.deux);
+  const mettre = (k, v, libre) => { const i = z.querySelector(`[data-k="${k}"]`); if (document.activeElement !== i) i.value = libre ? v : ''; };
+  const tape = k => k === 'prepa1' ? S.prepa1 : S.part && S.part.n === (k === 'part1' ? 1 : 2) ? S.part.v : null;
+  ['part1', 'part2', 'prepa1'].forEach((k, i) => {
+    const t = tape(k), m = p.ok && p.mels;
+    mettre(k, t !== null ? t : m ? String(i < 2 ? m[i].total : m[0].prepaKg).replace('.', ',') : '', t !== null || m);
+  });
+  z.querySelector('.pp-prepa2').textContent = p.ok && p.mels && p.prepaKg ? 'Sur la VL 2 : ' + kg(p.mels[1].prepaKg) + ' kg.' : '';
 }
 function htmlReste() {
   return `<div class="pp-carte"><h3>Ce qui reste à l'auge</h3><div class="pp-2">${b('unite', 'En heures', {v: 'h', on: S.unite === 'h'})}${b('unite', 'En kg', {v: 'kg', on: S.unite === 'kg'})}</div>
@@ -504,12 +705,30 @@ function majPoids(p) {
   const ok = z.querySelector('.pp-ok'); ok.textContent = r.confirme === null ? 'À confirmer.' : 'Poids noté : ' + kg(r.confirme) + ' kg.'; ok.classList.toggle('manque', r.confirme === null);
 }
 function htmlPlafond() {
-  const p = (ETAT && ETAT.prepa) || {}, box = effectifDe(ETAT && ETAT.effectifs, 'BOX3'), change = S.prepa === null && prepaServeur() > 0 && p.vaches !== undefined && box !== null && Number(p.vaches) !== box;
-  return `<div class="pp-carte"><div class="pp-2">${champ('plafond', 'La mélangeuse prend au plus (kg)', S.plafond === '' ? String(plafondDefaut()) : S.plafond)}${champ('prepa', 'Part du box 3 (kg)', prepaTexte())}</div>
-    ${change ? note('orange', 'Part du box 3 calculée pour ' + p.vaches + ' vaches, pas ' + box + '. Vérifie-la.') : ''}</div>`;
+  const nbs = codesBox().map(c => effectifDe(ETAT && ETAT.effectifs, c)), p = (ETAT && ETAT.prepa) || {}, box = nbs.some(n => n === null) ? null : nbs.reduce((a, n) => a + n, 0), change = S.prepa === null && prepaServeur() > 0 && p.vaches !== undefined && box !== null && Number(p.vaches) !== box;
+  return `<div class="pp-carte"><div class="pp-2">${champ('plafond', 'La mélangeuse prend au plus (kg)', S.plafond === '' ? String(plafondDefaut()) : S.plafond)}${champ('prepa', 'Part ' + desBox() + ' (kg)', prepaTexte())}</div>
+    ${change ? note('orange', 'Part ' + desBox() + ' calculée pour ' + p.vaches + ' vaches, pas ' + box + '. Vérifie-la.') : ''}</div>`;
+}
+const tableau = (lignes, attr) => `<table><thead><tr><th>Dans cet ordre</th><th>kg</th><th>Cumul</th></tr></thead><tbody>${lignes.map(l => `<tr data-cle="${esc(l.cle)}"${l.etat && l.etat !== 'a_charger' ? ' class="change"' : ''}><td>${esc(l.nom)}</td><td data-kg="${l.kg}">${kg(l.kg)}</td><td data-cumul="${l.cumul}">${kg(l.cumul)}</td></tr>`).join('')}</tbody></table>`;
+const textesNS = l => (l || []).map(a => note('orange', a.texte || (a.code === 'NORD_ASSEZ' ? 'Il y a déjà assez au nord.' : a.code === 'SUD_ASSEZ' ? 'Il y a déjà assez au sud.' : a.code))).join('');
+function htmlDeux(p) {
+  const nums = libres();
+  let h = p.mels.map((x, i) => {
+    const t = S.ns[i], val = (k, v) => t[k] !== undefined ? t[k] : v ?? '';
+    return `<div class="pp-carte pp-mel" data-mel="${i + 1}"><div class="pp-tot"><h3>VL ${nums[i] || i + 1}</h3><b class="pp-gros" data-total="${x.total}">${kg(x.total)} kg</b></div>${tableau(x.lignes)}
+      ${x.prepaKg ? `<p class="pp-pt">Dont ${kg(x.prepaKg)} kg pour ${lesBox()}.</p>` : ''}
+      ${x.mineralMax !== null ? `<p class="pp-n rouge-bord">Minéral : pas plus de ${kg(x.mineralMax)} kg.</p>` : ''}
+      ${x.vl > 0 && x.nord !== undefined ? `<div class="pp-2"><label class="pp-champ">Nord (kg)<input type="text" inputmode="decimal" autocomplete="off" data-k="n${i + 1}" value="${esc(val('nord', x.nord))}"></label><label class="pp-champ">Sud (kg)<input type="text" inputmode="decimal" autocomplete="off" data-k="s${i + 1}" value="${esc(val('sud', x.sud))}"></label></div>${textesNS(x.alertesNS)}` : ''}</div>`;
+  }).join('');
+  h += `<div class="pp-carte pp-res"><div class="pp-tot"><h3>Les 2 ensemble</h3><b class="pp-gros" data-total="${p.total}">${kg(p.total)} kg</b></div>
+    ${p.fin ? `<p class="pp-pt">Elles tiennent jusqu'<b>${esc(jusqua(p.fin))}</b>.</p>` : ''}
+    ${p.vaches24 ? `<p class="pp-pt">Nourrit ${Math.round(p.vaches24)} vaches pendant 24 h.</p>` : ''}
+    ${p.manqueMin > 0 ? `<p class="pp-pt">Il manque environ ${Math.round(p.manqueMin / 60 * 10) / 10} h pour faire 24 h.</p>` : ''}</div>`;
+  return h + p.alertes.map(a => note(a.niveau === 'rouge' ? 'rouge' : 'orange', a.texte)).join('');
 }
 function htmlResultat(p) {
   if (!p.ok) return note('orange', p.message);
+  if (p.deux) return htmlDeux(p);
   const tete = p.nb ? `1re mélangeuse sur ${p.nb}` : 'Mélangeuse';
   let h = '';
   if (p.propositions.length) {
@@ -518,19 +737,19 @@ function htmlResultat(p) {
   }
   if (p.aChoisir) return h;
   h += `<div class="pp-carte pp-res"><div class="pp-tot"><h3>${tete}</h3><b class="pp-gros" data-total="${p.total}">${kg(p.total)} kg</b></div>
-    <table><thead><tr><th>Dans cet ordre</th><th>kg</th><th>Cumul</th></tr></thead><tbody>${p.lignes.map(l => `<tr data-cle="${esc(l.cle)}"${l.etat && l.etat !== 'a_charger' ? ' class="change"' : ''}><td>${esc(l.nom)}</td><td data-kg="${l.kg}">${kg(l.kg)}</td><td data-cumul="${l.cumul}">${kg(l.cumul)}</td></tr>`).join('')}</tbody></table>
+    ${tableau(p.lignes)}
     ${p.fin ? `<p class="pp-pt">Tient jusqu'<b>${esc(jusqua(p.fin))}</b>.</p>` : ''}
     ${p.vaches24 ? `<p class="pp-pt">Nourrit ${Math.round(p.vaches24)} vaches pendant 24 h.</p>` : ''}
-    ${p.prepaKg ? `<p class="pp-pt">Dont ${kg(p.prepaKg)} kg pour le box 3${p.prepaMin > 0 ? ` : −${Math.round(p.prepaMin)} min pour les vaches` : ''}.</p>` : ''}
+    ${p.prepaKg ? `<p class="pp-pt">Dont ${kg(p.prepaKg)} kg pour ${lesBox()}${p.prepaMin > 0 ? ` : −${Math.round(p.prepaMin)} min pour les vaches` : ''}.</p>` : ''}
     ${p.manqueMin > 0 ? `<p class="pp-pt">Il manque environ ${Math.round(p.manqueMin / 60 * 10) / 10} h pour faire 24 h.</p>` : ''}</div>`;
   h += p.alertes.map(a => note(a.niveau === 'rouge' ? 'rouge' : 'orange', a.texte)).join('');
   if (p.mineralMax !== null) h += `<p class="pp-n rouge-bord">Minéral : pas plus de ${kg(p.mineralMax)} kg.</p>`;
   if (p.vl !== undefined) h += `<div class="pp-carte"><h3>Distribution</h3><div class="pp-2"><label class="pp-champ">Nord (kg)<input type="text" inputmode="decimal" autocomplete="off" data-k="nordKg" value="${p.nord ?? esc(S.nordFixe ?? '')}"></label><label class="pp-champ">Sud (kg)<input type="text" inputmode="decimal" autocomplete="off" data-k="sudKg" value="${p.sud ?? esc(S.sudFixe ?? '')}"></label></div>
-    ${p.alertesNS.map(a => note('orange', a.texte || (a.code === 'NORD_ASSEZ' ? 'Il y a déjà assez au nord.' : a.code === 'SUD_ASSEZ' ? 'Il y a déjà assez au sud.' : a.code))).join('')}</div>`;
+    ${textesNS(p.alertesNS)}</div>`;
   return h;
 }
 function htmlStock(p) {
-  if (typeof M().compromis !== 'function') return '';
+  if (typeof M().compromis !== 'function' || S.refaire || (S.nb === 2 && !S.stockOuvert)) return '';
   if (!S.stockOuvert) return b('stock', 'Il ne me reste que…', {c: 'lien'});
   const l = rationBrute(ETAT);
   return `<div class="pp-carte pp-stock"><h3>Il ne me reste que…</h3>${S.stocks.map((x, i) => `<div class="pp-2"><label class="pp-champ">Aliment<select data-stock="${i}" class="${orange('stocks')}"><option value="">Choisis</option>${l.map(a => `<option value="${esc(a.code)}"${a.code === x.code ? ' selected' : ''}>${esc(a.nom || a.aliment)}</option>`).join('')}</select></label><label class="pp-champ">Il reste (kg)<input type="text" inputmode="decimal" autocomplete="off" data-stockkg="${i}" class="${orange('stocks')}" value="${esc(x.kg)}"></label></div>`).join('')}
@@ -541,16 +760,24 @@ function htmlEnvoi(p) {
   let h = '';
   if (x) {
     const [n, t] = etatTxt(x);
-    h += `<p class="pp-n ${n}" role="status" data-etat="${esc(x.etat)}"><b>${kg(x.total)} kg.</b> ${esc(t)}${ch && ch.date === auj() && !ch.fini ? ' Un chargement est en cours : elle vaut pour la suivante.' : ''}</p>`;
+    const deux = (x.ids || []).length === 2, quoi = deux ? '2 mélangeuses, ' : x.seule ? 'VL ' + x.numeros[0] + ' seule, ' : x.numero ? 'VL ' + x.numero + ', ' : '';
+    h += `<p class="pp-n ${n}" role="status" data-etat="${esc(x.etat)}"><b>${quoi}${kg(x.total)} kg.</b> ${esc(deux ? t.replace('Partie à', 'Parties à').replace('la trouve', 'les trouve').replace('Pas encore partie', 'Pas encore parties') : t)}${ch && ch.date === auj() && !ch.fini ? ' Un chargement est en cours : ' + (deux ? 'elles valent' : 'elle vaut') + ' pour la suivante.' : ''}</p>`;
+    if (x.seule) h += note('orange', x.seule, ' data-seule="1"');
+    if (x.dit) h += note('orange', x.dit, ' data-dit="1"');
   }
   const perdu = mem().auge.filter(y => /^(refus|echec)$/.test(y.etat));
   if (perdu.length) h += note('rouge', 'Le reste à l\'auge n\'est pas enregistré : ' + (perdu[perdu.length - 1].erreur || 'erreur'));
   if (!estKevin(CTX)) return h + note('bleu', 'Seul Kevin envoie la mélangeuse au chauffeur.');
   if (!p.ok || p.aChoisir) return h;
-  const rate = x && /^(echec|refus|laisse)$/.test(x.etat), meme = x && !rate && x.sig === signature(p);
+  const rate = x && /^(echec|refus|laisse)$/.test(x.etat), meme = x && !rate && !x.seule && x.sig === signature(p);
+  /* juste après « Refaire » envoyée : pas de bouton tant que rien n'est changé (il remplacerait une autre mélangeuse) */
+  if (x && x.refaite && !rate && !S.refaire) { if (!x.sigApres) { x.sigApres = signature(p); retenir(); } if (x.sigApres === signature(p)) return h; }
   if (!meme) {
+    const enTrop = aAnnuler();
+    if (enTrop.length) h += note('orange', '1 seule mélangeuse : ' + enTrop.map(c => 'la VL ' + c.numero).join(' et ') + ' (' + enTrop.map(c => kg(c.total) + ' kg').join(', ') + ') sera annulée.', ' data-annulera="1"');
+    const mot = p.deux ? 'Envoyer les 2 mélangeuses' : S.refaire ? 'Envoyer la nouvelle VL ' + S.refaire.numero : x ? 'Envoyer la nouvelle au chauffeur' : 'Envoyer au chauffeur';
     h += (pourquoi ? note('orange', pourquoi, ' data-bloque="1"') : '')
-      + (rate ? b('renvoyer', 'Réessayer', {p: true, off: !!pourquoi || occupe}) : b('envoyer', x ? 'Envoyer la nouvelle au chauffeur' : 'Envoyer au chauffeur', {p: true, off: !!pourquoi || occupe}));
+      + (rate && !S.refaire ? b('renvoyer', 'Réessayer', {p: true, off: !!pourquoi || occupe}) : b('envoyer', mot, {p: true, off: !!pourquoi || occupe}));
   }
   return h;
 }
@@ -561,17 +788,23 @@ function poserPartage() {
   const cle = ok ? x._id : '';
   if (z.dataset.pour === cle) return;
   z.dataset.pour = cle; z.replaceChildren();
-  if (ok) A.partager.bouton(z, CTX, x.message);
+  if (!ok) return;
+  if (!x.messages || x.messages.length < 2) { A.partager.bouton(z, CTX, x.message || x.messages[0]); return; }
+  x.messages.forEach((msg, i) => {
+    const d = document.createElement('div'); d.className = 'pp-part'; d.innerHTML = `<h3>VL ${x.numeros[i]}</h3><div></div>`; z.appendChild(d);
+    A.partager.bouton(d.lastChild, CTX, msg);
+  });
 }
 function majResultat() {
   if (!EL || !EL.isConnected || !S || S.onglet !== 'VL') return;
   const zr = EL.querySelector('#pp-res'), ze = EL.querySelector('#pp-envoi'); if (!zr) return;
   const p = PLAN = calculer();
   majPoids(p);
+  majPartage(p);
   /* le champ nord ou sud en cours de frappe garde sa place */
-  const f = document.activeElement, k = f && zr.contains(f) && f.dataset.k, pos = k ? f.selectionStart : null;
+  const f = document.activeElement, k = f && zr.contains(f) && f.dataset.k, pos = k ? f.selectionStart : null, tape = k ? f.value : '';
   zr.innerHTML = htmlResultat(p);
-  if (k) { const n = zr.querySelector(`[data-k="${k}"]`); if (n) { n.value = k === 'nordKg' ? S.nordFixe ?? '' : S.sudFixe ?? ''; n.focus({preventScroll: true}); try { n.setSelectionRange(pos, pos); } catch (e) {} } }
+  if (k) { const n = zr.querySelector(`[data-k="${k}"]`); if (n) { n.value = tape; n.focus({preventScroll: true}); try { n.setSelectionRange(pos, pos); } catch (e) {} } }
   ze.innerHTML = htmlEnvoi(p);
   poserPartage();
 }
@@ -583,12 +816,12 @@ function redessiner() {
     if (lots) { EL.innerHTML = onglets + '<div id="pp-lots"></div>'; A.preparerLots.rendre(EL.querySelector('#pp-lots'), CTX, {lot: S.onglet, demande: S.demande}); return; }
     EL.innerHTML = note('orange', 'L\'écran du prémix et de Plémy n\'est pas encore dans l\'appli.') + b('onglet', 'Préparer pour les vaches', {v: 'VL'}); return;
   }
-  EL.innerHTML = onglets + htmlTete() + `<div class="pp-carte"><h3>Effectifs</h3><div id="pp-eff"></div></div>` + htmlMode() + htmlReste() + htmlPlafond()
+  EL.innerHTML = onglets + htmlTete() + `<div id="pp-posees">${htmlPosees()}</div><div class="pp-carte"><h3>Effectifs</h3><div id="pp-eff"></div></div>` + htmlNombre() + (S.nb === 2 && !S.refaire ? htmlMode().replace('Taille de la mélangeuse (kg)', 'Les 2 mélangeuses ensemble (kg)') : htmlMode()) + htmlPartage2() + htmlReste() + htmlPlafond()
     + `<div id="pp-stockz">${htmlStock()}</div><div id="pp-res" aria-live="polite"></div><div id="pp-envoi"></div><div id="pp-partage" data-pour=""></div>`;
-  effectifs(EL.querySelector('#pp-eff'), CTX, ['VL_BREHAND', 'BOX3'], {donnees: (ETAT && ETAT.effectifs) || [], change: effChange});
+  effectifs(EL.querySelector('#pp-eff'), CTX, ['VL_BREHAND'].concat(codesBox()), {donnees: (ETAT && ETAT.effectifs) || [], change: effChange});
   majResultat();
 }
-/* un nombre changé : tout suit tout de suite ; le serveur a répondu : sa part du box 3 aussi */
+/* un nombre changé : tout suit tout de suite ; le serveur a répondu : la part de la prépa aussi */
 async function effChange(code, n, parti) {
   if (parti) { const e = EL; await chargerEtat(); if (EL === e) redessiner(); return; }
   S.choix = ''; const z = EL.querySelector('#pp-stockz'); if (z) z.innerHTML = htmlStock();
@@ -606,7 +839,10 @@ const GESTES = {
   stock: () => { S.stockOuvert = true; if (!S.stocks.length) S.stocks.push({code: '', kg: ''}); redessiner(); },
   stockplus: () => { S.stocks.push({code: '', kg: ''}); redessiner(); },
   stocknon: () => { S.stocks = []; S.stockOuvert = false; S.orange.delete('stocks'); redessiner(); },
-  envoyer: () => commander(), renvoyer: () => renvoyer()
+  envoyer: () => commander(), renvoyer: () => renvoyer(),
+  nb: v => { S.nb = Number(v); S.nbDit = true; S.part = S.prepa1 = null; S.ns = [{}, {}]; S.choix = ''; redessiner(); },
+  refaire: v => refaire(v), refairenon: () => { finRefaire(); redessiner(); },
+  annuler: v => { S.annuler = v; majPosees(); }, annulernon: () => { S.annuler = ''; majPosees(); }, annuleroui: v => annulerCmd(v)
 };
 function saisie(e) {
   const x = e.target;
@@ -616,12 +852,20 @@ function saisie(e) {
     const k = x.dataset.k; S.orange.delete(k); x.classList.remove('pp-doute');
     if (k === 'nordKg') { S.nordFixe = x.value; S.sudFixe = null; majNordSud('sudKg'); return; }
     if (k === 'sudKg') { S.sudFixe = x.value; S.nordFixe = null; majNordSud('nordKg'); return; }
-    S[k] = x.value;
+    if (k === 'part1' || k === 'part2') { S.part = x.value.trim() === '' ? null : {n: k === 'part1' ? 1 : 2, v: x.value}; S.prepa1 = null; S.ns = [{}, {}]; }
+    else if (k === 'prepa1') { S.prepa1 = x.value; S.ns = [{}, {}]; }
+    else if (/^[ns][12]$/.test(k)) { const i = Number(k[1]) - 1; S.ns[i] = k[0] === 'n' ? {nord: x.value} : {sud: x.value}; majAutre(i, k[0]); return; }
+    else { S[k] = x.value; if (k === 'total' || k === 'prepa' || k === 'mode') { S.part = S.prepa1 = null; S.ns = [{}, {}]; } }
     if (k === 'nord' || k === 'sud') { S.resteTouche = S.resteSaisi = true; S.resteLe = ''; S.poids = ''; const i = EL.querySelector('#pp-poids'); if (i) i.value = ''; }
     if (k === 'poids') S.resteSaisi = true;
     if (k !== 'poids') S.choix = '';
   } else return;
   majResultat();
+}
+function majAutre(i, tape) {
+  const p = PLAN = calculer(); if (!p.ok) return majResultat();
+  const n = EL.querySelector(`[data-k="${tape === 'n' ? 's' : 'n'}${i + 1}"]`); if (n) n.value = (tape === 'n' ? p.mels[i].sud : p.mels[i].nord) ?? '';
+  EL.querySelector('#pp-envoi').innerHTML = htmlEnvoi(p); poserPartage();
 }
 /* un chiffre corrigé : l'autre suit, sans redessiner le champ qu'on tape */
 function majNordSud(autre) {
@@ -651,7 +895,9 @@ async function rendre(zone, ctx) {
     await chargerEtat(); if (EL !== el) return;
     await verifierEff(ctx);
     resteDuServeur();
+    if (neuf) { S.refaire = null; }
     redessiner();
+    chargerJour();
     /* venu d'une phrase ou d'un raccourci : les kilos sont sous les yeux */
     if (S.montrer) { S.montrer = false; const t = el.querySelector('.pp-res, .pp-trop'); if (t && !S.orange.size && t.scrollIntoView) t.scrollIntoView({block: 'start'}); }
     await verifier(); if (EL === el) majResultat();

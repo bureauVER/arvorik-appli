@@ -28,4 +28,8 @@
 #pp-res,#pp-envoi{display:flex;flex-direction:column;gap:12px}#pp-envoi:empty,#pp-partage:empty{display:none}
 .pp-3 .pp-b{padding:6px 2px;font-size:16px}
 .pp-res,.pp-trop{scroll-margin-top:130px}
+#pp-posees:empty,.pp-partage2[hidden]{display:none}
+.pp-posee{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:8px}
+.pp-refaire{border:3px solid #8A6700}.pp-mel{border:2px solid var(--pp-v)}
+.pp-part{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
 @media (min-width:1024px){.pp{max-width:640px}}
