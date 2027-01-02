@@ -16,6 +16,12 @@ if (nb) {
   onglet('Sante_changements', H, [ligne('C-peu', 4, 'non', 'Changement inventé : une question en plus'), ligne('C-cinq', 5, 'non', 'Changement inventé : un contrôle à 48 h'),
     ligne('C-med', 5, 'oui', 'Changement inventé : un délai différent')]);
 }
+/* H9_CHARGE = un fichier {entetes, lignes, entetes_journal, journal, entetes_changements, changements} à mettre dans la base (hors dépôt) */
+if (process.env.H9_CHARGE) {
+  const d = JSON.parse(require('fs').readFileSync(process.env.H9_CHARGE, 'utf8'));
+  g.heure('2027-01-02T21:00:00');
+  onglet('Sante_cas', d.entetes, d.lignes); onglet('Sante_cas_journal', d.entetes_journal, d.journal); onglet('Sante_changements', d.entetes_changements, d.changements);
+}
 require('readline').createInterface({input: process.stdin}).on('line', l => {
   const d = JSON.parse(l);
   if (d.lire) { process.stdout.write(JSON.stringify((g.feuilles[d.lire] || {d: []}).d) + '\n'); return; }
