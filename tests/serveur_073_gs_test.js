@@ -240,12 +240,12 @@ partie(5, 'commande pendant un chargement, renvois, verrou, droits', () => {
   const g = monde();
   commander(g, [mel('A', 1, C1, {prepaKg: 480}), mel('B', 2, C2)]);
   a('2027-01-05', '08:00'); let [v1] = vls(g.plan()); peser(g, 'M1', v1, 2);
-  a('2027-01-05', '08:05'); let r = commander(g, [mel('A2', 1, C3)]); ok(r.ok && /en cours/.test(r.dit || ''), 'VL1 refaite pendant son chargement : dit « vaut pour la suivante »', r.dit || r.erreur);
+  a('2027-01-05', '08:05'); let r = commander(g, [mel('A2', 1, C3)]); ok(r.ok && /VL 1 est en cours de chargement.*remplacent la VL 2/.test(r.dit || ''), 'VL1 refaite pendant son chargement : Kevin est prévenu, la nouvelle remplace la VL 2', r.dit || r.erreur);
   let q = g.plan(); egal(trie(kg(vls(q)[0])), trie(att(C1)), 'la mélangeuse en cours garde SES kilos');
-  egal(vls(q).map(t => total(t)), [tot(C1), tot(C3), tot(C2)], 'nouvelle puis l\'ancienne VL2');
-  egal(vls(q).map(t => t.autreLot && t.autreLot.kg), [480, null, null], 'la prépa reste sur la mélangeuse en cours, une seule fois');
+  egal(vls(q).map(t => total(t)), [tot(C1), tot(C3)], 'un numéro = une mélangeuse : 2, pas 3');
+  egal(vls(q).map(t => t.autreLot && t.autreLot.kg), [480, null], 'la prépa reste sur la mélangeuse en cours, une seule fois');
   a('2027-01-05', '08:30'); peser(g, 'M1', v1); finir(g, 'M1', v1);
-  q = g.plan(); egal(vls(q).map(t => [!!t.faitAilleurs, t.faitAilleurs ? 0 : total(t)]), [[true, 0], [false, tot(C3)], [false, tot(C2)]], 'finie : rien d\'autre consommé');
+  q = g.plan(); egal(vls(q).map(t => [!!t.faitAilleurs, t.faitAilleurs ? 0 : total(t)]), [[true, 0], [false, tot(C3)]], 'finie : rien d\'autre consommé');
   /* renvois */
   const n = () => [g.lignes('Commandes_melangeuse').length, g.lignes('Chargements').length, g.lignes('Consommations_jour').length];
   const env = {date: iso(), mels: [mel('R1', 1, C3)], _ecriture: true, _id: 'renvoi-1', _cree: h.T0, _envoi: h.T0};
