@@ -204,7 +204,7 @@ function corps(action, donnees) {
 async function transport(action, donnees = {}) {
   if (ACTIONS_ABSENTES.has(action)) throw new ErreurApi('Action inconnue : ' + action + ' (serveur pas encore à jour)', {ok: false, actionAbsente: true});
   if (DEMO) { await attendre(80); return demoRepondre(action, donnees); }
-  const ctrl = self.AbortController ? new AbortController() : null, t = setTimeout(() => ctrl && ctrl.abort(), 60000);
+  const ctrl = self.AbortController ? new AbortController() : null, t = setTimeout(() => ctrl && ctrl.abort(), action === 'melangeuse.pouls' ? 30000 : 60000);
   let r; const t0 = performance.now(), b = corps(action, donnees), vus = VUS.length && !AUTH_SANS_VUS.test(action) ? VUS.splice(0, 60) : null;
   if (vus) { b._vus = vus; vusGarder(); }
   try { r = await fetch(CFG.apiUrl, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(b), signal: ctrl ? ctrl.signal : undefined}); }
@@ -221,6 +221,7 @@ async function transport(action, donnees = {}) {
   return j;
 }
 function deconnecter(msg) {
+  store.del('arvorik_ration'); RATION.qui = ''; RATION.coupe = false;
   store.del('arvorik_jeton'); store.del('arvorik_entree'); store.del('arvorik_cle'); store.del('arvorik_profil');
   cacheNettoyer(true); MEMO.clear(); store.del('arvorik_prechargement');   // v0.5.8 : plus aucun chiffre gardé sur ce téléphone
   /* v0.6.5 : chiffres gardés par les modules eux-mêmes, et clé de la Partie Kevin (la base la redonne à Kevin) */
@@ -270,11 +271,12 @@ async function api(action, donnees = {}, nomModule) {
 /* chrono : temps de chaque échange avec le serveur (affiché dans « Cette appli ») */
 const CHRONO = {appels: [], ouverture: null};
 function noterChrono(action, ms, source) {
+  if (action === 'melangeuse.pouls') return;                           // il remplirait tout le chrono
   CHRONO.appels.unshift({action, ms: Math.round(ms), source, quand: Date.now()});
   if (CHRONO.appels.length > 40) CHRONO.appels.length = 40;
 }
 /* écrans ouverts (« qui a regardé quoi ») : gardés ici, envoyés avec le prochain appel (champ _vus), plus un seul appel par écran */
-const AUTH_SANS_VUS = /^auth\./;
+const AUTH_SANS_VUS = /^(auth\.|melangeuse\.pouls$)/;   // le pouls passe toutes les 12 s, hors journal : les écrans ouverts partent avec un autre appel
 const VUS = (() => { try { const l = JSON.parse(store.get('arvorik_vus') || '[]'); return Array.isArray(l) ? l.slice(-200) : []; } catch (e) { return []; } })();
 const vusGarder = () => store.set('arvorik_vus', JSON.stringify(VUS.slice(-200)));
 /* au moment de quitter l'appli : les écrans ouverts partent tout de suite (sans attendre de réponse) */
@@ -312,8 +314,12 @@ function cacheLire(cle, action) {
   try { const x = JSON.parse(store.get(CACHE_PREFIXE + cle) || 'null'); if (x && x.qui === U.prenom && x.r) { MEMO.set(cle, {t: x.t, r: x.r}); return MEMO.get(cle); } } catch (e) {}
   return null;
 }
-function cacheEcrire(cle, action, r) {
+function cacheEcrire(cle, action, r, debut) {
+  const plan = cle === CLE_PLAN;
+  if (plan && debut && debut < RATION.debut) return;                   // réponse partie avant celle déjà reçue : plus vieille, écartée
+  const avant = plan ? cacheLire(cle, action) : null;
   const e = {t: Date.now(), r}; MEMO.set(cle, e);
+  if (plan) { if (debut) RATION.debut = debut; setTimeout(() => planRecu(r, avant && avant.r), 0); }
   if (!peutGarderSurTelephone(action)) return;
   const txt = JSON.stringify({t: e.t, qui: U.prenom, r});
   if (txt.length > 400000) return;                                     // trop gros : mémoire seulement
@@ -345,27 +351,36 @@ async function lire(action, donnees, nomModule) {
   const c = cacheLire(cle, action), age = c ? Date.now() - c.t : Infinity;
   const reseau = () => {
     if (EN_COURS.has(cle)) return EN_COURS.get(cle);
+    const debut = Date.now();
     const pr = transport(action, donnees).then(r => {
       const avant = c && JSON.stringify(c.r);
-      cacheEcrire(cle, action, r);
-      if (c && avant !== JSON.stringify(r)) chiffresFrais(cle);
+      cacheEcrire(cle, action, r, debut);
+      if (c && cle !== CLE_PLAN && avant !== JSON.stringify(r)) chiffresFrais(cle);   // le plan : voir planRecu
       return r;
     }).finally(() => { EN_COURS.delete(cle); setTimeout(majAge, 0); });
     pr.debut = Date.now(); EN_COURS.set(cle, pr);
     return pr;
   };
+  /* ration (contrat 0.7.3 § B) : à l'ouverture, un plan confirmé il y a plus de 5 min n'est pas montré tel quel : le pouls passe d'abord.
+     Sans réponse au bout de 12 s : les derniers chiffres (confirmeLe() reste vieux : l'écran le dit). */
+  if (!depuis && cle === CLE_PLAN && c && Date.now() > frais && navigator.onLine && droitRation() && Date.now() - (confirmeLe() || c.t) > VIEUX_MS) {
+    let m; const ok = await Promise.race([actualiser(), new Promise(res => { m = setTimeout(() => res(false), ATTENTE_RATION_MS); })]);
+    clearTimeout(m);
+    const n = cacheLire(cle, action) || c;
+    if (!ok || n !== c) return n.r;
+  }
   if (depuis) { const v = EN_COURS.get(cle); if (v && v.debut < depuis) await v.catch(() => {}); return reseau(); }
   if (c && age < FRAIS_MS && Date.now() > frais) { noterChrono(action, 0, 'téléphone (frais)'); return c.r; }
   if (c && Date.now() > frais) {
     /* tout de suite : la réponse gardée ; derrière : la nouvelle (l'écran se met à jour tout seul) */
     noterChrono(action, 0, 'téléphone (il y a ' + ageTexte(age) + ')');
-    vieuxChiffres(age);
+    if (cle !== CLE_PLAN || !droitRation()) vieuxChiffres(age);          // le plan : la ligne du haut le dit
     enFond(() => reseau().catch(e => { if (e && e.reponse && e.reponse.reconnecter) return; majAge(); }));
     return c.r;
   }
   try { return await reseau(); }
   catch (e) {
-    if (c && e instanceof ErreurReseau) { vieuxChiffres(age, true); return c.r; }   // pas de réseau : les derniers chiffres connus
+    if (c && e instanceof ErreurReseau) { if (cle !== CLE_PLAN || !droitRation()) vieuxChiffres(age, true); else { RATION.sansReseau = true; majRation(); } return c.r; }   // pas de réseau : les derniers chiffres connus
     throw e;
   }
 }
@@ -402,6 +417,7 @@ function chiffresFrais(cle) {
     let cible = null;
     if (vueCourante === 'module' && concerne(moduleCourant)) cible = 'module';
     else if (vueCourante === 'accueil' && Object.keys(PAR_MODULE).some(n => concerne(n) && (MODS[n] && (MODS[n].accueil || typeof MODS[n].tuile === 'function')))) cible = 'accueil';
+    if (cible === 'module' && surMelangeuse() && melOccupee()) return;   // chargement ou saisie en cours : ni redessin ni bouton
     if (cible && !INTERAGI) { redessiner(cible); return; }
     if (cible) {
       const z = $('#bCache'); if (!z) return;
@@ -417,6 +433,173 @@ function redessiner(cible) {
   if (cible === 'module' && moduleCourant) rendreModule(moduleCourant, true).then(fin);
   else if (cible === 'accueil') rendreAccueil().then(fin);
 }
+/* =====================================================================
+   RATION À JOUR (contrat 0.7.3 § B) : pouls, ligne du haut, redessin de l'écran Mélangeuse
+   ===================================================================== */
+const CLE_PLAN = cleLecture('melangeuse.plan', {});
+const POULS_MEL_MS = 12000, POULS_AILLEURS_MS = 45000, ANCIEN_MS = 60000, RELIRE_MS = 10 * 60000, VIEUX_MS = 5 * 60000, ATTENTE_RATION_MS = 12000;
+/* t : dernière confirmation du serveur ; lu : dernier plan complet reçu ; vu : code du plan affiché. Gardés pour la réouverture. */
+const RATION = {qui: '', t: 0, lu: 0, vu: '', debut: 0, essai: 0, enCours: null, coupe: false, sansReseau: false, redire: false, message: false, toucher: false};
+function rationEtat() {
+  if (RATION.qui !== U.prenom) {
+    let x = null; try { x = JSON.parse(store.get('arvorik_ration') || 'null'); } catch (e) {}
+    const moi = x && x.qui === U.prenom && !DEMO ? x : {};
+    Object.assign(RATION, {qui: U.prenom, t: moi.t || 0, lu: moi.lu || 0, vu: moi.vu || '', debut: 0, sansReseau: false, redire: false, message: false});
+  }
+  return RATION;
+}
+const rationGarder = () => { if (!DEMO && U.prenom) store.set('arvorik_ration', JSON.stringify({qui: U.prenom, t: RATION.t, lu: RATION.lu, vu: RATION.vu})); };
+const droitRation = () => !!(U.prenom && MODS.melangeuse && voit('melangeuse'));
+const planGarde = () => cacheLire(CLE_PLAN, 'melangeuse.plan');
+const surMelangeuse = () => vueCourante === 'module' && (moduleCourant === 'melangeuse' || rangeDans(moduleCourant) === 'melangeuse');
+const poulsAbsent = () => RATION.coupe || ACTIONS_ABSENTES.has('melangeuse.pouls');
+const nuit = () => { const h = new Date().getHours(); return h >= 22 || h < 5; };
+const confirmeLe = () => droitRation() ? rationEtat().t : 0;
+/* chargement en cours ou saisie commencée (le module le dit par occupe() ; sans cette fonction : non), ou un champ en cours de frappe */
+function melOccupee() {
+  try { const m = MODS.melangeuse; if (m && typeof m.occupe === 'function' && m.occupe()) return true; } catch (e) { console.warn('Mélangeuse occupée ?', e); }
+  const a = document.activeElement;
+  return !!(a && surMelangeuse() && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#v-module'));
+}
+/* « 8 h 35 » ; un autre jour : « 01/01 à 8 h 35 » */
+function heureRation(t) {
+  const d = new Date(t), h = d.getHours() + ' h ' + String(d.getMinutes()).padStart(2, '0');
+  return d.toDateString() === new Date().toDateString() ? h : d.toLocaleDateString('fr-FR', {day: '2-digit', month: '2-digit'}) + ' à ' + h;
+}
+function majRation() {
+  const z = $('#bRation'); if (!z) return;
+  if (!droitRation()) { z.classList.add('hide'); return; }
+  const R = rationEtat(), c = planGarde(), code = String((c && c.r && c.r.code) || '');
+  /* le code montré est celui des kilos à l'écran : il ne bouge pas pendant un chargement, ni avant le redessin */
+  if (!c) R.vu = '';
+  else if ((!R.redire && !melOccupee()) || !R.vu) { if (R.vu !== code) { R.vu = code; rationGarder(); } }
+  if (!R.t) { z.classList.add('hide'); return; }
+  const m = Math.floor((Date.now() - R.t) / 60000), fin = R.vu ? ' · code ' + R.vu : '';
+  const txt = R.toucher ? 'je vérifie…' + fin
+    : !navigator.onLine || R.sansReseau ? 'pas de réseau · chiffres de ' + heureRation(R.t) + fin
+    : 'actualisé ' + (m < 1 ? 'à l\'instant' : 'il y a ' + (m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h' : Math.floor(m / 1440) + ' j')) + fin;
+  /* chaque morceau reste entier : si la place manque, le retour à la ligne se fait entre deux */
+  const html = txt.split(' · ').map(x => `<span>${esc(x)}</span>`).join(' · ');
+  if (z.innerHTML !== html) z.innerHTML = html;
+  z.classList.remove('hide');
+}
+/* les kilos des tournées présentes des deux côtés ont-ils changé ? (serveur sans code) */
+function kilosChanges(a, b) {
+  const k = p => { const o = {}; (p.tournees || []).forEach(t => { const l = (t.lignes || []).map(x => x.code + ':' + x.cible); if (l.length) o[t.id] = l.join('|'); }); return o; };
+  const x = k(a), y = k(b);
+  return Object.keys(x).some(id => y[id] !== undefined && y[id] !== x[id]);
+}
+/* un plan vient d'arriver du serveur (pouls, lecture de l'écran, préparation en fond) */
+function planRecu(r, avant) {
+  if (!r || !r.tournees || !U.prenom) return;
+  const R = rationEtat();
+  R.t = R.lu = Date.now(); R.sansReseau = false; rationGarder();
+  const sansHeure = p => JSON.stringify({...p, heure: 0, ok: 0, version: 0});
+  const codeChange = !!avant && (r.code && avant.code ? r.code !== avant.code : kilosChanges(avant, r)) && r.date === avant.date;
+  const change = !avant || sansHeure(avant) !== sansHeure(r);
+  if (!avant || codeChange) document.dispatchEvent(new CustomEvent('arvorik:ration', {detail: {code: r.code || '', plan: r}}));
+  if (codeChange && surMelangeuse()) R.redire = R.message = true;        // ration changée : même si la personne a touché l'écran
+  else if (avant && change) chiffresFrais(CLE_PLAN);                     // le reste (auge, mélangeuse faite) : règle de toujours
+  appliquerRation();
+}
+/* l'écran Mélangeuse se redessine tout seul ; jamais pendant un chargement ou une saisie */
+function appliquerRation() {
+  if (RATION.redire && !surMelangeuse()) { RATION.redire = RATION.message = false; }
+  if (RATION.redire && !melOccupee()) {
+    const dire = RATION.message; RATION.redire = RATION.message = false;
+    clearTimeout(minuterieFrais); clesFraiches = new Set();             // un seul redessin
+    redessiner('module');
+    if (dire) bandeau('La ration vient de changer.', 'i');
+  }
+  majRation();
+}
+async function relirePlan() {
+  if (EN_COURS.has(CLE_PLAN)) return EN_COURS.get(CLE_PLAN);
+  const debut = Date.now();
+  const pr = transport('melangeuse.plan', {}).then(r => { cacheEcrire(CLE_PLAN, 'melangeuse.plan', r, debut); return r; })
+    .finally(() => { EN_COURS.delete(CLE_PLAN); });
+  pr.debut = debut; EN_COURS.set(CLE_PLAN, pr);
+  return pr;
+}
+/* demande au serveur si la ration est à jour. Une seule demande à la fois. Rend vrai si le serveur a confirmé ; ne lève jamais d'erreur. */
+function actualiser(tout) {
+  if (RATION.enCours) return RATION.enCours;
+  if (!droitRation() || (!DEMO && !navigator.onLine)) { majRation(); return Promise.resolve(false); }
+  const R = rationEtat(); R.essai = Date.now();
+  R.enCours = (async () => {
+    try {
+      /* la nuit (22 h à 5 h) : pas de pouls ; une demande de la personne relit le plan */
+      if (!DEMO && !poulsAbsent() && !nuit()) {
+        const c = planGarde(), debut = Date.now();
+        let r = null;
+        try { r = await transport('melangeuse.pouls', {code: String((c && c.r && c.r.code) || '')}); }
+        catch (e) {
+          if (actionAbsente(e)) {}                                       // serveur d'avant : on relit le plan à la place
+          else if (/pas accès|pas le droit|Réservé|Pas autorisé/i.test(e.message)) R.coupe = true;
+          else throw e;
+        }
+        if (r && r.plan && r.plan.tournees) {
+          cacheEcrire(CLE_PLAN, 'melangeuse.plan', {ok: true, ...r.plan, code: r.plan.code || r.code}, debut);
+          await attendre(0);                                           // planRecu est passé
+          return true;
+        }
+        if (r && r.pareil && c) {
+          R.t = Date.now(); R.sansReseau = false; rationGarder();
+          /* l'auge et les mélangeuses faites bougent sans changer le code */
+          if (tout || Date.now() - R.lu > RELIRE_MS) enFond(() => relirePlan());
+          return true;
+        }
+      }
+      await relirePlan(); await attendre(0);
+      return true;
+    } catch (e) {
+      if (e instanceof ErreurReseau) R.sansReseau = true;
+      return false;
+    } finally { R.enCours = null; majRation(); }
+  })();
+  return R.enCours;
+}
+/* toutes les secondes : l'âge de la ligne, un redessin en attente, et le pouls quand son heure est venue */
+function tic() {
+  if (document.hidden || !U.prenom) return;
+  appliquerRation();
+  if (DEMO || !navigator.onLine || nuit() || !droitRation()) return;
+  const delai = poulsAbsent() ? (surMelangeuse() ? ANCIEN_MS : 0) : surMelangeuse() ? POULS_MEL_MS : POULS_AILLEURS_MS;
+  if (delai && Date.now() - RATION.essai >= delai) actualiser();
+}
+setInterval(tic, 1000);
+/* à l'ouverture de l'appli : le pouls part AVANT les autres lectures */
+function rationDemarrer() {
+  if (DEMO || !droitRation()) return;
+  rationEtat();
+  if (planGarde() && !nuit()) actualiser(); else RATION.essai = Date.now() - POULS_MEL_MS + 5000;
+  majRation();
+}
+function rationRetour() {
+  if (document.hidden || !U.prenom || DEMO || !navigator.onLine || !droitRation()) { majRation(); return; }
+  const vieux = Date.now() - rationEtat().t > VIEUX_MS;
+  if (!nuit() || (vieux && surMelangeuse())) actualiser();
+  /* sur iPhone l'appli revient où elle était : de vieux kilos ne restent pas à l'écran (le redessin attend le pouls) */
+  if (vieux && moduleCourant === 'melangeuse' && vueCourante === 'module' && !melOccupee() && planGarde()) redessiner('module');
+}
+document.addEventListener('visibilitychange', rationRetour);
+addEventListener('online', () => { RATION.sansReseau = false; rationRetour(); });
+addEventListener('offline', majRation);
+$('#bRation') && $('#bRation').addEventListener('click', async () => {
+  if (!navigator.onLine && !DEMO) { bandeau('Pas de réseau : ces chiffres datent de ' + heureRation(RATION.t) + '.', 'w'); return; }
+  RATION.toucher = true; majRation();
+  const ok = await actualiser(true);
+  RATION.toucher = false; majRation();
+  if (!ok) bandeau('Pas pu actualiser. Réessaie dans un instant.', 'w');
+});
+/* ctx.ration, pour les modules */
+const rationCtx = {
+  code: () => { majRation(); return droitRation() ? RATION.vu : ''; },
+  confirmeLe,
+  actualiser: () => actualiser(true),
+  ecouter: f => { const g = e => f(e.detail); document.addEventListener('arvorik:ration', g); return () => document.removeEventListener('arvorik:ration', g); }
+};
+
 /* écrans préparés d'avance : l'appli retient les lectures de chaque écran (jamais leurs chiffres ici) et,
    à l'ouverture, les relance en fond pour les écrans de la personne → le premier clic s'affiche tout de suite */
 const APPRIS = (() => { try { return JSON.parse(store.get('arvorik_prechargement') || '{}') || {}; } catch (e) { return {}; } })();
@@ -443,7 +626,7 @@ function preparerEcrans() {
     if (!LECTURES_GARDEES.has(x.a) || ACTIONS_ABSENTES.has(x.a)) return;
     const cle = cleLecture(x.a, x.d), c = cacheLire(cle, x.a);
     if (c && Date.now() - c.t < 5 * 60000) return;                   // déjà récent
-    enFond(() => transport(x.a, x.d).then(r => { cacheEcrire(cle, x.a, r); }).catch(() => {}));
+    enFond(() => { const debut = Date.now(); return transport(x.a, x.d).then(r => { cacheEcrire(cle, x.a, r, debut); }).catch(() => {}); });
   }));
 }
 
@@ -662,6 +845,7 @@ function ctxPour(nom, params) {
     personnes: () => PERSONNES.map(p => ({prenom: p.prenom, role: p.role})),
     enLigne: () => navigator.onLine,
     enAttente: () => nAttente,
+    ration: rationCtx,
     /* v0.6.3 : saisies encore sur ce téléphone (refus = message du serveur, ou '') ; coffre du module */
     saisiesGardees: async () => (await fileAttente.lister()).map(x => ({_id: x._id, action: x.action, refus: x.refus ? x.refus.message : ''})),
     coffre: coffrePour(nom),
@@ -1280,6 +1464,7 @@ function afficher(h) {
     if (h === 'appli') rendreAppli();
   }
   majCourant(h);
+  majRation();
   signalerVu(h);
 }
 /* v0.5 : bouton courant de la barre du bas (Ma journée, Messages) et du menu (tiroir) */
@@ -1971,7 +2156,7 @@ function refusEnregistres(action, d, parti) {
   if (preteAffichee() || (parti && moduleCourant !== 'melangeuse')) cartePrete({garder: true, depuis: Date.now()});
 }
 function ecranCle(msg) {
-  montrerVue('v-cle'); $('#barre').classList.add('hide'); $('#menu') && $('#menu').classList.add('hide');
+  montrerVue('v-cle'); $('#bRation') && $('#bRation').classList.add('hide'); $('#barre').classList.add('hide'); $('#menu') && $('#menu').classList.add('hide');
   cartePreteFermer();
   const ip = iphoneSansIcone(); $('#cxIphone').classList.toggle('hide', !ip); $('#cxAide').classList.toggle('hide', ip);
   cxEtape(1); cxMsg(msg || '');
@@ -2097,6 +2282,7 @@ function lancerInterface() {
   /* v0.5.5 : en ouvrant l'appli, tout le monde arrive sur l'Accueil Arvorik (chiffres du jour), s'il le voit */
   const h0 = location.hash.slice(1) || (MODS.kpi && voit('kpi') ? 'm/kpi' : 'accueil');
   if (!location.hash.slice(1)) history.replaceState(null, '', '#' + h0);
+  rationDemarrer();
   afficher(h0);
   cartePrete({depuis: Date.now() - 5000});   // la lecture du même plan, partie à l'instant pour l'écran, suffit
   if (!CHRONO.ouverture) CHRONO.ouverture = Math.round(performance.now());
