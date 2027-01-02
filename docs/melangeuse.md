@@ -1,5 +1,19 @@
 # Module Mélangeuse (v0.7.0)
 
+## 0.7.4 – 4 gros boutons et « Contrôle » (téléphone seul, le serveur ne change pas)
+
+**Ce que voit chacun.** À l'ouverture : les boutons **VL 1, VL 2, Prémix, Plémy** (**VL** seul s'il n'y a qu'une mélangeuse des vaches). Plus d'onglets. Un toucher : on charge, le premier aliment est à l'écran. **Kevin seul** a en dessous « Contrôle » : Préparer, Avant la mélangeuse, Commande, Détail de la ration, Valider la ration (tout ce qui existait avant). Un chargement en cours s'ouvre tout seul en grand, sauf si on l'a réduit.
+
+**Les boutons.** `.mg-b4[data-b4][data-etat]` ; `data-b4` = identifiant de la tournée du plan (`VL`, `VL1`, `VL2`, `PREMIX`, `PLEMY`…) ; `data-etat` = `a_faire`, `en_cours` (sur ce téléphone), `commencee` (ailleurs), `faite`, `rien`.
+
+**Quand on demande avant de charger** (`#mg-question`, `#mg-q-oui`, `#mg-q-non`) : déjà faite (Prémix, Plémy : « elle sera comptée en plus » ; vaches faites : « demande à Kevin », pas de « Oui »), commencée ailleurs, ration refusée par Kevin. Un autre chargement en cours : « Finis-le d'abord » (`#mg-encours`, `#mg-yretourner`).
+
+**En haut du chargement.** « ‹ Retour » (`#mg-retour`) tant que rien n'est noté : le chargement est oublié, rien n'est envoyé. Ensuite « Réduire » (`#mg-reduire`). Fini : « Retour aux mélangeuses » (`#mg-suiv`).
+
+**Pages.** La section porte `data-page` : `boutons`, `chargement` (tout le monde) ; `controle`, `avant`, `commande`, `detail`, `valider` (Kevin seulement). Ouvrir une page : `ctx.aller('melangeuse', {page, t, tournee?})`, `page` = `controle`, `avant`, `commande`, `detail`, `valider` ou `charger` ; `t` est un jeton : la demande n'est suivie qu'une fois. Quelqu'un d'autre que Kevin arrive sur les boutons. `page: 'bouses'` ou `'ms'` renvoie vers les modules `bouses` et `matiere`. Lignes de « Contrôle » : `#mg-controle` puis `[data-c=preparer|avant|commande|detail|valider]` ; retour : `#mg-retour-page`. La page `detail` garde les anciens noms (`.mg-puces`, `#mg-go`, `#mg-10t`, `#mg-avant`, `#mg-moi`, `#mg-ordre`).
+
+**Un chargement commencé avec la 0.7.3** est repris tel quel (même clé `arvorik_mel_v03`, mêmes envois).
+
 ## Chargement : consignes et écarts acceptés (décisions de Kevin du 01/01/2027)
 
 Ces règles **remplacent** « 2 % ou 10 kg », « 3 % », le plafond de 10 500 kg et « Appelle Kevin » cités plus bas dans l'historique.
@@ -44,9 +58,9 @@ Ces règles **remplacent** « 2 % ou 10 kg », « 3 % », le plafond de 10 500 k
 ### Prises pour les autres fichiers (contrat ; sans eux, rien ne change à l'écran)
 | Prise | Forme | Effet |
 |---|---|---|
-| `A.commande` | `{rendre(el, ctx, plan), visible(ctx)?}` | onglet « Mélangeuse », en premier (`data-o="commande"`) ; Kevin arrive dessus, sauf s'il charge lui-même ou si le serveur n'est pas à jour. Sans `visible` : Kevin seulement. `rendre` est rappelé à chaque dessin de l'onglet ; `el` est un bloc neuf et vide à chaque fois |
+| `A.commande` | `{rendre(el, ctx, plan), visible(ctx)?}` | depuis la 0.7.4, page `commande`, ouverte depuis « Contrôle » (ligne `[data-c=commande]`) : ce n'est plus un onglet et Kevin n'y arrive plus tout seul. La page reste réservée à Kevin, quoi que dise `visible`. `rendre` est rappelé à chaque dessin de la page ; `el` est un bloc neuf et vide à chaque fois |
 | `A.prepaBox` | `{rendre(el, ctx, plan)}` | bloc sur la page « Avant la mélangeuse », sous la prépa |
-| `A.melPont.demarrer(t, facteur, note)` | → `true` / `false` | ouvre « Je charge » avec la tournée `t`. `false` : chargement déjà en cours, écran de la mélangeuse pas ouvert, ou mélangeuse commencée ailleurs (la page le dit, « Je charge quand même ») |
+| `A.melPont.demarrer(t, facteur, note)` | → `true` / `false` | ouvre « Je charge » avec la tournée `t`. `false` : chargement déjà en cours, écran de la mélangeuse pas ouvert, ou tournée commencée ailleurs : la question s'affiche sur les boutons |
 | `A.melPont.poserPlan(P)` | → plan affiché | remplace le plan par la réponse du serveur, avec les mélangeuses finies sur ce téléphone. Ne redessine pas |
 | `A.melPont.tourneeVL(P, t, totalKg, prepaKg, titre)`, `.avantCalcul(e)`, `.prochaineVL(P)` | fonctions de calcul, inchangées | `prochaineVL` : la prochaine mélangeuse des vaches pas faite, ou `null` |
 | `A.demoMel` | `{action: d => réponse}` | actions du mode démo (`commander`, `declarer`, `pluie`…), ajoutées avant ou après `melangeuse.js` ; elles passent devant celles du module. Celles du module : `A.modules.melangeuse.demoBase` |
@@ -86,8 +100,7 @@ Ces règles **remplacent** « 2 % ou 10 kg », « 3 % », le plafond de 10 500 k
   de chargement** (un aliment trop chargé : les aliments suivants augmentent, recalcul en direct) : réglage `melangeuse.vl_max_ajuste_kg`
   (défaut 11 000), porté par la tournée (`plafondMax`). Le calcul « jour » ne monte plus à 11 000 kg pour partager les mélangeuses.
   Fonction serveur `mel_vlCaps_()`. Si la base a encore `melangeuse.vl_max_kg = 10500` écrit dans ses réglages, le changer (Administration › Réglages).
-- **Page « Avant la mélangeuse »** (onglet du module, en premier ; bouton « Avant la mélangeuse › » après les refus VL ; lien sur l'écran du
-  chargement). Tout est déjà rempli d'après le planning ; tout se change à la main (gros champs, pavé numérique, boutons − / +) :
+- **Page « Avant la mélangeuse »** (depuis la 0.7.4 : dans « Contrôle », pour Kevin ; avant, c'était un onglet du module). Tout est déjà rempli d'après le planning ; tout se change à la main (gros champs, pavé numérique, boutons − / +) :
   nombre de vaches (Horizon), heure de distribution estimée, nombre de mélangeuses (1 ou 2), heures de ration (VL, sans la prépa),
   jusqu'à quand la ration tiendra (aujourd'hui / demain / après-demain + heure), refus visés (%), part des prépas vêlage (nombre de vaches).
   **Chaque changement recalcule le reste tout de suite, sur le téléphone** (`avantCalcul`, sans attendre le serveur) :
