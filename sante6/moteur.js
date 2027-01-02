@@ -8,6 +8,7 @@
      repondre(paquet, session, {r, src?, v?, t?}) → session      r = libellé de la sortie ('' = « Continuer »)
      choisir(paquet, session, cible, {src?, t?}?) → session        cible = id de case ou d'arbre proposé par la case
      revenir(paquet, session, {t?}?) → session                    case précédente ; rien n'est effacé (étape « annule »)
+     sauter(paquet, session, vers, {src, r?, dit?, t?}) → session   passer à une case sans répondre (ne sait pas, pause, vocal)
      fin(paquet, session) → null | {type: 'carte'|'fin'|'appel'|'renvoi_T', cartes, case, appel, suite, + arbres, feuilles}
      aller(paquet, session, vers, {dit, t}) · couchee(paquet, session, {animal, …}) · faits(paquet, session)   (25/12)
      verifier(paquet) → [erreurs]                                 intégrité : cibles, impasses, cases atteignables, boucles
@@ -526,6 +527,21 @@
     var t = horloge(opt.t), aPart = s.mode === 'A' && d.type === 'T';
     var o = {genre: 'reponse', r: '', vers: vers, cas: d.cas, arbre: d.arbre, type: d.type, action: aPart ? 'ouvrir' : 'repondre'};
     avancer(P, s, c, o, plan(P, s, c), {r: '', src: SRC('HYPOTHESE', 'hypothese'), v: null, t: t, dit: opt.dit});
+    if (!aPart) sauterRobot(P, s, t);
+    return s;
+  };
+
+  /* sauter la case courante (« je ne sais pas » avec une suite écrite, geste en pause, réponse vocale) : permis partout, une seule
+     étape de trace (src « ne_sait_pas », « pause » ou « vocal ») ; les suites en attente restent, revenir() marche */
+  M.sauter = function (P, s, vers, opt) {
+    opt = opt || {};
+    var c = caseCourante(P, s);
+    if (!c) throw new Error('Aucune case en cours.');
+    var d = resoudre(P, s, vers);
+    if (!d || !caseDe(P, d.cas) || d.cas === c.id) throw new Error('Case « ' + vers + ' » absente du paquet.');
+    var t = horloge(opt.t), aPart = s.mode === 'A' && d.type === 'T' && typeArbre(P, arbreIdDe(P, c.id)) !== 'T';
+    var o = {genre: 'reponse', r: '', vers: vers, cas: d.cas, arbre: d.arbre, type: d.type, action: aPart ? 'ouvrir' : 'repondre'};
+    avancer(P, s, c, o, plan(P, s, c), {r: opt.r === undefined ? '' : opt.r, src: opt.src || SRC('SALARIE', 'salarie'), v: null, t: t, dit: opt.dit});
     if (!aPart) sauterRobot(P, s, t);
     return s;
   };
