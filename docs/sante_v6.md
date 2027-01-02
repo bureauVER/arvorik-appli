@@ -496,7 +496,7 @@ Onglet neuf de la base `Pharmacie_dates` (on ajoute, on n'efface jamais), colonn
 - `choixDeLigne` rend `{carte: code, besoin: objet du paquet, choix: objet du paquet}`.
 - `Resultat.questions` : `{fait, question, type, options?, unite?, regle, ligne?, besoin, choix?}`. Les réponses se mettent dans `contexte.reponses_securite` (y compris `ligne.<id choix>` et les faits d'une `demande`) : le téléphone doit les envoyer au serveur pour qu'il refasse le même choix.
 - `S6.C.FAITS_APPEL` (`etat.mammite_tres_legere`) : si un choix du besoin en dépend, la question est posée avant tout ; « non » → besoin `appeler`, aucun produit (pas même le choix v6) ; sans réponse → aucune dose.
-- Antibiotique en `appeler` ou `appeler_avant`, personne hors direction : `bloque` rempli, les autres besoins passent `attente` sans ligne (les lignes hors besoin restent). Antibiotique en `question` : les autres besoins attendent aussi.
+- Antibiotique en `appeler` ou `appeler_avant`, personne hors direction : `bloque` rempli, les autres besoins passent `attente` sans ligne (les lignes hors besoin restent). Antibiotique en `question` : un autre besoin déjà décidé attend aussi (ses questions, elles, restent posées).
 - Un `perime_le` du STOCK déjà passé à `contexte.maintenant` (stock gardé longtemps au téléphone) écarte le produit (`perime`).
 - `ordonnance_non_vue` : alerte pour la direction seulement.
 - `evaluer` d'une prescription v7 : ses `choix_v7.questions` sont redemandées ; rien à donner et un besoin en `appeler` → bloquant `V7_APPEL`.

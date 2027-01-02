@@ -335,7 +335,7 @@
       if (ab.etat !== 'question') bloque = {besoin: ANTIBIOTIQUE, texte: (ab.appel && ab.appel.texte) || formule(paquet)};
       besoins.forEach(function (b) {
         var R = resultats[b.id];
-        if (b.id !== ANTIBIOTIQUE && (R.etat === 'retenu' || R.etat === 'question')) {
+        if (b.id !== ANTIBIOTIQUE && (R.etat === 'retenu' || (R.etat === 'question' && bloque))) {
           if (R.etat === 'question') questions = questions.filter(function (q) { return q.besoin !== b.id; });
           R.etat = 'attente'; R.retenu = null; R.produit = null; R.produit_nom = ''; R.pourquoi = ''; R.lignes = []; R.autres = []; R.alertes = [];
         }

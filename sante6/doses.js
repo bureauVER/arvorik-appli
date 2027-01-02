@@ -626,6 +626,13 @@
     var R = S6.choix.choisir(paquet, code, ctx, opts.stock || null, opts), ids = R.lignes;
     if (Array.isArray(opts.lignes) && opts.lignes.length) { var voulues = opts.lignes.map(String); ids = ids.filter(function (id) { return voulues.indexOf(id) >= 0; }); }
     if (Array.isArray(opts.exclues)) ids = ids.filter(function (id) { return opts.exclues.indexOf(id) < 0; });
+    /* une liste à la main qui enlève l'antibiotique enlève aussi ce qui l'exige : jamais d'anti-inflammatoire seul */
+    R.besoins.forEach(function (rb) {
+      var b = carte.besoins.filter(function (x) { return x.id === rb.id; })[0];
+      if (!b || !b.exige) return;
+      var reste = R.besoins.some(function (x) { return x.id === b.exige && x.lignes.some(function (id) { return ids.indexOf(id) >= 0; }); });
+      if (!reste) ids = ids.filter(function (id) { return rb.lignes.indexOf(id) < 0; });
+    });
     var c2 = {}, k; for (k in ctx) if (Object.prototype.hasOwnProperty.call(ctx, k)) c2[k] = ctx[k];
     c2.reponses_securite = {}; for (k in ctx.reponses_securite) c2.reponses_securite[k] = ctx.reponses_securite[k];
     c2.etat = {}; for (k in ctx.etat || {}) c2.etat[k] = ctx.etat[k];

@@ -9,9 +9,9 @@
      sante6/contrat.js  sha256 48092d2348ac58dd
      sante6/moteur.js  sha256 a1c4870514272c57
      sante6/horizon.js  sha256 268be9f86e343c4b
-     sante6/doses.js  sha256 ce684b82f2dfe2d5
+     sante6/doses.js  sha256 6201812304f5746d
      sante6/controles.js  sha256 0edf87e57b024e9c
-     sante6/choix.js  sha256 e0f85104049e5e7f
+     sante6/choix.js  sha256 cd7ca00299b561f9
      sante6/paquet.js  sha256 dc823f1205422e15
    ===================================================================== */
 /* ======================= sante6/contrat.js (recopié tel quel) ======================= */
@@ -1981,6 +1981,13 @@
     var R = S6.choix.choisir(paquet, code, ctx, opts.stock || null, opts), ids = R.lignes;
     if (Array.isArray(opts.lignes) && opts.lignes.length) { var voulues = opts.lignes.map(String); ids = ids.filter(function (id) { return voulues.indexOf(id) >= 0; }); }
     if (Array.isArray(opts.exclues)) ids = ids.filter(function (id) { return opts.exclues.indexOf(id) < 0; });
+    /* une liste à la main qui enlève l'antibiotique enlève aussi ce qui l'exige : jamais d'anti-inflammatoire seul */
+    R.besoins.forEach(function (rb) {
+      var b = carte.besoins.filter(function (x) { return x.id === rb.id; })[0];
+      if (!b || !b.exige) return;
+      var reste = R.besoins.some(function (x) { return x.id === b.exige && x.lignes.some(function (id) { return ids.indexOf(id) >= 0; }); });
+      if (!reste) ids = ids.filter(function (id) { return rb.lignes.indexOf(id) < 0; });
+    });
     var c2 = {}, k; for (k in ctx) if (Object.prototype.hasOwnProperty.call(ctx, k)) c2[k] = ctx[k];
     c2.reponses_securite = {}; for (k in ctx.reponses_securite) c2.reponses_securite[k] = ctx.reponses_securite[k];
     c2.etat = {}; for (k in ctx.etat || {}) c2.etat[k] = ctx.etat[k];
@@ -3097,7 +3104,7 @@
       if (ab.etat !== 'question') bloque = {besoin: ANTIBIOTIQUE, texte: (ab.appel && ab.appel.texte) || formule(paquet)};
       besoins.forEach(function (b) {
         var R = resultats[b.id];
-        if (b.id !== ANTIBIOTIQUE && (R.etat === 'retenu' || R.etat === 'question')) {
+        if (b.id !== ANTIBIOTIQUE && (R.etat === 'retenu' || (R.etat === 'question' && bloque))) {
           if (R.etat === 'question') questions = questions.filter(function (q) { return q.besoin !== b.id; });
           R.etat = 'attente'; R.retenu = null; R.produit = null; R.produit_nom = ''; R.pourquoi = ''; R.lignes = []; R.autres = []; R.alertes = [];
         }
