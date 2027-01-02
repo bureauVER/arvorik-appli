@@ -101,7 +101,7 @@
 
   // reste à l'auge en kg : estimé (chaque couloir = la moitié du troupeau), puis à l'heure de distribution
   function resteAuge(R, s) {
-    var parHeure = M.kgHeure(R, s.vaches), estime = (s.nordH + s.sudH) / 2 * parHeure;
+    var parHeure = M.kgHeure(R, s.vaches, s.appetit.appetitKgMS), estime = (s.nordH + s.sudH) / 2 * parHeure;
     var releve = s.confirme === undefined ? estime : s.confirme;
     var passees = Math.max(0, s.distribution - s.releve) / 60;
     return { estime: estime, distribution: Math.max(0, releve - parHeure * passees) };

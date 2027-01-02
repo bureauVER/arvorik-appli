@@ -227,6 +227,39 @@ test('mode du box : minuit à la fin du mois', () => {
 test('mode du box : même date, la dernière ligne écrite gagne', () => attendu(appel('modeDuLot',
   [{box: 'box3', mode: 'vl', du: '2027-02-01'}, {box: 'box3', mode: 'arret', du: '2027-02-01'}], 'box3', '2027-02-02'), {mode: 'arret', source: 'base'}));
 
+/* ---------- APPLI-18, tâche 10 : un seul chiffre des kg par heure, dans les deux sens ---------- */
+const R50 = [{code: 'X1', nom: 'Ration inventée', kgMS: 20, ms: 40}];   // 50 kg bruts par vache, 40 % de MS
+const R10 = copie(require(path.join(RACINE, 'calculs/moteur.js')).rationDuJour(R50));
+test('kgHeure avec un appétit mesuré : appétit ÷ % de MS × vaches ÷ 24 ; sans : la ration', () => {
+  assert.strictEqual(appel('kgHeure', R10, 96), 200);
+  assert.strictEqual(appel('kgHeure', R10, 96, ''), 200);
+  assert.ok(Math.abs(appel('kgHeure', R10, 96, 22) - 220) < 1e-9);
+  assert.strictEqual(appel('kgHeure', R10, 96, -1), null);
+});
+/* mêmes entrées avant et après : « avant » = le reste à l'auge compté avec la ration (200 kg/h), la consommation avec l'appétit */
+const M10 = {vaches: 96, nordH: 3, sudH: 3, releve: '2027-03-08T06:00', distribution: '2027-03-08T10:00', cible: '2027-03-09T10:00', margePct: 3, plafonds: {prevu: 20000, max: 20000}};
+test('M2 : sans appétit mesuré, rien ne change', () => {
+  const r = appel('jusqua', R10, M10);
+  assert.ok(Math.abs(r.resteEstimeKg - 600) < 1e-9 && Math.abs(r.besoinKg - 206 * 24) < 1e-6, String(r.besoinKg));
+});
+test('M2 avec un appétit + 10 % : les heures notées font des kilos avec le même chiffre', () => {
+  const r = appel('jusqua', R10, {...M10, appetitKgMS: 22});
+  assert.ok(Math.abs(r.resteEstimeKg - 660) < 1e-6, 'reste ' + r.resteEstimeKg);   // avant la tâche 10 : 600
+});
+test('M2 avant / après, auge encore pleine à la distribution : l\'écart de la mélangeuse', () => {
+  const e = {...M10, nordH: 9, sudH: 9, appetitKgMS: 22}, r = appel('jusqua', R10, e);
+  const avant = 220 * 1.03 * 24 - (9 * 200 - 200 * 4);              // 5 438 − 1 000 = 4 438 kg (rendu par le moteur d'avant la tâche 10)
+  const apres = 220 * 1.03 * 24 - (9 * 220 - 220 * 4);              // 5 438 − 1 100 = 4 338 kg
+  assert.ok(Math.abs(r.besoinKg - apres) < 1e-6, String(r.besoinKg));
+  console.log('      mélangeuse, mêmes entrées : avant ' + Math.round(avant) + ' kg, après ' + Math.round(apres) + ' kg (' + ((apres / avant - 1) * 100).toFixed(1) + ' %)');
+});
+test('M2 : des heures notées aux kilos et retour, l\'heure où l\'auge est vide ne dépend pas de l\'appétit', () => {
+  [18, 20, 23].forEach(app => {
+    const r = appel('jusqua', R10, {...M10, nordH: 1.5, sudH: 1, distribution: M10.releve, appetitKgMS: app});
+    assert.ok(Math.abs(r.resteDistributionKg / appel('kgHeure', R10, 96, app) - 1.25) < 1e-9);
+  });
+});
+
 /* ---------- 3. les fichiers générés sont à jour ---------- */
 test('node outils/moteur_gs.js --verifier', () => execFileSync(process.execPath, ['outils/moteur_gs.js', '--verifier'], {cwd: RACINE, stdio: 'pipe'}));
 

@@ -3,8 +3,8 @@
    Moteur unique des rations : le même code sur le téléphone et sur le serveur.
    Après un changement d'un morceau : node outils/moteur_gs.js
    Sources :
-     calculs/moteur/base.js  sha256 b4cea5f4b38f3f72
-     calculs/moteur/modes.js  sha256 988ac0cafc962894
+     calculs/moteur/base.js  sha256 c43b87b9470f69e7
+     calculs/moteur/modes.js  sha256 3cfabba1bf195ce9
      calculs/moteur/recalcul.js  sha256 aae5599743f5fb07
      calculs/moteur/prepa.js  sha256 71112f0ed8754535
      calculs/moteur/contraintes.js  sha256 3fd3ba174373004d
@@ -104,10 +104,14 @@ function rationDuJour(lignes) {
   return {ok: true, lignes: l, brutVache: brutVache, kgMSVache: kgMSVache, msPct: kgMSVache / brutVache * 100, alertes: alertes};
 }
 
-/* sans marge : sert à changer des heures en kilos */
-function kgHeure(R, vaches) {
+/* sans marge : sert à changer des heures en kilos. appetitKgMS (facultatif) : ce que les vaches mangent vraiment, en kg de MS
+   par vache et par jour (le même chiffre que pour prévoir) ; absent : la ration prévue. */
+function kgHeure(R, vaches, appetitKgMS) {
   var v = nombre(vaches);
-  return R && R.ok && v !== null && v >= 0 ? v * R.brutVache / 24 : null;
+  if (!R || !R.ok || v === null || v < 0) return null;
+  if (absent(appetitKgMS)) return v * R.brutVache / 24;
+  var app = nombre(appetitKgMS);
+  return app === null || app < 0 ? null : app / (R.msPct / 100) * v / 24;
 }
 
 /* avec marge : sert à prévoir */
@@ -243,7 +247,7 @@ Object.assign(M, {nombre: nombre, minutes: minutes, dateDe: dateDe, erreur: erre
 
   // reste à l'auge en kg : estimé (chaque couloir = la moitié du troupeau), puis à l'heure de distribution
   function resteAuge(R, s) {
-    var parHeure = M.kgHeure(R, s.vaches), estime = (s.nordH + s.sudH) / 2 * parHeure;
+    var parHeure = M.kgHeure(R, s.vaches, s.appetit.appetitKgMS), estime = (s.nordH + s.sudH) / 2 * parHeure;
     var releve = s.confirme === undefined ? estime : s.confirme;
     var passees = Math.max(0, s.distribution - s.releve) / 60;
     return { estime: estime, distribution: Math.max(0, releve - parHeure * passees) };

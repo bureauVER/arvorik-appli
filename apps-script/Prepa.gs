@@ -255,6 +255,9 @@ function prepa_sacZeo_() {
 /* kg bruts que les vaches laitières mangent par heure (ancienne ration, marge de refus comprise) : pour « −45 min » ; inconnu = undefined */
 function prepa_consoHeure_(auj) {
   try {
+    /* APPLI-18 : le même chiffre que Refus et la mélangeuse (Conso.gs) ; sans réponse, le calcul d'avant */
+    var mes = typeof conso_vl_ === "function" ? conso_vl_(tzApi_(), auj) : null;
+    if (mes && mes.kgH > 0) return mes.kgH * (1 + (mel_num_(mel_reglage_("melangeuse.vl_marge_refus_pct", 3)) || 0) / 100);
     var f = mel_lireFeuille_(), kg = (f.ration100 || []).reduce(function (s, a) { return s + (Number(a.kgBrut) > 0 ? Number(a.kgBrut) : 0); }, 0);
     var v = mel_vlVaches_(f, auj).v, marge = mel_num_(mel_reglage_("melangeuse.vl_marge_refus_pct", 3)) || 0, c = v * kg * (1 + marge / 100) / 24;
     return c > 0 ? c : undefined;

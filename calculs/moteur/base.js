@@ -87,10 +87,14 @@ function rationDuJour(lignes) {
   return {ok: true, lignes: l, brutVache: brutVache, kgMSVache: kgMSVache, msPct: kgMSVache / brutVache * 100, alertes: alertes};
 }
 
-/* sans marge : sert à changer des heures en kilos */
-function kgHeure(R, vaches) {
+/* sans marge : sert à changer des heures en kilos. appetitKgMS (facultatif) : ce que les vaches mangent vraiment, en kg de MS
+   par vache et par jour (le même chiffre que pour prévoir) ; absent : la ration prévue. */
+function kgHeure(R, vaches, appetitKgMS) {
   var v = nombre(vaches);
-  return R && R.ok && v !== null && v >= 0 ? v * R.brutVache / 24 : null;
+  if (!R || !R.ok || v === null || v < 0) return null;
+  if (absent(appetitKgMS)) return v * R.brutVache / 24;
+  var app = nombre(appetitKgMS);
+  return app === null || app < 0 ? null : app / (R.msPct / 100) * v / 24;
 }
 
 /* avec marge : sert à prévoir */
