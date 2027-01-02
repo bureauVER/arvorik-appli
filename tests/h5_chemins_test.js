@@ -16,7 +16,7 @@ let r = T.parcourir(P);
 ok(r.fautes.length === 0 && r.fins > 0 && r.reponses.ATTENDRE > 0 && r.reponses.APPELER > 0, 'arbre complet : aucun chemin fautif', r.fautes);
 const Pi = copie(P); Pi.arbres['A-0'].cases['A-0/01'].sorties[1].vers = 'A-0/77';
 r = T.parcourir(Pi);
-ok(r.fautes.length > 0 && r.fautes.some(f => f.chemin.join(' ').indexOf('A-0/01') >= 0), 'réponse vers une case absente : dénoncée avec le chemin', r.fautes[0]);
+ok(r.fautes.some(f => /A-0\/01 .*A-0\/77/.test(f.quoi)), 'réponse vers une case absente : dénoncée, avec la case et la cible', r.fautes[0]);
 const Pb = copie(P);
 Pb.reponses = {pause: {'A-0/02': {geste: 'flancs', vers: 'A-0/03'}, 'A-0/03': {geste: 'flancs', vers: 'A-0/02'}}};
 r = T.parcourir(Pb);
