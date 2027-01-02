@@ -98,6 +98,8 @@ partie('effectifs', () => {
 /* ---------- 4. l'effectif du jour sert à la prépa du box 3 et à la mélangeuse ---------- */
 partie('box 3', () => {
   const g = monde(); g.bien(K, 'rationref.enregistrer', {id: 'RECPREPA01', lot: 'PREPA', du: '2027-03-01', lignes: [['A902', 'Orge inventée', 20, 'ration_vl'], ['A901', 'Foin inventé', 4, 'paille'], ['A903', 'Minéral inventé', 1.5, 'zeo']].map((x, i) => ({ordre: i + 1, code: x[0], aliment: x[1], type_valeur: 'kg_brut_vache', valeur: x[2], max_brut_kg: '', compense_par: '', ou: i ? 'hors_melangeuse' : 'melangeuse', role: x[3]})), motif: 'test', confirme: true});
+  /* v0.7.3 : ce test décrit le box 3 SEUL (règles d'avant le 02/01/2027, gardées par le contrat § E) ; le box 2 et 3 ensemble : prepa_deux_box_gs_test.js et serveur_073_gs_test.js. */
+  g.executer('PREPA_ENSEMBLE_DU = "2099-01-01"');
   g.bien(K, 'prepa.mode', {id: 'MODEB3VL01', box: 'box3', mode: 'vl', du: '2027-03-01', motif: 'test'});
   passage(g, 'BOX3', 6); g.vider();
   let p = g.plan(K).vl.prepa; egal([p.vaches, p.jours, p.kg], [6, 2, 240], 'box 3 = 6 par Horizon, recette 20 / 4 / 1,5, 2 jours : 240 kg de ration gardés');

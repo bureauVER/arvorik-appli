@@ -9,6 +9,8 @@ const LUNDI = plusJ(-1);
 
 function ferme() {
   const g = monde();
+  /* v0.7.3 : ce test décrit le box 3 SEUL (règles d'avant le 02/01/2027, gardées par le contrat § E) ; le box 2 et 3 ensemble : prepa_deux_box_gs_test.js et serveur_073_gs_test.js. */
+  g.executer('PREPA_ENSEMBLE_DU = "2099-01-01"');
   [...L1.recette, ...L1.mineraux, {code: 'A011', nom: 'Paille de litière inventée', ms: 80}].forEach(x => g.bien(K, 'aliments.ecrire', {code: x.code, nom: x.nom, nomCourt: x.nom.split(' ')[0], categorie: x.gTete ? 'mineral' : 'fourrage', emplacement: 'Test', msDefaut: x.ms, du: '2027-01-01', au: '', alias: ''}));
   g.regler('lots.paille_ms_pct', '80');
   const sh = g.feuilles.Ration_reference, ligne = (lot, o, x, type, v) => sh.appendRow([1, new g.G.Date(), '2027-03-01', lot, o, x.code, x.nom, type, v, '', x.compensePar || '', 'melangeuse', '', 'test', 'Kevin']);
