@@ -1,0 +1,2561 @@
+{
+ "format": "arvorik-sante6-2",
+ "version": "FAUX-v7-1",
+ "source": {
+  "encyclopedie": "FAUX",
+  "date": "2027-01-02"
+ },
+ "_avertissement": "DONNÉES INVENTÉES pour les essais et la démo (format 2). Aucun produit, aucune dose, aucun seuil réel. « _stock » : STOCK inventé (S6.DEMO_STOCK).",
+ "formule_appel": "appeler Kevin ou Xavier ; s'ils sont absents, demander conseil au vétérinaire par téléphone",
+ "arbres": {
+  "A-0": {
+   "id": "A-0",
+   "type": "A",
+   "titre": "FAUX · Animal malade",
+   "pour": "vache",
+   "quand": "FAUX",
+   "encadre": "",
+   "depart": "A-0/01",
+   "cases": {
+    "A-0/01": {
+     "t": "question",
+     "texte": "FAUX : fièvre ?",
+     "sorties": [
+      {
+       "r": "Oui",
+       "vers": "A-0/02"
+      },
+      {
+       "r": "Non",
+       "vers": "A-0/03"
+      }
+     ]
+    },
+    "A-0/02": {
+     "t": "protocole",
+     "texte": "FAUX : carte Z-01",
+     "cartes": [
+      "Z-01"
+     ]
+    },
+    "A-0/03": {
+     "t": "fin",
+     "texte": "FAUX : surveiller."
+    }
+   }
+  }
+ },
+ "cartes": {
+  "Z-01": {
+   "code": "Z-01",
+   "nom": "FAUX infection",
+   "appareil": "FAUX",
+   "statut": "complet",
+   "ordonnance": {
+    "statut": "sans_objet",
+    "date": "",
+    "texte": ""
+   },
+   "qui": [
+    "salarie_forme"
+   ],
+   "qui_texte": "salarié formé",
+   "lignes": [
+    {
+     "id": "Z-01#1",
+     "produit": "P-901",
+     "produit_nom": "Produit fictif A",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "par_poids",
+     "dose_fixe": null,
+     "unite": "mL",
+     "nb": 3,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "ml_par_kg": 0.02,
+     "intervalle_h": 24,
+     "besoin": "antibiotique",
+     "choix_id": "Z-01/antibiotique/1"
+    },
+    {
+     "id": "Z-01#2",
+     "produit": "P-902",
+     "produit_nom": "Produit fictif B",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 10,
+     "unite": "mL",
+     "nb": 3,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "intervalle_h": 24,
+     "besoin": "antibiotique",
+     "choix_id": "Z-01/antibiotique/2"
+    },
+    {
+     "id": "Z-01#3",
+     "produit": "P-903",
+     "produit_nom": "Produit fictif C",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 10,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "antibiotique",
+     "choix_id": "Z-01/antibiotique/3"
+    },
+    {
+     "id": "Z-01#4",
+     "produit": "P-904",
+     "produit_nom": "Produit fictif D",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : 500 kg au plus",
+      "si": [
+       {
+        "fait": "animal.poids_kg",
+        "op": "<=",
+        "valeur": 500
+       },
+       {
+        "fait": "etat.antibiotique_prevu",
+        "op": "=",
+        "valeur": true
+       }
+      ]
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "par_poids",
+     "dose_fixe": null,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "ml_par_kg": 0.03,
+     "besoin": "anti_inflammatoire",
+     "choix_id": "Z-01/anti_inflammatoire/1"
+    },
+    {
+     "id": "Z-01#5",
+     "produit": "P-904",
+     "produit_nom": "Produit fictif D",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : plus de 500 kg",
+      "si": [
+       {
+        "fait": "animal.poids_kg",
+        "op": ">",
+        "valeur": 500
+       },
+       {
+        "fait": "etat.antibiotique_prevu",
+        "op": "=",
+        "valeur": true
+       }
+      ]
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "par_poids",
+     "dose_fixe": null,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "ml_par_kg": 0.03,
+     "besoin": "anti_inflammatoire",
+     "choix_id": "Z-01/anti_inflammatoire/2"
+    },
+    {
+     "id": "Z-01#6",
+     "produit": "P-904",
+     "produit_nom": "Produit fictif D",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : veine",
+      "si": [
+       {
+        "fait": "animal.poids_kg",
+        "op": ">",
+        "valeur": 500
+       },
+       {
+        "fait": "utilisateur.direction",
+        "op": "vrai"
+       },
+       {
+        "fait": "etat.antibiotique_prevu",
+        "op": "=",
+        "valeur": true
+       }
+      ]
+     },
+     "categorie": "vache",
+     "voie": "IV",
+     "voies": [
+      "IV"
+     ],
+     "voies_salarie": [],
+     "mode": "par_poids",
+     "dose_fixe": null,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "direction"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "ml_par_kg": 0.03,
+     "besoin": "anti_inflammatoire",
+     "choix_id": "Z-01/anti_inflammatoire/3"
+    },
+    {
+     "id": "Z-01#7",
+     "produit": "P-905",
+     "produit_nom": "Produit fictif E",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "SC",
+     "voies": [
+      "SC"
+     ],
+     "voies_salarie": [
+      "SC"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 10,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "anti_inflammatoire",
+     "choix_id": "Z-01/anti_inflammatoire/4"
+    }
+   ],
+   "besoins": [
+    {
+     "id": "antibiotique",
+     "titre": "Antibiotique",
+     "si_rien": {
+      "type": "appeler",
+      "texte": "FAUX rien de possible : appeler Kevin ou Xavier."
+     },
+     "choix": [
+      {
+       "id": "Z-01/antibiotique/1",
+       "rang": 1,
+       "rang_kevin": null,
+       "source": "stock",
+       "produit": "P-901",
+       "produit_nom": "Produit fictif A",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-01#1"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      },
+      {
+       "id": "Z-01/antibiotique/2",
+       "rang": 2,
+       "rang_kevin": null,
+       "source": "stock",
+       "produit": "P-902",
+       "produit_nom": "Produit fictif B",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-01#2"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      },
+      {
+       "id": "Z-01/antibiotique/3",
+       "rang": 3,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-903",
+       "produit_nom": "Produit fictif C",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-01#3"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      }
+     ]
+    },
+    {
+     "id": "anti_inflammatoire",
+     "titre": "Anti-inflammatoire",
+     "exige": "antibiotique",
+     "exige_texte": "FAUX : pas d’antibiotique, pas d’anti-inflammatoire seul. Appeler.",
+     "si_rien": {
+      "type": "appeler",
+      "texte": "FAUX rien de possible : appeler Kevin ou Xavier."
+     },
+     "choix": [
+      {
+       "id": "Z-01/anti_inflammatoire/1",
+       "rang": 1,
+       "rang_kevin": 1,
+       "source": "stock",
+       "produit": "P-904",
+       "produit_nom": "Produit fictif D",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : 500 kg au plus",
+        "si": [
+         {
+          "fait": "animal.poids_kg",
+          "op": "<=",
+          "valeur": 500
+         },
+         {
+          "fait": "etat.antibiotique_prevu",
+          "op": "=",
+          "valeur": true
+         }
+        ]
+       },
+       "lignes": [
+        "Z-01#4"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      },
+      {
+       "id": "Z-01/anti_inflammatoire/2",
+       "rang": 2,
+       "rang_kevin": 1,
+       "source": "stock",
+       "produit": "P-904",
+       "produit_nom": "Produit fictif D",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : plus de 500 kg",
+        "si": [
+         {
+          "fait": "animal.poids_kg",
+          "op": ">",
+          "valeur": 500
+         },
+         {
+          "fait": "etat.antibiotique_prevu",
+          "op": "=",
+          "valeur": true
+         }
+        ]
+       },
+       "lignes": [
+        "Z-01#5"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne",
+       "ordonnance_statut": "declaree_non_vue"
+      },
+      {
+       "id": "Z-01/anti_inflammatoire/3",
+       "rang": 3,
+       "rang_kevin": 1,
+       "source": "stock",
+       "produit": "P-904",
+       "produit_nom": "Produit fictif D",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : veine",
+        "si": [
+         {
+          "fait": "animal.poids_kg",
+          "op": ">",
+          "valeur": 500
+         },
+         {
+          "fait": "utilisateur.direction",
+          "op": "vrai"
+         },
+         {
+          "fait": "etat.antibiotique_prevu",
+          "op": "=",
+          "valeur": true
+         }
+        ]
+       },
+       "lignes": [
+        "Z-01#6"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      },
+      {
+       "id": "Z-01/anti_inflammatoire/4",
+       "rang": 4,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-905",
+       "produit_nom": "Produit fictif E",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-01#7"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      }
+     ]
+    }
+   ],
+   "consignes": [
+    "FAUX consigne"
+   ],
+   "texte": {
+    "dose_et_consigne": "FAUX signes. Voir la ligne du produit choisi.",
+    "interdits": ""
+   },
+   "controles": [],
+   "page_pdf": 0,
+   "photos": []
+  },
+  "Z-02": {
+   "code": "Z-02",
+   "nom": "FAUX gravité",
+   "appareil": "FAUX",
+   "statut": "complet",
+   "ordonnance": {
+    "statut": "sans_objet",
+    "date": "",
+    "texte": ""
+   },
+   "qui": [
+    "salarie_forme"
+   ],
+   "qui_texte": "salarié formé",
+   "lignes": [
+    {
+     "id": "Z-02#1",
+     "produit": "P-905",
+     "produit_nom": "Produit fictif E",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 12,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "anti_inflammatoire",
+     "choix_id": "Z-02/anti_inflammatoire/2"
+    },
+    {
+     "id": "Z-02#2",
+     "produit": "P-904",
+     "produit_nom": "Produit fictif D",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : très légère",
+      "si": [
+       {
+        "fait": "etat.mammite_tres_legere",
+        "op": "=",
+        "valeur": true
+       }
+      ]
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "par_poids",
+     "dose_fixe": null,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "ml_par_kg": 0.04,
+     "besoin": "anti_inflammatoire",
+     "choix_id": "Z-02/anti_inflammatoire/1"
+    }
+   ],
+   "besoins": [
+    {
+     "id": "anti_inflammatoire",
+     "titre": "Anti-inflammatoire",
+     "si_rien": {
+      "type": "appeler",
+      "texte": "FAUX rien de possible : appeler Kevin ou Xavier."
+     },
+     "choix": [
+      {
+       "id": "Z-02/anti_inflammatoire/1",
+       "rang": 1,
+       "rang_kevin": 1,
+       "source": "stock",
+       "produit": "P-904",
+       "produit_nom": "Produit fictif D",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : très légère",
+        "si": [
+         {
+          "fait": "etat.mammite_tres_legere",
+          "op": "=",
+          "valeur": true
+         }
+        ]
+       },
+       "lignes": [
+        "Z-02#2"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      },
+      {
+       "id": "Z-02/anti_inflammatoire/2",
+       "rang": 2,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-905",
+       "produit_nom": "Produit fictif E",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-02#1"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      }
+     ]
+    }
+   ],
+   "consignes": [
+    "FAUX consigne"
+   ],
+   "texte": {
+    "dose_et_consigne": "FAUX signes. Voir la ligne du produit choisi.",
+    "interdits": ""
+   },
+   "controles": [],
+   "page_pdf": 0,
+   "photos": []
+  },
+  "Z-03": {
+   "code": "Z-03",
+   "nom": "FAUX vache pleine",
+   "appareil": "FAUX",
+   "statut": "complet",
+   "ordonnance": {
+    "statut": "sans_objet",
+    "date": "",
+    "texte": ""
+   },
+   "qui": [
+    "salarie_forme"
+   ],
+   "qui_texte": "salarié formé",
+   "lignes": [
+    {
+     "id": "Z-03#1",
+     "produit": "P-902",
+     "produit_nom": "Produit fictif B",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : pas pleine",
+      "si": [
+       {
+        "fait": "animal.gestante",
+        "op": "=",
+        "valeur": false
+       }
+      ]
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 25,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "antibiotique",
+     "choix_id": "Z-03/antibiotique/1"
+    },
+    {
+     "id": "Z-03#2",
+     "produit": null,
+     "produit_nom": "[À COMPLÉTER] produit de la vache pleine",
+     "choix": null,
+     "condition": {
+      "texte": "FAUX : pleine",
+      "si": [
+       {
+        "fait": "animal.gestante",
+        "op": "=",
+        "valeur": true
+       }
+      ]
+     },
+     "categorie": "vache",
+     "voie": null,
+     "mode": "texte",
+     "dose_fixe": null,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 0,
+       "type": "a_completer",
+       "texte": "[À COMPLÉTER]"
+      },
+      "viande": {
+       "h": 0,
+       "type": "a_completer",
+       "texte": "[À COMPLÉTER]"
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "a_completer": true
+    }
+   ],
+   "besoins": [
+    {
+     "id": "antibiotique",
+     "titre": "Antibiotique",
+     "si_rien": {
+      "type": "appeler",
+      "texte": "FAUX rien de possible : appeler Kevin ou Xavier."
+     },
+     "choix": [
+      {
+       "id": "Z-03/antibiotique/1",
+       "rang": 1,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-902",
+       "produit_nom": "Produit fictif B",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : jamais pleine",
+        "si": [
+         {
+          "fait": "animal.gestante",
+          "op": "=",
+          "valeur": false
+         }
+        ]
+       },
+       "lignes": [
+        "Z-03#1"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      }
+     ]
+    }
+   ],
+   "consignes": [
+    "FAUX consigne"
+   ],
+   "texte": {
+    "dose_et_consigne": "FAUX signes. Voir la ligne du produit choisi.",
+    "interdits": ""
+   },
+   "controles": [],
+   "page_pdf": 0,
+   "photos": []
+  },
+  "Z-04": {
+   "code": "Z-04",
+   "nom": "FAUX tarissement",
+   "appareil": "FAUX",
+   "statut": "complet",
+   "ordonnance": {
+    "statut": "sans_objet",
+    "date": "",
+    "texte": ""
+   },
+   "qui": [
+    "salarie_forme"
+   ],
+   "qui_texte": "salarié formé",
+   "lignes": [
+    {
+     "id": "Z-04#1",
+     "produit": "P-906",
+     "produit_nom": "Produit fictif F",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "intramammaire",
+     "mode": "par_quartier",
+     "dose_fixe": 1,
+     "unite": "seringue",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 720,
+       "type": "notice",
+       "notice_h": 720,
+       "minimum_h": 720,
+       "texte": "FAUX : la plus tardive de 4 j après le vêlage et 30 j après le traitement",
+       "cite": "",
+       "et": [
+        {
+         "depart": "velage",
+         "h": 96
+        },
+        {
+         "depart": "derniere_administration",
+         "h": 720
+        }
+       ],
+       "regle": "la_plus_tardive"
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      },
+      "depart": "derniere_administration"
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "quartiers_tous": true,
+     "besoin": "antibiotique",
+     "choix_id": "Z-04/antibiotique/1"
+    },
+    {
+     "id": "Z-04#2",
+     "produit": "P-907",
+     "produit_nom": "Produit fictif G",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "intramammaire",
+     "mode": "par_quartier",
+     "dose_fixe": 1,
+     "unite": "seringue",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 0,
+       "type": "notice",
+       "notice_h": 0,
+       "minimum_h": 0,
+       "ordonnance_h": null,
+       "texte": "FAUX 0 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 0,
+       "type": "notice",
+       "notice_h": 0,
+       "minimum_h": 0,
+       "ordonnance_h": null,
+       "texte": "FAUX 0 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "quartiers_tous": true,
+     "besoin": "obturateur",
+     "choix_id": "Z-04/obturateur/1"
+    }
+   ],
+   "besoins": [
+    {
+     "id": "antibiotique",
+     "titre": "Antibiotique",
+     "si_rien": {
+      "type": "appeler",
+      "texte": "FAUX rien de possible : appeler Kevin ou Xavier."
+     },
+     "choix": [
+      {
+       "id": "Z-04/antibiotique/1",
+       "rang": 1,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-906",
+       "produit_nom": "Produit fictif F",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-04#1"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      }
+     ]
+    },
+    {
+     "id": "obturateur",
+     "titre": "Obturateur",
+     "si_rien": {
+      "type": "appeler",
+      "texte": "FAUX rien de possible : appeler Kevin ou Xavier."
+     },
+     "choix": [
+      {
+       "id": "Z-04/obturateur/1",
+       "rang": 1,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-907",
+       "produit_nom": "Produit fictif G",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-04#2"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      }
+     ]
+    }
+   ],
+   "consignes": [
+    "FAUX consigne"
+   ],
+   "texte": {
+    "dose_et_consigne": "FAUX signes. Voir la ligne du produit choisi.",
+    "interdits": ""
+   },
+   "controles": [],
+   "page_pdf": 0,
+   "photos": []
+  },
+  "Z-05": {
+   "code": "Z-05",
+   "nom": "FAUX cellules",
+   "appareil": "FAUX",
+   "statut": "complet",
+   "ordonnance": {
+    "statut": "sans_objet",
+    "date": "",
+    "texte": ""
+   },
+   "qui": [
+    "salarie_forme"
+   ],
+   "qui_texte": "salarié formé",
+   "lignes": [
+    {
+     "id": "Z-05#0",
+     "produit": null,
+     "produit_nom": "Prélèvement de lait",
+     "choix": null,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "autre",
+     "mode": "texte",
+     "dose_fixe": null,
+     "unite": null,
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": null,
+       "type": "sans_objet",
+       "texte": "FAUX"
+      },
+      "viande": {
+       "h": null,
+       "type": "sans_objet",
+       "texte": "FAUX"
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé"
+    },
+    {
+     "id": "Z-05#1",
+     "produit": "P-902",
+     "produit_nom": "Produit fictif B",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : cas grave",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 30,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "antibiotique",
+     "choix_id": "Z-05/antibiotique/2"
+    },
+    {
+     "id": "Z-05#2",
+     "produit": "P-902",
+     "produit_nom": "Produit fictif B",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : cas non grave",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 15,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "antibiotique",
+     "choix_id": "Z-05/antibiotique/2"
+    },
+    {
+     "id": "Z-05#3",
+     "produit": "P-903",
+     "produit_nom": "Produit fictif C",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : J1",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 10,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "antibiotique",
+     "choix_id": "Z-05/antibiotique/3"
+    },
+    {
+     "id": "Z-05#4",
+     "produit": "P-903",
+     "produit_nom": "Produit fictif C",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : J2 et J3",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 10,
+     "unite": "mL",
+     "nb": 2,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "debut_h": 24,
+     "intervalle_h": 24,
+     "besoin": "antibiotique",
+     "choix_id": "Z-05/antibiotique/3"
+    },
+    {
+     "id": "Z-05#5",
+     "produit": "P-906",
+     "produit_nom": "Produit fictif F",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : 1er = Ubro",
+      "si": [
+       {
+        "fait": "etat.premier_traitement_ubrolexin",
+        "op": "=",
+        "valeur": true
+       }
+      ]
+     },
+     "categorie": "vache",
+     "voie": "intramammaire",
+     "mode": "par_quartier",
+     "dose_fixe": 1,
+     "unite": "seringue",
+     "nb": 3,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "intervalle_h": 24,
+     "besoin": "intramammaire",
+     "choix_id": "Z-05/intramammaire/1"
+    },
+    {
+     "id": "Z-05#6",
+     "produit": "P-907",
+     "produit_nom": "Produit fictif G",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX : 1er autre",
+      "si": [
+       {
+        "fait": "etat.premier_traitement_ubrolexin",
+        "op": "=",
+        "valeur": false
+       }
+      ]
+     },
+     "categorie": "vache",
+     "voie": "intramammaire",
+     "mode": "par_quartier",
+     "dose_fixe": 1,
+     "unite": "seringue",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "intramammaire",
+     "choix_id": "Z-05/intramammaire/2"
+    },
+    {
+     "id": "Z-05#7",
+     "produit": "P-908",
+     "produit_nom": "Produit fictif H",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "vache",
+     "voie": "drench",
+     "voies": [
+      "drench"
+     ],
+     "voies_salarie": [
+      "drench"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 1,
+     "unite": "sachet",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 0,
+       "type": "notice",
+       "notice_h": 0,
+       "minimum_h": 0,
+       "ordonnance_h": null,
+       "texte": "FAUX 0 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 0,
+       "type": "notice",
+       "notice_h": 0,
+       "minimum_h": 0,
+       "ordonnance_h": null,
+       "texte": "FAUX 0 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "drench",
+     "choix_id": "Z-05/drench/1"
+    }
+   ],
+   "besoins": [
+    {
+     "id": "antibiotique",
+     "titre": "Antibiotique",
+     "si_rien": {
+      "type": "appeler",
+      "texte": "FAUX rien de possible : appeler Kevin ou Xavier."
+     },
+     "choix": [
+      {
+       "id": "Z-05/antibiotique/1",
+       "rang": 1,
+       "rang_kevin": null,
+       "source": "stock",
+       "produit": "P-901",
+       "produit_nom": "Produit fictif A",
+       "usage": "appeler",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [],
+       "appel_texte": "Produit fictif A : pas de dose ici. Appeler.",
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      },
+      {
+       "id": "Z-05/antibiotique/2",
+       "rang": 2,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-902",
+       "produit_nom": "Produit fictif B",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-05#1",
+        "Z-05#2"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      },
+      {
+       "id": "Z-05/antibiotique/3",
+       "rang": 3,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-903",
+       "produit_nom": "Produit fictif C",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-05#3",
+        "Z-05#4"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne",
+       "appeler_avant": {
+        "texte": "FAUX : appeler avant de donner."
+       }
+      }
+     ]
+    },
+    {
+     "id": "intramammaire",
+     "titre": "Seringue",
+     "si_rien": {
+      "type": "appeler",
+      "texte": "FAUX rien de possible : appeler Kevin ou Xavier."
+     },
+     "choix": [
+      {
+       "id": "Z-05/intramammaire/1",
+       "rang": 1,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-906",
+       "produit_nom": "Produit fictif F",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : 1er = Ubro",
+        "si": [
+         {
+          "fait": "etat.premier_traitement_ubrolexin",
+          "op": "=",
+          "valeur": true
+         }
+        ],
+        "question": "FAUX : le 1er traitement était celui-là ?"
+       },
+       "lignes": [
+        "Z-05#5"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      },
+      {
+       "id": "Z-05/intramammaire/2",
+       "rang": 2,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-907",
+       "produit_nom": "Produit fictif G",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : 1er autre",
+        "si": [
+         {
+          "fait": "etat.premier_traitement_ubrolexin",
+          "op": "=",
+          "valeur": false
+         }
+        ],
+        "question": "FAUX : le 1er traitement était celui-là ?"
+       },
+       "lignes": [
+        "Z-05#6"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      }
+     ]
+    },
+    {
+     "id": "drench",
+     "titre": "Drench",
+     "demande": {
+      "fait": "etat.mange_peu",
+      "question": "FAUX : elle mange peu ?"
+     },
+     "si_rien": {
+      "type": "sans",
+      "texte": "FAUX : pas de drench."
+     },
+     "choix": [
+      {
+       "id": "Z-05/drench/1",
+       "rang": 1,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-908",
+       "produit_nom": "Produit fictif H",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-05#7"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      }
+     ]
+    }
+   ],
+   "consignes": [
+    "FAUX consigne"
+   ],
+   "texte": {
+    "dose_et_consigne": "FAUX signes. Voir la ligne du produit choisi.",
+    "interdits": ""
+   },
+   "controles": [],
+   "page_pdf": 0,
+   "photos": []
+  },
+  "Z-06": {
+   "code": "Z-06",
+   "nom": "FAUX jeunes",
+   "appareil": "FAUX",
+   "statut": "complet",
+   "ordonnance": {
+    "statut": "sans_objet",
+    "date": "",
+    "texte": ""
+   },
+   "qui": [
+    "salarie_forme"
+   ],
+   "qui_texte": "salarié formé",
+   "lignes": [
+    {
+     "id": "Z-06#1",
+     "produit": "P-903",
+     "produit_nom": "Produit fictif C",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "veau",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 3,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "antibiotique",
+     "choix_id": "Z-06/antibiotique/1"
+    },
+    {
+     "id": "Z-06#2",
+     "produit": "P-904",
+     "produit_nom": "Produit fictif D",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "veau",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 2,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "anti_inflammatoire",
+     "choix_id": "Z-06/anti_inflammatoire/1"
+    },
+    {
+     "id": "Z-06#3",
+     "produit": "P-903",
+     "produit_nom": "Produit fictif C",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "genisse",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 8,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "antibiotique",
+     "choix_id": "Z-06/antibiotique/1"
+    },
+    {
+     "id": "Z-06#4",
+     "produit": "P-904",
+     "produit_nom": "Produit fictif D",
+     "choix": 1,
+     "condition": {
+      "texte": "FAUX",
+      "si": []
+     },
+     "categorie": "genisse",
+     "voie": "IM",
+     "voies": [
+      "IM"
+     ],
+     "voies_salarie": [
+      "IM"
+     ],
+     "mode": "fixe",
+     "dose_fixe": 6,
+     "unite": "mL",
+     "nb": 1,
+     "rythme_texte": "FAUX : 1 fois",
+     "delai": {
+      "lait": {
+       "h": 48,
+       "type": "notice",
+       "notice_h": 48,
+       "minimum_h": 48,
+       "ordonnance_h": null,
+       "texte": "FAUX 48 h",
+       "cite": ""
+      },
+      "viande": {
+       "h": 240,
+       "type": "notice",
+       "notice_h": 240,
+       "minimum_h": 240,
+       "ordonnance_h": null,
+       "texte": "FAUX 240 h",
+       "cite": ""
+      }
+     },
+     "qui": [
+      "salarie_forme"
+     ],
+     "qui_texte": "salarié formé",
+     "verifie_pdf": true,
+     "texte_source": "FAUX : texte inventé",
+     "besoin": "anti_inflammatoire",
+     "choix_id": "Z-06/anti_inflammatoire/1"
+    }
+   ],
+   "besoins": [
+    {
+     "id": "antibiotique",
+     "titre": "Antibiotique",
+     "si_rien": {
+      "type": "appeler",
+      "texte": "FAUX rien de possible : appeler Kevin ou Xavier."
+     },
+     "choix": [
+      {
+       "id": "Z-06/antibiotique/1",
+       "rang": 1,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-903",
+       "produit_nom": "Produit fictif C",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-06#1",
+        "Z-06#3"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      }
+     ]
+    },
+    {
+     "id": "anti_inflammatoire",
+     "titre": "Anti-inflammatoire",
+     "exige": "antibiotique",
+     "exige_texte": "FAUX : appeler.",
+     "si_rien": {
+      "type": "appeler",
+      "texte": "FAUX rien de possible : appeler Kevin ou Xavier."
+     },
+     "choix": [
+      {
+       "id": "Z-06/anti_inflammatoire/1",
+       "rang": 1,
+       "rang_kevin": null,
+       "source": "v6",
+       "produit": "P-904",
+       "produit_nom": "Produit fictif D",
+       "usage": "notice",
+       "suivi_stock": true,
+       "condition": {
+        "texte": "FAUX : toutes",
+        "si": []
+       },
+       "lignes": [
+        "Z-06#2",
+        "Z-06#4"
+       ],
+       "appel_texte": null,
+       "pourquoi": "FAUX : raison",
+       "decision_kevin": null,
+       "note_direction": "FAUX note interne"
+      }
+     ]
+    }
+   ],
+   "consignes": [
+    "FAUX consigne"
+   ],
+   "texte": {
+    "dose_et_consigne": "FAUX signes. Voir la ligne du produit choisi.",
+    "interdits": ""
+   },
+   "controles": [],
+   "page_pdf": 0,
+   "photos": []
+  }
+ },
+ "produits": {
+  "P-901": {
+   "id": "P-901",
+   "code": "p-901",
+   "nom": "Produit fictif A",
+   "statut": "a_finir",
+   "classes": [
+    "antibiotique"
+   ],
+   "conditionnement": {
+    "texte": "FAUX flacon de 100 mL",
+    "unite": "flacon",
+    "contenance": 100,
+    "unite_contenance": "mL"
+   },
+   "ordonnance": {
+    "statut": "declaree",
+    "texte": "FAUX"
+   },
+   "noms_horizon": [],
+   "conservation": {
+    "apres_ouverture_j": 20,
+    "texte": "FAUX 20 jours"
+   },
+   "stock": {
+    "base_id": "PH901",
+    "suppose_present": false,
+    "meme_unite": true
+   }
+  },
+  "P-902": {
+   "id": "P-902",
+   "code": "p-902",
+   "nom": "Produit fictif B",
+   "statut": "garde",
+   "classes": [
+    "antibiotique"
+   ],
+   "conditionnement": {
+    "texte": "FAUX flacon de 100 mL",
+    "unite": "flacon",
+    "contenance": 100,
+    "unite_contenance": "mL"
+   },
+   "ordonnance": {
+    "statut": "recue",
+    "texte": "FAUX"
+   },
+   "noms_horizon": [],
+   "conservation": {
+    "apres_ouverture_j": 20,
+    "texte": "FAUX 20 jours"
+   },
+   "stock": {
+    "base_id": "PH902",
+    "suppose_present": false,
+    "meme_unite": true
+   }
+  },
+  "P-903": {
+   "id": "P-903",
+   "code": "p-903",
+   "nom": "Produit fictif C",
+   "statut": "garde",
+   "classes": [
+    "antibiotique"
+   ],
+   "conditionnement": {
+    "texte": "FAUX flacon de 100 mL",
+    "unite": "flacon",
+    "contenance": 100,
+    "unite_contenance": "mL"
+   },
+   "ordonnance": {
+    "statut": "recue",
+    "texte": "FAUX"
+   },
+   "noms_horizon": [],
+   "conservation": {
+    "apres_ouverture_j": 20,
+    "texte": "FAUX 20 jours"
+   },
+   "stock": {
+    "base_id": "PH903",
+    "suppose_present": false,
+    "meme_unite": true
+   }
+  },
+  "P-904": {
+   "id": "P-904",
+   "code": "p-904",
+   "nom": "Produit fictif D",
+   "statut": "a_finir",
+   "classes": [
+    "ains"
+   ],
+   "conditionnement": {
+    "texte": "FAUX flacon de 100 mL",
+    "unite": "flacon",
+    "contenance": 100,
+    "unite_contenance": "mL"
+   },
+   "ordonnance": {
+    "statut": "recue",
+    "texte": "FAUX"
+   },
+   "noms_horizon": [],
+   "conservation": {
+    "apres_ouverture_j": 20,
+    "texte": "FAUX 20 jours"
+   },
+   "stock": {
+    "base_id": "PH904",
+    "suppose_present": false,
+    "meme_unite": true
+   }
+  },
+  "P-905": {
+   "id": "P-905",
+   "code": "p-905",
+   "nom": "Produit fictif E",
+   "statut": "garde",
+   "classes": [
+    "ains"
+   ],
+   "conditionnement": {
+    "texte": "FAUX flacon de 100 mL",
+    "unite": "flacon",
+    "contenance": 100,
+    "unite_contenance": "mL"
+   },
+   "ordonnance": {
+    "statut": "recue",
+    "texte": "FAUX"
+   },
+   "noms_horizon": [],
+   "conservation": {
+    "apres_ouverture_j": 20,
+    "texte": "FAUX 20 jours"
+   },
+   "stock": {
+    "base_id": "PH905",
+    "suppose_present": false,
+    "meme_unite": true
+   }
+  },
+  "P-906": {
+   "id": "P-906",
+   "code": "p-906",
+   "nom": "Produit fictif F",
+   "statut": "garde",
+   "classes": [
+    "intramammaire",
+    "antibiotique"
+   ],
+   "conditionnement": {
+    "unite": "seringue",
+    "contenance": 1,
+    "unite_contenance": "seringue"
+   },
+   "ordonnance": {
+    "statut": "recue",
+    "texte": "FAUX"
+   },
+   "noms_horizon": [],
+   "stock": {
+    "base_id": "PH906",
+    "suppose_present": false,
+    "meme_unite": true
+   }
+  },
+  "P-907": {
+   "id": "P-907",
+   "code": "p-907",
+   "nom": "Produit fictif G",
+   "statut": "garde",
+   "classes": [
+    "intramammaire"
+   ],
+   "conditionnement": {
+    "unite": "seringue",
+    "contenance": 1,
+    "unite_contenance": "seringue"
+   },
+   "ordonnance": {
+    "statut": "recue",
+    "texte": "FAUX"
+   },
+   "noms_horizon": [],
+   "conservation": {
+    "apres_ouverture_j": 20,
+    "texte": "FAUX 20 jours"
+   },
+   "stock": {
+    "base_id": "PH907",
+    "suppose_present": false,
+    "meme_unite": true
+   }
+  },
+  "P-908": {
+   "id": "P-908",
+   "code": "p-908",
+   "nom": "Produit fictif H",
+   "statut": "garde",
+   "classes": [
+    "drench"
+   ],
+   "conditionnement": {
+    "unite": "sachet"
+   },
+   "ordonnance": {
+    "statut": "recue",
+    "texte": "FAUX"
+   },
+   "noms_horizon": [],
+   "stock": {
+    "base_id": "PH908",
+    "suppose_present": true,
+    "meme_unite": false
+   }
+  }
+ },
+ "regles": [
+  {
+   "id": "F-01",
+   "type": "association",
+   "niveau": "bloquant",
+   "texte": "FAUX : D jamais avec B.",
+   "message": "FAUX : D jamais avec B.",
+   "quand": {
+    "produits": [
+     "P-904"
+    ]
+   },
+   "avec": {
+    "produits": [
+     "P-902"
+    ],
+    "meme_jour": true
+   },
+   "si": [],
+   "demander": []
+  },
+  {
+   "id": "F-02",
+   "type": "interdit",
+   "niveau": "bloquant",
+   "texte": "FAUX : D pas juste après le vêlage.",
+   "message": "FAUX : vêlée depuis peu.",
+   "quand": {
+    "produits": [
+     "P-904"
+    ]
+   },
+   "si": [
+    {
+     "fait": "animal.jours_lactation",
+     "op": "<",
+     "valeur": 2
+    }
+   ],
+   "demander": [
+    {
+     "fait": "animal.jours_lactation",
+     "question": "Vêlée depuis combien de jours ?",
+     "type": "nombre",
+     "unite": "j"
+    }
+   ]
+  },
+  {
+   "id": "F-03",
+   "type": "interdit",
+   "niveau": "bloquant",
+   "texte": "FAUX : B jamais chez la vache pleine.",
+   "message": "FAUX : pleine.",
+   "quand": {
+    "produits": [
+     "P-902"
+    ]
+   },
+   "si": [
+    {
+     "fait": "animal.gestante",
+     "op": "=",
+     "valeur": true
+    }
+   ],
+   "demander": [
+    {
+     "fait": "animal.gestante",
+     "question": "Elle est pleine ?",
+     "type": "oui_non",
+     "confirmer": true
+    }
+   ]
+  },
+  {
+   "id": "F-04",
+   "type": "ordonnance",
+   "niveau": "bloquant",
+   "texte": "FAUX : pas d’antibiotique sans ordonnance.",
+   "message": "FAUX : ordonnance absente.",
+   "quand": {
+    "classes": [
+     "antibiotique"
+    ]
+   },
+   "si": [],
+   "demander": [],
+   "statuts_ok": [
+    "recue",
+    "protocole_de_soins",
+    "declaree"
+   ]
+  }
+ ],
+ "reglages": [],
+ "_stock": {
+  "calcule_le": "2027-01-03T06:00:00+01:00",
+  "paquet": "FAUX-v7-1",
+  "produits": {
+   "P-901": {
+    "base_id": "PH901",
+    "nom": "Produit fictif A",
+    "stock": 2,
+    "unite": "flacon",
+    "contenance": 100,
+    "unite_contenance": "mL",
+    "suppose_present": false,
+    "perime_le": "2028-01-31",
+    "stock_perime": 0,
+    "ouvert_le": null,
+    "introuvable": null,
+    "non_converti": []
+   },
+   "P-902": {
+    "base_id": "PH902",
+    "nom": "Produit fictif B",
+    "stock": 3,
+    "unite": "flacon",
+    "contenance": 100,
+    "unite_contenance": "mL",
+    "suppose_present": false,
+    "perime_le": "2027-06-30",
+    "stock_perime": 0,
+    "ouvert_le": null,
+    "introuvable": null,
+    "non_converti": []
+   },
+   "P-903": {
+    "base_id": "PH903",
+    "nom": "Produit fictif C",
+    "stock": 1,
+    "unite": "flacon",
+    "contenance": 100,
+    "unite_contenance": "mL",
+    "suppose_present": false,
+    "perime_le": "2028-01-31",
+    "stock_perime": 0,
+    "ouvert_le": null,
+    "introuvable": null,
+    "non_converti": []
+   },
+   "P-904": {
+    "base_id": "PH904",
+    "nom": "Produit fictif D",
+    "stock": 2,
+    "unite": "flacon",
+    "contenance": 100,
+    "unite_contenance": "mL",
+    "suppose_present": false,
+    "perime_le": "2028-01-31",
+    "stock_perime": 0,
+    "ouvert_le": null,
+    "introuvable": null,
+    "non_converti": []
+   },
+   "P-905": {
+    "base_id": "PH905",
+    "nom": "Produit fictif E",
+    "stock": 1,
+    "unite": "flacon",
+    "contenance": 100,
+    "unite_contenance": "mL",
+    "suppose_present": false,
+    "perime_le": "2028-01-31",
+    "stock_perime": 0,
+    "ouvert_le": null,
+    "introuvable": null,
+    "non_converti": []
+   },
+   "P-906": {
+    "base_id": "PH906",
+    "nom": "Produit fictif F",
+    "stock": 20,
+    "unite": "seringue",
+    "contenance": 1,
+    "unite_contenance": "seringue",
+    "suppose_present": false,
+    "perime_le": "2028-01-31",
+    "stock_perime": 0,
+    "ouvert_le": null,
+    "introuvable": null,
+    "non_converti": []
+   },
+   "P-907": {
+    "base_id": "PH907",
+    "nom": "Produit fictif G",
+    "stock": 0,
+    "unite": "seringue",
+    "contenance": 1,
+    "unite_contenance": "seringue",
+    "suppose_present": false,
+    "perime_le": "2028-01-31",
+    "stock_perime": 0,
+    "ouvert_le": null,
+    "introuvable": null,
+    "non_converti": []
+   }
+  }
+ }
+}

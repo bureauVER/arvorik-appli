@@ -11,7 +11,7 @@
   else if (typeof window !== 'undefined') { window.ARVORIK = window.ARVORIK || {modules: {}}; window.ARVORIK.sante6 = S6; }
 
   var P = S6.paquet = S6.paquet || {};
-  var FORMAT = 'arvorik-sante6-1';
+  var FORMATS = ['arvorik-sante6-1', 'arvorik-sante6-2'];   // mêmes noms que S6.C.FORMATS_PAQUET
 
   /* ---------- petits outils (sans dépendre de l'ordre de chargement) ---------- */
   function norm(s) {
@@ -191,10 +191,12 @@
      une ligne non vérifiée contre le PDF ou à compléter est servie « à compléter » (jamais de dose non vérifiée). */
   var CHAMPS_INTERNES = {decision: 1, en_attente: 1, fournisseur: 1, conso: 1, note_direction: 1, bandeaux: 1, statut_texte: 1};
   var CHIFFRES_LIGNE = ['ml_par_kg', 'ml_par_kg_max', 'dose_fixe', 'dose_max_ml', 'max_par_point_ml', 'exemple'];
+  /* encyclopédie v7 : notes, sources et doutes que le salarié ne reçoit pas */
+  var INTERNES_V7 = {v7: 1, note_dose: 1, mention: 1, exception_s03: 1, ordonnance_statut: 1, ouverte_par: 1, source_lien: 1, source_lu_le: 1, cas_douteux: 1};
   function nettoyer(o) {
     if (Array.isArray(o)) { o.forEach(nettoyer); return; }
     if (!o || typeof o !== 'object') return;
-    Object.keys(o).forEach(function (k) { if (CHAMPS_INTERNES[k] || /^conso/.test(k)) delete o[k]; else nettoyer(o[k]); });
+    Object.keys(o).forEach(function (k) { if (CHAMPS_INTERNES[k] || INTERNES_V7[k] || /^conso/.test(k)) delete o[k]; else nettoyer(o[k]); });
   }
   /* « Réservé à Kevin ou Xavier. », « Réservé au vétérinaire. »… d'après la liste qui (jamais un nom de vétérinaire) */
   function reserveA(l) {
@@ -211,9 +213,17 @@
      Pour un salarié, le statut de la carte vaut pour TOUTES ses lignes, marquées ou non (S6.C.ligneIncomplete).
      P.incomplete(carte, direction) → '' ou la phrase à montrer À LA PLACE du texte brut de la carte (qui mélange toutes les lignes :
      on ne peut pas en garder une partie). Les lignes complètes de la carte gardent leur dose calculée. */
-  P.FILTRE = 4;   // à augmenter à CHAQUE changement de P.filtrer : il entre dans la version servie, tous les téléphones redemandent le paquet
-  P.incomplete = function (carte, direction) {
-    var ls = (carte && carte.lignes) || [], inc = ls.filter(function (l) { return l && (direction ? l.a_completer : S6.C.ligneIncomplete(l, carte)); });
+  P.FILTRE = 5;   // à augmenter à CHAQUE changement de P.filtrer : il entre dans la version servie, tous les téléphones redemandent le paquet
+  function aBesoins(c) { return !!(c && Array.isArray(c.besoins) && c.besoins.length); }
+  /* Carte v7 (avec des besoins) et « complet » : jugée seulement sur les lignes retenues « ids » (défaut A5 : une ligne sans dose
+     ne ferme pas toute la carte) ; sans ids : ''. */
+  P.incomplete = function (carte, direction, ids) {
+    var ls = (carte && carte.lignes) || [];
+    if (aBesoins(carte) && carte.statut === 'complet') {
+      if (!ids) return '';
+      ls = ls.filter(function (l) { return l && ids.indexOf(l.id) >= 0; });
+    }
+    var inc = ls.filter(function (l) { return l && (direction ? l.a_completer : S6.C.ligneIncomplete(l, carte)); });
     if (!inc.length && !(carte && (carte.statut === 'a_completer' || (!direction && S6.C.carteIncomplete(carte))))) return '';
     var noms = [];
     if (inc.length && inc.length < ls.length) inc.forEach(function (l) { var n = String(l.produit_nom || '').replace(/^\s*\[À COMPLÉTER\]\s*/i, ''); if (n && noms.indexOf(n) < 0 && !P.chiffree(n)) noms.push(n); });
@@ -249,8 +259,8 @@
      Direction : la règle de P.sansChiffres sur une carte incomplète. Salarié, carte incomplète : AUCUNE phrase libre, car elle peut parler de
      la ligne à compléter. Seule exception : s'il reste une ligne complète à faire, ses interdictions (« interdit… », « jamais… », « ne pas… »),
      sans leur partie chiffrée : taire un interdit pendant qu'on montre une dose serait pire. */
-  P.phrases = function (carte, direction) {
-    var c = carte || {}, cons = c.consignes || [], brut = String((c.texte || {}).interdits || ''), inc = P.incomplete(c, direction), r = {consignes: cons, interdits: brut, retirees: false};
+  P.phrases = function (carte, direction, ids) {
+    var c = carte || {}, cons = c.consignes || [], brut = String((c.texte || {}).interdits || ''), inc = P.incomplete(c, direction, ids), r = {consignes: cons, interdits: brut, retirees: false};
     if (!inc) return r;
     r.interdits = P.sansChiffres(brut);
     if (direction) r.consignes = cons.map(P.sansChiffres).filter(Boolean);
@@ -339,7 +349,8 @@
         return;
       }
       /* le texte de la carte cite aussi la dose des gestes réservés : remplacé pour le salarié (choix G3) */
-      if (reserveMasquee && c.texte) c.texte.dose_et_consigne = 'Gestes réservés (Kevin ou Xavier, ou le vétérinaire) : la dose n\'est pas affichée ici.';
+      /* carte v7 : le texte ne porte pas de dose (« Voir la ligne du produit choisi ») et il dit quand appeler : gardé */
+      if (reserveMasquee && c.texte && !(aBesoins(c) && String(c.texte.dose_et_consigne || '').indexOf('Voir la ligne du produit choisi') >= 0)) c.texte.dose_et_consigne = 'Gestes réservés (Kevin ou Xavier, ou le vétérinaire) : la dose n\'est pas affichée ici.';
     });
     /* règles en attente : le salarié garde ce qu'il faut pour préparer (codes et effets), pas les textes de la direction */
     /* effets sur une ligne masquée ou une carte incomplète : pas servis (ils portent la dose ou le texte) ; ils sont déjà appliqués, et un
@@ -432,7 +443,7 @@
       try { var r = indexedDB.deleteDatabase(BASE); r.onsuccess = r.onerror = r.onblocked = function () { res(true); }; } catch (e) { res(false); }
     });
   };
-  function valide(paquet) { return !!(paquet && paquet.format === FORMAT && paquet.arbres && paquet.cartes); }
+  function valide(paquet) { return !!(paquet && FORMATS.indexOf(paquet.format) >= 0 && paquet.arbres && paquet.cartes); }
 
   /* charger(ctx, opts) → Promise<paquet préparé | null>.
      Paquet déjà gardé : rendu tout de suite (hors réseau, en moins de 0,2 s), puis la version est vérifiée en fond

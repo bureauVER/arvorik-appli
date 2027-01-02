@@ -6,12 +6,13 @@
    Pour le mettre à jour après un changement de sante6/*.js : node outils/sante6_noyau_gs.js, puis recopier ce fichier dans
    l'éditeur Apps Script (fichier « Sante6Noyau »).
    Sources :
-     sante6/contrat.js  sha256 fe2c214137e3f7ec
+     sante6/contrat.js  sha256 48092d2348ac58dd
      sante6/moteur.js  sha256 a1c4870514272c57
      sante6/horizon.js  sha256 268be9f86e343c4b
-     sante6/doses.js  sha256 aefe8805847e5992
-     sante6/controles.js  sha256 24221f34d117bd2b
-     sante6/paquet.js  sha256 9fb2753d4ec02f85
+     sante6/doses.js  sha256 ce684b82f2dfe2d5
+     sante6/controles.js  sha256 0edf87e57b024e9c
+     sante6/choix.js  sha256 e0f85104049e5e7f
+     sante6/paquet.js  sha256 dc823f1205422e15
    ===================================================================== */
 /* ======================= sante6/contrat.js (recopié tel quel) ======================= */
 /* Arvorik v0.6.0 – santé v6 – CONTRAT : constantes et petits outils communs à tous les fichiers de la santé v6.
@@ -28,6 +29,11 @@
   var C = S6.C = {
     VERSION_APPLI: '0.6.1',
     FORMAT_PAQUET: 'arvorik-sante6-1',
+    FORMAT_PAQUET_2: 'arvorik-sante6-2',                          // encyclopédie v7 : cartes avec « besoins » (docs § Format 2)
+    FORMATS_PAQUET: ['arvorik-sante6-1', 'arvorik-sante6-2'],
+    /* faits « de gravité » : le besoin qui en dépend n'est servi que si la réponse est oui ; « non » → appeler, aucune dose
+       d'aucun produit du besoin ; sans réponse → la question, aucune dose (défaut P6) */
+    FAITS_APPEL: ['etat.mammite_tres_legere'],
     ARBRE_ENTREE: 'A-0',
 
     /* types de case (paquet.arbres[id].cases[id].t) */
@@ -55,7 +61,8 @@
     ETATS_LIGNE: ['ok', 'texte', 'a_completer', 'reserve', 'hors_condition'],
     TYPES_DELAI: ['notice', 'hors_notice', 'ordonnance', 'sans_objet', 'interdit', 'a_completer'],
     STATUTS_CARTE: ['complet', 'a_completer', 'appel_seul'],
-    STATUTS_ORDONNANCE: ['recue', 'protocole_de_soins', 'sans_objet', 'a_photographier'],
+    STATUTS_ORDONNANCE: ['recue', 'protocole_de_soins', 'sans_objet', 'a_photographier', 'declaree'],
+    STATUTS_PRODUIT: ['garde', 'retire', 'a_finir'],
     /* classes de produit utilisées par les règles S (paquet.produits[id].classes) */
     CLASSES: ['antibiotique', 'ains', 'corticoide', 'sulfamide_tmp', 'diuretique', 'propylene', 'calcium', 'bolus', 'drench', 'sedatif', 'intramammaire', 'antiparasitaire', 'vaccin', 'aliment'],
     TYPES_REGLE: ['interdit', 'association', 'plafond', 'reserve', 'ordonnance', 'fenetre', 'rappel', 'calcul'],
@@ -73,7 +80,8 @@
       DIRECTION_ETAT: 'sante_direction.etat', DIRECTION_ORDONNANCE: 'sante_direction.ordonnance',
       DIRECTION_CORRIGE: 'sante_direction.corrige', DIRECTION_RELU: 'sante_direction.relu',
       DIRECTION_CHOISIR: 'sante_direction.choisir',
-      PHARMACIE_SYNCHRONISER: 'pharmacie.v6_synchroniser'
+      PHARMACIE_SYNCHRONISER: 'pharmacie.v6_synchroniser',
+      STOCK: 'sante.v6_stock', DATE_PRODUIT: 'sante.v6_date_produit', VELAGE: 'sante.v6_velage'
     },
     /* clés de réglages et leur défaut (Kevin les change dans Administration › Réglages) */
     REGLAGES: {
@@ -91,16 +99,18 @@
       'sante.v6.securite_robot': 'confirmer',         // questions de SÉCURITÉ : le robot bloque seul, ne débloque jamais seul (Kevin, 20/12) ; « sauter » possible
       'sante.v6.mastigram_pour': 'Xavier',             // plus utilisée depuis le 25/12 (test retiré) ; gardée pour les paquets d'avant
       'sante.v6.traite_recente_h': 12,                 // traite au robot depuis moins de n heures : « est-elle couchée ? » déjà répondue
+      'sante.v7.ouverts_depuis': '2027-01-01',          // flacon déjà ouvert sans date connue : compté ouvert depuis ce jour
       'troupeau.passages': '05:00 ; 13:00 ; 17:00',
       'troupeau.seuils': ''
     },
     CLE_QK: function (n) { return 'sante.v6.qk' + (n < 10 ? '0' : '') + n; },   // QK-01 … QK-10 → sante.v6.qk01 … qk10
     /* onglets de la base (créés au premier usage) et propriétés de script */
     ONGLETS: {TRACES: 'Sante6_traces', SOINS: 'Sante6_soins', REGISTRE: 'Sante6_registre', ORDONNANCES: 'Sante6_ordonnances',
-      TROUPEAU: 'Sante6_troupeau', CORRECTIONS: 'Sante6_corrections'},
+      TROUPEAU: 'Sante6_troupeau', CORRECTIONS: 'Sante6_corrections',
+      DATES_PRODUITS: 'Pharmacie_dates'},
     PROPRIETES: {PAQUET: 'SANTE6_PAQUET_FICHIER', ORDONNANCES: 'SANTE6_ORDONNANCES_DOSSIER', COMPLEMENTS: 'SANTE6_COMPLEMENTS_FICHIER'},
     /* stockage sur le téléphone */
-    STOCKAGE: {BASE_IDB: 'arvorik_sante6', MAGASIN: 'paquet', SESSION: 'arvorik_s6_session_', SOINS: 'arvorik_s6_soins'},
+    STOCKAGE: {BASE_IDB: 'arvorik_sante6', MAGASIN: 'paquet', SESSION: 'arvorik_s6_session_', SOINS: 'arvorik_s6_soins', STOCK: 'arvorik_s6_stock'},
     CACHE_MORCEAU: 90000
   };
 
@@ -164,6 +174,20 @@
     /* une vache dont on sait qu'elle n'est pas pleine a 0 jour de gestation (sert aux lignes « non gestante ou moins de n jours ») */
     if ((o === undefined || o === null) && chemin === 'animal.gestation_j' && O.fait(contexte, 'animal.gestante') === false) return 0;
     return o === undefined ? null : o;
+  };
+  /* copie du contexte où les réponses évidentes sont déjà données dans reponses_securite (sinon le contrôle « confirmer » les
+     redemande) : un veau n'est ni pleine ni en lactation, une génisse n'a jamais vêlé (9999 j). N'écrase jamais une réponse déjà
+     donnée ; le faire deux fois ne change rien. */
+  O.contexteSur = function (contexte) {
+    var c = {}, rs = {}, k;
+    for (k in contexte || {}) if (Object.prototype.hasOwnProperty.call(contexte, k)) c[k] = contexte[k];
+    for (k in c.reponses_securite || {}) if (Object.prototype.hasOwnProperty.call(c.reponses_securite, k)) rs[k] = c.reponses_securite[k];
+    var cat = O.norm(O.fait(c, 'animal.categorie') || '');
+    var evidences = cat === 'veau' ? {'animal.gestante': false, 'animal.gestation_j': 0, 'animal.jours_lactation': 9999}
+      : cat === 'genisse' ? {'animal.jours_lactation': 9999} : {};
+    Object.keys(evidences).forEach(function (f) { if (rs[f] === null || rs[f] === undefined) rs[f] = evidences[f]; });
+    c.reponses_securite = rs;
+    return c;
   };
   /* évalue une condition {fait, op, valeur} : true, false, ou null si le fait est inconnu */
   O.condition = function (contexte, c) {
@@ -1549,6 +1573,17 @@
       if (TYPES_DELAI.indexOf(d.type) < 0) r.ecart = chaine(d.type) ? 'type de délai inconnu : ' + chaine(d.type) : 'type de délai absent';
       return r;
     }
+    /* deux départs (défaut P1) : « la plus tardive de X après le vêlage et Y après le traitement ». Illisible → à compléter,
+       jamais une date trop courte */
+    if (d.et !== undefined && d.et !== null) {
+      var et = Array.isArray(d.et) && d.et.length === 2 ? d.et.map(function (e) {
+        return e && (e.depart === 'velage' || e.depart === 'derniere_administration') && heures(e.h, DELAI_MAX_H) !== null
+          ? {depart: e.depart, h: heures(e.h, DELAI_MAX_H)} : null;
+      }) : [];
+      if (et.length !== 2 || !et[0] || !et[1] || et[0].depart === et[1].depart) { r.type = 'a_completer'; r.ecart = 'délai à deux départs illisible'; return r; }
+      if (horsNotice === true) et.forEach(function (e) { e.h = Math.max(e.h, e.h === 0 ? PLANCHER_NOTICE_0 : Math.ceil(1.5 * e.h / 24 - 1e-9) * 24); });
+      r.et = et; r.regle = 'la_plus_tardive';
+    }
     var h = heures(d.h, DELAI_MAX_H), notice = heures(d.notice_h, DELAI_MAX_H), mini = heures(d.minimum_h, DELAI_MAX_H), ord = heures(d.ordonnance_h, DELAI_MAX_H);
     if (horsNotice === true && notice === null && r.type === 'notice') notice = h;     // délai de type « notice » : h est la notice
     r.notice_h = notice; r.ordonnance_h = ord;
@@ -1667,6 +1702,7 @@
   function finCarte(P, sorte, admins, maintenant) {
     var debut = lireDate(P.debut), ref = lireDate(P.calcule_le) || debut || maintenant, velage = lireDate(P.velage);
     var fins = [], aCompleter = [], nonDatees = [], zero = [], interdit = null, toutesDefinitives = true, arretee = !!(P.arrete || P.arret);
+    var attentes = [];   // délais à deux départs dont le vêlage n'est pas encore connu (P1)
     (P.lignes || []).forEach(function (lp) {
       if (!retenue(lp)) return;
       var R = lp.delai && lp.delai[sorte]; if (!R) R = {type: 'a_completer', h: null};
@@ -1677,6 +1713,16 @@
       var der = derniere(lp, admins, debut, maintenant, arretee);
       if (der.rien) return;                                                       // arrêtée avant toute administration
       if (!der.definitive) toutesDefinitives = false;
+      if (R.et) {                                                                 // P1 : deux dates, on garde la plus tardive
+        var hv = R.et.filter(function (e) { return e.depart === 'velage'; })[0].h;
+        var hTr = R.et.filter(function (e) { return e.depart !== 'velage'; })[0].h;
+        var a = der.t ? finInstant(der.t, hTr) : null;
+        if (velage && der.t && velage >= der.t) {
+          var b = finInstant(velage, hv);
+          fins.push({lp: lp, R: R, h: a > b ? hTr : hv, t: a > b ? a : b, definitive: der.definitive});
+        } else attentes.push({lp: lp, R: R, t: a});
+        return;
+      }
       if (R.depart === 'velage') {                                                // délai compté depuis le vêlage (tarissement)
         if (velage && (!der.t || velage >= der.t)) fins.push({lp: lp, R: R, h: h, t: finInstant(velage, h), definitive: der.definitive});
         else nonDatees.push({lp: lp, R: R, h: h, apres: 'le vêlage'});
@@ -1692,6 +1738,12 @@
     });
     if (interdit) return {h: null, ligne: interdit.ligne, prevue: null, texte: 'jamais', type: 'interdit', cite: '', definitive: true, au_moins: null,
       regle: (interdit.delai[sorte] || {}).texte || ''};
+    if (attentes.length) {                                                        // aucune date de fin tant qu'elle n'a pas vêlé
+      var plancher = null;
+      attentes.concat(fins).forEach(function (f) { if (f.t && (!plancher || f.t > plancher)) plancher = f.t; });
+      return {h: null, ligne: attentes[0].lp.ligne, type: aCompleter.length ? 'a_completer' : attentes[0].R.type, prevue: null, au_moins: null,
+        attend: 'velage', plancher: iso(plancher), texte: attentes[0].R.texte, cite: attentes[0].R.cite || '', definitive: false};
+    }
     if (!fins.length && !aCompleter.length && !nonDatees.length) {
       if (!zero.length) return null;
       return {h: 0, ligne: zero[0].ligne, prevue: null, texte: 'aucun délai', type: (zero[0].delai[sorte] || {}).type || 'notice', cite: '',
@@ -1811,8 +1863,13 @@
       return r;
     }
     // par quartier atteint ou par onglon : la quantité dépend du nombre de quartiers (onglons) donné par l'écran
-    var parQ = mode === 'par_quartier', n = nbUnites(parQ ? opts.quartiers : opts.onglons), mot = parQ ? 'quartier' : 'onglon';
+    var parQ = mode === 'par_quartier', tous = parQ && l.quartiers_tous === true, n = tous ? 4 : nbUnites(parQ ? opts.quartiers : opts.onglons), mot = parQ ? 'quartier' : 'onglon';
     r.par = mot; r.quantite_par_unite = q; r.nb_unites = n;
+    if (tous) {                                                                  // tarissement : toujours les 4 quartiers, sans question
+      r.quantite = propre(q * 4); if (estML(l.unite)) r.dose_ml = r.quantite;
+      r.dose_texte = avecUnite(r.quantite, uniteDe(l.unite)) + ' : ' + fr(q) + ' dans chacun des 4 quartiers';
+      return r;
+    }
     r.dose_texte = avecUnite(q, uniteDe(l.unite)) + ' par ' + mot + (parQ ? ' atteint' : '');
     if (n !== null) {
       r.quantite = propre(q * n); if (estML(l.unite)) r.dose_ml = r.quantite;
@@ -1876,6 +1933,16 @@
       if (Array.isArray(v)) { var a = v.map(chaine).filter(Boolean); if (a.length) c[k] = a; }
       else if (nbUnites(v) !== null) c[k] = nbUnites(v);
     });
+    /* encyclopédie v7 : ce qui change le choix du produit (le stock, lui, n'est pas recopié) */
+    if (Array.isArray(opts.passe)) {
+      var passe = opts.passe.filter(function (x) { return x && x.produit; }).map(function (x) { return {produit: String(x.produit), raison: x.raison === 'perime' ? 'perime' : 'pas_trouve'}; });
+      if (passe.length) c.passe = passe;
+    }
+    if (opts.force && typeof opts.force === 'object') {
+      var fo = {}; Object.keys(opts.force).forEach(function (k) { var v = chaine(opts.force[k]); if (v) fo[k] = v; });
+      if (Object.keys(fo).length) c.force = fo;
+    }
+    if (Array.isArray(opts.exclues)) { var ex = opts.exclues.map(chaine).filter(Boolean); if (ex.length) c.exclues = ex; }
     return c;
   }
 
@@ -1896,8 +1963,37 @@
     var u = ctx.utilisateur || {};
     return u.direction === true || u.role === 'kevin' || u.role === 'admin' || !(S6.paquet && S6.paquet.phrases) ? carte.consignes : S6.paquet.phrases(carte, false).consignes;
   }
+  /* Carte avec des « besoins » (format 2) : un seul produit par besoin, choisi par S6.choix, même si l'appelant n'a rien choisi.
+     options.lignes ne peut qu'enlever des lignes à ce choix, jamais en ajouter. */
   function prescrire(paquet, code, contexte, options) {
-    var o = O(), ctx = contexte || {}, opts = options && typeof options === 'object' ? options : {};
+    var o = O(), ctx = o.contexteSur(contexte), opts = options && typeof options === 'object' ? options : {};
+    var cartes = paquet && paquet.cartes ? paquet.cartes : {}, carte = Object.prototype.hasOwnProperty.call(cartes, code) ? cartes[code] : null;
+    if (!carte || opts.brut || !Array.isArray(carte.besoins) || !carte.besoins.length) return calculer(paquet, code, ctx, opts);
+    function base(extra) {                                                       // options du calcul des seules lignes choisies
+      var b = {}; Object.keys(opts).forEach(function (k) { b[k] = opts[k]; });
+      b.brut = true; b.lignes = extra; return b;
+    }
+    if (!S6.choix || typeof S6.choix.choisir !== 'function') {
+      var vide = calculer(paquet, code, ctx, base([]));
+      vide.erreur = 'noyau santé incomplet'; vide.complet = false; vide.lignes = []; delete vide.options.lignes;
+      return vide;
+    }
+    var R = S6.choix.choisir(paquet, code, ctx, opts.stock || null, opts), ids = R.lignes;
+    if (Array.isArray(opts.lignes) && opts.lignes.length) { var voulues = opts.lignes.map(String); ids = ids.filter(function (id) { return voulues.indexOf(id) >= 0; }); }
+    if (Array.isArray(opts.exclues)) ids = ids.filter(function (id) { return opts.exclues.indexOf(id) < 0; });
+    var c2 = {}, k; for (k in ctx) if (Object.prototype.hasOwnProperty.call(ctx, k)) c2[k] = ctx[k];
+    c2.reponses_securite = {}; for (k in ctx.reponses_securite) c2.reponses_securite[k] = ctx.reponses_securite[k];
+    c2.etat = {}; for (k in ctx.etat || {}) c2.etat[k] = ctx.etat[k];
+    for (k in R.faits) { c2.reponses_securite[k] = R.faits[k]; c2.etat[k.replace(/^etat\./, '')] = R.faits[k]; }
+    var P = calculer(paquet, code, c2, base(ids));
+    delete P.options.lignes;                                                     // le serveur refait le choix, il ne reprend pas la liste
+    P.choix_v7 = R;
+    R.a_demander.forEach(function (f) { var m = f === 'animal.poids_kg' ? 'poids' : f; if (P.manque.indexOf(m) < 0) P.manque.push(m); });
+    if (R.questions.length) P.complet = false;
+    return P;
+  }
+  function calculer(paquet, code, ctx, opts) {
+    var o = O();
     var cartes = paquet && paquet.cartes ? paquet.cartes : {}, carte = Object.prototype.hasOwnProperty.call(cartes, code) ? cartes[code] : null;
     var maintenant = lireDate(ctx.maintenant), debut = lireDate(opts.debut) || maintenant;
     var P = {carte: code, nom: carte ? carte.nom || '' : '', statut_carte: carte ? carte.statut || '' : '', paquet: (paquet && paquet.version) || null,
@@ -1933,7 +2029,7 @@
     var choix = opts.choix && typeof opts.choix === 'object' ? opts.choix : {};
     var deuxDemande = Object.keys(choix).some(function (k) { return Number(choix[k]) === 2; });
     function veut2(k) { return k !== undefined && k !== null && k !== '' && Object.prototype.hasOwnProperty.call(choix, k) && Number(choix[k]) === 2; }
-    var aLaMain = Array.isArray(opts.lignes) && opts.lignes.length ? opts.lignes.map(String) : null;
+    var aLaMain = Array.isArray(opts.lignes) && (opts.lignes.length || opts.brut) ? opts.lignes.map(String) : opts.brut ? [] : null;   // brut : liste vide = aucune ligne
     var acat = o.norm(o.fait(ctx, 'animal.categorie') || '');
     var sources = {};
 
@@ -2190,7 +2286,15 @@
     'etat.diarrhee_depuis_h': {question: 'La diarrhée a commencé il y a combien d\'heures ?', type: 'nombre', unite: 'h'},
     'etat.choc': {question: 'Elle est en choc ?', type: 'oui_non'},
     'etat.ains_aujourdhui': {question: 'Elle a déjà reçu un anti-inflammatoire aujourd\'hui ou dans les dernières 24 h ?', type: 'oui_non'},
-    'etat.corticoide_aujourdhui': {question: 'Elle a déjà reçu un corticoïde aujourd\'hui ou dans les dernières 24 h ?', type: 'oui_non'}
+    'etat.corticoide_aujourdhui': {question: 'Elle a déjà reçu un corticoïde aujourd\'hui ou dans les dernières 24 h ?', type: 'oui_non'},
+    'etat.mammite_tres_legere': {question: 'Lait peu modifié, quartier PAS gonflé, et vache qui mange et rumine bien ?', type: 'oui_non'},
+    'etat.velage_plus_47j': {question: 'Le vêlage est prévu dans plus de 47 jours ?', type: 'oui_non'},
+    'etat.mal_delivre': {question: 'Elle a mal délivré après ce vêlage ?', type: 'oui_non'},
+    'etat.mammite_clinique': {question: 'Elle a une mammite en ce moment (lait anormal ou quartier malade) ?', type: 'oui_non'},
+    'etat.velage_48h': {question: 'Le vêlage est prévu dans les 48 h ?', type: 'oui_non'},
+    'etat.direction_absente': {question: 'Kevin et Xavier sont absents ?', type: 'oui_non'},
+    'etat.bhb': {question: 'BHB mesuré (mmol/L) ?', type: 'nombre', unite: 'mmol/L'},
+    'animal.resultat_labo': {question: 'Le laboratoire a trouvé un germe ?', type: 'oui_non'}
   };
 
   function O() {
@@ -2296,7 +2400,7 @@
   function Verdict() { return {ok: false, bloquants: [], avertissements: [], rappels: [], ajuste: [], a_demander: []}; }
 
   function evaluerInterne(paquet, P, contexte) {
-    var o = O(), V = Verdict(), ctx = contexteEvalue(contexte || {}), dir = estDirection(ctx);
+    var o = O(), V = Verdict(), ctx = contexteEvalue(o.contexteSur(contexte)), dir = estDirection(ctx);
     var vus = {}, origines = {}, rs = ctx.reponses_securite || {};
     var ctxR = {reponses_securite: rs, animal: {}, etat: {}, utilisateur: ctx.utilisateur || {}};   // réponses de l'écran seulement
     /* réglage absent ou vide (serveur compris) → défaut du contrat S6.C.REGLAGES (« confirmer ») */
@@ -2377,7 +2481,14 @@
     var attente = lignes.filter(enAttente).map(function (lp) { return elementLigne(paquet, P, lp); });
     var medicament = elements.some(function (el) { return !!el.produit; });
 
-    /* 0. ce que la prescription attend encore (poids, faits des conditions de lignes) */
+    /* 0. ce que la prescription attend encore (poids, faits des conditions de lignes). Carte v7 : les questions du choix du
+       produit gardent leur texte et leurs réponses possibles */
+    var v7 = P.choix_v7;
+    liste(v7 && v7.questions).forEach(function (q) {
+      if (q.fait === 'animal.poids_kg' || !q.fait) return;
+      if (V.a_demander.indexOf(q.fait) < 0) V.a_demander.push(q.fait);
+      if (!origines[q.fait]) origines[q.fait] = {v7: q, regle: q.regle || null, ligne: q.ligne || null};
+    });
     liste(P.manque).forEach(function (f) { demander(f === 'poids' ? 'animal.poids_kg' : f, null, null, null); });
 
     /* 1. contrôles de base */
@@ -2402,6 +2513,15 @@
     if (P.statut_carte === 'a_completer' && !elements.some(function (el) { return el.lp.etat === 'a_completer'; }))
       bloquer({id: 'A_COMPLETER', texte: '[À COMPLÉTER] : carte pas encore complète (ordonnance à recopier).', levee: 'direction',
         message_direction: 'Carte pas encore complète [À COMPLÉTER] : suivre les consignes, noter ce qui est donné.'}, null, 'Cette carte n\'est pas encore complète [À COMPLÉTER].');
+
+    /* carte v7 : rien à donner et il faut appeler → on ne valide pas un soin vide */
+    if (v7 && !elements.length && !V.a_demander.length) {
+      var appels = liste(v7.besoins).filter(function (b) { return b.etat === 'appeler' || b.etat === 'appeler_avant' || (b.etat === 'attente' && v7.bloque); });
+      if (appels.length || v7.bloque) {
+        var tx = (v7.bloque && v7.bloque.texte) || (appels[0] && appels[0].appel && appels[0].appel.texte) || formule(paquet);
+        bloquer({id: 'V7_APPEL', texte: tx, levee: null}, null, tx);
+      }
+    }
 
     /* 2. règles du paquet */
     liste(paquet && paquet.regles).forEach(function (r) {
@@ -2581,6 +2701,7 @@
 
   /* texte et forme de la question d'un fait : la règle qui le demande d'abord, puis le texte par défaut, puis la condition */
   function questionDe(paquet, fait, origine) {
+    if (origine && origine.v7) { var cop = {}; Object.keys(origine.v7).forEach(function (k) { cop[k] = origine.v7[k]; }); return cop; }
     var regles = liste(paquet && paquet.regles), d = null;
     var r0 = origine && origine.regle ? regles.filter(function (r) { return r && r.id === origine.regle; })[0] : null;
     [r0].concat(regles).some(function (r) {
@@ -2623,7 +2744,7 @@
     return r.V.a_demander.map(function (f) {
       var org = r.origines[f], q = questionDe(paquet, f, org);
       var r0 = org && org.regle ? regles.filter(function (x) { return x && x.id === org.regle; })[0] : null;
-      var p = r0 && r0.reponse_obligatoire ? null : propose(f, contexte);
+      var p = r0 && r0.reponse_obligatoire ? null : propose(f, O().contexteSur(contexte));
       if (p) q.propose = p;
       return q;
     });
@@ -2635,6 +2756,420 @@
     formule: formule, texteAppel: texteAppel, voies: voiesDe, QUESTIONS: QUESTIONS, STATUTS_ORDONNANCE_OK: STATUTS_OK
   };
 
+  if (typeof module !== 'undefined' && module.exports) module.exports = S6;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+
+/* ======================= sante6/choix.js (recopié tel quel) ======================= */
+/* Arvorik – santé v7 – CHOIX DU PRODUIT : sur une carte avec des « besoins » (paquet format 2), UN SEUL produit par besoin :
+   celui qui convient à l'animal, qui est en stock, dans l'ordre de Kevin, puis celui qui périme en premier.
+   JS pur : navigateur, Node (tests) et Apps Script V8 (recopié dans apps-script/Sante6Noyau.gs par outils/sante6_noyau_gs.js).
+   Contrat : docs/sante_v6.md, section « Format 2 (encyclopédie v7) ». Il lit contrat.js, puis (à l'appel) doses.js et controles.js.
+   Aucun nom de produit, aucune carte, aucune dose ici : tout vient du paquet. Aucune date cachée : « aujourd'hui » vient de
+   contexte.maintenant. Dans le doute : « appeler », jamais une dose. */
+(function (racine) {
+  'use strict';
+  var S6 = racine.S6 = racine.S6 || {};
+  if (racine.ARVORIK) racine.ARVORIK.sante6 = S6; else if (typeof window !== 'undefined') (window.ARVORIK = window.ARVORIK || {modules: {}}).sante6 = S6;
+
+  var ANTIBIOTIQUE = 'antibiotique', PREVU = 'etat.antibiotique_prevu';
+  var RETENUES = {ok: 1, texte: 1, reserve: 1, a_completer: 1};
+  var RAISONS = {categorie: 'Pas pour cette catégorie.', condition: 'Ne convient pas à cet animal.', pas_trouve: 'Pas trouvé.', perime: 'Périmé.',
+    zero: 'Plus en stock.', introuvable: 'Noté introuvable.', ouvert_vieux: 'Flacon ouvert depuis trop longtemps, pas de neuf.', incomplet: 'Pas de dose écrite pour ce produit.'};
+  var UNITES_MESURE = {ml: 1, cc: 1, cl: 10, l: 1000, litre: 1000, litres: 1000, mg: 0.001, g: 1, gr: 1, kg: 1000};
+
+  function O() { return S6.outils; }
+  function liste(v) { return Array.isArray(v) ? v.filter(function (x) { return x !== null && x !== undefined; }) : []; }
+  function copie(o) { var c = {}, k; for (k in o || {}) if (Object.prototype.hasOwnProperty.call(o, k)) c[k] = o[k]; return c; }
+  function a(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+  function txt(v) { return v === null || v === undefined ? '' : String(v); }
+  function oui(v) { return v === true || v === 'oui'; }
+  function non(v) { return v === false || v === 'non'; }
+  function carteDe(paquet, code) { return paquet && a(paquet.cartes, code) ? paquet.cartes[code] : null; }
+  function besoinsDe(carte) { return carte ? liste(carte.besoins) : []; }
+  function siDe(x) { return liste(x && x.condition && x.condition.si).filter(function (f) { return f && f.fait; }); }
+  function formule(paquet) { var f = txt(paquet && paquet.formule_appel).trim() || "appeler Kevin ou Xavier ; s'ils sont absents, demander conseil au vétérinaire par téléphone"; return f.charAt(0).toUpperCase() + f.slice(1) + '.'; }
+  function lignesDeCarte(carte) { var m = {}; liste(carte && carte.lignes).forEach(function (l) { m[l.id] = l; }); return m; }
+
+  /* ---------- le contexte de travail : réponses évidentes, « inséminée » = pleine (comme les contrôles), personne connue ---------- */
+  function contexteDeTravail(contexte) {
+    var o = O(), c = o.contexteSur(contexte), u = copie(c.utilisateur);
+    u.direction = u.direction === true || u.role === 'kevin' || u.role === 'admin';
+    c.utilisateur = u; c.animal = copie(c.animal); c.etat = copie(c.etat);
+    var ins = o.fait(c, 'animal.inseminee');
+    if (oui(ins)) { c.animal.gestante = true; c.reponses_securite['animal.gestante'] = true; }
+    else if (o.fait(c, 'animal.gestante') === null && o.num(o.fait(c, 'animal.gestation_j')) > 0) c.animal.gestante = true;
+    return c;
+  }
+  function poserFait(c, fait, v) { c.reponses_securite[fait] = v; if (fait.indexOf('etat.') === 0) c.etat[fait.slice(5)] = v; }
+  function jourDe(maintenant) {                                                // « aaaa-mm-jj » de contexte.maintenant
+    var s = txt(maintenant);
+    if (/^\d{4}-\d{2}-\d{2}T[\d:.]+[+-]\d{2}:?\d{2}$/.test(s) || /^\d{4}-\d{2}-\d{2}([T ][\d:.]+)?$/.test(s)) return s.slice(0, 10);
+    var d = S6.doses.lireDate(maintenant);
+    return d ? S6.doses.iso(d).slice(0, 10) : '';
+  }
+  function plusJours(jour, n) { var d = new Date(jour + 'T00:00:00Z'); if (isNaN(d.getTime())) return ''; d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+
+  /* ---------- questions ---------- */
+  function demanderDePaquet(paquet, fait) {
+    var d = null;
+    liste(paquet && paquet.regles).some(function (r) { d = liste(r && r.demander).filter(function (x) { return x && x.fait === fait; })[0] || null; return !!d; });
+    return d;
+  }
+  /* texte du paquet d'abord (celui du choix ou de la demande, puis d'une règle), celui du code ensuite */
+  function question(paquet, fait, texte, cond, extra) {
+    var d = demanderDePaquet(paquet, fait) || {}, def = (S6.controles && S6.controles.QUESTIONS && S6.controles.QUESTIONS[fait]) || {};
+    var op = cond && cond.op, numerique = ['<', '<=', '>', '>='].indexOf(op) >= 0;
+    var q = {fait: fait, question: texte || d.question || def.question || 'Réponse pour « ' + fait + ' » ?', type: d.type || def.type || (numerique ? 'nombre' : 'oui_non'), regle: null};
+    var opts = d.options || def.options || null;
+    if (cond && op === '=' && typeof cond.valeur === 'string' && !opts) { q.type = 'choix'; opts = [{v: cond.valeur, texte: 'Oui'}, {v: 'non', texte: 'Non'}]; }
+    if (opts) q.options = opts;
+    if (d.unite || def.unite) q.unite = d.unite || def.unite;
+    Object.keys(extra || {}).forEach(function (k) { q[k] = extra[k]; });
+    return q;
+  }
+  function inconnue(ctx, conds) { for (var i = 0; i < conds.length; i++) if (O().condition(ctx, conds[i]) === null) return conds[i]; return null; }
+
+  /* ---------- ordre des choix : ordre de Kevin, puis stock à finir (péremption la plus proche), puis la liste v6 ---------- */
+  function ordonner(choix, stock, force) {
+    var o = O();
+    function groupe(c) { return o.num(c.rang_kevin) !== null ? 0 : c.source === 'stock' ? 1 : 2; }
+    function peremption(c) { var e = entree(stock, c.produit); return (e && e.perime_le) || '9999-99-99'; }
+    function rang(c) { var r = o.num(c.rang); return r === null ? 999 : r; }
+    var l = liste(choix).slice().sort(function (x, y) {
+      var g = groupe(x) - groupe(y); if (g) return g;
+      if (groupe(x) === 0) return (o.num(x.rang_kevin) - o.num(y.rang_kevin)) || (rang(x) - rang(y));
+      if (groupe(x) === 1) { var px = peremption(x), py = peremption(y); if (px !== py) return px < py ? -1 : 1; }
+      return rang(x) - rang(y);
+    });
+    if (force) l.sort(function (x, y) { return (x.id === force ? 0 : 1) - (y.id === force ? 0 : 1); });
+    return l;
+  }
+
+  /* ---------- stock ---------- */
+  function entree(stock, produit) { return stock && produit && a(stock.produits, produit) ? stock.produits[produit] : null; }
+  function produitDe(paquet, id) { return paquet && id && a(paquet.produits, id) ? paquet.produits[id] : null; }
+  /* reste-t-il un flacon entier (bon) à côté de celui qui est ouvert trop longtemps ? */
+  function flaconNeuf(e) {
+    var o = O(), reste = o.num(e.stock) - (o.num(e.stock_perime) || 0), f = UNITES_MESURE[o.norm(e.unite)];
+    if (!f) return Math.floor(reste + 1e-9) >= 1;
+    var cont = o.num(e.contenance), fc = UNITES_MESURE[o.norm(e.unite_contenance)];
+    return cont > 0 && !!fc && Math.floor(reste * f / (cont * fc) + 1e-9) >= 1;
+  }
+  function ouvertTropVieux(e, produit, jour) {
+    var j = O().num(produit && produit.conservation && produit.conservation.apres_ouverture_j);
+    return !!(e && e.ouvert_le && j > 0 && jour && plusJours(String(e.ouvert_le).slice(0, 10), j) < jour) ? j : null;
+  }
+  function filtreStock(T, ch) {
+    var o = O(), e = entree(T.stock, ch.produit);
+    if (ch.suivi_stock === false || !e) return null;
+    if (e.introuvable) return 'introuvable';
+    var s = o.num(e.stock), perime = o.num(e.stock_perime) || 0;
+    if (s !== null && s <= 0) return 'zero';
+    if (s !== null && s - perime <= 0) return 'perime';
+    if (e.perime_le && T.jour && String(e.perime_le).slice(0, 10) < T.jour) return 'perime';   // stock gardé trop longtemps : prudence
+    if (s !== null && ouvertTropVieux(e, produitDe(T.paquet, ch.produit), T.jour) && !flaconNeuf(e)) return 'ouvert_vieux';
+    return null;
+  }
+
+  /* ---------- plusieurs lignes dans un même choix ---------- */
+  function signature(l) {
+    var d = l.delai || {}, lait = d.lait || {}, viande = d.viande || {};
+    return JSON.stringify([l.produit, l.mode, l.ml_par_kg, l.ml_par_kg_max, l.dose_fixe, l.unite, l.voie, l.voies || null, lait.et || null,
+      lait.et ? null : [lait.h, lait.type, d.depart || 'derniere_administration'], viande.h, viande.type]);
+  }
+  function estSuite(ls) {
+    var o = O(), premieres = ls.filter(function (l) { return !(o.num(l.debut_h) > 0); });
+    return premieres.length === 1;
+  }
+
+  /* ---------- un choix : filtres 1 à 10 → {code, raison} | {question} | {avant} | {lignes} ---------- */
+  function examiner(T, besoin, ch) {
+    var o = O(), c = T.ctx, id = ch.id;
+    function ecarte(code, raison) { return {code: code, raison: raison || RAISONS[code]}; }
+    var ls = liste(ch.lignes).map(function (x) { return T.lignes[x]; }).filter(Boolean);
+    if (ch.usage === 'appeler' || !ls.length) return ecarte('sans_dose', ch.appel_texte || 'Pas de dose écrite : appeler.');
+    var cat = o.norm(o.fait(c, 'animal.categorie') || '');
+    if (!cat && ls.some(function (l) { return l.categorie && o.norm(l.categorie) !== 'tous'; }))
+      return {question: question(T.paquet, 'animal.categorie', '', null, {besoin: besoin.id, choix: id})};
+    ls = ls.filter(function (l) { var k = o.norm(l.categorie || 'tous'); return k === 'tous' || k === cat; });
+    if (!ls.length) return ecarte('categorie');
+    ls = ls.filter(function (l) { return T.exclues.indexOf(l.id) < 0; });
+    if (!ls.length) return ecarte('condition', 'Ligne écartée.');
+    var condTexte = (ch.condition && ch.condition.texte) || '';
+    if (o.conditions(c, siDe(ch)) === false) return ecarte('condition', condTexte);
+    var restantes = ls.filter(function (l) { return o.conditions(c, siDe(l)) !== false; });
+    if (!restantes.length) return ecarte('condition', (ls[0].condition && ls[0].condition.texte) || condTexte);
+    ls = restantes;
+    var passe = T.passe.filter(function (x) { return x && x.produit === ch.produit; })[0];
+    if (passe) return ecarte(passe.raison === 'perime' ? 'perime' : 'pas_trouve');
+    var st = filtreStock(T, ch);
+    if (st) return ecarte(st);
+    var duChoix = siDe(ch), cond = inconnue(c, duChoix);
+    ls.forEach(function (l) { if (!cond) cond = inconnue(c, siDe(l)); });
+    if (cond) {
+      var memeFait = duChoix.some(function (x) { return x.fait === cond.fait; });
+      return {question: question(T.paquet, cond.fait, memeFait ? ch.condition.question : '', cond, {besoin: besoin.id, choix: id})};
+    }
+    if (ch.demande && ch.demande.fait) {
+      var rep = o.fait(c, ch.demande.fait);
+      if (rep === null) return {question: question(T.paquet, ch.demande.fait, ch.demande.question, null, {besoin: besoin.id, choix: id})};
+      if (!oui(rep)) return ecarte('condition', condTexte);
+    }
+    if (ch.appeler_avant && !T.direction && !oui(o.fait(c, 'etat.direction_absente'))) return {avant: ch.appeler_avant.texte || formule(T.paquet)};
+    if (ls.length > 1 && !estSuite(ls)) {
+      if (ls.every(function (l) { return signature(l) === signature(ls[0]); })) ls = [ls[0]];       // doublon : la première seule
+      else {
+        var fait = 'ligne.' + id, voulue = c.reponses_securite[fait];
+        var prise = ls.filter(function (l) { return l.id === voulue; });
+        if (!prise.length) return {question: {fait: fait, question: 'Laquelle de ces situations ?', type: 'choix', regle: null, besoin: besoin.id, choix: id,
+          options: ls.map(function (l) { return {v: l.id, texte: (l.condition && l.condition.texte) || l.rythme_texte || l.id}; })}};
+        ls = prise;
+      }
+    }
+    ls = ls.filter(function (l) { return T.direction ? !l.a_completer : !S6.C.ligneIncomplete(l, T.carte); });
+    if (!ls.length) return ecarte('incomplet');
+    return {lignes: ls.map(function (l) { return l.id; })};
+  }
+
+  /* ---------- calcul et règles de sécurité sur une liste de lignes ---------- */
+  function calcul(T, ids) {
+    var o = T.options;
+    return S6.doses.prescrire(T.paquet, T.code, T.ctx, {brut: true, lignes: ids, debut: o.debut, velage: o.velage, quartiers: o.quartiers, onglons: o.onglons});
+  }
+  var AILLEURS = {reserve: 1, plafond: 1, calcul: 1};     // gérées par l'écran comme aujourd'hui
+  function regles(T, ids) {
+    var P = calcul(T, ids), V = S6.controles.evaluer(T.paquet, P, T.ctx), types = {};
+    liste(T.paquet.regles).forEach(function (r) { types[r.id] = r.type; });
+    var bloquants = {};
+    liste(V.bloquants).forEach(function (b) {
+      if (b.regle_id === 'QUI' || b.regle_id === 'A_COMPLETER' || AILLEURS[types[b.regle_id]]) return;
+      bloquants[b.regle_id + '|' + b.ligne] = b;
+    });
+    var questions = S6.controles.questions(T.paquet, P, T.ctx).filter(function (q) { return q.regle && !AILLEURS[types[q.regle]]; });
+    return {P: P, bloquants: bloquants, questions: questions};
+  }
+
+  /* ---------- alertes du produit retenu ---------- */
+  function alertes(T, ch, ids) {
+    var o = O(), out = [], e = entree(T.stock, ch.produit), pr = produitDe(T.paquet, ch.produit), ps = (pr && pr.stock) || {};
+    function dire(code, niveau, texte) { out.push({code: code, niveau: niveau, texte: texte}); }
+    if (ch.ordonnance_statut === 'declaree_non_vue' && T.direction) dire('ordonnance_non_vue', 'info', 'Ordonnance déclarée, pas encore vue.');
+    if (ch.suivi_stock === false) return out;
+    var s = e ? o.num(e.stock) : null;
+    if (s === null && !(e ? e.suppose_present : ps.suppose_present)) dire('jamais_compte', 'info', "Vérifie qu'il y en a.");
+    var vieux = ouvertTropVieux(e, pr, T.jour);
+    if (vieux) dire('ouvert_vieux', 'orange', 'Le flacon ouvert a plus de ' + vieux + ' jours : jette-le, prends-en un neuf.');
+    else if (e && e.ouvert_le && !(o.num(pr && pr.conservation && pr.conservation.apres_ouverture_j) > 0)) dire('ouverture_inconnue', 'info', 'Durée après ouverture : inconnue.');
+    if (s === null) return out;
+    var cond = o.num(e.contenance) > 0 ? {unite: e.unite, contenance: e.contenance, unite_contenance: e.unite_contenance}
+      : ps.meme_unite && pr.conditionnement ? pr.conditionnement : {unite: e.unite};
+    var total = 0, calculable = true;
+    calcul(T, ids).lignes.filter(function (lp) { return ids.indexOf(lp.ligne) >= 0; }).forEach(function (lp) {
+      var q = S6.doses.quantiteStock(lp, {conditionnement: cond});
+      if (!q || !lp.nb) calculable = false; else total += q.quantite * lp.nb;
+    });
+    if (!calculable) dire('cure_inconnue', 'info', 'Quantité pour tout le traitement : à vérifier.');
+    else if (total > s - (o.num(e.stock_perime) || 0) + 1e-9) dire('cure_courte', 'orange', "Il n'y en a pas assez pour tout le traitement : en commander.");
+    return out;
+  }
+
+  /* ---------- S6.choix.choisir ---------- */
+  function choisir(paquet, code, contexte, stock, options) {
+    var o = O(), carte = carteDe(paquet, code), besoins = besoinsDe(carte);
+    if (!besoins.length) return {v7: false};
+    var opts = options || {}, ctx = contexteDeTravail(contexte);
+    var T = {paquet: paquet, code: code, carte: carte, lignes: lignesDeCarte(carte), ctx: ctx, stock: stock || null, options: opts,
+      direction: ctx.utilisateur.direction, jour: jourDe(ctx.maintenant), passe: liste(opts.passe), exclues: liste(opts.exclues), force: opts.force || {}};
+    poserFait(ctx, PREVU, false);
+    /* un poids Horizon trop vieux ne décide d'aucun produit : il est redemandé (même règle que le calcul de la dose) */
+    if (o.fait(ctx, 'animal.poids_kg') !== null && calcul(T, []).poids_kg === null) {
+      ctx.animal.poids_kg = null; delete ctx.reponses_securite['animal.poids_kg'];
+    }
+    var questions = [], resultats = {}, retenues = [];
+    function ajouterQuestion(q) { if (!questions.some(function (x) { return x.fait === q.fait; })) questions.push(q); }
+
+    /* lignes hors besoin (aucun choix ne les cite) */
+    var citees = {};
+    besoins.forEach(function (b) { liste(b.choix).forEach(function (ch) { liste(ch.lignes).forEach(function (id) { citees[id] = 1; }); }); });
+    function horsBesoin() {
+      var ids = [], sans = [], qs = [], cat = o.norm(o.fait(ctx, 'animal.categorie') || '');
+      liste(carte.lignes).forEach(function (l) {
+        if (citees[l.id] || Number(l.choix) === 2 || T.exclues.indexOf(l.id) >= 0) return;
+        var k = o.norm(l.categorie || 'tous');
+        if (k !== 'tous' && cat && k !== cat) return;
+        var c = o.conditions(ctx, siDe(l));
+        if (c === false) return;
+        var incomplete = T.direction ? !!l.a_completer : S6.C.ligneIncomplete(l, carte);
+        if (k !== 'tous' && !cat) { if (!incomplete) qs.push(question(paquet, 'animal.categorie', '', null, {besoin: null})); return; }
+        if (c === null) { if (!incomplete) { var x = inconnue(ctx, siDe(l)); qs.push(question(paquet, x.fait, '', x, {besoin: null, ligne: l.id})); } return; }
+        if (incomplete) sans.push({ligne: l.id, produit_nom: l.produit_nom || ''}); else ids.push(l.id);
+      });
+      return {ids: ids, sans: sans, questions: qs};
+    }
+    var hors = horsBesoin();
+
+    var exiges = {};
+    besoins.forEach(function (b) { if (b.exige) exiges[b.exige] = 1; });
+    var premiers = function (b) { return exiges[b.id] || b.id === ANTIBIOTIQUE; };
+    var ordre = besoins.filter(premiers).concat(besoins.filter(function (b) { return !premiers(b); }));
+
+    ordre.forEach(function (b) {
+      var R = {id: b.id, titre: b.titre || '', etat: '', retenu: null, produit: null, produit_nom: '', pourquoi: '', lignes: [], ecartes: [], autres: [], alertes: [], appel: null};
+      resultats[b.id] = R;
+      var rien = b.si_rien || {type: 'appeler', texte: ''};
+      function appeler(texte, cite) { R.etat = 'appeler'; R.appel = {texte: texte || formule(paquet), cite: cite || []}; }
+      function enAttente(q) { R.etat = 'question'; ajouterQuestion(q); }
+
+      if (b.exige) {
+        var x = resultats[b.exige];
+        if (x && (x.etat === 'question' || x.etat === 'attente' || x.etat === 'appeler_avant')) { R.etat = 'attente'; return; }
+        if (x && x.etat === 'sans' && x.refus) { R.etat = 'sans'; return; }
+        if (!x || x.etat !== 'retenu' || (b.exige === ANTIBIOTIQUE && !oui(o.fait(ctx, PREVU)))) { appeler(b.exige_texte); return; }
+      }
+      /* conditions sur « antibiotique prévu » : tant que l'antibiotique n'est pas décidé, on ne choisit rien d'autre à sa place */
+      var ab = resultats[ANTIBIOTIQUE];
+      var depend = liste(b.choix).some(function (ch) {
+        return [ch].concat(liste(ch.lignes).map(function (id) { return T.lignes[id]; })).some(function (y) { return siDe(y).some(function (f) { return f.fait === PREVU; }); });
+      });
+      if (b.id !== ANTIBIOTIQUE && depend && ab && (ab.etat === 'question' || ab.etat === 'attente' || ab.etat === 'appeler_avant')) { R.etat = 'attente'; return; }
+
+      if (b.demande && b.demande.fait) {
+        var rep = o.fait(ctx, b.demande.fait);
+        if (rep === null) { enAttente(question(paquet, b.demande.fait, b.demande.question, null, {besoin: b.id})); return; }
+        if (!oui(rep)) { R.etat = 'sans'; R.refus = true; return; }
+      }
+      /* gravité (S6.C.FAITS_APPEL) : « non » ferme le besoin en entier, sans réponse on demande avant toute dose */
+      var graves = [];
+      liste(b.choix).forEach(function (ch) {
+        [ch].concat(liste(ch.lignes).map(function (id) { return T.lignes[id]; })).forEach(function (y) {
+          siDe(y).forEach(function (f) { if (liste(S6.C.FAITS_APPEL).indexOf(f.fait) >= 0) graves.push({cond: f, ch: ch}); });
+        });
+      });
+      for (var g = 0; g < graves.length; g++) {
+        var v = o.condition(ctx, graves[g].cond);
+        if (v === false) { appeler(rien.texte); return; }
+        if (v === null) { enAttente(question(paquet, graves[g].cond.fait, graves[g].ch.condition && graves[g].ch.condition.question, graves[g].cond, {besoin: b.id})); return; }
+      }
+
+      var choix = ordonner(b.choix, T.stock, T.force[b.id]), cite = [], avant = null, retenu = null;
+      for (var i = 0; i < choix.length; i++) {
+        var ch = choix[i], ex = examiner(T, b, ch);
+        var ecarter = function (code2, raison) { R.ecartes.push({choix: ch.id, produit: ch.produit, produit_nom: ch.produit_nom || '', code: code2, raison: raison}); };
+        if (ex.code) { ecarter(ex.code, ex.raison); if (ex.code === 'sans_dose' && ch.appel_texte) cite.push(ch.appel_texte); continue; }
+        if (ex.question) { enAttente(ex.question); return; }
+        if (ex.avant) { avant = ex.avant; retenu = ch; break; }
+        var deja = hors.ids.concat(retenues), base = regles(T, deja), avec = regles(T, deja.concat(ex.lignes));
+        var nouveau = Object.keys(avec.bloquants).filter(function (k) { return !base.bloquants[k]; })[0];
+        if (nouveau) { ecarter('regle', avec.bloquants[nouveau].message); continue; }
+        var connus = base.questions.map(function (q) { return q.fait; });
+        var q = avec.questions.filter(function (y) { return connus.indexOf(y.fait) < 0; })[0];
+        if (q) { q.besoin = b.id; q.choix = ch.id; enAttente(q); return; }
+        retenu = ch; R.lignes = ex.lignes; break;
+      }
+      if (!retenu) {
+        if (rien.type === 'sans') { R.etat = 'sans'; R.pourquoi = rien.texte || ''; } else appeler(rien.texte, cite);
+        return;
+      }
+      R.retenu = retenu.id; R.produit = retenu.produit || null; R.produit_nom = retenu.produit_nom || ''; R.pourquoi = retenu.pourquoi || '';
+      if (avant) { R.etat = 'appeler_avant'; R.appel = {texte: avant, cite: []}; }
+      else {
+        R.etat = 'retenu';
+        retenues = retenues.concat(R.lignes);
+        R.alertes = alertes(T, retenu, R.lignes);
+      }
+      /* les autres choix possibles sans nouvelle question (« Choisir un autre » ; la veine, pour Kevin et Xavier) */
+      R.autres = choix.filter(function (ch2) {
+        if (ch2.id === retenu.id || R.ecartes.some(function (e) { return e.choix === ch2.id; })) return false;
+        var e2 = examiner(T, b, ch2);
+        if (!e2.lignes) return false;
+        return T.direction || calcul(T, e2.lignes).lignes.some(function (lp) { return e2.lignes.indexOf(lp.ligne) >= 0 && !lp.reserve; });
+      }).map(function (ch2) { return {choix: ch2.id, produit: ch2.produit, produit_nom: ch2.produit_nom || '', texte: ch2.pourquoi || (ch2.condition && ch2.condition.texte) || ''}; });
+
+      if (b.id === ANTIBIOTIQUE && R.etat === 'retenu') {
+        var prevu = calcul(T, R.lignes).lignes.some(function (lp) { return R.lignes.indexOf(lp.ligne) >= 0 && !lp.reserve && lp.etat !== 'a_completer' && RETENUES[lp.etat]; });
+        poserFait(ctx, PREVU, prevu);
+      }
+    });
+
+    /* pas d'antibiotique possible : un salarié ne valide rien d'autre (ni anti-inflammatoire, ni bouchon seul) */
+    var bloque = null, ab = resultats[ANTIBIOTIQUE];
+    if (ab && !T.direction && (ab.etat === 'appeler' || ab.etat === 'appeler_avant' || ab.etat === 'question')) {
+      if (ab.etat !== 'question') bloque = {besoin: ANTIBIOTIQUE, texte: (ab.appel && ab.appel.texte) || formule(paquet)};
+      besoins.forEach(function (b) {
+        var R = resultats[b.id];
+        if (b.id !== ANTIBIOTIQUE && (R.etat === 'retenu' || R.etat === 'question')) {
+          if (R.etat === 'question') questions = questions.filter(function (q) { return q.besoin !== b.id; });
+          R.etat = 'attente'; R.retenu = null; R.produit = null; R.produit_nom = ''; R.pourquoi = ''; R.lignes = []; R.autres = []; R.alertes = [];
+        }
+      });
+    }
+    hors = horsBesoin();
+    hors.questions.forEach(ajouterQuestion);
+    var ids = hors.ids.slice();
+    besoins.forEach(function (b) { delete resultats[b.id].refus; ids = ids.concat(resultats[b.id].lignes); });
+    var faits = {}; faits[PREVU] = oui(o.fait(ctx, PREVU));
+    return {v7: true, besoins: besoins.map(function (b) { return resultats[b.id]; }),
+      lignes: liste(carte.lignes).map(function (l) { return l.id; }).filter(function (id) { return ids.indexOf(id) >= 0; }),
+      a_demander: questions.map(function (q) { return q.fait; }), questions: questions, bloque: bloque, sans_dose: hors.sans, faits: faits};
+  }
+
+  /* ---------- S6.choix.choixDeLigne → {carte: code, besoin: objet, choix: objet} | null ---------- */
+  function choixDeLigne(paquet, idLigne) {
+    var codes = Object.keys((paquet && paquet.cartes) || {});
+    for (var i = 0; i < codes.length; i++) {
+      var bs = besoinsDe(paquet.cartes[codes[i]]);
+      for (var j = 0; j < bs.length; j++) {
+        var ch = liste(bs[j].choix).filter(function (c) { return liste(c.lignes).indexOf(idLigne) >= 0; })[0];
+        if (ch) return {carte: codes[i], besoin: bs[j], choix: ch};
+      }
+    }
+    return null;
+  }
+
+  /* ---------- S6.choix.verifier : ce qui est interdit dans une prescription déjà faite ---------- */
+  function verifier(paquet, code, prescription, contexte, stock) {
+    var o = O(), carte = carteDe(paquet, code), besoins = besoinsDe(carte), out = [];
+    if (!besoins.length) return out;
+    var ctx = contexteDeTravail(contexte), dir = ctx.utilisateur.direction, jour = jourDe(ctx.maintenant), src = lignesDeCarte(carte);
+    var lignes = liste(prescription && prescription.lignes).filter(function (lp) { return RETENUES[lp.etat]; });
+    var infos = lignes.map(function (lp) {
+      var x = null;
+      besoins.forEach(function (b) { liste(b.choix).forEach(function (ch) { if (!x && liste(ch.lignes).indexOf(lp.ligne) >= 0) x = {besoin: b, choix: ch}; }); });
+      return {lp: lp, l: src[lp.ligne] || null, besoin: x && x.besoin, choix: x && x.choix};
+    });
+    function dire(codeE, i, message) { out.push({code: codeE, ligne: i.lp.ligne, produit: i.lp.produit || (i.choix && i.choix.produit) || null, message: message}); }
+    function faisable(i) { return i.lp.etat === 'ok' || i.lp.etat === 'texte' || (dir && i.lp.etat === 'reserve'); }
+    poserFait(ctx, PREVU, infos.some(function (i) { return i.besoin && i.besoin.id === ANTIBIOTIQUE && faisable(i); }));
+
+    besoins.forEach(function (b) {
+      var du = infos.filter(function (i) { return i.besoin === b; });
+      if (!du.length) return;
+      du.forEach(function (i) { if (i.choix !== du[0].choix) dire('DEUX_CHOIX', i, 'Deux produits pour un même besoin (' + (b.titre || b.id) + ') : un seul.'); });
+      if (b.exige && !infos.some(function (i) { return i.besoin && i.besoin.id === b.exige && faisable(i); }))
+        du.forEach(function (i) { dire('EXIGE', i, b.exige_texte || formule(paquet)); });
+    });
+    var premieres = {};
+    infos.forEach(function (i) {
+      var l = i.l, ch = i.choix, b = i.besoin, cibles = [l, ch].filter(Boolean);
+      var faux = cibles.some(function (y) { return o.conditions(ctx, siDe(y)) === false; }) ||
+        [ch && ch.demande, b && b.demande].some(function (d) { return d && d.fait && non(o.fait(ctx, d.fait)); });
+      if (faux) dire('CONDITION', i, 'La condition de cette ligne n\'est pas remplie : ' + txt((l && l.condition && l.condition.texte) || (ch && ch.condition && ch.condition.texte)));
+      if (!ch) return;
+      var e = entree(stock, ch.produit);
+      if (e) {
+        var s = o.num(e.stock), perime = o.num(e.stock_perime) || 0;
+        if ((perime > 0 && s !== null && s - perime <= 0) || (e.perime_le && jour && String(e.perime_le).slice(0, 10) < jour)) dire('PERIME', i, 'Produit périmé : ne pas l\'utiliser.');
+      }
+      if (l && !(o.num(l.debut_h) > 0)) {
+        if (premieres[ch.id]) dire('PLUSIEURS_LIGNES', i, 'Deux lignes « au choix » du même produit : une seule.');
+        premieres[ch.id] = 1;
+      }
+      if (ch.appeler_avant && !dir && !oui(o.fait(ctx, 'etat.direction_absente'))) dire('APPELER_AVANT', i, ch.appeler_avant.texte || formule(paquet));
+    });
+    return out;
+  }
+
+  S6.choix = {choisir: choisir, verifier: verifier, choixDeLigne: choixDeLigne};
   if (typeof module !== 'undefined' && module.exports) module.exports = S6;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 
@@ -2652,7 +3187,7 @@
   else if (typeof window !== 'undefined') { window.ARVORIK = window.ARVORIK || {modules: {}}; window.ARVORIK.sante6 = S6; }
 
   var P = S6.paquet = S6.paquet || {};
-  var FORMAT = 'arvorik-sante6-1';
+  var FORMATS = ['arvorik-sante6-1', 'arvorik-sante6-2'];   // mêmes noms que S6.C.FORMATS_PAQUET
 
   /* ---------- petits outils (sans dépendre de l'ordre de chargement) ---------- */
   function norm(s) {
@@ -2832,10 +3367,12 @@
      une ligne non vérifiée contre le PDF ou à compléter est servie « à compléter » (jamais de dose non vérifiée). */
   var CHAMPS_INTERNES = {decision: 1, en_attente: 1, fournisseur: 1, conso: 1, note_direction: 1, bandeaux: 1, statut_texte: 1};
   var CHIFFRES_LIGNE = ['ml_par_kg', 'ml_par_kg_max', 'dose_fixe', 'dose_max_ml', 'max_par_point_ml', 'exemple'];
+  /* encyclopédie v7 : notes, sources et doutes que le salarié ne reçoit pas */
+  var INTERNES_V7 = {v7: 1, note_dose: 1, mention: 1, exception_s03: 1, ordonnance_statut: 1, ouverte_par: 1, source_lien: 1, source_lu_le: 1, cas_douteux: 1};
   function nettoyer(o) {
     if (Array.isArray(o)) { o.forEach(nettoyer); return; }
     if (!o || typeof o !== 'object') return;
-    Object.keys(o).forEach(function (k) { if (CHAMPS_INTERNES[k] || /^conso/.test(k)) delete o[k]; else nettoyer(o[k]); });
+    Object.keys(o).forEach(function (k) { if (CHAMPS_INTERNES[k] || INTERNES_V7[k] || /^conso/.test(k)) delete o[k]; else nettoyer(o[k]); });
   }
   /* « Réservé à Kevin ou Xavier. », « Réservé au vétérinaire. »… d'après la liste qui (jamais un nom de vétérinaire) */
   function reserveA(l) {
@@ -2852,9 +3389,17 @@
      Pour un salarié, le statut de la carte vaut pour TOUTES ses lignes, marquées ou non (S6.C.ligneIncomplete).
      P.incomplete(carte, direction) → '' ou la phrase à montrer À LA PLACE du texte brut de la carte (qui mélange toutes les lignes :
      on ne peut pas en garder une partie). Les lignes complètes de la carte gardent leur dose calculée. */
-  P.FILTRE = 4;   // à augmenter à CHAQUE changement de P.filtrer : il entre dans la version servie, tous les téléphones redemandent le paquet
-  P.incomplete = function (carte, direction) {
-    var ls = (carte && carte.lignes) || [], inc = ls.filter(function (l) { return l && (direction ? l.a_completer : S6.C.ligneIncomplete(l, carte)); });
+  P.FILTRE = 5;   // à augmenter à CHAQUE changement de P.filtrer : il entre dans la version servie, tous les téléphones redemandent le paquet
+  function aBesoins(c) { return !!(c && Array.isArray(c.besoins) && c.besoins.length); }
+  /* Carte v7 (avec des besoins) et « complet » : jugée seulement sur les lignes retenues « ids » (défaut A5 : une ligne sans dose
+     ne ferme pas toute la carte) ; sans ids : ''. */
+  P.incomplete = function (carte, direction, ids) {
+    var ls = (carte && carte.lignes) || [];
+    if (aBesoins(carte) && carte.statut === 'complet') {
+      if (!ids) return '';
+      ls = ls.filter(function (l) { return l && ids.indexOf(l.id) >= 0; });
+    }
+    var inc = ls.filter(function (l) { return l && (direction ? l.a_completer : S6.C.ligneIncomplete(l, carte)); });
     if (!inc.length && !(carte && (carte.statut === 'a_completer' || (!direction && S6.C.carteIncomplete(carte))))) return '';
     var noms = [];
     if (inc.length && inc.length < ls.length) inc.forEach(function (l) { var n = String(l.produit_nom || '').replace(/^\s*\[À COMPLÉTER\]\s*/i, ''); if (n && noms.indexOf(n) < 0 && !P.chiffree(n)) noms.push(n); });
@@ -2890,8 +3435,8 @@
      Direction : la règle de P.sansChiffres sur une carte incomplète. Salarié, carte incomplète : AUCUNE phrase libre, car elle peut parler de
      la ligne à compléter. Seule exception : s'il reste une ligne complète à faire, ses interdictions (« interdit… », « jamais… », « ne pas… »),
      sans leur partie chiffrée : taire un interdit pendant qu'on montre une dose serait pire. */
-  P.phrases = function (carte, direction) {
-    var c = carte || {}, cons = c.consignes || [], brut = String((c.texte || {}).interdits || ''), inc = P.incomplete(c, direction), r = {consignes: cons, interdits: brut, retirees: false};
+  P.phrases = function (carte, direction, ids) {
+    var c = carte || {}, cons = c.consignes || [], brut = String((c.texte || {}).interdits || ''), inc = P.incomplete(c, direction, ids), r = {consignes: cons, interdits: brut, retirees: false};
     if (!inc) return r;
     r.interdits = P.sansChiffres(brut);
     if (direction) r.consignes = cons.map(P.sansChiffres).filter(Boolean);
@@ -2980,7 +3525,8 @@
         return;
       }
       /* le texte de la carte cite aussi la dose des gestes réservés : remplacé pour le salarié (choix G3) */
-      if (reserveMasquee && c.texte) c.texte.dose_et_consigne = 'Gestes réservés (Kevin ou Xavier, ou le vétérinaire) : la dose n\'est pas affichée ici.';
+      /* carte v7 : le texte ne porte pas de dose (« Voir la ligne du produit choisi ») et il dit quand appeler : gardé */
+      if (reserveMasquee && c.texte && !(aBesoins(c) && String(c.texte.dose_et_consigne || '').indexOf('Voir la ligne du produit choisi') >= 0)) c.texte.dose_et_consigne = 'Gestes réservés (Kevin ou Xavier, ou le vétérinaire) : la dose n\'est pas affichée ici.';
     });
     /* règles en attente : le salarié garde ce qu'il faut pour préparer (codes et effets), pas les textes de la direction */
     /* effets sur une ligne masquée ou une carte incomplète : pas servis (ils portent la dose ou le texte) ; ils sont déjà appliqués, et un
@@ -3073,7 +3619,7 @@
       try { var r = indexedDB.deleteDatabase(BASE); r.onsuccess = r.onerror = r.onblocked = function () { res(true); }; } catch (e) { res(false); }
     });
   };
-  function valide(paquet) { return !!(paquet && paquet.format === FORMAT && paquet.arbres && paquet.cartes); }
+  function valide(paquet) { return !!(paquet && FORMATS.indexOf(paquet.format) >= 0 && paquet.arbres && paquet.cartes); }
 
   /* charger(ctx, opts) → Promise<paquet préparé | null>.
      Paquet déjà gardé : rendu tout de suite (hors réseau, en moins de 0,2 s), puis la version est vérifiée en fond

@@ -218,6 +218,17 @@
       if (TYPES_DELAI.indexOf(d.type) < 0) r.ecart = chaine(d.type) ? 'type de délai inconnu : ' + chaine(d.type) : 'type de délai absent';
       return r;
     }
+    /* deux départs (défaut P1) : « la plus tardive de X après le vêlage et Y après le traitement ». Illisible → à compléter,
+       jamais une date trop courte */
+    if (d.et !== undefined && d.et !== null) {
+      var et = Array.isArray(d.et) && d.et.length === 2 ? d.et.map(function (e) {
+        return e && (e.depart === 'velage' || e.depart === 'derniere_administration') && heures(e.h, DELAI_MAX_H) !== null
+          ? {depart: e.depart, h: heures(e.h, DELAI_MAX_H)} : null;
+      }) : [];
+      if (et.length !== 2 || !et[0] || !et[1] || et[0].depart === et[1].depart) { r.type = 'a_completer'; r.ecart = 'délai à deux départs illisible'; return r; }
+      if (horsNotice === true) et.forEach(function (e) { e.h = Math.max(e.h, e.h === 0 ? PLANCHER_NOTICE_0 : Math.ceil(1.5 * e.h / 24 - 1e-9) * 24); });
+      r.et = et; r.regle = 'la_plus_tardive';
+    }
     var h = heures(d.h, DELAI_MAX_H), notice = heures(d.notice_h, DELAI_MAX_H), mini = heures(d.minimum_h, DELAI_MAX_H), ord = heures(d.ordonnance_h, DELAI_MAX_H);
     if (horsNotice === true && notice === null && r.type === 'notice') notice = h;     // délai de type « notice » : h est la notice
     r.notice_h = notice; r.ordonnance_h = ord;
@@ -336,6 +347,7 @@
   function finCarte(P, sorte, admins, maintenant) {
     var debut = lireDate(P.debut), ref = lireDate(P.calcule_le) || debut || maintenant, velage = lireDate(P.velage);
     var fins = [], aCompleter = [], nonDatees = [], zero = [], interdit = null, toutesDefinitives = true, arretee = !!(P.arrete || P.arret);
+    var attentes = [];   // délais à deux départs dont le vêlage n'est pas encore connu (P1)
     (P.lignes || []).forEach(function (lp) {
       if (!retenue(lp)) return;
       var R = lp.delai && lp.delai[sorte]; if (!R) R = {type: 'a_completer', h: null};
@@ -346,6 +358,16 @@
       var der = derniere(lp, admins, debut, maintenant, arretee);
       if (der.rien) return;                                                       // arrêtée avant toute administration
       if (!der.definitive) toutesDefinitives = false;
+      if (R.et) {                                                                 // P1 : deux dates, on garde la plus tardive
+        var hv = R.et.filter(function (e) { return e.depart === 'velage'; })[0].h;
+        var hTr = R.et.filter(function (e) { return e.depart !== 'velage'; })[0].h;
+        var a = der.t ? finInstant(der.t, hTr) : null;
+        if (velage && der.t && velage >= der.t) {
+          var b = finInstant(velage, hv);
+          fins.push({lp: lp, R: R, h: a > b ? hTr : hv, t: a > b ? a : b, definitive: der.definitive});
+        } else attentes.push({lp: lp, R: R, t: a});
+        return;
+      }
       if (R.depart === 'velage') {                                                // délai compté depuis le vêlage (tarissement)
         if (velage && (!der.t || velage >= der.t)) fins.push({lp: lp, R: R, h: h, t: finInstant(velage, h), definitive: der.definitive});
         else nonDatees.push({lp: lp, R: R, h: h, apres: 'le vêlage'});
@@ -361,6 +383,12 @@
     });
     if (interdit) return {h: null, ligne: interdit.ligne, prevue: null, texte: 'jamais', type: 'interdit', cite: '', definitive: true, au_moins: null,
       regle: (interdit.delai[sorte] || {}).texte || ''};
+    if (attentes.length) {                                                        // aucune date de fin tant qu'elle n'a pas vêlé
+      var plancher = null;
+      attentes.concat(fins).forEach(function (f) { if (f.t && (!plancher || f.t > plancher)) plancher = f.t; });
+      return {h: null, ligne: attentes[0].lp.ligne, type: aCompleter.length ? 'a_completer' : attentes[0].R.type, prevue: null, au_moins: null,
+        attend: 'velage', plancher: iso(plancher), texte: attentes[0].R.texte, cite: attentes[0].R.cite || '', definitive: false};
+    }
     if (!fins.length && !aCompleter.length && !nonDatees.length) {
       if (!zero.length) return null;
       return {h: 0, ligne: zero[0].ligne, prevue: null, texte: 'aucun délai', type: (zero[0].delai[sorte] || {}).type || 'notice', cite: '',
@@ -480,8 +508,13 @@
       return r;
     }
     // par quartier atteint ou par onglon : la quantité dépend du nombre de quartiers (onglons) donné par l'écran
-    var parQ = mode === 'par_quartier', n = nbUnites(parQ ? opts.quartiers : opts.onglons), mot = parQ ? 'quartier' : 'onglon';
+    var parQ = mode === 'par_quartier', tous = parQ && l.quartiers_tous === true, n = tous ? 4 : nbUnites(parQ ? opts.quartiers : opts.onglons), mot = parQ ? 'quartier' : 'onglon';
     r.par = mot; r.quantite_par_unite = q; r.nb_unites = n;
+    if (tous) {                                                                  // tarissement : toujours les 4 quartiers, sans question
+      r.quantite = propre(q * 4); if (estML(l.unite)) r.dose_ml = r.quantite;
+      r.dose_texte = avecUnite(r.quantite, uniteDe(l.unite)) + ' : ' + fr(q) + ' dans chacun des 4 quartiers';
+      return r;
+    }
     r.dose_texte = avecUnite(q, uniteDe(l.unite)) + ' par ' + mot + (parQ ? ' atteint' : '');
     if (n !== null) {
       r.quantite = propre(q * n); if (estML(l.unite)) r.dose_ml = r.quantite;
@@ -545,6 +578,16 @@
       if (Array.isArray(v)) { var a = v.map(chaine).filter(Boolean); if (a.length) c[k] = a; }
       else if (nbUnites(v) !== null) c[k] = nbUnites(v);
     });
+    /* encyclopédie v7 : ce qui change le choix du produit (le stock, lui, n'est pas recopié) */
+    if (Array.isArray(opts.passe)) {
+      var passe = opts.passe.filter(function (x) { return x && x.produit; }).map(function (x) { return {produit: String(x.produit), raison: x.raison === 'perime' ? 'perime' : 'pas_trouve'}; });
+      if (passe.length) c.passe = passe;
+    }
+    if (opts.force && typeof opts.force === 'object') {
+      var fo = {}; Object.keys(opts.force).forEach(function (k) { var v = chaine(opts.force[k]); if (v) fo[k] = v; });
+      if (Object.keys(fo).length) c.force = fo;
+    }
+    if (Array.isArray(opts.exclues)) { var ex = opts.exclues.map(chaine).filter(Boolean); if (ex.length) c.exclues = ex; }
     return c;
   }
 
@@ -565,8 +608,37 @@
     var u = ctx.utilisateur || {};
     return u.direction === true || u.role === 'kevin' || u.role === 'admin' || !(S6.paquet && S6.paquet.phrases) ? carte.consignes : S6.paquet.phrases(carte, false).consignes;
   }
+  /* Carte avec des « besoins » (format 2) : un seul produit par besoin, choisi par S6.choix, même si l'appelant n'a rien choisi.
+     options.lignes ne peut qu'enlever des lignes à ce choix, jamais en ajouter. */
   function prescrire(paquet, code, contexte, options) {
-    var o = O(), ctx = contexte || {}, opts = options && typeof options === 'object' ? options : {};
+    var o = O(), ctx = o.contexteSur(contexte), opts = options && typeof options === 'object' ? options : {};
+    var cartes = paquet && paquet.cartes ? paquet.cartes : {}, carte = Object.prototype.hasOwnProperty.call(cartes, code) ? cartes[code] : null;
+    if (!carte || opts.brut || !Array.isArray(carte.besoins) || !carte.besoins.length) return calculer(paquet, code, ctx, opts);
+    function base(extra) {                                                       // options du calcul des seules lignes choisies
+      var b = {}; Object.keys(opts).forEach(function (k) { b[k] = opts[k]; });
+      b.brut = true; b.lignes = extra; return b;
+    }
+    if (!S6.choix || typeof S6.choix.choisir !== 'function') {
+      var vide = calculer(paquet, code, ctx, base([]));
+      vide.erreur = 'noyau santé incomplet'; vide.complet = false; vide.lignes = []; delete vide.options.lignes;
+      return vide;
+    }
+    var R = S6.choix.choisir(paquet, code, ctx, opts.stock || null, opts), ids = R.lignes;
+    if (Array.isArray(opts.lignes) && opts.lignes.length) { var voulues = opts.lignes.map(String); ids = ids.filter(function (id) { return voulues.indexOf(id) >= 0; }); }
+    if (Array.isArray(opts.exclues)) ids = ids.filter(function (id) { return opts.exclues.indexOf(id) < 0; });
+    var c2 = {}, k; for (k in ctx) if (Object.prototype.hasOwnProperty.call(ctx, k)) c2[k] = ctx[k];
+    c2.reponses_securite = {}; for (k in ctx.reponses_securite) c2.reponses_securite[k] = ctx.reponses_securite[k];
+    c2.etat = {}; for (k in ctx.etat || {}) c2.etat[k] = ctx.etat[k];
+    for (k in R.faits) { c2.reponses_securite[k] = R.faits[k]; c2.etat[k.replace(/^etat\./, '')] = R.faits[k]; }
+    var P = calculer(paquet, code, c2, base(ids));
+    delete P.options.lignes;                                                     // le serveur refait le choix, il ne reprend pas la liste
+    P.choix_v7 = R;
+    R.a_demander.forEach(function (f) { var m = f === 'animal.poids_kg' ? 'poids' : f; if (P.manque.indexOf(m) < 0) P.manque.push(m); });
+    if (R.questions.length) P.complet = false;
+    return P;
+  }
+  function calculer(paquet, code, ctx, opts) {
+    var o = O();
     var cartes = paquet && paquet.cartes ? paquet.cartes : {}, carte = Object.prototype.hasOwnProperty.call(cartes, code) ? cartes[code] : null;
     var maintenant = lireDate(ctx.maintenant), debut = lireDate(opts.debut) || maintenant;
     var P = {carte: code, nom: carte ? carte.nom || '' : '', statut_carte: carte ? carte.statut || '' : '', paquet: (paquet && paquet.version) || null,
@@ -602,7 +674,7 @@
     var choix = opts.choix && typeof opts.choix === 'object' ? opts.choix : {};
     var deuxDemande = Object.keys(choix).some(function (k) { return Number(choix[k]) === 2; });
     function veut2(k) { return k !== undefined && k !== null && k !== '' && Object.prototype.hasOwnProperty.call(choix, k) && Number(choix[k]) === 2; }
-    var aLaMain = Array.isArray(opts.lignes) && opts.lignes.length ? opts.lignes.map(String) : null;
+    var aLaMain = Array.isArray(opts.lignes) && (opts.lignes.length || opts.brut) ? opts.lignes.map(String) : opts.brut ? [] : null;   // brut : liste vide = aucune ligne
     var acat = o.norm(o.fait(ctx, 'animal.categorie') || '');
     var sources = {};
 

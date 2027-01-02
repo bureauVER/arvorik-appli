@@ -12,6 +12,11 @@
   var C = S6.C = {
     VERSION_APPLI: '0.6.1',
     FORMAT_PAQUET: 'arvorik-sante6-1',
+    FORMAT_PAQUET_2: 'arvorik-sante6-2',                          // encyclopédie v7 : cartes avec « besoins » (docs § Format 2)
+    FORMATS_PAQUET: ['arvorik-sante6-1', 'arvorik-sante6-2'],
+    /* faits « de gravité » : le besoin qui en dépend n'est servi que si la réponse est oui ; « non » → appeler, aucune dose
+       d'aucun produit du besoin ; sans réponse → la question, aucune dose (défaut P6) */
+    FAITS_APPEL: ['etat.mammite_tres_legere'],
     ARBRE_ENTREE: 'A-0',
 
     /* types de case (paquet.arbres[id].cases[id].t) */
@@ -39,7 +44,8 @@
     ETATS_LIGNE: ['ok', 'texte', 'a_completer', 'reserve', 'hors_condition'],
     TYPES_DELAI: ['notice', 'hors_notice', 'ordonnance', 'sans_objet', 'interdit', 'a_completer'],
     STATUTS_CARTE: ['complet', 'a_completer', 'appel_seul'],
-    STATUTS_ORDONNANCE: ['recue', 'protocole_de_soins', 'sans_objet', 'a_photographier'],
+    STATUTS_ORDONNANCE: ['recue', 'protocole_de_soins', 'sans_objet', 'a_photographier', 'declaree'],
+    STATUTS_PRODUIT: ['garde', 'retire', 'a_finir'],
     /* classes de produit utilisées par les règles S (paquet.produits[id].classes) */
     CLASSES: ['antibiotique', 'ains', 'corticoide', 'sulfamide_tmp', 'diuretique', 'propylene', 'calcium', 'bolus', 'drench', 'sedatif', 'intramammaire', 'antiparasitaire', 'vaccin', 'aliment'],
     TYPES_REGLE: ['interdit', 'association', 'plafond', 'reserve', 'ordonnance', 'fenetre', 'rappel', 'calcul'],
@@ -57,7 +63,8 @@
       DIRECTION_ETAT: 'sante_direction.etat', DIRECTION_ORDONNANCE: 'sante_direction.ordonnance',
       DIRECTION_CORRIGE: 'sante_direction.corrige', DIRECTION_RELU: 'sante_direction.relu',
       DIRECTION_CHOISIR: 'sante_direction.choisir',
-      PHARMACIE_SYNCHRONISER: 'pharmacie.v6_synchroniser'
+      PHARMACIE_SYNCHRONISER: 'pharmacie.v6_synchroniser',
+      STOCK: 'sante.v6_stock', DATE_PRODUIT: 'sante.v6_date_produit', VELAGE: 'sante.v6_velage'
     },
     /* clés de réglages et leur défaut (Kevin les change dans Administration › Réglages) */
     REGLAGES: {
@@ -75,16 +82,18 @@
       'sante.v6.securite_robot': 'confirmer',         // questions de SÉCURITÉ : le robot bloque seul, ne débloque jamais seul (Kevin, 20/12) ; « sauter » possible
       'sante.v6.mastigram_pour': 'Xavier',             // plus utilisée depuis le 25/12 (test retiré) ; gardée pour les paquets d'avant
       'sante.v6.traite_recente_h': 12,                 // traite au robot depuis moins de n heures : « est-elle couchée ? » déjà répondue
+      'sante.v7.ouverts_depuis': '2027-01-01',          // flacon déjà ouvert sans date connue : compté ouvert depuis ce jour
       'troupeau.passages': '05:00 ; 13:00 ; 17:00',
       'troupeau.seuils': ''
     },
     CLE_QK: function (n) { return 'sante.v6.qk' + (n < 10 ? '0' : '') + n; },   // QK-01 … QK-10 → sante.v6.qk01 … qk10
     /* onglets de la base (créés au premier usage) et propriétés de script */
     ONGLETS: {TRACES: 'Sante6_traces', SOINS: 'Sante6_soins', REGISTRE: 'Sante6_registre', ORDONNANCES: 'Sante6_ordonnances',
-      TROUPEAU: 'Sante6_troupeau', CORRECTIONS: 'Sante6_corrections'},
+      TROUPEAU: 'Sante6_troupeau', CORRECTIONS: 'Sante6_corrections',
+      DATES_PRODUITS: 'Pharmacie_dates'},
     PROPRIETES: {PAQUET: 'SANTE6_PAQUET_FICHIER', ORDONNANCES: 'SANTE6_ORDONNANCES_DOSSIER', COMPLEMENTS: 'SANTE6_COMPLEMENTS_FICHIER'},
     /* stockage sur le téléphone */
-    STOCKAGE: {BASE_IDB: 'arvorik_sante6', MAGASIN: 'paquet', SESSION: 'arvorik_s6_session_', SOINS: 'arvorik_s6_soins'},
+    STOCKAGE: {BASE_IDB: 'arvorik_sante6', MAGASIN: 'paquet', SESSION: 'arvorik_s6_session_', SOINS: 'arvorik_s6_soins', STOCK: 'arvorik_s6_stock'},
     CACHE_MORCEAU: 90000
   };
 
@@ -148,6 +157,20 @@
     /* une vache dont on sait qu'elle n'est pas pleine a 0 jour de gestation (sert aux lignes « non gestante ou moins de n jours ») */
     if ((o === undefined || o === null) && chemin === 'animal.gestation_j' && O.fait(contexte, 'animal.gestante') === false) return 0;
     return o === undefined ? null : o;
+  };
+  /* copie du contexte où les réponses évidentes sont déjà données dans reponses_securite (sinon le contrôle « confirmer » les
+     redemande) : un veau n'est ni pleine ni en lactation, une génisse n'a jamais vêlé (9999 j). N'écrase jamais une réponse déjà
+     donnée ; le faire deux fois ne change rien. */
+  O.contexteSur = function (contexte) {
+    var c = {}, rs = {}, k;
+    for (k in contexte || {}) if (Object.prototype.hasOwnProperty.call(contexte, k)) c[k] = contexte[k];
+    for (k in c.reponses_securite || {}) if (Object.prototype.hasOwnProperty.call(c.reponses_securite, k)) rs[k] = c.reponses_securite[k];
+    var cat = O.norm(O.fait(c, 'animal.categorie') || '');
+    var evidences = cat === 'veau' ? {'animal.gestante': false, 'animal.gestation_j': 0, 'animal.jours_lactation': 9999}
+      : cat === 'genisse' ? {'animal.jours_lactation': 9999} : {};
+    Object.keys(evidences).forEach(function (f) { if (rs[f] === null || rs[f] === undefined) rs[f] = evidences[f]; });
+    c.reponses_securite = rs;
+    return c;
   };
   /* évalue une condition {fait, op, valeur} : true, false, ou null si le fait est inconnu */
   O.condition = function (contexte, c) {

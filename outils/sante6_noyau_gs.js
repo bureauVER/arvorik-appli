@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Arvorik v0.6.0 – santé v6 – fabrique apps-script/Sante6Noyau.gs à partir du noyau JS pur (sante6/*.js).
    Le serveur (Apps Script V8) refait les calculs de sécurité AVEC LE MÊME CODE que le téléphone : ce fichier recopie bout à bout,
-   sans rien changer, contrat.js, moteur.js, horizon.js, doses.js, controles.js et paquet.js (ses parties navigateur sont protégées
+   sans rien changer, contrat.js, moteur.js, horizon.js, doses.js, controles.js, choix.js et paquet.js (ses parties navigateur sont protégées
    par « typeof indexedDB » : elles ne font rien dans Apps Script). Aucune donnée de la ferme ici : seulement du code.
 
    Usage :
@@ -24,6 +24,7 @@ const ORDRE = [
   {fichier: 'horizon.js', partie: 'horizon'},
   {fichier: 'doses.js', partie: 'doses'},
   {fichier: 'controles.js', partie: 'controles'},
+  {fichier: 'choix.js', partie: 'choix'},
   {fichier: 'paquet.js', partie: 'paquet'}
 ];
 const SORTIE = path.join(RACINE, 'apps-script', 'Sante6Noyau.gs');
