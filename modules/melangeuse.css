@@ -276,3 +276,12 @@ textarea.mg-champ{width:100%;font-size:18px;line-height:1.35;resize:vertical}
 .mg-avisrc{display:flex;flex-direction:column;gap:6px}.mg-avisrc .mg-note{font-size:16px}
 .mg-avisrc .mg-note .mg-btn{display:block;width:100%;min-height:48px}
 .mg-avisrc [data-voircalcul]{min-height:44px}
+
+/* 0.7.3 : liste du jour, ration à jour, prépa guidée */
+.mg-puce.mg-jour{flex:1 0 100%;display:flex;justify-content:space-between;align-items:center;gap:10px;border-radius:12px;font-size:16px;text-align:left}
+.mg-cherche{font-size:18px;font-weight:700;padding:24px 0;text-align:center}
+.mg-pasverif{font-size:18px;border:2px solid #B45309}
+.mg-gros{font-size:26px;font-weight:800;line-height:1.3}
+.mg-boite{font-size:34px}
+.mg-minuteur{font-size:72px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}
+.mg-cours .mg-mut{color:#E3F1E8}
