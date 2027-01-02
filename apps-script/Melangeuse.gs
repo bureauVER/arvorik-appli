@@ -2578,6 +2578,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   };
   if (CO) res.vl.conso = { kgH: CO.kgH, jours: CO.jours, source: CO.source, texte: CO.texte };
   if (RG) {
+    if (jours[0].moities) res.vl.moities = true;   // deux mélangeuses aujourd'hui = deux moitiés (pour la page « Avant » du téléphone)
     if (dit.length) Object.defineProperty(res.vl, "planningDit", { value: dit, configurable: true });   // pas envoyé, sauf à Kevin (mod_melangeuse_plan_)
     Object.defineProperty(res.vl, "planningEntree", { value: plan.planningEntree || null });   // pour « quelle règle gêne » : jamais envoyé
   }
