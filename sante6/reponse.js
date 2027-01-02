@@ -8,7 +8,7 @@
      neSaitPas(P, caseId, contexte) · pause(P, caseId, contexte) · notePause(P, caseId, contexte)
      propylene(P, contexte) · dejaFait(P, ligne, donnes, maintenant) · seuilBhb(P) · signesAppel(P, cat)
 
-   Res = {reponse, raison, carte, cartes, urgent, direct, revoir_h, geste, test, signes, source, case} (+ si_absents). */
+   Res = {reponse, raison, carte, cartes, urgent, direct, revoir_h, geste, test, signes, source, case} (+ si_absents ; + demander = faits du choix du produit à demander AVANT de montrer cette réponse). */
 (function (racine) {
   'use strict';
   var S6 = racine.S6 = racine.S6 || {};
@@ -384,12 +384,16 @@
       if (d) blocage = d;
       return !d;
     });
+    /* questions du choix du produit encore sans réponse : à poser d'abord, puis conclure de nouveau */
+    var dem = ch ? liste(ch.questions).map(function (q) { return q.fait; }).filter(Boolean) : [];
+    if (dem.length) x.demander = dem;
     if (libres.length) return res('TRAITER', 'Traiter avec la carte ' + code + ' : ' + (carte.nom || '') + '.', x);
     if (blocage) return appeler(blocage.texte + (/Appelle/.test(blocage.texte) ? '' : ' Appelle avant d\'en refaire.'), x);
     if (bloquants.length) return appeler(bloquants[0].message || 'Interdit pour elle : appelle Kevin ou Xavier.', x);
     if (ch) {
       var ap = liste(ch.besoins).filter(function (b) { return b.appel && b.appel.texte; })[0];
       if (ap) return appeler(ap.appel.texte, x);
+      if (dem.length) return appeler('Il manque une réponse pour choisir le produit : appelle Kevin ou Xavier.', x);
     }
     var inc = S6.paquet && S6.paquet.incomplete ? S6.paquet.incomplete(carte, dir) : '';
     return appeler(inc || (liste(carte.lignes).some(function (l) { return !C().ligneIncomplete(l, carte); })
