@@ -1,0 +1,40 @@
+/* Appels santé : étable, gants, 390 px. Boutons de 56 px (réponses : 64 px), texte 18 px. */
+.sapp{font-size:18px;line-height:1.4;max-width:100%;overflow-wrap:anywhere}
+.sapp *{box-sizing:border-box;min-width:0}
+.sapp h2{margin:8px 0}
+.sapp h3{margin:16px 0 6px}
+.sapp-b{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;min-height:56px;margin:8px 0;padding:8px 12px;
+  border:2px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);font:inherit;font-weight:700;text-align:center;text-decoration:none;cursor:pointer}
+.sapp-b small{font-weight:400;font-size:15px}
+.sapp-b[aria-pressed="true"]{border-color:var(--info);background:var(--infobg)}
+.sapp-b:disabled{opacity:.6}
+.sapp-tel{min-height:64px;font-size:21px}
+.sapp-off{min-height:64px;border-style:dashed;color:var(--mut);cursor:default}
+.sapp-rouge{background:var(--bad);border-color:var(--bad);color:light-dark(#fff,#1b0b0d)}
+.sapp-off.sapp-rouge{background:var(--badbg);color:var(--ink)}
+.sapp-vert{background:var(--ok);border-color:var(--ok);color:light-dark(#fff,#0c1f13)}
+.sapp-fort,.sapp-micro{min-height:64px;border-color:var(--info)}
+.sapp-vert.sapp-micro{border-color:var(--ok)}
+.sapp-rep-b{min-height:64px}
+.sapp-retour,.sapp-petit{min-height:44px;width:auto;font-weight:400}
+.sapp-choix,.sapp-deux{display:flex;gap:8px;align-items:flex-end}
+.sapp-choix>*,.sapp-deux>*{flex:1}
+.sapp-deux>.sapp-b{margin:6px 0}
+.sapp label{display:block;margin:6px 0;font-size:16px;color:var(--mut)}
+.sapp input:not([type=checkbox]),.sapp select,.sapp textarea{display:block;width:100%;min-height:48px;padding:8px;border:2px solid var(--line);border-radius:10px;
+  background:var(--card);color:var(--ink);font:inherit;font-size:18px}
+.sapp .sapp-coche{display:flex;gap:10px;align-items:center;min-height:48px;color:var(--ink);font-size:18px}
+.sapp-coche input{width:28px;height:28px;flex:none}
+.sapp-tete{font-size:20px;margin:4px 0}
+.sapp-etat{margin:6px 0;font-weight:700}
+.sapp-etat:empty{display:none}
+.sapp-direct,.sapp-manque,.sapp-rouge-txt{color:var(--bad);font-weight:700}
+.sapp-manque{margin:4px 0}
+.sapp-alerte{margin:8px 0;padding:8px 10px;border-radius:10px;border:2px solid var(--warn);background:var(--warnbg);color:var(--warnink);font-weight:700}
+.sapp-fiche{white-space:pre-line;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--soft)}
+.sapp-rep,.sapp-note,.sapp-horizon,.sapp-ligne,.sapp-meme{margin:10px 0;padding:10px 12px;border-radius:12px;border:2px solid var(--line);background:var(--card)}
+.sapp-meme{border-color:var(--info)}
+.sapp-brut,.sapp-aide,.sapp-seul,.sapp-etat-appel{font-size:16px;color:var(--mut)}
+.sapp-seul{color:var(--ink);font-weight:700}
+.sapp-ligne-appel{align-items:flex-start;text-align:left}
+.sapp-cache{display:none!important}
