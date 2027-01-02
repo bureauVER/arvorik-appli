@@ -193,7 +193,8 @@ def haut(nav, base):
         for largeur in (390, 1280):
             t = T(nav, base, 'Kevin', largeur, h='m/' + ecran)
             b = t.haut()
-            note(t.module() == ecran and b and b[0] == 'm/' + hote and 'm/' + ecran in b, f'4. #m/{ecran} s\'ouvre ({largeur}), boutons du haut {b}')
+            # 0.7.3 : « Prépa » n'a plus d'entrée (horsMenu) : l'écran s'ouvre encore par son adresse, sans bouton en haut
+            note(t.module() == ecran and b and b[0] == 'm/' + hote and ('m/' + ecran in b) == (ecran != 'prepa'), f'4. #m/{ecran} s\'ouvre ({largeur}), boutons du haut {b}')
             petits = t.p.evaluate("[...document.querySelectorAll('#sousNav button')].filter(b => b.getBoundingClientRect().height < 43.5).map(b => b.textContent)")
             note(not petits and t.large() <= largeur, f'4. #m/{ecran} {largeur} : boutons du haut ≥ 44 px {petits}, largeur {t.large()}')
             if largeur == 390:
