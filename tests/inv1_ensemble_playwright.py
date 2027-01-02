@@ -76,8 +76,10 @@ def main():
             note(not r['ok'] and len(lignes('Pharmacie_mouvements')) == n, 'un chauffeur ne compte pas la pharmacie : refusé (« %s »)' % r.get('erreur'))
             y, q = tel(MATTEO, 'm/pharmacie'); q.wait_for_selector('#barre'); q.wait_for_timeout(700); note(not q.locator('[data-o=inventaire], [data-inv]').count(), 'et son téléphone ne montre pas l\'inventaire des médicaments'); y.close()
         def aliments():
-            p.click('#bPlus'); expect(p.locator('#feuille')).to_contain_text('Inventaire des aliments'); note('Bon de livraison' in p.inner_text('#feuille'), '« + » : « Inventaire des aliments » et « Bon de livraison »')
-            p.locator('#feuille button', has_text='Inventaire des aliments').click(); p.wait_for_selector('.stk-inv')
+            # 0.7.4 : « Inventaire » est un des gros boutons ; « Bon de livraison » est derrière « Autres »
+            p.click('#bPlus'); p.click('#feuille [data-autres]'); expect(p.locator('#feuille')).to_contain_text('Bon de livraison')
+            note(p.locator('#feuille .grosse', has_text='Inventaire').count() == 1 and 'Inventaire des aliments' not in p.inner_text('#feuille'), '« + » : « Inventaire » en gros (pas en double dans « Autres ») et « Bon de livraison »')
+            p.wait_for_timeout(600); p.locator('#feuille .grosse', has_text='Inventaire').click(); p.wait_for_selector('.stk-inv')
             L = lambda i: p.locator(f'.stk-inv[data-id="{i}"]')
             def compter(i, v, u=None):
                 L(i).locator('[data-f="v"]').fill(v)

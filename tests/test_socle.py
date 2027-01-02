@@ -160,13 +160,15 @@ def main():
         r = page.evaluate("ARVORIK.socle.reglage('exemple.seuil_temperature', 39.5)")
         note(r == 39, f'Réglage modifié par Kevin lu par ctx.reglage : {r}')
         # messages
-        # v0.6.1 : une seule porte = le bouton du bas « Messages (N) » (plus d'enveloppe dans l'en-tête)
+        # 0.7.4 : le bouton « Bovins » a pris la place de « Messages » : la porte est la ligne du menu, la pastille est sur « Menu »
         note(page.locator('#bCourrierHaut').count() == 0, 'Messages : plus d\'enveloppe dans l\'en-tête')
-        badge = page.inner_text('#libMsgBas')
-        page.click('#barre [data-v=messages]'); page.wait_for_timeout(300)
+        pastille = lambda: page.evaluate("(document.querySelector('#menuListe [data-mn=messages] .pt') || {textContent: ''}).textContent")
+        badge = pastille()
+        note(badge != '' and page.locator('#ptMenu').is_visible() and page.inner_text('#ptMenu') == badge and page.locator('#barre [data-v=messages]').count() == 0, f'Messages : pastille {badge} sur « Menu » et sur la ligne Messages')
+        page.click('#bMenu'); page.wait_for_timeout(300); page.click('#menuListe [data-mn=messages]'); page.wait_for_timeout(300)
         note('La 4521 boite' in page.inner_text('#msgListe'), 'Messages : message de Xavier reçu')
         page.click('#msgListe [data-lu]'); page.wait_for_timeout(300)
-        note(page.inner_text('#libMsgBas') != badge, f'Messages : compteur du bouton du bas mis à jour après « Lu » ({badge} → {page.inner_text("#libMsgBas")})')
+        note(pastille() != badge, f'Messages : pastille mise à jour après « Lu » ({badge} → {pastille() or "aucune"})')
         page.select_option('#msgA', 'Matteo'); page.fill('#msgTexte', 'Charge la mélangeuse à 10 h.'); page.click('#bMsgEnvoyer'); page.wait_for_timeout(300)
         note('Message envoyé' in page.inner_text('#msgInfo'), 'Messages : envoi à Matteo')
         # Cette appli

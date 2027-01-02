@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 CAPT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/menu_captures'); CAPT.mkdir(parents=True, exist_ok=True)
 ok, ko, erreurs = [], [], []
-RANGES = {'auge': 'refus', 'auge_jete': 'refus', 'auge_lundi': 'refus', 'preparer': 'melangeuse', 'prepa': 'melangeuse', 'semaine': 'melangeuse', 'historique': 'ration', 'bilan': 'ration'}
+RANGES = {'auge': 'refus', 'auge_jete': 'refus', 'auge_lundi': 'refus', 'preparer': 'melangeuse', 'prepa': 'melangeuse', 'semaine': 'ration', 'historique': 'ration', 'bilan': 'ration'}
 ROLES = {'Elise': 'salarié', 'Matteo': 'chauffeur', 'Xavier': 'responsable', 'Kevin': 'Kevin', 'Vitalac': 'nutritionniste'}
 LUNDI = "(() => { const V = Date, d = new V('2027-01-04T07:00:00').getTime() - V.now(); window.Date = class extends V { constructor(...a) { if (a.length) super(...a); else super(V.now() + d); } static now() { return V.now() + d; } }; })()"
 
@@ -83,7 +83,7 @@ def menu(nav, base):
             premier = t.p.evaluate("(() => { const b = [...document.querySelectorAll('#menuListe button')].find(b => getComputedStyle(b).display !== 'none'); return b.dataset.mn || b.dataset.action })()")
             if qui != 'Vitalac': note(premier == 'm/melangeuse', f'1. {ou} : rien au-dessus de Mélangeuse (premier bouton : {premier})')
             note(len(items) == len(set(items)), f'1. {ou} : aucun écran deux fois ({[x for x in set(items) if items.count(x) > 1]})')
-            ranges = [x for x in items if x[2:] in RANGES and t.voit(RANGES[x[2:]])]
+            ranges = [x for x in items if x[2:] in RANGES and t.voit(RANGES[x[2:]]) and not (x == 'm/preparer' and qui != 'Kevin')]   # 0.7.4 : « Préparer » n'est rangé que pour Kevin
             note(not ranges, f'1. {ou} : aucun écran rangé dans le menu {ranges}')
             petits = t.p.evaluate("[...document.querySelectorAll('#menuListe button')].filter(b => getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().height < 43.5).map(b => b.textContent.trim())")
             note(not petits and t.large() <= largeur, f'1. {ou} : boutons du menu ≥ 44 px {petits}, pas de défilement de côté ({t.large()})')
@@ -193,12 +193,16 @@ def haut(nav, base):
         for largeur in (390, 1280):
             t = T(nav, base, 'Kevin', largeur, h='m/' + ecran)
             b = t.haut()
-            note(t.module() == ecran and b and b[0] == 'm/' + hote and 'm/' + ecran in b, f'4. #m/{ecran} s\'ouvre ({largeur}), boutons du haut {b}')
+            if hote == 'melangeuse':   # 0.7.4 : plus d'onglets : un seul bouton « ‹ Contrôle » pour revenir
+                x = t.p.locator('#sousNav:not(.hide) button').all_inner_texts()
+                note(t.module() == ecran and x == ['‹ Contrôle'], f'4. #m/{ecran} s\'ouvre ({largeur}), en haut {x}')
+            else:
+                note(t.module() == ecran and b and b[0] == 'm/' + hote and 'm/' + ecran in b, f'4. #m/{ecran} s\'ouvre ({largeur}), boutons du haut {b}')
             petits = t.p.evaluate("[...document.querySelectorAll('#sousNav button')].filter(b => b.getBoundingClientRect().height < 43.5).map(b => b.textContent)")
             note(not petits and t.large() <= largeur, f'4. #m/{ecran} {largeur} : boutons du haut ≥ 44 px {petits}, largeur {t.large()}')
             if largeur == 390:
                 if ecran in ('preparer', 'historique'): t.photo(f'haut_{ecran}.png', False)
-                t.p.click(f'#sousNav [data-h="m/{hote}"]'); t.p.wait_for_timeout(900)
+                t.p.click('#sousNav [data-retour]' if hote == 'melangeuse' else f'#sousNav [data-h="m/{hote}"]'); t.p.wait_for_timeout(900)
                 note(t.module() == hote and t.haut() == b, f'4. bouton « {hote} » en haut de {ecran} : ramène à {t.hash()}')
                 cur = t.menu(); t.ouvrir_menu()
                 allume = t.p.evaluate("[...document.querySelectorAll('#menuListe [aria-current=true]')].map(b => b.dataset.mn)")
@@ -224,8 +228,8 @@ def acces(nav, base):
     t.va('m/ration'); note(t.module() != 'ration', f'5. sans Ration, #m/ration refusé ({t.hash()})')
     t.fin('acces ration')
     t = T(nav, base, 'Xavier', droits={'Xavier': {'preparer': False}}, h='m/melangeuse')
-    b = t.haut()
-    note('m/preparer' not in b and 'm/melangeuse' in b, f'5. « Préparer » décoché : pas de bouton ({b})')
+    t.ouvrir_menu(); i = t.menu(); t.p.click('#menuFermer')
+    note('m/preparer' not in i and t.haut() == [], f'5. « Préparer » décoché : ni au menu ni en haut de Mélangeuse ({t.haut()})')
     t.va('m/preparer'); note(t.module() != 'preparer' and 'pas accès' in t.bandeau(), f'5. #m/preparer décoché : refusé ({t.hash()})')
     t.fin('acces preparer')
     t = T(nav, base, 'Elise', droits={'Elise': {'auge': False}}, h='m/auge')
