@@ -155,44 +155,58 @@ function duree() {
   return s.jours ?? nombre(ETAT && ETAT.jours) ?? 0;
 }
 
-/* ---------- le box 3 ne mange jamais deux fois ----------
-   En prépa vêlage il est nourri par la mélangeuse des vaches : on ne le compte que les jours où son mode est « maguelo »,
-   et seulement s'il l'est aujourd'hui (la mélangeuse est distribuée aujourd'hui). Les modes viennent de la lecture du serveur. */
-function box3(l, jours, resteH) {
-  const debut = Math.max(0, nombre(resteH) || 0) / 24, modes = l.modes || {};
-  const out = {n: 0, sur: Math.max(0, jours - debut), texte: ''};
-  let sortie = '', inconnu = !modes[auj()];
-  if (modes[auj()] === 'maguelo') {
+/* ---------- les box de la prépa ne mangent jamais deux fois ----------
+   En prépa vêlage ils sont nourris par la mélangeuse des vaches : on ne les compte que les jours où leur mode est « maguelo »,
+   et seulement s'ils le sont aujourd'hui (la mélangeuse est distribuée aujourd'hui). Les modes viennent de la lecture du serveur.
+   À partir du 02/01/2027 le box 2 suit le box 3, toujours. */
+const ENSEMBLE = '2027-01-02';
+const dit2 = (noms, quoi) => 'Box ' + noms + ' : ' + quoi;
+function joursBox(code, modes, jours, resteH) {
+  const debut = Math.max(0, nombre(resteH) || 0) / 24, mode = d => code === 'BOX2' && d < ENSEMBLE ? 'maguelo' : modes[d];
+  const out = {n: 0, sur: Math.max(0, jours - debut), sortie: '', quoi: '', inconnu: !mode(auj())};
+  if (mode(auj()) === 'maguelo') {
     for (let i = Math.floor(debut); i < jours - 1e-9; i++) {
-      const d = plusJours(i), m = modes[d];
+      const d = plusJours(i), m = mode(d);
       if (m === 'maguelo') out.n += Math.min(i + 1, jours) - Math.max(i, debut);
-      else if (!m) inconnu = true;
-      else if (!sortie) sortie = d;
+      else if (!m) out.inconnu = true;
+      else if (!out.sortie) { out.sortie = d; out.quoi = m; }
     }
-  } else if (!inconnu) sortie = auj();
+  } else if (!out.inconnu) { out.sortie = auj(); out.quoi = mode(auj()); }
   out.n = Math.round(out.n * 1e4) / 1e4;
-  const compte = out.n > 0 ? fr(out.n, 2) + (out.n >= 2 ? ' jours' : ' jour') + ' sur ' + fr(out.sur, 2) : 'pas compté';
-  if (inconnu) out.texte = 'Box 3 : ' + compte + ', mode du box 3 pas connu : vérifie avant de distribuer.';
-  else if (sortie) {
-    const quoi = modes[sortie] === 'vl' ? 'en prépa' : 'à l\'arrêt';
-    out.texte = 'Box 3 : ' + compte + ', il ' + (sortie === auj() ? 'est ' + quoi : 'passe ' + quoi) + ' le ' + jjmm(sortie) + '.';
-  }
   return out;
 }
-/* les lots donnés au moteur : le box 3 n'y reste que pour ses jours (dits au moteur comme des heures de reste) */
+/* ce qu'on dit d'un box qui ne compte pas tous ses jours ; '' = compté en entier */
+function phrase(noms, x) {
+  const plusieurs = noms !== '3' && noms !== '2', compte = x.n > 0 ? fr(x.n, 2) + (x.n >= 2 ? ' jours' : ' jour') + ' sur ' + fr(x.sur, 2) : 'pas compté' + (plusieurs ? 's' : '');
+  if (x.inconnu) return dit2(noms, compte + ', mode ' + (plusieurs ? 'des box' : 'du box ' + noms) + ' pas connu : vérifie avant de distribuer.');
+  if (!x.sortie) return '';
+  const quoi = x.quoi === 'vl' ? 'en prépa' : 'à l\'arrêt', quand = x.sortie === auj();
+  return dit2(noms, compte + ', ' + (plusieurs ? 'ils ' + (quand ? 'sont ' : 'passent ') : 'il ' + (quand ? 'est ' : 'passe ')) + quoi + ' le ' + jjmm(x.sortie) + '.');
+}
+/* les lots donnés au moteur : un box de la prépa n'y reste que pour ses jours (dits au moteur comme des heures de reste) */
 function lotsComptes(jours) {
-  const lots = [];
-  let dit = '';
+  const lots = [], dits = [];
+  const box3 = ETAT.lots.find(l => l.code === 'BOX3'), b2 = ETAT.lots.find(l => l.code === 'BOX2');
   ETAT.lots.forEach(l => {
     const v = valeurs(l), x = {code: l.code, nom: l.nom, effectif: effectifDe(l), kgMS: lu(v.kgMS), pailleKg: lu(v.paille), pailleComprise: v.comprise, resteH: lu(v.reste)};
-    if (l.code === 'BOX3' && jours > 0 && x.resteH !== 'illisible') {
-      const r = box3(l, jours, x.resteH);
-      dit = r.texte;
+    /* le box 2 prend les modes du box 3 (ou les siens, que le serveur à jour envoie pareils) */
+    const modes = l.code === 'BOX3' ? l.modes || {} : l.code === 'BOX2' ? l.modes || (box3 && box3.modes) : null;
+    if (modes && jours > 0 && x.resteH !== 'illisible') {
+      const r = joursBox(l.code, modes, jours, x.resteH);
+      dits.push({code: l.code, r});
       if (!(r.n > 0)) return;
       if (r.n < r.sur - 1e-9) { x.resteReelH = x.resteH || 0; x.resteH = (jours - r.n) * 24; }
     }
     lots.push(x);
   });
+  const textes = {};
+  dits.forEach(d => { const k = JSON.stringify(d.r); (textes[k] = textes[k] || {r: d.r, n: []}).n.push(d.code.slice(3)); });
+  let dit = Object.values(textes).map(t => {
+    const deux = t.n.length > 1 || (t.n[0] === '3' && (t.r.sortie || auj()) >= ENSEMBLE && !b2);
+    return phrase(deux ? '2 et 3' : t.n[0], t.r);
+  }).filter(Boolean).join(' ');
+  /* serveur d'avant : il met encore le box 2 dans le prémix quand le box 3 est en prépa. On ne devine pas : on le dit. */
+  if (auj() >= ENSEMBLE && b2 && !box3 && !b2.modes && effectifDe(b2) > 0) dit = 'Box 2 compté dans le prémix, box 3 non. Vérifie : s\'il mange déjà avec les vaches, mets son nombre à 0.';
   return {lots, dit};
 }
 

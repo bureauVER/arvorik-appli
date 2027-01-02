@@ -66,7 +66,7 @@ async function envoyer(action, d, x) {
   try {
     const r = await CTX.api(action, corps);
     x.etat = r && r.enAttente ? 'garde' : 'parti';
-    if (x.etat === 'parti') poser(r);
+    if (x.etat === 'parti') { poser(r); if (r && r.dit) x.dit = String(r.dit); }
   } catch (e) {
     x.etat = 'echec'; x.erreur = e.message || String(e);
     if (CTX.actionAbsente && CTX.actionAbsente(e)) {
@@ -82,7 +82,7 @@ function suivre(d, etat) {
   if (!d || !d._id || !CTX) return;
   const x = suivis().find(y => y._id === d._id); if (!x) return;
   x.etat = etat; x.erreur = etat === 'refus' ? String(d.erreur || '') : ''; x.heure = hhmm(maintenant());
-  if (etat === 'parti') { poser(d.reponse); menage(); }
+  if (etat === 'parti') { poser(d.reponse); if (d.reponse && d.reponse.dit) x.dit = String(d.reponse.dit); menage(); }
   retenir(); redessiner();
 }
 if (typeof document !== 'undefined' && document.addEventListener)
@@ -123,13 +123,29 @@ function prochaine() {
   const t = ((P && P.tournees) || []).filter(x => !pas.has(x.id));
   return (pont().prochaineVL ? pont().prochaineVL({tournees: t, faits: (P || {}).faits}) : t.find(x => x.calcul === 'appli' && !x.faitAilleurs && !((P.faits || {})[x.id]))) || null;
 }
+/* les commandes à charger aujourd'hui, dans l'ordre des numéros (serveur 0.7.3 : plusieurs) */
+function posees() {
+  const v = V(), l = Array.isArray(v.commandes) ? v.commandes.filter(x => !x.date || x.date === ((P || {}).date || auj())) : v.commande ? [v.commande] : [];
+  return l.map((x, i) => {
+    const t = ((P && P.tournees) || []).find(y => y.commande && y.commande.id === x.id);
+    return Object.assign({}, x, {numero: Number(x.numero || (t && t.commande.numero)) || faites() + i + 1});
+  }).sort((a, b) => a.numero - b.numero);
+}
+/* « VL 2 » seulement quand il y en a plusieurs, ou que ce n'est pas la première */
+const nomCmd = c => { const x = posees().find(y => c && y.id === c.id); return x && (posees().length > 1 || x.numero > 1) ? 'VL ' + x.numero : ''; };
+function htmlAutres(c) {
+  const l = posees().filter(x => x.id !== (c && c.id));
+  return l.length ? note('bleu', 'Aussi envoyée' + (l.length > 1 ? 's' : '') + ' : ' + l.map(x => 'VL ' + x.numero + ', ' + kg(x.total) + ' kg').join(' ; ') + '. Pour la refaire ou l\'annuler : écran « Préparer ».') : '';
+}
 /* la commande qui vaut encore : celle de ce téléphone, sinon celle que le serveur rend (vl.commande) */
 function commande() {
   const m = mem(), c = m.cmd, neuf = 'commandes' in V() || !!V().reperes;                    // serveur 0.6.7 : il rend sa commande
-  const encore = !neuf || !c || c.etat !== 'parti' || (!(min(P.heure) > min(c.heure)) && faites() <= c.apres) || (V().commande || {}).id === c.id;   // dans la même minute : une mélangeuse de plus est faite, c'est elle
-  if (encore && c && !(c.annule && /^(envoi|parti|garde|vieux)$/.test(c.annule.etat)) && !c.commencee && !c.faite && c.etat !== 'laisse' && (neuf || faites() <= c.apres)) return c;
+  const encore = !neuf || !c || c.etat !== 'parti' || (!(min(P.heure) > min(c.heure)) && faites() <= c.apres) || posees().some(x => x.id === c.id);   // dans la même minute : une mélangeuse de plus est faite, c'est elle
+  /* plusieurs commandes posées : c'est la première à faire qui compte, pas la dernière partie de ce téléphone */
+  const autre = c && c.etat === 'parti' && posees().length > 1 && (V().commande || {}).id !== c.id;
+  if (!autre && encore && c && !(c.annule && /^(envoi|parti|garde|vieux)$/.test(c.annule.etat)) && !c.commencee && !c.faite && c.etat !== 'laisse' && (neuf || faites() <= c.apres)) return c;
   const s = V().commande;
-  if (!s || !Array.isArray(s.lignes) || !s.lignes.length || (c && c.id === s.id)) return null;
+  if (!s || !Array.isArray(s.lignes) || !s.lignes.length || (c && c.id === s.id && !autre)) return null;
   return {id: s.id, _id: s.id, depart: s.depart, lignes: s.lignes, total: Number(s.total) || somme(s.lignes), prepaKg: s.prepaKg, equilibre: s.equilibre, etat: 'parti', heure: String(s.heure || ''), serveur: true, suivante: !!s.attend};
 }
 const somme = l => Math.round(l.reduce((a, x) => a + (Number(x.kg) || 0), 0) * 10) / 10;
@@ -167,6 +183,7 @@ function ranger(lignes) {
 }
 /* v0.6.8 : une commande est déjà là : prepaJour est la part de CETTE commande. Refaite après un nouveau comptage du box 3, elle doit prendre la part qu'il faut maintenant. */
 const prepaDuJour = () => { const v = V(), p = v.prepa || {}; return Number(v.commande && !v.commande.attend && p.box ? (p.prochaine === v.date && !p.donneeAujourdhui ? p.kg : 0) : v.prepaJour) || 0; };
+const prepaNom = () => auj() >= '2027-01-02' ? 'la prépa vêlage (box 2 et 3)' : 'la prépa vêlage';
 const prepaKg = total => Math.max(0, Math.min(Math.round(prepaDuJour()), Math.round(total)));
 function conso() {
   const v = V(), ap = v.appetit || {}, st = v.stock || {}, hD = min(heure('auj').h) ?? 600, C = Number(v.C) || 0;
@@ -344,22 +361,22 @@ function lignesHtml(lignes, avant) {
 function resultat(p, titre, avant) {
   const l = lignesDe(p), t = somme(l), c = conso(), d = c ? D().duree({lignes: l.map(x => ({cle: x.cle, nom: x.aliment, kg: x.kg, ms: x.ms}))}, Object.assign({kgMSVacheJour: (V().base || []).reduce((a, x) => a + (Number(x.kgBrut) || 0) * (Number(x.ms) || 0) / 100, 0)}, c)) : null, pr = prepaKg(t);
   return `<div class="cmd-carte cmd-res"><div class="cmd-tot"><h3>${titre}</h3><b class="cmd-gros" data-total="${t}">${kg(t)} kg</b></div>${lignesHtml(l, avant)}
-    ${pr || (d && d.ok) ? `<p class="cmd-pt">${[pr ? 'Dont ' + kg(pr) + ' kg pour la prépa vêlage.' : '', d && d.ok && d.heures > 0 ? 'Ça tient environ ' + Math.round(d.heures) + ' h pour ' + esc(c.vaches) + ' vaches.' : ''].filter(Boolean).join(' ')}</p>` : ''}</div>
+    ${pr || (d && d.ok) ? `<p class="cmd-pt">${[pr ? 'Dont ' + kg(pr) + ' kg pour ' + prepaNom() + '.' : '', d && d.ok && d.heures > 0 ? 'Ça tient environ ' + Math.round(d.heures) + ' h pour ' + esc(c.vaches) + ' vaches.' : ''].filter(Boolean).join(' ')}</p>` : ''}</div>
     ${voyantHtml(l)}${(p.messages || []).map(m => note('orange', m)).join('')}`;
 }
 /* sous le résultat : envoyer, ou l'état vrai si c'est déjà commandé */
 function etatCommande(c, voir) {
   const [n, t] = etatTxt(c), rate = /^(refus|echec|laisse)$/.test(c.etat), attend = /^(garde|vieux)$/.test(c.etat);
-  return `<p class="cmd-n ${n}" role="status" data-etat="${esc(c.etat)}"><b>${kg(c.total)} kg.</b> ${esc(t)}${c.suivante && !rate ? ' Un chargement est en cours : elle vaut pour la mélangeuse suivante.' : ''}</p>
-    ${(V().commande || {}).id === c.id ? (V().avertissements || []).filter(x => /^Il manque \d+ kg pour les vaches/.test(x)).map(x => note('orange', x)).join('') : ''}
+  return `<p class="cmd-n ${n}" role="status" data-etat="${esc(c.etat)}"><b>${nomCmd(c) ? nomCmd(c) + ', ' : ''}${kg(c.total)} kg.</b> ${esc(t)}${c.suivante && !rate ? ' Un chargement est en cours : elle vaut pour la mélangeuse suivante.' : ''}</p>
+    ${c.dit ? note('orange', c.dit) : ''}${htmlAutres(c)}${(V().commande || {}).id === c.id ? (V().avertissements || []).filter(x => /^Il manque \d+ kg pour les vaches/.test(x)).map(x => note('orange', x)).join('') : ''}
     ${attend && kevin(CTX) && !chargement() && pont().demarrer ? b('ici', 'C\'est moi qui charge : commencer ici') : ''}
-    ${kevin(CTX) ? `<div class="cmd-2">${b('annuler', 'Annuler la commande', {off: c.etat === 'envoi'})}${rate && !c.serveur ? b('renvoyer', 'Réessayer', {p: true}) : voir ? b('kilos', 'Voir les kilos', {p: true}) : b('accueil', 'Retour', {p: true})}</div>` : voir ? b('kilos', 'Voir les kilos') : b('accueil', 'Retour')}`;
+    ${kevin(CTX) ? `<div class="cmd-2">${b('annuler', nomCmd(c) ? 'Annuler la ' + nomCmd(c) : 'Annuler la commande', {off: c.etat === 'envoi'})}${rate && !c.serveur ? b('renvoyer', 'Réessayer', {p: true}) : voir ? b('kilos', 'Voir les kilos', {p: true}) : b('accueil', 'Retour', {p: true})}</div>` : voir ? b('kilos', 'Voir les kilos') : b('accueil', 'Retour')}`;
 }
 function piedResultat(p, mot) {
   const c = commande();
   if (p && p.ok && c && signature(c.lignes) === signature(lignesDe(p))) return etatCommande(c, false);
   if (p && p.ok && p.total > pleine()) return note('orange', kg(p.total) + ' kg : c\'est plus que ' + kg(pleine()) + ' kg. Ça ne part pas comme ça.') + b('ramener', 'Ramener à ' + kg(pleine()) + ' kg', {p: true}) + b('retour', 'Retour');
-  return (p && p.ok && p.total > 0 ? (c ? note('gris', 'Elle remplacera la commande de ' + kg(c.total) + ' kg.') : '') + (chargement() ? note('bleu', 'Un chargement est en cours : elle vaudra pour la mélangeuse suivante.') : '') + `<div class="cmd-2 env">${b('retour', 'Retour')}${b('envoyer', mot, {p: true})}</div>` : b('retour', 'Retour'));
+  return (p && p.ok && p.total > 0 ? (c ? note('gris', 'Elle remplacera la commande de ' + kg(c.total) + ' kg' + (nomCmd(c) ? ' (' + nomCmd(c) + '). Les autres restent.' : '.')) : '') + (chargement() ? note('bleu', 'Un chargement est en cours : elle vaudra pour la mélangeuse suivante.') : '') + `<div class="cmd-2 env">${b('retour', 'Retour')}${b('envoyer', mot, {p: true})}</div>` : b('retour', 'Retour'));
 }
 
 function accueil() {
@@ -432,8 +449,8 @@ function majRes() {
 }
 function kilos() {
   const c = commande(); if (!c) { S.vue = 'accueil'; return accueil(); }
-  return `<div class="cmd-corps">${msgHtml()}<div class="cmd-carte cmd-res"><div class="cmd-tot"><h3>Mélangeuse de</h3><b class="cmd-gros" data-total="${c.total}">${kg(c.total)} kg</b></div>${lignesHtml(c.lignes)}
-    ${Number(c.prepaKg) > 0 ? `<p class="cmd-pt">Dont ${kg(c.prepaKg)} kg pour la prépa vêlage.</p>` : ''}</div>${voyantHtml(c.lignes)}</div><div class="cmd-pied">${etatCommande(c, false)}</div>`;
+  return `<div class="cmd-corps">${msgHtml()}<div class="cmd-carte cmd-res"><div class="cmd-tot"><h3>Mélangeuse ${nomCmd(c) || 'de'}</h3><b class="cmd-gros" data-total="${c.total}">${kg(c.total)} kg</b></div>${lignesHtml(c.lignes)}
+    ${Number(c.prepaKg) > 0 ? `<p class="cmd-pt">Dont ${kg(c.prepaKg)} kg pour ${prepaNom()}.</p>` : ''}</div>${voyantHtml(c.lignes)}</div><div class="cmd-pied">${etatCommande(c, false)}</div>`;
 }
 const AUGE = [['vide', 'Vide'], ['un_peu', 'Un peu'], ['beaucoup', 'Beaucoup']];
 function declTotal() { const d = S.decl; return d.lignes.some(l => declKg(l) === null) ? null : somme(d.lignes.map(l => ({kg: declKg(l)}))); }
@@ -530,7 +547,7 @@ async function rendre(zone, ctx, plan) {
 }
 
 /* ligne lisible dans « Saisies en attente » */
-const decrire = (a, d) => a === 'melangeuse.commander' ? (d.annule ? 'Commande de mélangeuse annulée' : 'Commande de mélangeuse · ' + kg(d.total) + ' kg') : a === 'melangeuse.declarer' ? 'Mélangeuse faite sans l\'appli · ' + kg(d.total) + ' kg à ' + hFr(d.heure)
+const decrire = (a, d) => a === 'melangeuse.commander_jour' ? (d.mels || []).length + ' mélangeuses · ' + kg((d.mels || []).reduce((s, x) => s + (Number(x.total) || 0), 0)) + ' kg' : a === 'melangeuse.commander' ? (d.annule ? 'Commande de mélangeuse annulée' : 'Commande de mélangeuse · ' + kg(d.total) + ' kg') : a === 'melangeuse.declarer' ? 'Mélangeuse faite sans l\'appli · ' + kg(d.total) + ' kg à ' + hFr(d.heure)
   : a === 'melangeuse.pluie' ? 'Il a plu : maïs −' + n1(d.baisse) + ' point' : '';
 
 /* ---------- démo : la ration fictive de melangeuse.js, avec nos trois actions ---------- */
