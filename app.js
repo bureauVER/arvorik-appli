@@ -8,6 +8,9 @@
    v0.5 : « Style A » (barre rouge en bas : Menu · Ma journée · gros « + » rond (nouvelle saisie) · Messages · Assistant (micro) ;
    tiroir à gauche, fixe sur ordinateur) ; accueil = « Ma journée » (module journee) ; ctx.alertesModules() (alertes(ctx) des modules),
    ctx.dicter() (dictée, Web Speech API), ctx.utilisateur.responsable (réglage equipe.responsables) ; semaine de test (acces.semaine_test).
+   0.7.4 (Kevin, 02/01/2027, « beaucoup plus simple ») : barre du bas : Menu · Refus · « + » · Bovins · Assistant (sans le droit : l'ancien
+   bouton, Ma journée ou Messages) ; pastille des messages non lus sur « Menu » ; Mélangeuse sans onglets ; La semaine rangée dans Ration ;
+   « + » : cinq gros boutons, le reste derrière « Autres ».
    v0.5.8 (rapidité, demande de Kevin du 12/12/2026) : les derniers chiffres reçus s'affichent tout de suite (« chiffres d'il y a
    X min ») puis sont remplacés tout seuls par les chiffres frais ; écrans préparés d'avance ; écrans ouverts envoyés par paquets ;
    démarrage avec le profil déjà connu ; chrono dans « Cette appli ».
@@ -745,7 +748,7 @@ function voit(nom, u = U, droits = DROITS) {
 const visibles = () => ORDRE.filter(n => voit(n));
 /* Écrans rangés : montrés DANS un autre écran (leur hôte), plus à part dans le menu. Droits, alertes et préchargement : inchangés.
    Hôte fermé à la personne, absent (ou page Refus pas chargée) : l'écran reste seul, personne ne perd un accès. */
-const RANGES = {auge: 'refus', auge_jete: 'refus', auge_lundi: 'refus', preparer: 'melangeuse', prepa: 'melangeuse', semaine: 'melangeuse', historique: 'ration', bilan: 'ration'};
+const RANGES = {auge: 'refus', auge_jete: 'refus', auge_lundi: 'refus', preparer: 'melangeuse', prepa: 'melangeuse', semaine: 'ration', historique: 'ration', bilan: 'ration'};
 function rangeDans(nom) {
   const h = RANGES[nom];
   return h && MODS[h] && voit(h) && (h !== 'refus' || A.refusPage) ? h : '';
@@ -963,10 +966,9 @@ function majBandeau() {
   $('#bReseau').innerHTML = ((off || nAttente) ? `<div class="off" id="enAttente">${off ? 'Pas de réseau. ' : ''}${nAttente ? nAttente + ' en attente d\'envoi.' : 'Tes saisies seront envoyées au retour du réseau.'}</div>` : '')
     + (nRefus ? `<div class="err w" id="aCorriger"><span>${nRefus} saisie${nRefus > 1 ? 's' : ''} à corriger, gardée${nRefus > 1 ? 's' : ''} sur le téléphone.</span><button type="button" data-h2="appli">Voir</button></div>` : '')
     + (AUTRES.length ? `<div class="off" id="autresSaisies">${AUTRES.map(x => esc(phraseAutres(x))).join('<br>')}</div>` : '');
-  /* v0.6.1 : une seule porte vers les messages = le bouton du bas « Messages (N) » ; N = ce qui reste affiché dans la liste, non lu */
+  /* N = ce qui reste affiché dans la liste des messages, non lu */
   MSG.nonLus = MSG.liste.filter(m => !m.lu && m.de !== U.prenom).length;
-  const lib = $('#libMsgBas'); if (lib) lib.textContent = MSG.nonLus ? 'Messages (' + MSG.nonLus + ')' : 'Messages';
-  const bm = $('#barre [data-v=messages]'); if (bm) bm.setAttribute('aria-label', MSG.nonLus ? 'Messages : ' + MSG.nonLus + ' non lu(s)' : 'Messages');
+  majPastille();
 }
 
 /* ---------- messages ---------- */
@@ -1415,12 +1417,19 @@ function entreePreparer(vue) {
     if (r && typeof r.then === 'function') r.then(null, rate);
   } catch (e) { rate(e); }
 }
-/* boutons du haut : Mélangeuse et Ration montrent leurs écrans rangés ; Refus et l'Accueil n'ont rien ; Veaux et Santé : leur groupe */
+/* boutons du haut : Ration montre ses écrans rangés ; Refus et l'Accueil n'ont rien ; Veaux et Santé : leur groupe.
+   0.7.4 : la Mélangeuse n'a plus d'onglets ; ses écrans rangés (Préparer, Prépa) ont seulement un bouton pour revenir. */
 function sousNav(g, actif, titre) {
   const sn = $('#sousNav'), hote = actif ? rangeDans(actif) || actif : '';
   let l = [];
   sn.classList.toggle('ranges', hote === 'melangeuse' || hote === 'ration');   // boutons de 44 px, à la ligne : pas de défilement de côté
-  if (hote === 'melangeuse' || hote === 'ration') l = [hote, ...visibles().filter(n => rangeDans(n) === hote && !MODS[n].horsMenu)];
+  if (hote === 'melangeuse') {
+    const c = U.role === 'kevin';                                     // « Contrôle » est la page de Kevin seul
+    sn.classList.toggle('hide', actif === hote);
+    sn.innerHTML = actif === hote ? '' : `<button type="button" data-retour="${c ? 'controle' : 'melangeuse'}">‹ ${c ? 'Contrôle' : 'Mélangeuse'}</button>`;
+    return;
+  }
+  if (hote === 'ration') l = [hote, ...visibles().filter(n => rangeDans(n) === hote && !MODS[n].horsMenu)];
   else if (g === 'plus' && (actif || titre) && actif !== 'kpi') {
     sn.innerHTML = `<button type="button" data-h="plus">‹ Plus</button><button type="button" aria-current="true" data-h="${actif ? 'm/' + esc(actif) : esc(location.hash.slice(1))}">${esc(actif ? (MODS[actif].titre || actif) : titre)}</button>`;
     sn.classList.remove('hide'); return;
@@ -1428,7 +1437,11 @@ function sousNav(g, actif, titre) {
   sn.classList.toggle('hide', l.length < 2);
   sn.innerHTML = l.map(n => `<button type="button" data-h="m/${esc(n)}" aria-current="${n === actif}">${esc(MODS[n].titre || n)}</button>`).join('');
 }
-$('#sousNav') && $('#sousNav').addEventListener('click', e => { const b = e.target.closest('[data-h]'); if (b) naviguer(b.dataset.h); });
+$('#sousNav') && $('#sousNav').addEventListener('click', e => {
+  const r = e.target.closest('[data-retour]');
+  if (r) return aller('melangeuse', r.dataset.retour === 'controle' ? {page: 'controle', t: Date.now()} : {});
+  const b = e.target.closest('[data-h]'); if (b) naviguer(b.dataset.h);
+});
 /* v0.5.4 : le nom « Arvorik » en haut à gauche ouvre l'Accueil Arvorik (KPI de la ferme) ; sans le module : Ma journée */
 $('#bMarque') && $('#bMarque').addEventListener('click', () => { if (!U.prenom) return; if (MODS.kpi && voit('kpi')) aller('kpi'); else naviguer('accueil'); });
 function afficher(h) {
@@ -1467,10 +1480,37 @@ function afficher(h) {
   majRation();
   signalerVu(h);
 }
-/* v0.5 : bouton courant de la barre du bas (Ma journée, Messages) et du menu (tiroir) */
+/* 0.7.4 : barre du bas : « Refus » à la place de « Ma journée », « Bovins » à la place de « Messages ». Sans le droit : l'ancien bouton. */
+function boutonBas(b, v, titre, icone, aria) {
+  if (!b || b.dataset.v === v) return;
+  b.dataset.v = v;
+  b.innerHTML = `${icone}<span${v === 'messages' ? ' id="libMsgBas"' : ''}>${esc(titre)}</span>`;
+  if (aria) b.setAttribute('aria-label', aria); else b.removeAttribute('aria-label');
+}
+function majBarre() {
+  if (voit('refus')) boutonBas($('#bBas2'), 'm/refus', 'Refus', MODS.refus.icone || ICONES.module);
+  else boutonBas($('#bBas2'), 'accueil', 'Ma journée', ICONES.journee);
+  if (voit('vaches_voir')) boutonBas($('#bBas4'), 'm/vaches_voir', 'Bovins', MODS.vaches_voir.icone || ICONES.module, 'Bovins à consulter');
+  else boutonBas($('#bBas4'), 'messages', 'Messages', ICONES.messages);
+  majPastille();
+}
+/* messages non lus : sur « Messages » quand ce bouton est dans la barre, sinon sur « Menu » (et toujours sur la ligne Messages du menu) */
+let nonLusMontres = 0;
+function majPastille() {
+  const n = MSG.nonLus, bm = $('#barre [data-v=messages]'), menu = $('#bMenu'), pt = $('#ptMenu');
+  if (bm) {
+    const lib = $('#libMsgBas'); if (lib) lib.textContent = n ? 'Messages (' + n + ')' : 'Messages';
+    bm.setAttribute('aria-label', n ? 'Messages : ' + n + ' non lu(s)' : 'Messages');
+  }
+  if (pt) { pt.textContent = n || ''; pt.classList.toggle('hide', !n || !!bm); }
+  if (menu) { if (n && !bm) menu.setAttribute('aria-label', 'Menu : ' + n + ' message(s) non lu(s)'); else menu.removeAttribute('aria-label'); }
+  if (n !== nonLusMontres) { nonLusMontres = n; rendreMenu(); }
+}
+/* v0.5 : bouton courant de la barre du bas et du menu (tiroir) */
 let courant = 'accueil';
 function majCourant(h) {
   courant = h;
+  majBarre();
   $$('#barre button[data-v]').forEach(b => b.setAttribute('aria-current', String(b.dataset.v === h)));
   rendreMenu();
 }
@@ -1500,12 +1540,22 @@ async function rendreModule(n, redessin) {
   const hote = $('#v-module'), sec = document.createElement('section');
   sec.className = 'mod mod-' + n; sec.dataset.module = n;
   hote.replaceChildren(sec);
-  try { await MODS[n].rendre(sec, Object.assign(ctxPour(n, PARAMS[n]), {redessin: !!redessin})); }
+  try { await MODS[n].rendre(sec, Object.assign(ctxPour(n, PARAMS[n]), {redessin: !!redessin})); ouvrirSignalement(n, sec); }
   catch (e) {
     if (actionAbsente(e)) { sec.insertAdjacentHTML('beforeend', carteMajServeur(MODS[n].enAttendant || '')); return; }
     console.error('Module ' + n + ' :', e);
     sec.insertAdjacentHTML('beforeend', `<div class="card mod-erreur"><h3>Cet écran a un problème</h3><p>${esc(e.message || e)}</p><p class="mut">Préviens Kevin. Les autres écrans marchent.</p></div>`);
   }
+}
+/* « + » › Vache à signaler : le formulaire de « Bovins à consulter » s'ouvre tout de suite. Un vrai toucher de son bouton : l'écran
+   sait alors qu'une saisie est commencée et ne se redessine pas par-dessus. */
+function ouvrirSignalement(n, sec) {
+  const p = PARAMS[n];
+  if (n !== 'vaches_voir' || !p || !p.signaler || !sec.isConnected) return;
+  delete p.signaler;
+  const b = sec.querySelector('[data-act="signaler"]'); if (!b) return;
+  b.click();
+  const c = sec.querySelector('#bv-sig'); if (c) c.scrollIntoView({block: 'center'});
 }
 $$('#barre button[data-v]').forEach(b => b.addEventListener('click', () => { menuOuvrir(false); naviguer(b.dataset.v); }));
 document.addEventListener('click', e => {
@@ -1547,7 +1597,9 @@ function rendreMenu() {
   });
   const k = reste('kevin');
   if (k.length) h += `<div class="mn-groupe">Partie Kevin</div>` + k.map(mod).join('');
-  h += `<div class="mn-groupe">Appli</div>` + item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '').replace('class="mn sous"', 'class="mn sous mn-pc"')
+  /* 0.7.4 : la ligne Messages est cachée sur téléphone seulement quand « Messages » est déjà dans la barre du bas */
+  const msg = item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '');
+  h += `<div class="mn-groupe">Appli</div>` + (voit('vaches_voir') ? msg : msg.replace('class="mn sous"', 'class="mn sous mn-pc"'))
     + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, (nAttente + nRefus + nAutres()) || '');
   L.innerHTML = h;
 }
@@ -1557,20 +1609,48 @@ $('#menuFermer') && $('#menuFermer').addEventListener('click', () => menuOuvrir(
 document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if ($('#menu') && $('#menu').classList.contains('ouvert')) menuOuvrir(false); if ($('#feuille') && !$('#feuille').classList.contains('hide')) feuilleFermer(); });
 if (self.matchMedia) { const mq = matchMedia('(min-width: 1024px)'); const f = () => { const m = $('#menu'); if (m) m.setAttribute('aria-hidden', String(!mq.matches && !m.classList.contains('ouvert'))); }; mq.addEventListener ? mq.addEventListener('change', f) : mq.addListener(f); }
 
-/* ---------- v0.5 : « + » nouvelle saisie (menu des saisies possibles selon le rôle) ---------- */
-let SAISIES = [];
+/* ---------- « + » nouvelle saisie ----------
+   0.7.4 : cinq gros boutons, toujours dans cet ordre (seulement ceux que la personne peut ouvrir) ; le reste derrière « Autres ».
+   « deja » : la même saisie proposée par le module, à ne pas montrer deux fois dans « Autres ». */
+const PRINCIPALES = [
+  {module: 'bouses', titre: 'Bouses', deja: () => true},
+  {module: 'matiere', titre: 'Matière sèche', deja: () => true},
+  {module: 'vaches_voir', titre: 'Vache à signaler', params: {signaler: 1}, si: () => voit('sante')},   // sans la santé, on ne peut pas signaler
+  {module: 'stocks', titre: 'Inventaire', params: {onglet: 'inventaire'}, deja: x => x.params.onglet === 'inventaire'},
+  {module: 'consignes', titre: 'Consigne avec photo', params: {nouveau: 1}, deja: x => !!x.params.nouveau}
+];
+let SAISIES = [], feuilleNumero = 0;
+const principales = () => PRINCIPALES.filter(x => voit(x.module) && (!x.si || x.si()));
+const boutonSaisie = (x, i, gros) => `<button type="button" class="tuile${gros ? ' grosse' : ''}" data-saisie="${i}"><span class="ic">${x.icone || (MODS[x.module] && MODS[x.module].icone) || ICONES.module}</span><span class="tx"><b>${esc(x.titre)}</b>${x.sous ? `<span>${esc(x.sous)}</span>` : ''}</span></button>`;
+/* les autres saisies, ajoutées à la suite des gros boutons (les numéros data-saisie se suivent) */
+async function autresSaisies(gros, numero) {
+  const l = (await saisiesPossibles()).filter(x => !gros.some(g => g.module === x.module && g.deja && g.deja(x)));
+  if (numero !== feuilleNumero) return null;                           // la feuille a été fermée ou rouverte entre-temps
+  SAISIES = gros.concat(l);
+  return l.map((x, i) => boutonSaisie(x, gros.length + i)).join('');
+}
 async function ouvrirSaisies() {
-  const f = $('#feuille'), L = $('#feuilleListe');
-  L.innerHTML = '<div class="card"><p class="mut">Chargement…</p></div>';
+  const f = $('#feuille'), L = $('#feuilleListe'), numero = ++feuilleNumero, gros = principales();
+  SAISIES = gros;
+  L.innerHTML = gros.length ? gros.map((x, i) => boutonSaisie(x, i, true)).join('') + '<button type="button" class="btn autres" data-autres aria-expanded="false">Autres</button>'
+    : '<div class="card"><p class="mut">Chargement…</p></div>';
   f.classList.remove('hide');
-  SAISIES = await saisiesPossibles();
-  L.innerHTML = SAISIES.length ? SAISIES.map((x, i) => `<button type="button" class="tuile" data-saisie="${i}"><span class="ic">${x.icone || ICONES.module}</span><span class="tx"><b>${esc(x.titre)}</b>${x.sous ? `<span>${esc(x.sous)}</span>` : ''}</span></button>`).join('')
-    : '<div class="card"><p>Pas de saisie possible pour toi ici. Demande à Kevin.</p></div>';
+  if (!gros.length) {                                                  // aucun des cinq : la liste entière, tout de suite
+    const h = await autresSaisies(gros, numero); if (h === null) return;
+    L.innerHTML = h || '<div class="card"><p>Pas de saisie possible pour toi ici. Demande à Kevin.</p></div>';
+  }
   const b = L.querySelector('[data-saisie]'); if (b) b.focus();
 }
-function feuilleFermer() { $('#feuille').classList.add('hide'); }
-$('#feuille') && $('#feuille').addEventListener('click', e => {
+function feuilleFermer() { feuilleNumero++; $('#feuille').classList.add('hide'); }
+$('#feuille') && $('#feuille').addEventListener('click', async e => {
   if (e.target.id === 'feuille' || e.target.id === 'feuilleFermer') { feuilleFermer(); return; }
+  const a = e.target.closest('[data-autres]');
+  if (a) {
+    a.disabled = true;
+    const h = await autresSaisies(principales(), feuilleNumero); if (h === null || !a.isConnected) return;
+    a.outerHTML = h || '<p class="mut">Rien d\'autre pour toi.</p>';
+    return;
+  }
   const b = e.target.closest('[data-saisie]'); if (!b) return;
   const x = SAISIES[+b.dataset.saisie]; feuilleFermer();
   if (x) aller(x.module, {...x.params, saisie: 1});
