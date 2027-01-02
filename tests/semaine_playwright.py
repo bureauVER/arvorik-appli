@@ -1,7 +1,7 @@
 """v0.6.5 – « La semaine » et ouvrir() de « Ta mélangeuse est prête » (390 × 844, vrai socle HORS démo, serveur imité, données INVENTÉES).
    CHROME=/opt/pw-browsers/chromium python3 tests/semaine_playwright.py [dossier des captures]
-   1. Kevin : une ligne par jour, étiquettes, « 3 pesées sur 18 », messages urgents ; changer de semaine ; rien ne déborde ;
-   2. serveur pas à jour (une action ou les deux) : carte d'attente, l'autre partie marche, aucune erreur ;
+   1. Kevin : une ligne par jour, étiquettes, « 3 pesées sur 18 », aucun message urgent ici ; changer de semaine ; rien ne déborde ;
+   2. serveur pas à jour : carte d'attente, aucune erreur ;
    3. sans réseau : « Réessayer » ; textes pièges affichés tels quels ;
    4. responsable : voit l'écran ; chauffeur : ne le voit pas ;
    5. pret(ctx).ouvrir() ouvre CE chargement ; plan d'hier gardé sur le téléphone : rien ;
@@ -32,13 +32,11 @@ def semaine(d):
         l = []
         for k in range(3 if i < 4 else 2):
             n += 1; pese = n <= 3
-            l.append({'tournee': ['VL1', 'VL2', 'PREMIX'][k], 'etiquette': 'pesée' if pese else 'reprise', 'par': 'Léa', 'heure': f'{9 + k:02}:15', 'total': 9870, 'tapes': 2 if n == 2 else 0})
+            l.append({'tournee': ['VL1', 'VL2', 'PREMIX'][k], 'etiquette': 'pesée' if pese else 'reprise', 'par': 'Léa <b>à voir</b>' if n == 5 else 'Léa', 'heure': f'{9 + k:02}:15', 'total': 9870, 'tapes': 2 if n == 2 else 0})
         jours.append({'date': str(du + datetime.timedelta(days=i)), 'chargements': l if du == LUNDI else []})
     return {'ok': True, 'jours': jours, 'compte': {'total': 18, 'pesee': 3, 'declaree': 0, 'reprise': 15, 'autre': 0} if du == LUNDI else {'total': 0, 'pesee': 0, 'declaree': 0, 'reprise': 0, 'autre': 0}}
 
 
-URGENTS = {'ok': True, 'donnees': [{'id': 'u1', 'quand': '22/12 07:40', 'texte': 'URGENT : vache 12 <b>à voir</b>', 'a': 'salarie', 'luPar': [], 'pasLu': ['Tom'], 'sansAppli': ['Léa', 'Nina', 'Paul']},
-                                 {'id': 'u2', 'quand': '20/12 18:05', 'texte': 'URGENT : barrière cassée', 'a': 'Xavier', 'luPar': ['Xavier'], 'pasLu': [], 'sansAppli': []}]}
 AL = [('Foin', 358), ('Orge', 164), ('Minéral', 315), ('Herbe', 2948), ('Soja', 670), ('Plémy', 3218), ('Silo 4', 2327)]
 TOUR = lambda i: {'id': i, 'titre': 'Vaches · ' + i, 'court': i, 'lots': ['VL_BREHAND'], 'jours': 1, 'animaux': 100, 'calcul': 'appli', 'repartition': {'VL_BREHAND': 1}, 'plafondMax': 10500, 'lignes': [{'code': f'T{k}', 'aliment': a, 'cible': c, 'ms': 50} for k, (a, c) in enumerate(AL)]}
 PLAN = {'ok': True, 'tournees': [TOUR('VL1'), TOUR('VL2')], 'faits': {'VL1': {'chauffeur': 'Léa', 'fin': '08:00', 'duree': 20, 'hors': 0}}, 'validation': {'etat': 'auto'}, 'refus': {}, 'bouses': {}, 'chauffeur': 'Léa', 'personnes': [],
@@ -60,7 +58,6 @@ class Tel:
             elif a == 'melangeuse.semaine':
                 r = semaine(d)
                 if self.reprise and not r['compte']['total']: r['compte'].update(total=1, reprise=1)
-            elif a == 'socle.urgents': r = dict(URGENTS)
             elif a == 'melangeuse.plan': r = dict(PLAN, date=str(AUJ), heure=datetime.datetime.now().strftime('%H:%M'), **self.plan) if 'date' not in self.plan else dict(PLAN, heure='08:00', **self.plan)
             else: r = {'ok': True}
             r['version'] = '0.7.0'
@@ -80,13 +77,14 @@ class Tel:
 
 
 def kevin(T):
-    t = T(); t.ouvrir(); p = t.p; p.wait_for_selector('.sem-gros'); p.wait_for_selector('.sem-urg')
+    t = T(); t.ouvrir(); p = t.p; p.wait_for_selector('.sem-gros')
     note(t.txt('.sem-gros') == '3 pesées sur 18' and '0 déclarée' in t.txt('.sem-puces') and '15 reprises' in t.txt('.sem-puces'), f"1. {t.txt('.sem-gros')} · {t.txt('.sem-puces')}")
     note(p.locator('.sem-jour').count() == 7 and p.locator('.sem-jour .sem-et').count() == 18, '1. un jour par ligne, 18 étiquettes')
     j = t.txt('.sem-jour >> nth=0'); note('pesée, 2 poids tapés' in j and 'Vaches 1 · 9 870 kg' in j and 'Léa · 9 h 15' in j and 'Prémix' in j, f'1. {j[:110]!r}')
     d = [a for a in t.appels if a.get('action') == 'melangeuse.semaine'][0]; note(d['du'] == str(LUNDI) and d['au'] == str(LUNDI + datetime.timedelta(days=6)), '1. du lundi au dimanche')
-    u = t.txt('.sem-urg >> nth=0'); note('Lu par personne' in u and 'Pas lu : Tom' in u and "Pas encore l'appli : Léa, Nina, Paul" in u and 'pour les salariés' in u, f'1. urgent : {u!r}')
-    note('<b>à voir</b>' in u, '3. texte piège affiché tel quel'); note('Lu par Xavier' in t.txt('.sem-urg >> nth=1'), '1. urgent lu : par qui')
+    note('<b>à voir</b>' in t.txt('.sem-jours'), '3. texte piège affiché tel quel')
+    note(p.locator('.sem-urg, .sem-msg').count() == 0 and 'urgent' not in t.txt('.sem').lower() and not any(a.get('action') == 'socle.urgents' for a in t.appels), '1. plus de messages urgents : ni zone, ni appel')
+    note(p.evaluate("ARVORIK.modules.semaine.tuile().sous") == 'mélangeuses faites', '1. tuile : « mélangeuses faites »')
     p.wait_for_function("[...document.styleSheets].some(s => /semaine\\.css/.test(s.href))")   # la feuille de style arrive à part
     note(p.evaluate('document.documentElement.scrollWidth') <= 390, '1. rien ne dépasse à droite')
     note(p.evaluate("Math.min(...[...document.querySelectorAll('.sem .btn')].map(b => b.getBoundingClientRect().height))") >= 56, '1. boutons de 56 px au moins')
@@ -102,16 +100,13 @@ def kevin(T):
 
 
 def attente(T):
-    t = T(absentes=('socle.urgents',)); t.ouvrir(); t.p.wait_for_selector('.sem-msg .maj-serveur')
-    note('sur 18' in t.txt('.sem-gros'), '2. pas de socle.urgents : carte d\'attente, la semaine marche'); t.p.screenshot(path=str(CAPT / '2_attente.png'), full_page=True)
-    note(not t.err, f'2. aucune erreur {t.err[:2]}')
-    t = T(absentes=('socle.urgents', 'melangeuse.semaine')); t.ouvrir(); t.p.wait_for_selector('.sem-msg .maj-serveur'); t.p.wait_for_selector('.sem-mel .maj-serveur')
-    note(t.p.locator('.mod-erreur').count() == 0 and not t.err, '2. vieux serveur : 2 cartes d\'attente, aucune erreur')
+    t = T(absentes=('melangeuse.semaine',)); t.ouvrir(); t.p.wait_for_selector('.sem-mel .maj-serveur'); t.p.screenshot(path=str(CAPT / '2_attente.png'), full_page=True)
+    note(t.p.locator('.mod-erreur').count() == 0 and not t.err, f'2. vieux serveur : carte d\'attente, aucune erreur {t.err[:2]}')
 
 
 def hors_reseau(T):
     t = T(); t.coupe = True; t.ouvrir(); t.p.wait_for_selector('.sem-mel [data-encore]'); t.coupe = False
-    t.p.click('.sem-mel [data-encore]'); t.p.click('.sem-msg [data-encore]'); t.p.wait_for_selector('.sem-gros'); t.p.wait_for_selector('.sem-urg')
+    t.p.click('.sem-mel [data-encore]'); t.p.wait_for_selector('.sem-gros')
     note(not t.err, f'3. sans réseau, puis « Réessayer » : tout revient {t.err[:2]}')
 
 
@@ -142,7 +137,7 @@ def prete(T):
 
 def demo(nav, base):
     c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='block', timezone_id='Europe/Paris', locale='fr-FR'); p = c.new_page(); err = []; p.on('pageerror', lambda e: err.append(str(e)))
-    p.goto(base + 'index.html?demo=Kevin&modules=melangeuse,semaine#m/semaine'); p.wait_for_selector('.sem-gros'); p.wait_for_selector('.sem-msg .card')
+    p.goto(base + 'index.html?demo=Kevin&modules=melangeuse,semaine#m/semaine'); p.wait_for_selector('.sem-gros')
     note(not err and 'cet écran a un problème' not in p.inner_text('.sem').lower(), f"6. démo : {lisse(p.inner_text('.sem-gros'))!r}"); c.close()
 
 

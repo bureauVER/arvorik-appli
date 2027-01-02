@@ -2,9 +2,7 @@
    - Une ligne par jour, une étiquette par mélangeuse : « pesée » (dans l'appli), « déclarée » (faite comme prévu, sans pesée), « reprise »
      (notée après coup par Claude) ; qui, à quelle heure, combien de kilos ; en haut « 3 pesées sur 18 ».
      Action melangeuse.semaine {du, au} (apps-script/Melangeuse.gs) → {jours: [{date, chargements: [{tournee, etiquette, par, heure, total, tapes}]}], compte}.
-   - Messages urgents : qui a lu, qui n'a pas lu, qui n'a pas encore l'appli.
-     Action socle.urgents (apps-script/Api.gs) → [{id, quand, texte, a, luPar, pasLu, sansAppli}] (l'API rend une liste dans « donnees »).
-   Les deux parties sont indépendantes : si l'une ne répond pas, l'autre s'affiche. Serveur pas à jour : carte d'attente.
+   Serveur pas à jour : carte d'attente ; pas de réseau : « Réessayer ».
    v0.6.7 : les aliments « déclarés » (pas pesés) sont nommés ; Kevin corrige leur poids ici, même après « Terminé » (melangeuse.corriger, apresFin).
    Le reste est en lecture seule. Démo : données inventées (melangeuse.js, demoSemaine). */
 (function () {
@@ -33,10 +31,6 @@ function periodeTxt(du) {
 /* « pesée, 2 poids tapés » */
 const etiquetteTxt = c => c.etiquette + (c.etiquette === 'pesée' && c.tapes > 0 ? `, ${c.tapes} poids tapé${c.tapes > 1 ? 's' : ''}` : '') + (c.declares > 0 ? `, ${c.declares} aliment${c.declares > 1 ? 's' : ''} déclaré${c.declares > 1 ? 's' : ''}` : '')
   + (c.corriges > 0 ? `, ${c.corriges} poids corrigé${c.corriges > 1 ? 's' : ''} par Kevin` : '');   // v0.6.7
-const liste = x => (Array.isArray(x) ? x : String(x ?? '').split(',')).map(y => String(y).trim()).filter(Boolean);
-const GROUPE = {tous: 'tout le monde', salarie: 'les salariés', chauffeur: 'les chauffeurs', nutritionniste: 'les nutritionnistes', kevin: 'Kevin'};
-/* l'API range une liste dans « donnees » */
-const urgentsDe = r => Array.isArray(r) ? r : (r && (Array.isArray(r.donnees) ? r.donnees : Array.isArray(r.urgents) ? r.urgents : null)) || [];
 
 function semaineHtml(r, peut) {
   const C = r.compte || {}, n = C.total || 0;
@@ -48,16 +42,6 @@ function semaineHtml(r, peut) {
     <div class="card sem-jours"><h3>Jour par jour</h3>${(r.jours || []).map(j => `<div class="sem-jour" data-jour="${esc(j.date)}"><b class="sem-j">${JOURS[date(j.date).getDay()]} ${date(j.date).getDate()}</b>
       ${j.chargements.length ? `<ul>${j.chargements.map(ligne).join('')}</ul>` : '<span class="mut">Rien de noté</span>'}</div>`).join('')}</div>`;
 }
-function urgentsHtml(l) {
-  if (!l.length) return '<div class="card"><h3>Messages urgents</h3><p>Aucun message urgent depuis 14 jours.</p></div>';
-  const qui = (cls, titre, x) => x.length ? `<p class="sem-qui ${cls}"><b>${titre}</b> ${esc(x.join(', '))}</p>` : '';
-  return `<div class="card"><h3>Messages urgents</h3>${l.map(m => {
-    const lu = liste(m.luPar), pas = liste(m.pasLu), sans = liste(m.sansAppli);
-    return `<div class="sem-urg${lu.length ? '' : ' rouge'}"><small>${esc([m.quand, liste(m.a).length ? 'pour ' + liste(m.a).map(x => GROUPE[x] || x).join(', ') : ''].filter(Boolean).join(' · '))}</small><p class="sem-txt">${esc(m.texte)}</p>
-      ${lu.length ? qui('ok', 'Lu par', lu) : '<p class="sem-qui ko"><b>Lu par personne</b></p>'}${qui('ko', 'Pas lu :', pas)}${qui('', 'Pas encore l\'appli :', sans)}</div>`;
-  }).join('')}</div>`;
-}
-
 let SEMAINE_VUE = '';
 function rendre(el, ctx) {
   /* « Actualiser » (ctx.redessin) : on reste sur la semaine affichée ; ouvrir l'écran : la semaine en cours */
@@ -65,8 +49,8 @@ function rendre(el, ctx) {
   el.classList.add('sem');
   el.innerHTML = `<h2>La semaine</h2>
     <div class="sem-nav"><button class="btn" type="button" data-sem="-7" aria-label="Semaine d'avant">‹</button><b class="sem-per" aria-live="polite"></b><button class="btn" type="button" data-sem="7" aria-label="Semaine d'après">›</button></div>
-    <div class="sem-mel" aria-live="polite"></div><div class="sem-msg" aria-live="polite"></div>`;
-  const zMel = el.querySelector('.sem-mel'), zMsg = el.querySelector('.sem-msg');
+    <div class="sem-mel" aria-live="polite"></div>`;
+  const zMel = el.querySelector('.sem-mel');
   /* une partie de l'écran : attente, réponse, serveur pas à jour, ou panne avec « Réessayer » */
   async function partie(z, titre, appel, html, enAttendant, bonne) {
     z.innerHTML = `<div class="card"><h3>${titre}</h3><p class="mut">Je cherche…</p></div>`;
@@ -105,8 +89,7 @@ function rendre(el, ctx) {
     }
   });
   el.querySelector('.sem-nav').addEventListener('click', e => { const b = e.target.closest('[data-sem]'); if (!b || b.disabled) return; du = plus(du, Number(b.dataset.sem)); melangeuses(); });
-  return Promise.all([melangeuses(),
-    partie(zMsg, 'Messages urgents', () => ctx.api('socle.urgents', {}), r => urgentsHtml(urgentsDe(r)), 'les messages sont dans l\'écran Messages.', () => true)]);
+  return melangeuses();
 }
 
 A.modules.semaine = {
@@ -116,8 +99,8 @@ A.modules.semaine = {
   roles: ['kevin'],
   responsables: true,   // Kevin et les responsables (réglage equipe.responsables) ; le serveur le vérifie aussi
   enAttendant: 'l\'écran Mélangeuse marche comme avant.',
-  tuile: () => ({titre: 'La semaine', sous: 'mélangeuses, messages urgents', etat: 'ok'}),
+  tuile: () => ({titre: 'La semaine', sous: 'mélangeuses faites', etat: 'ok'}),
   rendre,
-  _test: {lundi, periodeTxt, etiquetteTxt, urgentsDe, semaineHtml, urgentsHtml}
+  _test: {lundi, periodeTxt, etiquetteTxt, semaineHtml}
 };
 })();
