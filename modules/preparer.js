@@ -226,7 +226,7 @@ const CARTE = new WeakMap();
    L'ÉCRAN
    ===================================================================== */
 const VIDE = () => ({date: auj(), onglet: 'VL', demande: null, texte: '', mode: 'taille', total: '', jour: '', heure: '', unite: 'h', nord: '', sud: '', resteSaisi: false, resteTouche: false, resteLe: '', juste: null, poids: '',
-  plafond: '', prepa: null, nb: 1, part: null, prepa1: null, ns: [{}, {}], refaire: null, annuler: '', stocks: [], stockOuvert: false, choix: '', nordFixe: null, sudFixe: null, pour: null, orange: new Set(), avis: '', montrer: false, msg: null});
+  plafond: '', prepa: null, nb: 1, part: null, prepa1: null, ns: [{}, {}], refaire: null, annuler: '', stocks: [], stockOuvert: false, choix: '', nordFixe: null, sudFixe: null, pour: null, orange: new Set(), avis: '', montrer: false, msg: null, dit: ''});
 
 function depuisDemande(r, texte) {
   const s = VIDE(); if (!r) return s;
@@ -434,7 +434,7 @@ function bloque(p) {
   if (p.deux) {
     const t = p.mels.find(x => x.trop); if (t) return 'VL ' + t.num + ' : ' + kg(t.total) + ' kg, plus que les ' + kg(p.plafondPrevu) + ' kg qu\'elle prend. Baisse-la.';
     const n = p.mels.find(x => x.nord === null); if (n) return 'VL ' + n.num + ', nord et sud : pas plus que la ration des vaches (' + kg(n.vl) + ' kg).';
-    if (libres().length < 2) return 'Déjà ' + (3 - libres().length) + ' mélangeuses faites aujourd\'hui : touche « 1 mélangeuse ».';
+    if (libres().length < 2) return 'Déjà ' + (3 - libres().length) + ' mélangeuses faites ou en cours aujourd\'hui : touche « 1 mélangeuse ».';
   }
   if (!p.lignes.length) return 'Aucun aliment à charger.';
   return '';
@@ -489,13 +489,25 @@ const signature = p => p.deux ? '2#' + p.mels.map(sig1).join('#') : sig1(p);
 /* ---------- les commandes déjà posées aujourd'hui (le plan du jour du serveur) ---------- */
 const jourDuPlan = () => PLJ && (!PLJ.date || String(PLJ.date).slice(0, 10) === auj()) ? PLJ : null;
 const faites = () => { const P = jourDuPlan(); return ((((P || {}).vl || {}).melangeuses) || []).filter(x => x.fait).length; };
-/* les numéros (1 à 3) pas encore faits aujourd'hui : on n'envoie jamais un numéro fait (ce serait une mélangeuse de plus) */
+/* les numéros (1 à 3) ni faits ni en cours de chargement aujourd'hui : on n'envoie jamais un numéro fait (ce serait une mélangeuse de plus) */
 function libres() {
   const P = jourDuPlan(), pris = new Set(((((P || {}).vl || {}).melangeuses) || []).filter(x => x.fait).map((x, i) => Number(x.num) || i + 1));
+  posees().forEach(c => { if (c.enCours) pris.add(c.numero); });
   return [1, 2, 3].filter(n => !pris.has(n));
 }
+/* en cours de chargement : le serveur le sait (pesées reçues : commencees), ou le chargement est sur ce téléphone */
+function enChargement(P, id, tournee) {
+  const t = (((P || {}).tournees) || []).find(y => y.commande && y.commande.id === id), tid = (t && t.id) || tournee || '';
+  if (tid && (((P || {}).commencees) || {})[tid]) return true;
+  const ch = lire('arvorik_mel_v03', null);
+  if (!ch || ch.date !== auj() || ch.fini) return false;
+  const cmd = ((ch.t || {}).commande || {}).id;
+  return cmd ? cmd === id : !!tid && ch.tournee === tid;
+}
+/* les commandes qu'on peut encore refaire ou annuler */
+const ouvertes = () => posees().filter(c => !c.enCours);
 /* Kevin a touché « 1 mélangeuse » alors que 2 sont posées : l'envoi remplace la 1re et annule les autres */
-const aAnnuler = () => S.nbDit && S.nb === 1 && !S.refaire && estKevin(CTX) ? posees().slice(1) : [];
+const aAnnuler = () => S.nbDit && S.nb === 1 && !S.refaire && estKevin(CTX) ? ouvertes().slice(1) : [];
 function posees() {
   const P = jourDuPlan(), v = (P && P.vl) || {};
   let l = Array.isArray(v.commandes) ? v.commandes.filter(x => !x.date || x.date === auj()) : v.commande ? [v.commande] : [];
@@ -503,26 +515,32 @@ function posees() {
   const partis = new Set((mem().annul || []).filter(x => x.etat === 'parti').map(x => x.cible));
   return l.filter(x => x && x.id && !partis.has(x.id)).map((x, i) => {
     const t = (((P || {}).tournees) || []).find(y => y.commande && y.commande.id === x.id);
-    return {id: x.id, numero: Number(x.numero || (t && t.commande.numero)) || faites() + i + 1, total: Number(x.total) || 0, heure: x.heure, prepaKg: x.prepaKg};
+    return {id: x.id, numero: Number(x.numero || (t && t.commande.numero)) || faites() + i + 1, total: Number(x.total) || 0, heure: x.heure, prepaKg: x.prepaKg, enCours: enChargement(P, x.id, x.tournee)};
   }).sort((a, b) => a.numero - b.numero);
 }
 function htmlPosees() {
-  const l = posees(), kev = estKevin(CTX);
+  const l = posees(), kev = estKevin(CTX), o = l.filter(c => !c.enCours);
   if (!l.length) return '';
   const attente = id => (mem().annul || []).filter(x => x.cible === id).pop();
   return `<div class="pp-carte pp-posees"><h3>Déjà envoyée${l.length > 1 ? 's' : ''} au chauffeur</h3>${l.map(c => {
     const a = attente(c.id), nom = 'VL ' + c.numero;
     return `<div class="pp-posee" data-cmd="${esc(c.id)}" data-numero="${c.numero}"><p><b>${nom} : ${kg(c.total)} kg</b>${c.heure ? ' · envoyée à ' + esc(hFr(c.heure)) : ''}</p>`
-      + (a && /^(envoi|garde|vieux)$/.test(a.etat) ? note('orange', a.etat === 'envoi' ? 'J\'annule…' : 'Annulation gardée sur ce téléphone, pas encore partie.')
+      + (c.enCours ? note('bleu', nom + ' est en cours : elle garde ses kilos.') : a && /^(envoi|garde|vieux)$/.test(a.etat) ? note('orange', a.etat === 'envoi' ? 'J\'annule…' : 'Annulation gardée sur ce téléphone, pas encore partie.')
         : (a && /^(echec|refus)$/.test(a.etat) ? note('rouge', 'Pas annulée : ' + a.erreur) : '')
         + (!kev ? '' : S.annuler === c.id ? `<p><b>Annuler la ${nom} ?</b></p><div class="pp-2">${b('annulernon', 'Non, la garder')}${b('annuleroui', 'Oui, annuler la ' + nom, {v: c.id, off: occupe})}</div>`
           : `<div class="pp-2">${b('refaire', 'Refaire la ' + nom, {v: c.id, on: !!S.refaire && S.refaire.id === c.id})}${b('annuler', 'Annuler la ' + nom, {v: c.id})}</div>`)) + '</div>';
-  }).join('')}<p class="pp-pt">${l.length > 1 ? 'Deux mélangeuses neuves les remplacent. Une seule remplace la ' + ('VL ' + l[0].numero) + '.' : 'Envoyer à nouveau la remplace.'}</p></div>`;
+  }).join('')}${o.length ? `<p class="pp-pt">${o.length > 1 ? 'Deux mélangeuses neuves les remplacent. Une seule remplace la VL ' + o[0].numero + '.' : 'Envoyer à nouveau remplace la VL ' + o[0].numero + '.'}</p>` : ''}</div>`;
 }
 function majPosees() {
   const z = EL && EL.isConnected && S && EL.querySelector('#pp-posees'); if (z) z.innerHTML = htmlPosees();
 }
-function poserJour(P) { if (!P || !P.tournees) return; PLJ = P; majPosees(); majResultat(); }
+function poserJour(P) {
+  if (!P || !P.tournees) return; PLJ = P;
+  /* celle qu'on refaisait vient d'être commencée : elle n'est plus à refaire */
+  const c = S && S.refaire && posees().find(x => x.id === S.refaire.id);
+  if (c && c.enCours) { finRefaire(); redessiner(); return; }
+  majPosees(); majResultat();
+}
 /* le plan demandé maintenant (une commande a pu partir d'un autre téléphone) ; sans réseau : le dernier gardé */
 async function chargerJour() {
   try { poserJour(await CTX.api('melangeuse.plan', {_frais: Date.now()})); }
@@ -531,7 +549,7 @@ async function chargerJour() {
 /* le socle a reçu un plan plus neuf : la liste des commandes posées suit */
 if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('arvorik:ration', e => { const P = e.detail && e.detail.plan; if (P && CTX && S) poserJour(P); });
 async function annulerCmd(id) {
-  const c = posees().find(x => x.id === id); if (!c || occupe || !estKevin(CTX)) return;
+  const c = ouvertes().find(x => x.id === id); if (!c || occupe || !estKevin(CTX)) return;
   const m = mem(), x = {_id: id + '-annule', cible: id, etat: 'envoi'};
   m.annul = (m.annul || []).filter(y => y.cible !== id).concat(x);
   S.annuler = ''; if (S.refaire && S.refaire.id === id) finRefaire();
@@ -540,17 +558,18 @@ async function annulerCmd(id) {
   occupe = true; retenir(); majPosees(); majResultat();
   try {
     const rep = await envoyer(CTX, 'melangeuse.commander', {id, annule: true, numero: c.numero, date: auj()}, x, retenir);
-    if (rep) { if (A.melPont && A.melPont.poserPlan) A.melPont.poserPlan(rep); poserJour(rep); }
+    if (rep) { S.dit = String(rep.dit || ''); if (A.melPont && A.melPont.poserPlan) A.melPont.poserPlan(rep); poserJour(rep); }
   } finally { occupe = false; }
   majPosees(); majResultat();
 }
 function refaire(id) {
-  const c = posees().find(x => x.id === id); if (!c) return;
+  const c = ouvertes().find(x => x.id === id); if (!c) return majPosees();
   if (!S.refaire) S.avant = {mode: S.mode, total: S.total, prepa: S.prepa};
   S.refaire = {id: c.id, numero: c.numero}; S.mode = 'taille'; S.total = String(c.total); S.annuler = ''; S.choix = ''; S.nordFixe = S.sudFixe = null;
   S.prepa = c.prepaKg === null || c.prepaKg === undefined || c.prepaKg === '' ? null : String(c.prepaKg);
   S.stocks = []; S.stockOuvert = false;
   redessiner();
+  chargerJour();   // un chargement a pu commencer : les pesées ne changent pas le code, on relit le plan
 }
 function finRefaire() { if (!S.refaire) return; Object.assign(S, S.avant || {}); S.refaire = null; S.pour = null; }
 
@@ -575,9 +594,12 @@ async function commander() {
   if (reste) { if (ze) ze.insertAdjacentHTML('afterbegin', note('orange', reste, ' data-pasgarde')); return; }
   if (p.deux) return commander2(p);
   const m = mem(), id = 'K' + nid(), sig = signature(p), d = corps(p, p, id);
+  S.dit = '';
   const enTrop = aAnnuler().map(c => c.id);
   if (S.refaire) d.numero = S.refaire.numero;
-  else if (enTrop.length) d.numero = posees()[0].numero;
+  else if (enTrop.length) d.numero = ouvertes()[0].numero;
+  /* une mélangeuse est en cours : la nouvelle ne la vise pas, elle prend le rang suivant */
+  else if (posees().some(c => c.enCours)) d.numero = (ouvertes()[0] || {}).numero || libres()[0];
   const message = partage(p, p, d, S.refaire ? 'Mélangeuse VL ' + S.refaire.numero : 'Mélangeuse des vaches');
   const x = m.cmd = {_id: id, etat: 'envoi', total: d.total, sig, message, numero: d.numero};
   occupe = true; retenir(); majResultat();
@@ -757,7 +779,7 @@ function htmlStock(p) {
 }
 function htmlEnvoi(p) {
   const x = mem().cmd, pourquoi = bloque(p), ch = lire('arvorik_mel_v03', null);
-  let h = '';
+  let h = S.dit ? note('orange', S.dit, ' data-dit="annulation"') : '';
   if (x) {
     const [n, t] = etatTxt(x);
     const deux = (x.ids || []).length === 2, quoi = deux ? '2 mélangeuses, ' : x.seule ? 'VL ' + x.numeros[0] + ' seule, ' : x.numero ? 'VL ' + x.numero + ', ' : '';
