@@ -112,7 +112,7 @@ function santeSuiviJuger_(v, suivi, R, maintenant) {
   var pire = v ? santeSuiviAggrave_(v, suivi.snap, R, suivi.genere) : [];
   if (pire.length) {
     out.etat = "degradee";
-    out.manque = pire.concat(out.manque);
+    out.manque = pire.concat(out.manque.filter(function (m) { return pire.indexOf(m) < 0; }));
     return out;
   }
   if (suivi.etatAvant === "guerie") { out.etat = "guerie"; return out; }   // surveillée : seul un nouveau soin ou une dégradation la remonte
