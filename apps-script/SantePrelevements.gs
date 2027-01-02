@@ -160,7 +160,7 @@ function mod_sante_prelevement_noter_(u, p) {
 /* id = une ligne (un quartier) ; envoyé, congelé et clos acceptent aussi l'id du prélèvement entier */
 function mod_sante_prelevement_suivre_(u, p) {
   p = p || {};
-  var id = String(p.id || ""), ev = String(p.evenement || "");
+  var id = String(p.id || "").replace(/^'/, ""), ev = String(p.evenement || "");
   if (["envoye", "congele", "resultat", "clos"].indexOf(ev) < 0) throw new Error("Événement inconnu : envoyé, congelé, résultat ou clos.");
   var tous = santePrelevLire_(), lignes = tous.filter(function (o) { return o.id === id; });
   if (!lignes.length && ev !== "resultat") lignes = tous.filter(function (o) { return o.groupe === id; });
