@@ -1,6 +1,6 @@
 """Usage : python3 tests/photo_socle_playwright.py [dossier des captures]
 Vérifie, avec le VRAI socle (index.html en démo), le composant photo dans Santé (galerie par sous-catégories, raison,
-image → réponse) et dans la Mélangeuse (bouses : l'image remplit la réponse)."""
+image → réponse) et dans l'écran Bouses (l'image remplit la réponse)."""
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_socle import serveur, png_chiffres
@@ -35,19 +35,17 @@ with sync_playwright() as p:
     pg.click('[data-act="voir"]'); pg.wait_for_timeout(600)
     txt = pg.inner_text('#v-module')
     note('Prends la photo, ou choisis pourquoi tu ne peux pas : Photo de la mamelle' not in txt, 'Santé : la raison donnée dans le bloc du socle est prise (surChange)')
-    # Mélangeuse › Bouses : image → réponse
-    pg.goto(base + 'index.html?demo=Matteo#m/melangeuse'); pg.wait_for_selector('.mg-onglets', timeout=15000)
-    pg.click('.mg-onglets [data-o="bouses"]'); pg.wait_for_selector('.pe-img', timeout=8000); pg.wait_for_timeout(500)
+    # écran Bouses (modules= : tant que config.js ne le liste pas) : image → réponse
+    pg.goto(base + 'index.html?demo=Matteo&modules=melangeuse%2Bcss,bouses#m/bouses'); pg.wait_for_selector('.pe-img', timeout=15000); pg.wait_for_timeout(500)
     pg.locator('.pe-img:has-text("Diarrhée")').first.click(); pg.wait_for_timeout(400)
     pg.screenshot(path=CAPT + '/Verif_03_melangeuse_bouses.png', full_page=False)
     with pg.expect_file_chooser() as fc: pg.click('.pe-prendre')
     open(os.path.join(CAPT, 'arv_test.png'), 'wb').write(png_chiffres()); fc.value.set_files(os.path.join(CAPT, 'arv_test.png'))
     pg.wait_for_selector('.pe-apercu:not(.hide)'); pg.click('.pe-suite'); pg.wait_for_timeout(600)
-    t = pg.inner_text('#v-module')
-    note('liquide' in t.lower() or 'Liquides' in t, 'Mélangeuse : l\'image « Diarrhée » remplit Liquides (choixExemple.reponse.bouses)')
+    note(pg.get_attribute('.mg-choix[data-v="liquides"]', 'aria-pressed') == 'true', 'Bouses : l\'image « Diarrhée » remplit Liquides (choixExemple.reponse.bouses)')
     pg.screenshot(path=CAPT + '/Verif_04_melangeuse_bouses_rempli.png', full_page=False)
     ph = pg.evaluate('ARVORIK.socle.demoEtat.photos.slice(-1)[0]')
-    note(ph and ph.get('fichier') == '(photo gardée par le module)' and ph.get('module') == 'melangeuse', f"Photos : trace de l'étape sans renvoyer la photo (gardée par le module) : {ph}")
+    note(ph and ph.get('fichier') == '(photo gardée par le module)' and ph.get('module') == 'bouses', f"Photos : trace de l'étape sans renvoyer la photo (gardée par le module) : {ph}")
     # v0.5.12 : écran 7 segments de la balance (image dessinée ici, pas de photo de la ferme) lu par lecture7.js, sans Tesseract
     lu7 = pg.evaluate('''async () => {
       const c = document.createElement('canvas'); c.width = 900; c.height = 1200; const g = c.getContext('2d');
