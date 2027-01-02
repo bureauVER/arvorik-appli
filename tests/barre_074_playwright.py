@@ -97,7 +97,7 @@ def plus(nav, base):
             note(t.hash() == '#m/' + n and t.module() == n and 'pas accès' not in t.bandeau(), f'+ {qui} : « {titre} » ouvre {t.hash()}')
             if titre == 'Vache à signaler':
                 note(p.locator('#bv-sig #bv-num').count() == 1, f'+ {qui} : le formulaire de signalement est ouvert')
-                note(p.locator('#bv-num').is_visible() and p.evaluate("(() => { const r = document.querySelector('#bv-num').getBoundingClientRect(); return r.top >= 0 && r.bottom < 780 })()"), f'+ {qui} : le numéro est à l\'écran')
+                note(p.locator('#bv-num').is_visible() and p.evaluate("(() => { const r = document.querySelector('#bv-num').getBoundingClientRect(); return r.top >= document.querySelector('.haut').getBoundingClientRect().bottom - 1 && r.bottom < 780 })()"), f'+ {qui} : le numéro est à l\'écran')
                 t.photo(f'signaler_{qui}.png', False)
                 p.click('#barre [data-v="m/refus"]'); p.wait_for_timeout(900)
                 p.click('#barre [data-v="m/vaches_voir"]'); p.wait_for_timeout(1500)

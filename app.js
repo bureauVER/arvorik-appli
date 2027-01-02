@@ -1571,7 +1571,9 @@ function ouvrirSignalement(n, sec) {
   delete p.signaler;
   const b = sec.querySelector('[data-act="signaler"]'); if (!b) return;
   b.click();
-  const c = sec.querySelector('#bv-sig'); if (c) c.scrollIntoView({block: 'center'});
+  /* le haut du formulaire (le numéro) juste sous l'en-tête, qui reste collé en haut de l'écran */
+  const c = sec.querySelector('#bv-sig'), haut = $('.haut');
+  if (c) { c.style.scrollMarginTop = ((haut ? haut.offsetHeight : 0) + 8) + 'px'; c.scrollIntoView({block: 'start'}); }
 }
 $$('#barre button[data-v]').forEach(b => b.addEventListener('click', () => { menuOuvrir(false); naviguer(b.dataset.v); }));
 document.addEventListener('click', e => {
