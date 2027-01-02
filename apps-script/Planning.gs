@@ -162,14 +162,12 @@ function planning_dire_(o, r) {
 /* La vieille ration au-dessus de la règle, le moins possible : un peu plus, puis davantage, puis sans limite.
    (Sans limite d'emblée, le planificateur enlèverait des mélangeuses et laisserait bien plus à l'auge qu'il ne faut.) */
 function planning_plusDeReste_(q, essai) {
-  var pas = [1.5, 3, 0];
-  for (var i = 0; i < pas.length; i++) {
-    if (!(q.resteMaxH > 0)) return false;
-    var c = planning_copie_(q); c.resteMaxH = q.resteMaxH * pas[i];
-    var r = essai(c);
-    if (r) return r;
-  }
-  return false;
+  if (!(q.resteMaxH > 0)) return false;
+  var au = function (base, pas) { var c = planning_copie_(base); c.resteMaxH = base.resteMaxH * pas; return essai(c); };
+  /* « 1, 2 si besoin » : on en a besoin. Ces jours-là à 2 d'abord : le calcul est bien plus court, il aboutit à coup sûr. */
+  var deux = planning_copie_(q);
+  deux.jours.forEach(function (j) { if (planning_libre_(j) && j.nbs && j.nbs.length > 1) j.nbs = [2]; });
+  return au(deux, 1.5) || au(deux, 3) || au(q, 3) || au(q, 0);
 }
 /* Règles impossibles à tenir : a) plus de vieille ration ; b) une mélangeuse de plus le jour qui bloque, puis le suivant ;
    c) distribuer jusqu'à 1 h plus tôt ou plus tard ; puis sans le nombre de mélangeuses. Jamais plus lourd que la taille visée.
