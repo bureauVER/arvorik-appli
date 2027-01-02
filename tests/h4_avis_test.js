@@ -45,6 +45,8 @@ cas('Produit A 20 mL. Produit B 10 mL. Lait 6 jours.', [{dose: 20, delai_lait_j:
 cas('Produit A lait 6 jours, ah non lait 4 jours', [{delai_lait_j: null}]);
 cas('continuer Longaline et Calmidol, rappeler dans 48 heures', [avec({produit: 'Longaline LA'}), avec({produit: 'Calmidol 20 mg/mL'})], a => a.revoir_le === '2027-01-07' && /rappeler/.test(a.consigne));
 cas('Elle a de la fièvre depuis 2 jours, surveillez la température et rappelez-moi demain si elle ne va pas mieux', [], a => a.revoir_le === '2027-01-06' && S.manque(a)[0] === 'Redemande les produits');
+cas('Gardez le lait de côté, pas de déplacement ce soir, surveillez la température', []);
+cas('Faut faire du Machintol, de la Trucamine et du Produit A', [{produit: 'Machintol', produit_connu: false}, {produit: 'Trucamine', produit_connu: false}, {produit: 'Produit A'}]);
 cas('', [], a => a.brut === '' && S.manque(a).length === 1);
 dire(S.manque({lignes: [], sans_produit: true}).length === 0, 'pas de produit à donner, coché : rien ne manque');
 dire(S.manque({lignes: [{produit: 'Produit A', dose: 5, unite: 'mL', voie: 'muscle', jours: 1, delai_lait_j: null, delai_viande_j: 3, sans_lait: true}]}).length === 0, 'veau ou génisse : pas de délai de lait demandé');

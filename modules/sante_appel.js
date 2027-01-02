@@ -39,8 +39,10 @@ const VOCABULAIRE = new Set(('abord absolument ainsi alimentaire aliment alors a
   + 'aimant prelevement echantillon analyse labo laboratoire temperatures degres degre ventre diarrhee toux tousse nez yeux oreilles bave abattue couchee debout avale marcher marche '
   + 'devrait pourrait faudra faudrait sera serait avons etait ete fait faite faits refait redonner redonne remettre remet ajouter ajoute ajoutez arreter arrete stopper stop changer change '
   + 'celles ceux leur leurs notre ensemble chacun chacune autant assez peu beaucoup vite rapidement tranquille tranquillement petit petite grand grande nouveau nouvelle vieux '
+  + 'cote deplacement deplacer isoler isolez isole fraiche frais propre verifier verifiez gardez garder gardes paille velage delivrance separer separe separement '
   + 'derriere dessus dessous dedans dehors pres loin entre parce puisque lorsque pendant quoique donc ni ou et').split(/\s+/));
-const DECLENCHEURS = new Set('faire fais faites fait mettre mets mettez donner donne donnez injecter injecte injectez continuer continue continuez reprendre reprenez refaire refaites redonner ajouter ajoute ajoutez remettre avec du de d la le un une puis plus +'.split(' '));
+const DECLENCHEURS = new Set('faire fais faites fait mettre mets mettez donner donne donnez injecter injecte injectez continuer continue continuez reprendre reprenez refaire refaites redonner ajouter ajoute ajoutez remettre avec puis plus +'.split(' '));
+const ARTICLES = new Set('du de d la le l un une'.split(' '));
 const CONNECTEURS = new Set([',', 'et', '+', 'puis', 'avec', 'plus', 'de', 'du', 'la', 'le', 'd', 'a']);
 const FIN_PHRASE = new Set(['.', ';', '!', '?']);
 
@@ -136,7 +138,11 @@ function trouverInconnus(T, connus) {
     if (pris.has(i) || t.num || t.n.length < 4 || !/^[a-z]+$/.test(t.n) || VOCABULAIRE.has(t.n) || motUnite(t.n)) continue;
     const av = T[i - 1], ap = T[i + 1], ap2 = T[i + 2];
     const debutPhrase = !av || FIN_PHRASE.has(av.n);
-    const oui = (av && DECLENCHEURS.has(av.n))
+    let k = i - 1;
+    while (T[k] && ARTICLES.has(T[k].n)) k--;
+    const verbe = T[k];
+    const oui = (verbe && DECLENCHEURS.has(verbe.n))
+      || (verbe && k < i - 1 && verbe.n === ',' && (estProduit(k - 1) || out.some(p => p.b === k - 1)))
       || (ap && ap.num && ap2 && motUnite(ap2.n))
       || (ap && (ap.n === ',' || ap.n === 'et' || ap.n === '+') && (estProduit(i + 2) || (ap2 && !ap2.num && ap2.n.length >= 4 && !VOCABULAIRE.has(ap2.n))))
       || (av && (av.n === ',' || av.n === 'et' || av.n === '+') && (estProduit(i - 2) || out.some(p => p.b === i - 2)))
@@ -467,13 +473,17 @@ function trouverOuCreer(ctx, An, Res) {
 }
 
 /* ---------- écran « APPELER » ---------- */
+const cible = (e, sel) => { const b = e.target.closest(sel || '[data-a]'); return b && b.closest('.sapp') ? b : null; };
+/* on rend l'écran à l'appelant : nos écouteurs et le compte s'arrêtent */
+function sortir(el) { clearTimeout(el.sappMinuterie); el.onclick = el.oninput = el.onchange = null; }
+const affiche = el => el.isConnected && !!el.querySelector('[data-ecran="appel"]');
 const bouton = (a, texte, classe, plus) => `<button type="button" class="sapp-b ${classe || ''}" data-a="${a}" ${plus || ''}>${texte}</button>`;
 function ouvrir(el, entree, o) {
   const ctx = o.ctx, An = Object.assign({}, entree.An), Res = Object.assign({}, entree.Res);
   const r = o.appel || trouverOuCreer(ctx, An, Res);
   ecran(el, r, o);
-  ouvrirAppel(ctx, r).then(() => { if (el.dataset.sapp === 'appel') ecran(el, r, o); });
-  relireServeur(ctx, r).then(oui => { if (oui && el.dataset.sapp === 'appel') ecran(el, r, o); });
+  ouvrirAppel(ctx, r).then(() => { if (affiche(el)) ecran(el, r, o); });
+  relireServeur(ctx, r).then(oui => { if (oui && affiche(el)) ecran(el, r, o); });
 }
 /* la réponse de Kevin et l'avis déjà noté (sans réseau : rien ne change) */
 async function relireServeur(ctx, r) {
@@ -482,7 +492,7 @@ async function relireServeur(ctx, r) {
     const a = rep && (rep.appels || [])[0];
     if (!a) return false;
     r.serveur = {etat: a.etat, reponse: a.reponse, reponse_par: a.reponse_par, texte: a.texte, manque: a.manque || []};
-    if (a.avis) { r.avis = a.avis; r.manque = a.manque || []; }
+    if (a.avis && !(ctx.enAttente && ctx.enAttente() > 0)) { r.avis = a.avis; r.manque = a.manque || []; }   // un avis pas encore parti fait foi
     if (a.donnes && a.donnes.length && !(r.An.donnes || []).length) r.An.donnes = a.donnes;
     if (a.etat === 'clos') r.clos = true;
     garder(r);
@@ -508,8 +518,7 @@ function ecran(el, r, o) {
     : r.probleme ? 'Le message n\'est pas parti : appelle.' : 'Envoi du message…';
   const s = r.serveur || {};
   const reponse = s.reponse || s.texte ? `<div class="sapp-rep">${esc(s.reponse_par || 'Réponse')} : <b>${esc(REPONSE_TXT[s.reponse] || s.texte)}</b>${s.reponse && s.texte ? `<br>${esc(s.texte)}` : ''}</div>` : '';
-  el.dataset.sapp = 'appel';
-  el.innerHTML = `<div class="sapp">
+  el.innerHTML = `<div class="sapp" data-ecran="appel">
     ${o.retour ? bouton('retour', '‹ Retour', 'sapp-retour') : ''}
     <h2>APPELER</h2>
     <p class="sapp-tete"><b>${esc(r.animal)}</b>${r.raison ? ' · ' + esc(r.raison) : ''}</p>
@@ -529,7 +538,13 @@ function ecran(el, r, o) {
   el.onclick = e => toucher(e, el, r, o);
   el.oninput = el.onchange = null;
   clearTimeout(el.sappMinuterie);
-  if (r.sansRep && !passe) el.sappMinuterie = setTimeout(() => { if (el.isConnected && el.dataset.sapp === 'appel') ecran(el, r, o); }, 15000);
+  const compter = () => {
+    if (!affiche(el)) return;
+    if (minutesSansReponse(r) >= att) return ecran(el, r, o);
+    el.querySelector('#sappCompte').textContent = `Pas de réponse depuis ${minutesSansReponse(r)} min. À ${att} min : la clinique.`;
+    el.sappMinuterie = setTimeout(compter, 15000);
+  };
+  if (r.sansRep && !passe) el.sappMinuterie = setTimeout(compter, 15000);
 }
 function blocAvis(r) {
   const m = manque(r.avis), lait = phrasesLait(r.avis);
@@ -552,7 +567,7 @@ function phrasesLait(avis) {
 }
 
 async function toucher(e, el, r, o) {
-  const b = e.target.closest('[data-a]'); if (!b || !el.contains(b)) return;
+  const b = cible(e); if (!b) return;
   const ctx = o.ctx, a = b.dataset.a;
   if (a === 'tel') {                                      // le lien ouvre le téléphone ; on note seulement qui a été appelé
     const qui = b.dataset.qui;
@@ -560,7 +575,7 @@ async function toucher(e, el, r, o) {
     evenement(ctx, r, qui === 'clinique' ? 'clinique' : 'appele', {texte: qui}, qui === 'clinique' ? 'clinique' : 'appele_' + norm(qui));
     return;
   }
-  if (a === 'retour') return o.retour();
+  if (a === 'retour') { sortir(el); return o.retour(); }
   if (a === 'sans_reponse') {
     if (!r.sansRep) { r.sansRep = Date.now(); garder(r); evenement(ctx, r, 'pas_de_reponse'); }
     return ecran(el, r, o);
@@ -576,8 +591,7 @@ async function toucher(e, el, r, o) {
 async function traiter(el, r, o) {
   const m = r.avis ? manque(r.avis) : [];
   if (!m.length) { r.clos = true; garder(r); await evenement(o.ctx, r, 'clos', {texte: 'traiter'}); }
-  clearTimeout(el.sappMinuterie);
-  delete el.dataset.sapp;
+  sortir(el);
   o.traiter();
 }
 
@@ -585,7 +599,6 @@ async function traiter(el, r, o) {
 function ecranRepondu(el, r, o) {
   const ctx = o.ctx, autres = direction(ctx).filter(p => !estMoi(ctx, p));
   clearTimeout(el.sappMinuterie);
-  el.dataset.sapp = 'repondu';
   el.innerHTML = `<div class="sapp">${bouton('appel', '‹ Retour', 'sapp-retour')}
     <h2>${esc(r.animal)} : la réponse</h2>
     <p>C'est qui ?</p><div class="sapp-choix">${autres.map(p => bouton('qui', esc(p), '', `data-qui="${esc(p)}" aria-pressed="${r.qui === p}"`)).join('')}</div>
@@ -598,7 +611,7 @@ function ecranRepondu(el, r, o) {
     <p class="sapp-etat" role="status"></p></div>`;
   el.oninput = el.onchange = null;
   el.onclick = async e => {
-    const b = e.target.closest('[data-a]'); if (!b) return;
+    const b = cible(e); if (!b) return;
     const a = b.dataset.a;
     if (a === 'appel') return ecran(el, r, o);
     if (a === 'qui') { r.qui = b.dataset.qui; garder(r); el.querySelectorAll('[data-a="qui"]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); return; }
@@ -607,7 +620,8 @@ function ecranRepondu(el, r, o) {
     if (!rep && !texte) return;
     r.nRep = (r.nRep || 0) + (r.dernierRep === rep + texte ? 0 : 1); r.dernierRep = rep + texte;
     r.serveur = {reponse: rep, texte, reponse_par: r.qui || 'Réponse'};
-    await evenement(ctx, r, 'reponse', {reponse: rep, texte, dit_par: r.qui || ''}, 'reponse' + r.nRep);
+    const ok = await evenement(ctx, r, 'reponse', {reponse: rep, texte, dit_par: r.qui || ''}, 'reponse' + r.nRep);
+    if (!ok && ctx.bandeau) ctx.bandeau('La réponse n\'est pas notée : ' + (r.probleme === 'absent' ? 'le serveur n\'est pas à jour.' : r.probleme), 'w');
     if (rep === 'traiter') return traiter(el, r, o);
     ecran(el, r, o);
   };
@@ -645,7 +659,6 @@ function ecranAvis(el, r, o) {
   const ctx = o.ctx;
   clearTimeout(el.sappMinuterie);
   if (r.brouillon) return ecranRelire(el, r, o);
-  el.dataset.sapp = 'avis';
   el.innerHTML = `<div class="sapp">${bouton('appel', '‹ Retour', 'sapp-retour')}
     <h2>Avis pour ${esc(article(r.cat, r.animal))}</h2>
     ${bouton('micro', '🎤 Parler', 'sapp-micro')}
@@ -665,9 +678,9 @@ function ecranAvis(el, r, o) {
     ecranRelire(el, r, o);
   };
   el.onclick = async e => {
-    const b = e.target.closest('[data-a]'); if (!b) return;
+    const b = cible(e); if (!b) return;
     const a = b.dataset.a;
-    if (a === 'appel') return ecran(el, r, o);
+    if (a === 'appel') return o.revenir ? o.revenir() : ecran(el, r, o);
     if (a === 'micro') { if (await dicterDans(ctx, champTexte, el.querySelector('.sapp-etat'))) return comprendre(); return; }
     if (a === 'lire') return comprendre();
     if (a === 'corriger') { r.brouillon = Object.assign({}, r.avis, {id: ''}); garder(r); return ecranRelire(el, r, o); }
@@ -682,7 +695,6 @@ function derniereDose(r, produit) {
 function ecranRelire(el, r, o) {
   const ctx = o.ctx, av = r.brouillon, sansLait = r.cat === 'veau' || r.cat === 'genisse';
   (av.lignes || []).forEach(x => { if (sansLait) x.sans_lait = true; });
-  el.dataset.sapp = 'relire';
   const option = (v, t, choisi) => `<option value="${esc(v)}"${v === choisi ? ' selected' : ''}>${esc(t)}</option>`;
   const champNum = (i, k, titre, v) => `<label>${titre}<input type="text" inputmode="decimal" data-l="${i}" data-k="${k}" value="${vide(v) ? '' : esc(frN(v))}"></label>`;
   const bloc = (x, i) => {
@@ -723,7 +735,7 @@ function ecranRelire(el, r, o) {
   };
   majRouge();
   const saisir = e => {
-    const c = e.target, k = c.dataset.k; if (!k) return;
+    const c = e.target, k = c.dataset.k; if (!k || !c.closest('.sapp')) return;
     if (c.dataset.l === undefined) av[k] = c.type === 'checkbox' ? c.checked : c.value;
     else {
       const x = av.lignes[+c.dataset.l];
@@ -737,7 +749,7 @@ function ecranRelire(el, r, o) {
   };
   el.oninput = el.onchange = saisir;
   el.onclick = async e => {
-    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const b = cible(e, 'button[data-a]'); if (!b) return;
     const a = b.dataset.a, x = b.dataset.l === undefined ? null : av.lignes[+b.dataset.l];
     if (a === 'retour_avis') { delete r.brouillon; r.texte = av.brut && !r.avis ? av.brut : ''; garder(r); return ecranAvis(el, r, o); }
     if (a === 'ajouter') { av.lignes.push({produit: '', produit_connu: false, dose: null, unite: '', points: null, voie: '', jours: null, tous_les_j: null, prochaine: '', delai_lait_j: null, delai_viande_j: null, sans_lait: sansLait, continuer: false}); av.sans_produit = false; }
@@ -771,7 +783,6 @@ async function enregistrer(el, r, o, b) {
   ecranFini(el, r, o, !!(rep && rep.enAttente));
 }
 function ecranFini(el, r, o, attente) {
-  el.dataset.sapp = 'fini';
   el.oninput = el.onchange = null;
   el.innerHTML = `<div class="sapp"><h2>${attente ? 'Gardé sur le téléphone' : 'Enregistré'}</h2>
     ${attente ? '<p>Pas de réseau : l\'avis partira tout seul.</p>' : ''}
@@ -782,9 +793,9 @@ function ecranFini(el, r, o, attente) {
     ${bouton('fini', 'Fini', 'sapp-vert')}</div>`;
   el.onchange = e => { if (e.target.id === 'sappHorizon' && e.target.checked) { e.target.disabled = true; evenement(o.ctx, r, 'horizon_saisi', null, 'horizon' + (r.avis.lignes || []).map(x => x.produit).join('')); } };
   el.onclick = e => {
-    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const b = cible(e, 'button[data-a]'); if (!b) return;
     if (b.dataset.a === 'completer') return ecranAvis(el, r, o);
-    if (b.dataset.a === 'fini') { delete el.dataset.sapp; if (o.fini) o.fini(); else ecran(el, r, o); }
+    if (b.dataset.a === 'fini') { if (o.fini) { sortir(el); o.fini(); } else ecran(el, r, o); }
   };
 }
 
@@ -843,7 +854,6 @@ async function rendreAppel(sec, ctx, id) {
 }
 function ecranDirection(sec, ctx, r, a, liste) {
   const qui = a.par || 'la personne';
-  sec.dataset.sapp = 'direction';
   sec.innerHTML = `<div class="sapp">${bouton('liste', '‹ Tous les appels', 'sapp-retour')}
     <h2>${esc(a.animal)} : ${esc(qui)} a besoin de toi</h2>
     <p class="sapp-tete">${esc(a.raison || '')}</p>
@@ -864,7 +874,7 @@ function ecranDirection(sec, ctx, r, a, liste) {
   const montrer = (id, oui) => sec.querySelector(id).classList.toggle('sapp-cache', !oui);
   sec.oninput = sec.onchange = null;
   sec.onclick = async e => {
-    const b = e.target.closest('[data-a]'); if (!b) return;
+    const b = cible(e); if (!b) return;
     const act = b.dataset.a;
     if (act === 'liste') return liste();
     if (act === 'autre') { montrer('#sappAutre', true); return dicterDans(ctx, sec.querySelector('#sappTexte'), sec.querySelector('.sapp-etat')); }
