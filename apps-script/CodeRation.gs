@@ -22,7 +22,9 @@ var CODERATION_REGLAGES = ["melangeuse.vl_calcul", "melangeuse.vl_planning", "me
   "melangeuse.prepa_vaches", "melangeuse.prepa_colonnes", "melangeuse.prepa_melange_min", "melangeuse.effectif_colonne",
   "melangeuse.codes_secours", "melangeuse.ms_valide_jours", "melangeuse.pas_balance_kg", "melangeuse.heure_limite",
   "melangeuse.sans_validation", "lots.code_paille", "lots.paille_ms_pct", "lots.duree_max_premix", "lots.duree_max_plemy",
-  "aliments.alias"];
+  "aliments.alias",
+  "planning.actif", "planning.depuis", "planning.nb_semaine", "planning.taille_max_kg", "planning.vieille_ration_pct", "planning.heure_debut", "planning.heure_fin",
+  "conso.jours"];
 
 /* Une case lue en nombre ou en texte donne la même chose. Les champs vides sont enlevés, les clés triées. */
 function coderation_norm_(v) {
@@ -141,6 +143,10 @@ function coderation_calculer_(tz, auj) {
   };
   try { d.commandes.forEach(function (c) { (c.lignes || []).forEach(function (x) { if (/^(A\d{3}|P\d{2})$/.test(x.a)) codes[x.a] = true; }); }); } catch (e) {}
   d.ms = coderation_partie_(function () { return coderation_ms_(tz, auj, f, codes); });
+  if (typeof planning_empreinte_ === "function") {   // les jours changés par Kevin ; rien : l'empreinte ne bouge pas
+    var pl = coderation_partie_(function () { return planning_empreinte_(auj); });
+    if (pl === "absente" || pl.length) d.planning = pl;
+  }
   /* une partie illisible : pas de « decision » (aucune notification ; push_verifier_ attend le relevé suivant) */
   var illisible = Object.keys(d).some(function (k) { return d[k] === "absente"; });
   var decision = illisible ? "" : hacherApi_(JSON.stringify(d)).slice(0, 16);
