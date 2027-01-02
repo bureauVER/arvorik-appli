@@ -47,6 +47,7 @@ const FAUX = path.join(RACINE, 'tests', 'donnees', 'sante6_paquet_FAUX.json');
 const DEMO = path.join(RACINE, 'sante6', 'demo.js');
 const FAUX7 = path.join(RACINE, 'tests', 'donnees', 'sante7_paquet_FAUX.json');   // format 2, inventé ; « _stock » : STOCK inventé
 const TAILLE_MAX = 600000;
+const TAILLE_MAX_V2 = 1100000;   // format 2 (encyclopédie v7 : cartes avec besoins)
 const FORMULE = "appeler Kevin ou Xavier ; s'ils sont absents, demander conseil au vétérinaire par téléphone";
 /* cartes que la mission range parmi les cartes sans dose (déclaration du 20/12) : toutes leurs lignes restent à compléter */
 const CARTES_SANS_DOSE = ['M-07', 'M-08', 'M-09', 'M-10', 'M-11', 'PI-06', 'VE-08'];
@@ -1175,7 +1176,9 @@ function construire(opts) {
 function controler(paquet, J, opts) {
   opts = opts || {};
   const E = J.erreurs, A = J.avertissements, comptes = {};
-  if (paquet.format !== C.FORMAT_PAQUET) E.push(`format « ${paquet.format} » ≠ ${C.FORMAT_PAQUET}.`);
+  const v2 = paquet.format === C.FORMAT_PAQUET_2;
+  if (!v2 && paquet.format !== C.FORMAT_PAQUET) E.push(`format « ${paquet.format} » ≠ ${C.FORMAT_PAQUET}.`);
+  const statutsProduit = v2 ? ['garde', 'retire', 'a_finir'] : ['garde', 'retire'];
   if (!paquet.version) E.push('version vide.');
   if (paquet.formule_appel !== FORMULE) E.push('formule d\'appel inexacte.');
   const toutes = {}, arbreDe = {};
@@ -1190,12 +1193,16 @@ function controler(paquet, J, opts) {
   comptes.produits = Object.keys(prods).length;
   comptes.gardes = Object.keys(prods).filter(k => prods[k].statut === 'garde').length;
   comptes.retires = Object.keys(prods).filter(k => prods[k].statut === 'retire').length;
+  if (v2) comptes.a_finir = Object.keys(prods).filter(k => prods[k].statut === 'a_finir').length;
   comptes.regles = (paquet.regles || []).filter(r => /^S-\d{2}$/.test(r.id)).length;
   comptes.regles_cartes = (paquet.regles || []).length - comptes.regles;
   comptes.declencheurs = (paquet.declencheurs || []).length;
   comptes.preremplissage = Object.keys(paquet.preremplissage || {}).length;
   comptes.reglages_qk = (paquet.reglages || []).length;
-  if (opts.reel) {
+  if (opts.reel && v2) {
+    /* format 2 : comptes attendus calculés par outils/sante7_paquet.js depuis la base, la v7 et les retouches */
+    Object.keys(opts.attendu || {}).forEach(k => { if (comptes[k] !== opts.attendu[k]) E.push(`compte ${k} = ${comptes[k]} (attendu ${opts.attendu[k]}).`); });
+  } else if (opts.reel) {
     const attendu = {arbres_A: 56, fiches_T: 24, cartes: 50, produits: 101, gardes: 48, retires: 53, regles: 12, reglages_qk: 10};
     Object.keys(attendu).forEach(k => { if (comptes[k] !== attendu[k]) E.push(`compte ${k} = ${comptes[k]} (attendu ${attendu[k]}).`); });
     if (comptes.cases - comptes.cases_ajoutees !== 863) E.push(`cases du PDF = ${comptes.cases - comptes.cases_ajoutees} (attendu 863).`);
@@ -1285,13 +1292,14 @@ function controler(paquet, J, opts) {
   /* produits */
   Object.keys(prods).forEach(id => {
     const p = prods[id];
-    if (['garde', 'retire'].indexOf(p.statut) < 0) E.push(`${id} : statut « ${p.statut} ».`);
+    if (statutsProduit.indexOf(p.statut) < 0) E.push(`${id} : statut « ${p.statut} ».`);
     (p.classes || []).forEach(k => { if (C.CLASSES.indexOf(k) < 0) E.push(`${id} : classe « ${k} » inconnue.`); });
     if (p.remplace_par && !prods[p.remplace_par]) E.push(`${id} : remplace_par ${p.remplace_par} inexistant.`);
     if (p.remplace_par && prods[p.remplace_par] && prods[p.remplace_par].statut === 'retire' && !p.remplace_a_confirmer) E.push(`${id} : remplaçant retiré non signalé.`);
     if (p.statut === 'garde' && C.STATUTS_ORDONNANCE.indexOf((p.ordonnance || {}).statut) < 0) E.push(`${id} : ordonnance « ${(p.ordonnance || {}).statut} ».`);
     if ('fournisseur' in p || Object.keys(p).some(k => /^conso/.test(k))) E.push(`${id} : champ fournisseur ou consommation présent.`);
   });
+  if (v2) controlerBesoins(paquet, E, comptes);
   /* règles */
   const rids = (paquet.regles || []).map(r => r.id);
   for (let i = 1; i <= 12; i++) { const id = 'S-' + String(i).padStart(2, '0'); if (rids.indexOf(id) < 0 && opts.reel) E.push(`règle ${id} absente.`); }
@@ -1346,7 +1354,8 @@ function controler(paquet, J, opts) {
   const compact = S6.paquet.compacter(paquet);
   comptes.taille = Buffer.byteLength(JSON.stringify(compact), 'utf8');
   comptes.taille_forme_entiere = Buffer.byteLength(texte, 'utf8');
-  if (comptes.taille > TAILLE_MAX) E.push(`paquet trop gros : ${comptes.taille} octets (au plus ${TAILLE_MAX}).`);
+  const max = v2 ? TAILLE_MAX_V2 : TAILLE_MAX;
+  if (comptes.taille > max) E.push(`paquet trop gros : ${comptes.taille} octets (au plus ${max}).`);
   const rond = S6.paquet.completer(copie(compact));
   ['arbres', 'cartes'].forEach(k => { if (canon(rond[k]) !== canon(paquet[k])) E.push(`forme compacte : completer(compacter(paquet)) ≠ paquet (${k}).`); });
   /* version salarié */
@@ -1378,6 +1387,39 @@ function controler(paquet, J, opts) {
     } catch (e) { J.manques.push('sante6/moteur.js présent mais pas encore utilisable : ' + e.message); }
   } else J.manques.push('sante6/moteur.js (lot 1) absent : S6.moteur.verifier non lancé.');
   return comptes;
+}
+/* format 2 : chaque choix désigne des lignes de sa carte, du même produit et du même besoin ; « appeler » = aucune ligne ;
+   chaque « exige » vise un besoin de la carte ; chaque produit existe ; les identifiants ne sont pas en double */
+function controlerBesoins(paquet, E, comptes) {
+  let nb = 0, nc = 0;
+  Object.keys(paquet.cartes || {}).forEach(code => {
+    const c = paquet.cartes[code], lignes = {}, besoins = {}, choixVus = {}, citees = {};
+    (c.lignes || []).forEach(l => { lignes[l.id] = l; });
+    (c.besoins || []).forEach(b => {
+      nb++;
+      if (!b.id || besoins[b.id]) E.push(`${code} : besoin « ${b.id} » en double ou sans identifiant.`);
+      besoins[b.id] = b;
+      if (!b.si_rien || ['appeler', 'sans'].indexOf(b.si_rien.type) < 0) E.push(`${code}/${b.id} : « si_rien » absent ou inconnu.`);
+    });
+    (c.besoins || []).forEach(b => {
+      if (b.exige && !besoins[b.exige]) E.push(`${code}/${b.id} : exige « ${b.exige} », besoin absent de la carte.`);
+      (b.choix || []).forEach(ch => {
+        nc++;
+        if (!ch.id || choixVus[ch.id]) E.push(`${code} : choix « ${ch.id} » en double ou sans identifiant.`);
+        choixVus[ch.id] = 1;
+        if (ch.produit && !(paquet.produits || {})[ch.produit]) E.push(`${ch.id} : produit ${ch.produit} inexistant.`);
+        if (ch.usage === 'appeler' && (ch.lignes || []).length) E.push(`${ch.id} : « appeler » avec des lignes de dose.`);
+        (ch.lignes || []).forEach(id => {
+          const l = lignes[id]; citees[id] = 1;
+          if (!l) { E.push(`${ch.id} : ligne ${id} absente de la carte.`); return; }
+          if (l.produit !== ch.produit) E.push(`${ch.id} : la ligne ${id} est d'un autre produit (${l.produit} au lieu de ${ch.produit}).`);
+          if (l.besoin !== b.id || l.choix_id !== ch.id) E.push(`${ch.id} : la ligne ${id} dit un autre besoin ou un autre choix.`);
+        });
+      });
+    });
+    (c.lignes || []).forEach(l => { if ((l.besoin || l.choix_id) && !citees[l.id]) E.push(`${l.id} : ligne rattachée à un besoin mais citée par aucun choix.`); });
+  });
+  comptes.besoins = nb; comptes.choix = nc;
 }
 /* les 10 cas de la mission : chemin de cases, carte, produits (signalés, la vérification complète est faite par les tests des lots) */
 function controlerCas(paquet, cas, J) {
@@ -1787,7 +1829,7 @@ function principal(argv) {
 }
 
 module.exports = {construire, controler, controlerCas, controlerStatuts, genererDemo, texteDemo, ecrireXlsx, tableDesDoses, nPdf, chercherPdf, sansPrix,
-  chercherNoms, listeNoms, conditionsDe, statutOrdonnance, quiDe, appliquerQuiKevin, nouveauJournal, canon, MOTS_PRIX, FORMULE, TAILLE_MAX};
+  chercherNoms, listeNoms, controlerBesoins, TAILLE_MAX_V2, conditionsDe, statutOrdonnance, quiDe, appliquerQuiKevin, nouveauJournal, canon, MOTS_PRIX, FORMULE, TAILLE_MAX};
 if (require.main === module) {
   try { process.exitCode = principal(process.argv.slice(2)); }
   catch (e) { console.error('Échec : ' + (e && e.stack || e)); process.exitCode = 2; }
