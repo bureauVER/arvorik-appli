@@ -38,6 +38,9 @@ function parcourir(P, opt) {
   const faute = (quoi, chemin, ctxNom) => { if (out.fautes.length < 200) out.fautes.push({quoi, contexte: ctxNom, chemin}); };
   const vus = new Set();
 
+  /* une réponse qui mène à une case absente est ignorée par le moteur : l'impasse se voit ici */
+  M.verifier(P).forEach(e => faute(e, [], 'arbres'));
+
   function juger(res, id, chemin, nom) {
     out.fins++;
     const f = fauteDe(res);

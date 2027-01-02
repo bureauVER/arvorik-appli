@@ -362,6 +362,20 @@
           !bloquants.some(function (b) { return String(b.ligne) === String(l.ligne); });
       });
     } else lignes = lignesDeCarte(P, carte, dir, ctx);
+    if (pr && liste(pr.manque).indexOf('poids') >= 0 && !dir) return appeler('Il manque son poids : pas de dose. Appelle Kevin ou Xavier.', x);
+    /* un traitement bloqué ou qui attend une réponse, sans remplaçant libre de la même famille : pas de demi-traitement */
+    if (pr && !dir) {
+      var classes = function (l) { return liste((P.produits && P.produits[l.produit] || {}).classes); };
+      var perdue = liste(pr.lignes).filter(function (l) {
+        var bloquee = bloquants.some(function (b) { return String(b.ligne) === String(l.ligne); });
+        if (!traitement(l) || !(bloquee || liste(l.attend).length || l.etat === 'a_completer')) return false;
+        return !lignes.some(function (z) { return classes(z).some(function (k) { return classes(l).indexOf(k) >= 0; }); });
+      })[0];
+      if (perdue) {
+        var b = bloquants.filter(function (z) { return String(z.ligne) === String(perdue.ligne); })[0];
+        return appeler((b && b.message) || 'Une partie du traitement ne peut pas se calculer : appelle Kevin ou Xavier.', x);
+      }
+    }
     var blocage = null;
     var libres = lignes.filter(function (l) {
       var id = l.ligne || l.id;
