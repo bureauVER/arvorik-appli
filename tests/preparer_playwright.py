@@ -44,7 +44,7 @@ Object.keys(o).forEach(n => { const sh = ss.insertSheet(n); o[n].forEach(l => sh
 const appel = (action, d) => { const x = g.appel('KEVINTESTANCIENLIEN1', action, {...d, _ecriture: true, _id: 'S' + action.replace(/\W/g, '') + Math.random().toString(36).slice(2)}); if (!x.ok) throw new Error(action + ' : ' + x.erreur); return x; };
 /* le passage du matin : une ligne « horizon » par lot */
 const eff = g.executer('ongletApi_')('Effectifs_jour', ['date', 'code_lot', 'effectif', 'source', 'saisi_le', 'auteur', 'id']);
-[['VL_BREHAND', VACHES], ['BOX3', 0]].forEach(([c, n]) => eff.appendRow(["'2027-03-10", c, n, 'horizon', new D(), 'passage du matin', 'h-' + c]));
+[['VL_BREHAND', VACHES], ['BOX3', 0], ['BOX2', 0]].forEach(([c, n]) => eff.appendRow(["'2027-03-10", c, n, 'horizon', new D(), 'passage du matin', 'h-' + c]));
 if (process.env.SOURCE !== 'feuille') {
   ALIM.forEach(a => appel('aliments.ecrire', {code: a[0], nom: a[1], categorie: a[4], msDefaut: a[2]}));
   appel('rationref.enregistrer', {id: 'ration-essai-1', lot: 'VL_BREHAND', du: '2027-03-01', motif: 'essai', confirme: 'oui',

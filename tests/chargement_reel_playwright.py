@@ -218,7 +218,9 @@ def reste_est(t, attendu, total, quoi, depuis=1):
 def finir(t):
     p = t.p
     t.fermer_ecran()
-    p.click('#mg-melok'); p.click('[data-auge=vide]'); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv')
+    p.click('#mg-melok'); p.click('[data-auge=vide]')
+    p.evaluate('(() => { window.__now = Date.now; const n = Date.now; Date.now = () => n() + 61000; })()')   # 0.7.3 : « Terminé » plus d'une minute après, comme en vrai (sinon : « C'est vraiment fini ? »)
+    p.click('#mg-fin'); p.wait_for_selector('#mg-suiv'); p.evaluate('Date.now = window.__now')
 
 
 def pesees(t): return [d for d in t.appels if d.get('action') == 'melangeuse.pesee']
@@ -568,7 +570,9 @@ def verifier_gs(t, gs, n, quoi, correction=False):
     t.attendre(lambda: any(x.get('type') == 'fin' for x in gs.feuille('Chargements')), 8000)
     C = gs.feuille('Chargements'); P = [d for d in t.appels if d.get('action') == 'melangeuse.pesee']
     note(len(P) == n and len({d['_id'] for d in P}) == n, f'{quoi} : {len(P)} pesées envoyées pour {n} aliments')
-    note(sum(x.get('type') == 'fin' for x in C) == 1 and not t.refus_gs, f'{quoi} : 1 fin dans la base, aucun refus du serveur ({t.refus_gs[:3]}, {len(C)} lignes)')
+    # 0.7.3 (contrat § B) : un serveur d'avant répond « Action inconnue » au pouls : une fois, puis le téléphone arrête (un appel par démarrage)
+    pouls = [x for x in t.refus_gs if x[0] == 'melangeuse.pouls' and 'Action inconnue' in x[1]]; refus = [x for x in t.refus_gs if x not in pouls]
+    note(sum(x.get('type') == 'fin' for x in C) == 1 and not refus and len(pouls) <= 2, f'{quoi} : 1 fin dans la base, aucun refus du serveur ({refus[:3]}, pouls inconnu {len(pouls)} fois, {len(C)} lignes)')
     note(not t.err, f'{quoi} : aucune erreur de page {t.err[:3]}')
 
 

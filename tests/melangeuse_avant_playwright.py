@@ -18,15 +18,16 @@ SORTIE.mkdir(parents=True, exist_ok=True)
 erreurs, ok = [], [0]
 
 def terminer(page):
-    """0.7.3 : jusqu'à « Terminé ». La démo a la prépa guidée (contrat § F) : « Vaches servies », « C'est ajouté », 3 min, « Fait » par box.
+    """0.7.3 : jusqu'à « Terminé ». Avec la prépa guidée (contrat § F) : « Vaches servies », « C'est ajouté », 3 min, « Fait » par box.
        « Terminé » plus d'une minute après le début de la distribution (comme en vrai) : pas de question."""
-    page.click("#mg-servi")
-    page.click("#mg-ajoute")
-    expect(page.locator("#mg-prepachrono")).to_be_visible()
-    page.clock.run_for(181000)
-    expect(page.locator("#mg-boxfait")).to_be_visible()
-    while page.locator("#mg-boxfait").count():
-        page.click("#mg-boxfait")
+    if page.locator("#mg-servi").count():
+        page.click("#mg-servi")
+        page.click("#mg-ajoute")
+        expect(page.locator("#mg-prepachrono")).to_be_visible()
+        page.clock.run_for(181000)
+        expect(page.locator("#mg-boxfait")).to_be_visible()
+        while page.locator("#mg-boxfait").count():
+            page.click("#mg-boxfait")
     page.clock.run_for(61000)
     page.click("#mg-fin")
 

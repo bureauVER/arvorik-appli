@@ -95,14 +95,17 @@ def kilos(t, *v):
 JOUR = {'½': r'^(½|1/2|0,5)( j| jour)?$', '1': r'^1( j| jour)?$', '1,5': r'^1(,5| ½|½)( j| jour| jours)?$', '2': r'^2( j| jours)?$'}
 
 
-def compter(s, n=12, j=1): s.horloge('2027-03-10T07:45:00'); r = s.appel('Xavier', 'prepa.box', box='3', vaches=n, jours=j); s.horloge('2027-03-10T08:00:00'); assert r['ok'], r
+def compter(s, n=12, j=1):
+    """0.7.3 (contrat § E) : la prépa compte box 2 + box 3 ; ici box 2 vide (0), tout au box 3."""
+    s.horloge('2027-03-10T07:45:00'); r = s.appel('Xavier', 'prepa.box', box='2', vaches=0); assert r['ok'], r
+    r = s.appel('Xavier', 'prepa.box', box='3', vaches=n, jours=j); s.horloge('2027-03-10T08:00:00'); assert r['ok'], r
 
 
 def ecran_vl(T, s):
     compter(s); t = T(ecran='alim')
-    note(t.attendre(lambda: 'Prépa box 3' in t.tout()), '1. tuile « Prépa box 3 » dans « Alimentation »', t.tout()[:200]); t = T()
+    t.p.wait_for_timeout(800); tuiles = t.boutons(r'Prépa (box|vêlage)'); note('Prépa box 3' not in t.tout() and not tuiles, '1. 0.7.3 : plus de tuile de prépa dans « Alimentation »', [lisse(x.inner_text()) for x in tuiles] or t.tout()[-400:]); t = T()
     note(t.voit(r'Prise sur la mélangeuse des vaches'), '1. box 3 : le mode en gros', t.carte('3'))
-    note(t.voit(r'Ration de Maguelo', '2') and re.search(r'pas de ZeoBooster', t.carte('2'), re.I), '1. box 2 : ration de Maguelo, pas de ZeoBooster', t.carte('2'))
+    note(t.voit(r'Compté dans la prépa avec le box 3', '2'), '1. box 2 : suit le box 3, compté avec lui', t.carte('2'))
     note(all(t.boutons(JOUR[x], '3') for x in JOUR), '1. quatre boutons de durée : ½, 1, 1,5, 2')
     t.toucher(JOUR['1'], '3'); note(t.attendre(lambda: kilos(t.carte('3'), '240', '48', '18', '306')), '1. 12 vaches, 1 jour : 240 / 48 / 18 / total 306 kg', t.carte('3'))
     note(t.voit(r'Tient jusqu') and t.voit(r'[−-] ?\d+ min pour les (vaches|VL)'), '1. « Tient jusqu\'à … » et « − N min pour les vaches laitières »', t.carte('3'))
@@ -176,16 +179,16 @@ def page_avant(T, s):
     for b, n in (('3', 12), ('2', 9)): r = s.appel('Kevin', 'prepa.box', box=b, vaches=n); assert r['ok'], r
     t = T(qui='Tom', ecran='m/melangeuse'); t.p.click('[data-o=avant]')
     note(t.voit(r'12 ?vaches|vaches') and t.p.input_value('[data-n="3"]') == '12' and t.voit(r'vu le 10/03 · à la main, Kevin'), '7. page « Avant » : box 3, son nombre, la date, la source', t.carte('3'))
-    note(t.p.input_value('[data-n="2"]') == '9' and t.voit(r'vu le 10/03', '2') and t.voit(r'Ration de Maguelo', '2'), '7. page « Avant » : box 2 aussi', t.carte('2'))
-    note(kilos(t.carte('3'), '480', '96', '36') and re.search(r'480 kg gardés', t.tout()), '7. 2 jours par défaut : 480 kg, 96 de paille, 36 de Zeo', t.carte('3'))
+    note(t.p.input_value('[data-n="2"]') == '9' and t.voit(r'vu le 10/03', '2') and t.voit(r'Prise sur la mélangeuse des vaches', '2'), '7. page « Avant » : box 2 aussi, en prépa avec le box 3', t.carte('2'))
+    note(kilos(t.carte('3'), '840', '170', '63') and re.search(r'840 kg gardés', t.tout()), '7. 2 jours par défaut, 12 + 9 vaches : 840 kg, 170 de paille, 63 de Zeo', t.carte('3'))
     note(not t.boutons(r'Enregistrer|Recompté'), '7. rien à toucher si le nombre est juste')
     t.photo('avant.png'); t.mise_en_page('7. page Avant')
-    t.p.click('[data-o=chargement]'); note(t.attendre(lambda: re.search(r'Prépa : 12 vaches \(box 3, à la main le 10/03 par Kevin\)', t.tout())), '7. onglet « Chargement » : le nombre et sa source y sont aussi', t.tout()[:600]); t.p.click('[data-o=avant]'); t.p.wait_for_timeout(400)
+    t.p.click('[data-o=chargement]'); note(t.attendre(lambda: re.search(r'Prépa : 21 vaches \(box 2 et 3, à la main le 10/03 par Kevin\)', t.tout())), '7. onglet « Chargement » : le nombre et sa source y sont aussi', t.tout()[:600]); t.p.click('[data-o=avant]'); t.p.wait_for_timeout(400)
     t.toucher(r'^[−-]$', '3'); t.p.click('[data-o=chargement]'); t.p.wait_for_timeout(400); t.p.click('#mg-go'); t.p.wait_for_timeout(500)
     note(re.search(r"Box 3 : enregistre d.abord", t.tout()) and t.p.locator('#mg-go').count() == 1, '7. onglet « Chargement » : nombre changé, pas enregistré : elle ne part pas non plus', t.tout()[-300:])
     t.p.click('[data-o=avant]'); t.p.wait_for_timeout(400); note(t.p.input_value('[data-n="3"]') == '11', '7. le nombre tapé est toujours là'); t.p.click('#av-go'); t.p.wait_for_timeout(300)
     note(re.search(r"Box 3 : enregistre d.abord", t.tout()) and t.p.locator('#av-go').count() == 1, '7. nombre changé, pas enregistré : la mélangeuse ne part pas avec l\'ancien', t.tout()[-300:])
-    t.toucher(r'^Enregistrer : 11 vaches', '3'); note(t.attendre(lambda: re.search(r'440 kg gardés', t.tout()) and re.search(r'11 vaches', t.tout())), '7. enregistré : le plan suit tout de suite (440 kg)', t.tout()[:900])
+    t.toucher(r'^Enregistrer : 11 vaches', '3'); note(t.attendre(lambda: re.search(r'800 kg gardés', t.tout()) and re.search(r'20 vaches', t.tout())), '7. enregistré : le plan suit tout de suite (11 + 9 = 20 vaches, 800 kg)', t.tout()[:900])
     if t.p.locator('[data-o=chargement]').count():   # « Je charge », ligne « Modifier » : tapé sans OK, elle ne part pas
         t.p.click('[data-o=chargement]'); note(t.attendre(lambda: t.p.locator('[data-lot="BOX3"] [data-f=effmod]').count() == 1), '7. « Chargement » : le box 3 a sa ligne « Modifier »', t.tout()[:600])
         t.p.click('[data-lot="BOX3"] [data-f=effmod]'); t.p.fill('[data-lot="BOX3"] input', '9'); t.p.click('#mg-go'); t.p.wait_for_timeout(500)
@@ -193,7 +196,7 @@ def page_avant(T, s):
         t.p.fill('[data-lot="BOX3"] input', '11'); t.p.click('[data-f=effok]'); t.p.wait_for_timeout(300); t.p.click('[data-o=avant]'); t.p.wait_for_timeout(500)
     t.p.click('#av-go'); t.p.wait_for_timeout(700)
     ch = t.p.evaluate("Object.keys(localStorage).map(k => localStorage.getItem(k)).filter(v => /etapesFin/.test(v)).join(' ')")
-    note(re.search(r'"code":"PREPA"[^}]*"kg":440', ch) and 'Garder 440 kg' in ch, '7. le chargement garde 440 kg', ch[:300])
+    note(re.search(r'"code":"PREPA"[^}]*"kg":800', ch) and 'Garder 800 kg' in ch and '"parBox"' in ch, '7. le chargement garde 800 kg, avec la part de chaque box', ch[:300])
     note(not t.err, '7. aucune erreur de page', t.err[:2])
 
 

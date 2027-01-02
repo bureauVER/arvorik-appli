@@ -183,6 +183,7 @@ class Tel:
             p.wait_for_timeout(250); vus.append(s.texte('.mg-mode') if p.locator('.mg-mode').count() else '')
             vis = lambda sel: p.locator(sel).locator('visible=true')
             if vis('#mg-suiv').count(): break
+            if vis('#mg-finoui').count(): vis('#mg-finoui').first.click(); continue   # 0.7.3 : « Terminé » dans la minute : on redemande
             if vis('#mg-fin').count(): vis('#mg-fin').first.click(); continue
             if vis('[data-auge=vide]').count(): vis('[data-auge=vide]').first.click(); continue
             if vis('#mg-melok').count(): vis('#mg-melok').first.click(); continue
@@ -219,17 +220,18 @@ TOURNEE_L = [['distribuer', 'GEN_HANGAR', 1915], ['paille', '', 120], ['distribu
 
 
 def ferme(M):
-    """L1 : hangar 50 × 8, box 2 8 × 11, Maguelo 20 × 10 paille comprise (3 kg) ; box 3 en « vl » ; Plémy 60 × 10"""
+    """L1 : hangar 50 × 8, box 2 8 × 11, Maguelo 20 × 10 paille comprise (3 kg) ; box 3 vide (0) ; Plémy 60 × 10.
+    0.7.3 (contrat § E) : le box 2 suit le box 3 ; pour qu'il soit au prémix, le box 3 est en « maguelo » (et vide : mêmes kilos qu'avant)."""
     s = M.serveur(AUJ + 'T08:00:00')
-    s.semer("""recettes('2027-03-01'); mode('box2', 'maguelo', '2027-03-01'); mode('box3', 'vl', '2027-03-01');
-      passage('2027-03-10', {VL_BREHAND: 150, GEN_HANGAR: 50, BOX2: 8, BOX3: 6, TAR_MAGUELO: 20, GEN_PLEMY: 60});
+    s.semer("""recettes('2027-03-01'); mode('box2', 'maguelo', '2027-03-01'); mode('box3', 'maguelo', '2027-03-01');
+      passage('2027-03-10', {VL_BREHAND: 150, GEN_HANGAR: 50, BOX2: 8, BOX3: 0, TAR_MAGUELO: 20, GEN_PLEMY: 60});
       cible('GEN_HANGAR', 8, 0, '2027-03-01'); cible('BOX2', 11, 0, '2027-03-01'); cible('BOX3', 12, 0, '2027-03-01'); cible('TAR_MAGUELO', 10, 3, '2027-03-01'); cible('GEN_PLEMY', 10, 0, '2027-03-01');""")
     return s
 
 
 def premix(M):
     s = ferme(M); t = M.tel(s); t.lots('PREMIX')
-    note(t.lotcodes() == ['GEN_HANGAR', 'BOX2', 'TAR_MAGUELO'], f'P. lots du prémix : hangar, box 2, Maguelo ; pas le box 3 en « vl » {t.lotcodes()}')
+    note(t.lotcodes() == ['GEN_HANGAR', 'BOX2', 'BOX3', 'TAR_MAGUELO'], f'P. lots du prémix : hangar, box 2, Maguelo (box 3 vide) {t.lotcodes()}')
     t.jours(2); x = t.texte('.pl')
     note(t.kilos() == PREMIX_L and t.total() == 3060.5, f'P/L1 à l\'écran : {t.kilos()} total {t.total()}')
     note(t.tournee() == TOURNEE_L, f'P/L1 tournée : {t.tournee()}')
@@ -305,7 +307,7 @@ def ferme_box(M, iso=J1 + 'T08:00:00'):
     return s
 
 
-def avertit_box3(x): return bool(re.search(r'box ?3[^.!]*(prépa|demain|02/01|samedi|2 janvier)|(prépa|demain|02/01|samedi|2 janvier)[^.!]*box ?3', x, re.I))
+def avertit_box3(x): return bool(re.search(r'box ?(3|2 et 3)[^.!]*(prépa|demain|02/01|samedi|2 janvier)|(prépa|demain|02/01|samedi|2 janvier)[^.!]*box ?(3|2 et 3)', x, re.I))
 
 
 def box3(M):
@@ -330,13 +332,13 @@ def box3(M):
     note('BOX3' not in lots or avertit_box3(x), f'B. 02/01, « Je charge » : la commande de la veille ne porte plus le box 3 sans le dire (lots de la tournée : {lots} ; écran : {"alerte" if avertit_box3(x) else "aucune alerte"})')
     # le jour même de la prépa
     k = M.tel(s); k.lots('PREMIX'); k.jours(2)
-    note(k.lotcodes() == ['GEN_HANGAR', 'BOX2', 'TAR_MAGUELO'], f'B. 02/01 : box 3 ABSENT du prémix, box 2 présent {k.lotcodes()}')
-    note(k.total() == 3060.5 and k.tournee() == TOURNEE_L and k.kilos() == PREMIX_L, f'B. 02/01, 2 jours : aucun kilo pour le box 3 : {k.total()} kg, {k.tournee()}')
+    note(k.lotcodes() == ['GEN_HANGAR', 'TAR_MAGUELO'], f'B. 02/01 : box 2 ET box 3 ABSENTS du prémix (contrat § E) {k.lotcodes()}')
+    note(k.total() == 2649 and k.tournee() == [['distribuer', 'GEN_HANGAR', 1920], ['paille', '', 120], ['distribuer', 'TAR_MAGUELO', 850]], f'B. 02/01, 2 jours : aucun kilo pour les box 2 et 3 : {k.total()} kg, {k.tournee()}')
     k.photo('B4_jour_prepa.png')
     e = s.appel(KEVIN, 'preparer.etat'); p = e.get('prepa', {})
-    note(p.get('vaches') == 6 and (p.get('kg') or 0) > 0, f'B. 02/01 : le box 3 est compté dans la mélangeuse des vaches (prépa : {p.get("vaches")} vaches, {p.get("kg")} kg)')
+    note(p.get('vaches') == 14 and (p.get('kg') or 0) > 0, f'B. 02/01 : les box 2 et 3 sont comptés dans la mélangeuse des vaches (prépa : {p.get("vaches")} vaches, {p.get("kg")} kg)')
     k.envoyer(); tr = [y for y in s.appel(LEA, 'melangeuse.plan').get('tournees', []) if y['id'] == 'PREMIX']
-    note(tr and 'BOX3' not in tr[0]['lots'] and 'BOX2' in tr[0]['lots'] and not any(l.get('lot') == 'BOX3' for l in tr[0]['lignes']), f'B. 02/01 : la commande refaite remplace la veille, sans box 3 ({tr and tr[0]["lots"]})')
+    note(tr and not {'BOX2', 'BOX3'} & set(tr[0]['lots']) and not any(l.get('lot') in ('BOX2', 'BOX3') for l in tr[0]['lignes']), f'B. 02/01 : la commande refaite remplace la veille, sans box 2 ni 3 ({tr and tr[0]["lots"]})')
     # un envoi parti d'un écran de la veille (téléphone pas relu, ou sans réseau) : le serveur
     ent, lig, tou = (json.loads(avec[x]) for x in ('entree_json', 'lignes_json', 'tournee_json'))
     r = s.appel(KEVIN, 'lots.commander', {'id': 'LOTVIEUX0001', 'lot': 'PREMIX', 'jours': ent['jours'], 'entree': ent, 'lignes': lig, 'tournee': tou, 'total': avec['total_kg']})
