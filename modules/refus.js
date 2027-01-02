@@ -666,11 +666,13 @@ function reglesHtml(ctx, jour) {
 function tuile(ctx) {
   const s = reglages(ctx), lu = !!(etat.jour && etat.jour.lots);
   /* page unique : les vaches notées sur ce téléphone comptent, même avant d'avoir relu la base */
-  const J = lu || (A.refusPage && attente().refus.VL_BREHAND) ? lotsVus() : null;
+  const notees = A.refusPage && A.refusPage.vachesNotees ? A.refusPage.vachesNotees(ctx) : null;
+  const J = lu || notees || (A.refusPage && attente().refus.VL_BREHAND) ? lotsVus() : null;
   if (!lu && ctx && !etat.chargementTuile) { CTX = CTX || ctx; etat.chargementTuile = true; charger().catch(() => {}); }
   if (!J) return {titre: 'Refus des lots', sous: 'avant de charger la mélangeuse', etat: 'a_faire'};
   /* lot 2 (page unique) : la tâche est faite dès que les vaches sont notées aujourd'hui, même si ce n'est pas encore parti */
-  const vl = (J.VL_BREHAND || {}).dernier;
+  /* auge par auge : nord et sud notés sur ce téléphone comptent, même avant que la base ait écrit la ligne des vaches */
+  const vl = (J.VL_BREHAND || {}).dernier || (notees ? {attente: notees.attente} : null);
   if (A.refusPage && vl) {
     const du = s.lotsGrattage.filter(c => { const g = J[c] && J[c].grattage; return g && g.jours >= s.maxJours; });
     return {titre: 'Refus', sous: 'vaches notées' + (vl.attente ? ', pas encore parti' : '') + (du.length ? ' · gratter : ' + du.map(c => lotDe(c).court).join(', ') : ''), etat: 'ok'};
@@ -703,8 +705,18 @@ function demoJour() {
   return D.refus;
 }
 const copie = o => JSON.parse(JSON.stringify(o));
+/* auge par auge : valeurs FICTIVES, rien n'est enregistré */
+const demoAuges = J => Object.assign(J, {date: J.date || isoJour(), passages: J.passages || [], jetes: [], conso: null,
+  consoAuge: {vaches_nord: 110, vaches_sud: 110, box2: 12, box3: 18, hangar: 90, maguelo: 40, plemy: 60}});
 const demo = {
-  jour: () => copie(demoJour()),
+  jour: () => copie(demoAuges(demoJour())),
+  passage: d => {
+    const J = demoAuges(demoJour());
+    J.passages = J.passages.filter(x => x.id !== d.id && x.id !== d.corrige).concat({id: d.id, auge: d.auge, heure: d.heure, prenom: monPrenom(), heures: d.heures, kgEstime: d.kgEstime, kgConfirme: d.kgConfirme,
+      chauffe: d.chauffe, jeteKg: d.auge === 'godet' ? d.kgConfirme : d.jeteKg, nbGodets: d.nbGodets, provenance: d.provenance, lie_a: d.lie_a, raisons: d.raisons, photos: [], vu_a: '', corrige: d.corrige});
+    return copie(J);
+  },
+  passage_photo: () => ({recu: true}),
   enregistrer: d => {
     const J = demoJour(), np = ['entree', 'fond'].filter(k => d.photos && d.photos[k]).length;
     J.lots[d.lot].dernier = {id: d.id, prenom: (CTX && CTX.utilisateur && CTX.utilisateur.prenom) || 'démo', heure: d.heure, kgRestant: d.kgRestant, resteMin: d.resteMin, chauffe: d.chauffe,

@@ -61,7 +61,14 @@ function brouillon() {
     else { avis = `Ce que tu avais commencé le ${jjmm(m.br.jour)} n'a pas été enregistré (${resume(m.br)}). Demande à Kevin de le noter.`; m.br = null; }
   }
   if (!m.br) m.br = neuf();
+  reprendreAuges(m.br);
   return m.br;
+}
+/* ce que la page Refus sait déjà de ce matin (nord et sud notés auge par auge) : repris, pour ne rien compter deux fois */
+function reprendreAuges(b) {
+  const x = (A.modules.auge_lundi || {}).depuisRefus;
+  if (!x || b.date || b.autre || commence(b)) return;
+  ['nord', 'sud'].forEach(c => { b.resteH[c] = x.reste[c]; if (x.jete[c]) b.jete[c].valeur = '0'; });
 }
 const dateVisee = b => b.date || auj();
 /* la première chose notée fixe l'heure proposée (« maintenant ») */
@@ -255,6 +262,7 @@ function dessiner() {
     <button type="button" class="al-gros" data-a="repondre" ${pretKr(k) ? '' : 'disabled'}>Enregistrer ce reste</button>${mem().kr.statut === 'refuse' ? `<p class="al-faux">${esc(mem().kr.erreur)}</p>` : ''}</div>` : '';
   EL.innerHTML = `<h2>Nettoyage du lundi</h2>
     ${erreurLecture ? `<div class="al-note orange">${esc(erreurLecture)}</div>` : ''}${avis ? `<div class="al-note orange" role="status">${esc(avis)}</div>` : ''}
+    ${(A.modules.auge_lundi.depuisRefus || {}).texte ? `<div class="al-note orange">${esc(A.modules.auge_lundi.depuisRefus.texte)}</div>` : ''}
     ${question}${f ? htmlFait(f, date) + (peutDater() ? '<button type="button" class="al-lien" data-a="autre">Une autre date</button>' : '') + (b.autre ? '<button type="button" class="al-lien" data-a="aujourdhui">Revenir à aujourd\'hui</button>' : '') : htmlForm(b)}`;
   EL.onclick = clic; EL.oninput = saisie; EL.onchange = change;
 }
@@ -316,6 +324,8 @@ async function enregistrer() {
   garder();
   try {
     await contexte().api('auge.nettoyage', donnees);
+    const suite = (A.modules.auge_lundi.depuisRefus || {}).suite;
+    if (suite) suite(donnees);
     if (m.br && m.br.id === br.id) m.br = null;
     forcer = false; avis = ''; vientDe = br.id;
     garder();
