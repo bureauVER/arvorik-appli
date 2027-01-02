@@ -422,3 +422,6 @@ Voir `docs/demandes_socle_v04.md`.
 - `node tests/melangeuse_avant_test.js` et `python3 tests/melangeuse_avant_playwright.py` : v0.6.1 (10 t, page « Avant la mélangeuse »).
 - `node tests/alim_gs.test.js [export.json]` : feuille fictive par défaut (`tests/alim_feuille_fictive.js`) ; avec un export réel (hors dépôt), mêmes contrôles. Médiane tronquée, temps de référence (réglage puis historique), adaptateur du planning (page HTML, `roles.json`, panne → choix manuel, GET seulement), pesées en net, durée de mélange, consommations, aucune écriture dans la feuille mélangeuse.
 - `python3 tests/alim_demo.py <dossier>` : parcours complet dans Chrome sans écran (390 × 844), captures `alim_*.png`.
+
+## Planning mélangeuse
+Quand `planning.actif` = oui, les règles de Kevin (nombre par jour, taille visée, vieille ration, heures de distribution) remplacent les jours de prémix à une mélangeuse, l'exception de 8 h 30 et `melangeuse.vl_reste_max_h` ; deux mélangeuses le même jour sont deux moitiés. Éteint, rien ne change. Voir `docs/planning.md`.

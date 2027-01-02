@@ -1,0 +1,31 @@
+/* Planning mélangeuse (Kevin) : la semaine et les règles. Boutons de 44 px au moins, rien ne défile de côté à 390 px. */
+.pl{font-size:16px;overflow-wrap:anywhere}
+.pl h2{margin:4px 2px 10px}.pl h3{margin:0 0 6px;font-size:18px}
+.pl .btn{min-height:48px}
+.pl-onglets{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.pl-conso{margin:0 2px 10px;color:var(--mut)}
+.pl-dit p,.pl-apercu .alert p{margin:4px 0}
+.pl-jour{padding:0}.pl-jour.ouvert{border:2px solid var(--act)}
+.pl-tete{display:block;width:100%;min-height:56px;padding:12px 14px;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:16px}
+.pl-tete:focus-visible{outline:3px solid var(--act);outline-offset:-3px}
+.pl-l1{display:block;font-size:18px}.pl-l2{display:block;margin-top:2px;color:var(--mut);font-size:15px}
+.pl-marque{display:inline-block;margin-top:6px;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:14px}
+.pl-marque.toi{border-color:var(--info);background:var(--infobg);color:var(--info);font-weight:700}
+.pl-note{margin:0;padding:0 14px 14px}
+.pl-regl{padding:0 14px 14px}
+.pl-ligne{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.pl-ligne>span{font-weight:700}
+.pl-choix{display:flex;gap:6px}.pl-choix .btn{min-width:60px}
+.pl-choix.trois .btn{min-width:48px;padding:6px 10px;font-size:15px}
+.pl-plus{display:flex;align-items:center;gap:8px}.pl-plus .btn{min-width:52px;font-size:24px;line-height:1}
+.pl-plus b{min-width:96px;text-align:center;font-size:18px}
+.pl-large{display:block;width:100%;margin-top:10px}
+.pl-apercu:not(:empty){margin-top:10px}
+.pl-chg{list-style:none;margin:0;padding:0}
+.pl-chg li{display:flex;flex-direction:column;padding:8px 0;border-top:1px solid var(--line)}
+.pl-champ{display:block;font-weight:700;margin-bottom:8px}
+.pl-champ input{display:block;width:100%;box-sizing:border-box;min-height:52px;margin-top:6px;padding:6px 12px;font-size:20px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink)}
+.pl-deux{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.pl-fait{border:2px solid var(--ok);background:var(--okbg);text-align:center}
+.pl-fait b{display:block;font-size:18px}
+.pl .pl-annuler{display:block;width:100%;min-height:60px;margin-top:10px;font-size:22px}

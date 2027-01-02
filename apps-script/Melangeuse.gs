@@ -2573,7 +2573,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
       heures: { mel1: mels[faits.length] ? mels[faits.length].heure : (mels[0] ? mels[0].heure : ""), mel2: mels[faits.length + 1] ? mels[faits.length + 1].heure : "" },
       ajustH: mel_num_(P.ajust_h) || 0,
       ordre: ordreActuel, ordreEnregistre: enr ? { par: enr.par, date: enr.date } : null, params: P, avertissements: avert,
-      rythme: { connu: true, jourPremix: !!jours[0].premix, joursPremix: joursPremix }
+      rythme: { connu: true, jourPremix: !!jours[0].premix && !jours[0].nbs, joursPremix: joursPremix }
     }
   };
   if (CO) res.vl.conso = { kgH: CO.kgH, jours: CO.jours, source: CO.source, texte: CO.texte };
