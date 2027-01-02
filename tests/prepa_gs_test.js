@@ -26,6 +26,8 @@ function monde({vaches = 100, recette = true, depart = 9} = {}) {
   const g = F.creer({colonnes: 26}), V = vm.runInContext('Date', g.G), D = function (...z) { return z.length ? new V(...z) : new V(T0); };
   D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; g.G.Date = D;
   g.charger(FICHIERS.filter(f => !manquants.includes(f)));
+  /* v0.7.3 : ce test décrit le box 3 SEUL (règles d'avant le 02/01/2027, gardées par le contrat § E) ; le box 2 et 3 ensemble : prepa_deux_box_gs_test.js et serveur_073_gs_test.js. */
+  if (!process.argv.includes('--serveur')) g.executer('PREPA_ENSEMBLE_DU = "2099-01-01"');
   g.props.API_CLES = JSON.stringify({[K]: {prenom: 'Kevin', role: 'kevin', actif: true}, [X]: {prenom: 'Xavier', role: 'salarie', actif: true}, [L]: {prenom: 'Léa', role: 'salarie', actif: true}, [C]: {prenom: 'Tom', role: 'chauffeur', actif: true}});
   g.personnes([{prenom: 'Kevin', role: 'kevin'}, {prenom: 'Xavier'}, {prenom: 'Léa'}, {prenom: 'Tom', role: 'chauffeur'}]);
   g.regler = (c, v) => g.executer('ecrireReglageApi_')({prenom: 'Kevin', role: 'kevin'}, c, v, '', 'test');

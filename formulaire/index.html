@@ -1,0 +1,96 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Vaches à voir</title>
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161614);--ink:light-dark(#161614,#f4f2ea);--mut:light-dark(#5b5951,#b5b2a6);--line:light-dark(#d9d6cb,#3b3a34);--soft:light-dark(#f4f2ea,#22211d);--tag:#ffc914;--red:light-dark(#b3261e,#ff8a7f);--on:light-dark(#161614,#ffc914);--onink:light-dark(#fff,#161614)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+main,header>div,footer>div{max-width:720px;margin:auto;padding:0 16px}
+h1,h2,p,ul{margin:0}button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--tag);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{background:#161614;color:#fff;padding:24px 0 20px}h1{font-size:34px;line-height:1.05;font-weight:800}
+header p{margin-top:10px;max-width:60ch;color:#e6e3d8}
+nav{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:8px;margin-top:18px}
+nav a{background:var(--tag);color:#161614;text-decoration:none;font-weight:800;font-size:18px;text-align:center;padding:16px 2px 8px;min-height:52px;border-radius:12px 12px 8px 8px;position:relative}
+nav a::before{content:"";position:absolute;top:6px;left:50%;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#161614}
+nav a.ok{background:#3b3a34;color:#fff}nav a.ok::before{background:#fff}
+</style>
+<header><div><h1 id="ti">Vaches à voir</h1><p id="in">Chargement de la liste…</p><nav id="nav" aria-label="Vaches"></nav></div></header>
+<style>
+section{padding:28px 0;border-bottom:2px solid var(--line)}
+.top{display:flex;gap:14px;align-items:center}.tag{background:var(--tag);color:#161614;font-weight:800;font-size:28px;line-height:1;padding:22px 14px 12px;border-radius:16px 16px 10px 10px;position:relative}
+.tag::before{content:"";position:absolute;top:8px;left:50%;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#161614}
+.top p{color:var(--mut);font-size:15px;line-height:1.35}
+h2{font-size:24px;line-height:1.15;margin-top:16px}.lab{font-size:15px;color:var(--mut);margin-top:16px}
+.aussi{margin-top:6px}section ul{margin-top:12px;padding-left:20px;font-size:16px}
+.cons{margin-top:12px;background:var(--soft);padding:10px 14px;border-radius:10px;font-weight:600}
+fieldset{border:0;padding:0;margin:18px 0 0}legend,.fl{font-weight:700;padding:0;margin-bottom:8px;display:block}
+.ch{display:flex;flex-wrap:wrap;gap:8px}.ch label{position:relative}.ch input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+.ch span{display:block;border:2px solid var(--line);border-radius:12px;padding:10px 16px;min-height:48px}
+.ch input:checked+span{background:var(--on);color:var(--onink);border-color:var(--on);font-weight:700}.ch input:focus-visible+span{outline:3px solid var(--tag);outline-offset:2px}
+input.v,textarea{width:100%;border:2px solid var(--line);border-radius:12px;background:var(--bg);padding:11px 14px;min-height:48px}input.num{max-width:150px;font-size:20px}
+textarea{min-height:76px;resize:vertical}.unit{margin-left:8px}
+.al{margin-top:16px;background:#b3261e;color:#fff;padding:12px 14px;border-radius:10px;font-weight:700}.al:empty{display:none}
+footer{background:var(--soft);padding:28px 0 48px}footer h2{margin:0}
+#man{margin-top:10px;color:var(--red);font-weight:600}#man:empty{display:none}
+#txt{min-height:220px;margin-top:14px;font-size:15px}
+.b{display:block;width:100%;text-align:center;text-decoration:none;border:2px solid var(--on);border-radius:12px;padding:14px;margin-top:12px;font-weight:800;font-size:18px;min-height:54px;background:none;cursor:pointer}
+.b.p{background:var(--on);color:var(--onink)}.s{font-size:15px;color:var(--mut);margin-top:12px}
+</style>
+<main id="m"></main>
+<footer><div><h2 id="ev">Envoyer</h2><p id="man" role="status"></p><textarea id="txt" readonly aria-label="Résumé à envoyer"></textarea>
+<a class="b p" id="wa" target="_blank" rel="noopener" href="https://wa.me/">Ouvrir WhatsApp</a><button class="b" id="cp" type="button">Copier le texte</button>
+<p class="s">WhatsApp s'ouvre avec le texte déjà écrit. Choisis à qui l'envoyer, puis appuie sur envoyer. Ajoute une photo si tu vois quelque chose d'anormal.</p>
+<p class="s">Pré-diagnostics faits à partir de Lely Horizon, à confirmer en regardant la vache. Tes réponses restent sur ton téléphone jusqu'à l'envoi.</p>
+<button class="b" id="rz" type="button">Tout effacer</button></div></footer>
+<script>{
+/* Page sans aucune donnée : la liste des vaches est dans le lien, après le #, et n'est jamais envoyée au serveur. */
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fr=s=>String(s).replace(/ ([:;?!])/g,'\u00a0$1').replace(/ °C/g,'\u00a0°C');
+const ON=['oui','non'],Q={
+t:[['t','Température rectale','num','°C']],tv:[['tv','Température vaginale','num','°C']],bhb:[['bhb','BHB (laisse vide si pas fait)','num','mmol/L']],
+resp:[['resp','Elle tousse ou respire fort ?',['non','oui']]],pertes:[['pertes','Pertes à la vulve ?',['aucune','claires','sales ou qui sentent']]],
+bouses:[['bouses','Bouses',['normales','molles','sèches']]],mange:[['mange','Elle mange à l\'auge ?',['oui','un peu','non']]],
+robot:[['robot','Amenée au robot ?',['oui','non','déjà passée']]],jets:[['jets','Premiers jets du quartier',['normaux','grumeaux','comme de l\'eau','sang']]],
+quartier:[['quartier','Le quartier',['souple','chaud','dur ou enflé']]],boite:[['boite','Elle boite ?',['non','un peu','beaucoup']],['pied','Quel pied, et ce que tu vois','txt']]};
+let S={},V=[],P={},K='';
+const avis=['avis','Tu penses que c\'est bien ça ?',['oui, je pense pareil','non, autre chose','je ne sais pas']];
+const champ=(v,q)=>{const id=v.n+'-'+q[0];
+ if(q[2]==='num'||q[2]==='txt')return `<div style="margin-top:18px"><label class="fl" for="${id}">${esc(fr(q[1]))}</label><input class="v${q[2]==='num'?' num':''}" id="${id}"${q[2]==='num'?' inputmode="decimal"':''} autocomplete="off">${q[3]?`<span class="unit">${q[3]}</span>`:''}</div>`;
+ return `<fieldset><legend>${esc(fr(q[1]))}</legend><div class="ch">${q[2].map((o,i)=>`<label><input type="radio" name="${id}" id="${id}-${i}" value="${esc(o)}"><span>${esc(o)}</span></label>`).join('')}</div></fieldset>`};
+const num=s=>{const x=parseFloat(String(s||'').replace(',','.'));return isNaN(x)?null:x};
+const g=(v,k)=>(S[v.n+'-'+k]||'').trim();
+function calc(){const man=[],L=[`Vaches vues par ${P.q}, ${P.d}`];
+ for(const v of V){const a=[],ts=[num(g(v,'t')),num(g(v,'tv'))];
+  for(const x of ts)if(x!==null&&(x<35||x>43))a.push('Vérifie la température');
+  if(ts.some(x=>x>=39.5&&x<=43))a.push('Fièvre');
+  if(g(v,'resp')==='oui')a.push('Tousse ou respire fort');
+  if(g(v,'quartier')==='dur ou enflé')a.push('Quartier dur ou enflé');
+  if(g(v,'mange')==='non')a.push('Ne mange pas');
+  const al=$('al'+v.n),grave=a.some(x=>!x.startsWith('Vérifie')),tx=a.length?a.join(', ')+'.'+(grave?` Préviens ${P.k} maintenant.`:''):'';if(al.textContent!==tx)al.textContent=tx;
+  const r=v.q.filter(q=>g(v,q[0])).map(q=>q[1].replace(/ \?$/,'').replace(/ \(.*\)$/,'')+' : '+g(v,q[0])+(q[3]?' '+q[3]:''));
+  const ok=v.q.every(q=>g(v,q[0])||q[0]==='bhb'||q[0]==='pied')&&g(v,'avis');$('n'+v.n).className=ok?'ok':'';if(!ok)man.push(v.n);
+  if(g(v,'avis'))r.push('Avis : '+g(v,'avis'));if(g(v,'rq'))r.push('Vu : '+g(v,'rq'));
+  L.push('',`*${v.n}* – ${v.pre}`,...(r.length?r:['PAS VUE']));if(a.length)L.push('⚠ '+a.join(', '));}
+ $('man').textContent=man.length?'Il manque des réponses pour\u00a0: '+man.join(', ')+'.':'';
+ const T=L.join('\n');$('txt').value=T;$('wa').href='https://wa.me/?text='+encodeURIComponent(T);}
+function remplir(){document.querySelectorAll('#m input,#m textarea').forEach(e=>{if(e.type==='radio')e.checked=S[e.name]===e.value;else e.value=S[e.id]||''});calc()}
+const garde=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}};
+function montre(d){P=d;K='form-'+d.d+'-'+d.q;
+ V=d.v.filter(x=>/^\d{1,6}$/.test(x[0])).map(x=>({n:x[0],info:x[1],pre:x[2],aussi:x[3],vu:x[4],cons:x[5],q:x[6].split(',').flatMap((k,i)=>k.startsWith('g:')?[['g'+i,k.slice(2)+' ?',ON]]:Q[k]||[])}));
+ $('ti').textContent='Vaches à voir, '+d.d;$('in').textContent=fr(`${d.q}, va voir ces ${V.length} bovins et coche ce que tu constates. À la fin, tu envoies tout à ${d.k} : c'est ${d.k} qui dit le traitement.`);$('ev').textContent='Envoyer à '+d.k;$('wa').textContent='Ouvrir WhatsApp et choisir '+d.k;
+ $('nav').innerHTML=V.map(v=>`<a href="#" data-n="${v.n}" id="n${v.n}">${v.n}</a>`).join('');
+ $('m').innerHTML=V.map(v=>`<section id="v${v.n}"><div class="top"><div class="tag">${v.n}</div><p>${esc(v.info)}</p></div><p class="lab">Ce qu'elle a sans doute</p><h2 style="margin-top:2px">${esc(v.pre)}</h2><p class="aussi">${esc(fr('Peut aussi être : '+v.aussi))}</p><p style="margin-top:10px;font-size:16px">${esc(fr(v.vu))}.</p>${v.cons?`<p class="cons">${esc(fr(v.cons))}</p>`:''}${v.q.map(q=>champ(v,q)).join('')}${champ(v,avis)}<div style="margin-top:18px"><label class="fl" for="${v.n}-rq">Ce qu'elle a d'après toi, ce que tu vois</label><textarea id="${v.n}-rq"></textarea></div><p class="al" id="al${v.n}" role="alert"></p></section>`).join('');
+ try{S=JSON.parse(localStorage.getItem(K)||'{}')||{}}catch(e){S={}}remplir()}
+$('nav').addEventListener('click',e=>{const n=e.target.dataset.n;if(!n)return;e.preventDefault();$('v'+n).scrollIntoView()});
+$('m').addEventListener('input',e=>{const t=e.target;S[t.type==='radio'?t.name:t.id]=t.value;garde();calc()});
+$('cp').addEventListener('click',async()=>{const b=$('cp');try{await navigator.clipboard.writeText($('txt').value);b.textContent='Texte copié'}catch(e){$('txt').focus();$('txt').select();b.textContent='Texte sélectionné : copie-le'}setTimeout(()=>b.textContent='Copier le texte',2500)});
+let sur=0;$('rz').addEventListener('click',()=>{const b=$('rz');if(!sur){sur=1;b.textContent='Appuie encore pour tout effacer';setTimeout(()=>{sur=0;b.textContent='Tout effacer'},4000);return}sur=0;S={};garde();remplir();b.textContent='Tout effacer'});
+(async()=>{try{const b=atob(location.hash.slice(1).replace(/-/g,'+').replace(/_/g,'/')),u=Uint8Array.from(b,c=>c.charCodeAt(0));
+ const t=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate'))).text();montre(JSON.parse(t))}
+ catch(e){$('in').textContent='La liste ne s\'ouvre pas. Ouvre le lien en entier dans Chrome ou Safari, ou demande à Kevin de le renvoyer.';document.querySelector('footer').hidden=true}})();
+}</script></body></html>

@@ -15,7 +15,7 @@
    v0.6.4 : une pesée se corrige ou s'annule (action corriger) : une ligne EN PLUS (type « correction » / « annulation »), la pesée
    d'origine reste telle quelle ; à la lecture, la plus grande version de chaque aliment compte seule (mel_vlFaitsJour_).
    ===================================================================== */
-var MEL_VERSION = "0.7.2";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
+var MEL_VERSION = "0.7.3";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
 /* Identifiant du Sheet en service (lecture seule) : propriété de script MEL_SHEET_ID (jamais dans le code : dépôt public). */
 var MEL_CHARG = "Chargements";
 var MEL_CONSO = "Consommations_jour";
@@ -114,6 +114,8 @@ function mod_melangeuse_plan_(u, p) {
 
   if (typeof lots_tournees_ === "function") tournees = lots_tournees_(tournees, tz, auj);   // refonte : le prémix et Plémy commandés
   tournees.forEach(function (t) { if (t.commandeLot) delete faits[t.id]; });   // un prémix fait ce matin ne cache pas la nouvelle commande
+  mel_alertePrepaPremix_(f, tournees, auj);
+  if (vl && vl.avertissements && !mel_estKevin_(u || {})) vl.avertissements = vl.avertissements.filter(function (x) { return String(x).indexOf("avant ton changement") < 0; });
   mel_poserRemplacants_(f, tournees);
   if (f.sourceRation === "feuille" && vl && vl.avertissements) vl.avertissements.push("Ancienne feuille : la ration enregistrée dans l'appli n'est pas utilisée (" + String(f.pourquoiFeuille || "raison inconnue") + ").");
   var rv = f.reglageVache, ch = mel_chauffeurInfo_(), rj = null;
@@ -138,6 +140,16 @@ function mod_melangeuse_plan_(u, p) {
   if (f.sourceRation) { plan.sourceRation = f.sourceRation; plan.versionRation = f.versionRation || ""; }
   if (code) plan.code = code;
   return plan;
+}
+
+/* v0.7.3 (B3) : le prémix de l'ancienne feuille porte encore une part box 2 ou 3, alors que ces vaches ont la ration des vaches. */
+function mel_alertePrepaPremix_(f, tournees, auj) {
+  try {
+    if (typeof lots_modeBox3_ !== "function" || !lots_deux_(auj) || lots_modeBox3_(auj) !== "vl") return;
+    if (!((f.premix || {}).lots || []).some(function (l) { return l.code === "PREPA" && Number(l.premix) > 0; })) return;
+    var phrase = "Box 2 et 3 : ils ont déjà la ration des vaches. Ne leur donne pas de prémix. Préviens Kevin.";
+    (tournees || []).forEach(function (t) { if (String(t.id) === "PREMIX" && !t.commandeLot) t.alerte = (t.alerte ? t.alerte + " " : "") + phrase; });
+  } catch (e) {}   // jamais bloquant
 }
 
 /* v0.6.5 : « Ta mélangeuse est prête » : la prochaine mélangeuse des vaches laitières, pour le chauffeur du jour.
@@ -1300,7 +1312,7 @@ function mel_nombre_(v, min, max, quoi) {
 /* Réglages de Kevin : ceux du socle s'il les fournit (reglageApi_), sinon la propriété de script REGLAGES (JSON), sinon le défaut. */
 function mel_reglage_(cle, defaut) {
   if (typeof reglageApi_ === "function") { try { var r = reglageApi_(cle, defaut); if (r !== undefined && r !== null && r !== "") return r; } catch (e) {} }
-  try { var m = JSON.parse(PropertiesService.getScriptProperties().getProperty("REGLAGES") || "{}"); if (m[cle] !== undefined) return m[cle]; } catch (e) {}
+  try { var m = typeof reglagesProprietesApi_ === "function" ? reglagesProprietesApi_() : JSON.parse(PropertiesService.getScriptProperties().getProperty("REGLAGES") || "{}"); if (m[cle] !== undefined) return m[cle]; } catch (e) {}
   return defaut;
 }
 function mel_lignes_(nom, n) {
@@ -1870,6 +1882,27 @@ function mel_alias_() { var a = mel_json_(mel_reglage_("aliments.alias", ""), nu
                    soir: min (v0.6.1 : 2e mélangeuse le soir, choix de Kevin), kgFixes: [kg chargés par mélangeuse restante, prépa comprise]
                    (v0.6.1 : page « Avant la mélangeuse », mélangeuse de 10 t ; null = libre) }] }
    → { ok, jours: [{date, nb, heure (min), soir, kg (VL), prepaKg, total, mels: [kg], resteKg, resteH}], nbSemaine, avert } */
+/* v0.7.3 (B1) : le calcul a une limite de temps (o.budgetMs ; sans elle, aucune) : on garde la meilleure solution trouvée.
+   Les kilos imposés (commandes de Kevin) ne dépendent pas de la limite. */
+var MEL_PLAN_MS = 1700, MEL_PLAN_AUX_MS = 400;   // tout l'appel ; les calculs d'aide (cmd_poser_)
+function mel_chrono_() { return Date.now(); }
+/* Tout le calcul du jour passe par ici : budget = {reste: ms} commun aux relances ; même entrées = même réponse pendant 5 min
+   (deux téléphones voient la même chose, même quand la limite a coupé). */
+function mel_planifierBorne_(o, budget, maxMs) {
+  var cache = null, cle = "", v = null;
+  try {
+    cache = CacheService.getScriptCache();
+    cle = "plan073|" + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, JSON.stringify(o), Utilities.Charset.UTF_8));
+    v = cache.get(cle); if (v) return JSON.parse(v);
+  } catch (e) {}
+  var t = mel_chrono_(), q = {};
+  for (var k in o) q[k] = o[k];
+  q.budgetMs = Math.max(150, Math.min(maxMs || budget.reste, budget.reste));
+  var r = mel_planifier_(q);
+  budget.reste -= mel_chrono_() - t;
+  if (cache && cle) try { cache.put(cle, JSON.stringify(r), 300); } catch (e) {}
+  return r;
+}
 function mel_planifier_(o) {
   /* capMax (refonte) : des kg imposés (commande de Kevin) se gardent jusque-là ; sans kg imposés, jamais au-dessus de cap */
   var J = o.jours, D = J.length, C = o.C, cap = o.cap, capMax = Math.max(o.capMax || 0, cap), compte = Math.min(o.compte || 7, D), avert = [];
@@ -1975,7 +2008,7 @@ function mel_planifier_(o) {
     return a.nTout < b.nTout;
   };
   /* recherche : jour par jour, en coupant dès que l'auge serait vide même avec des mélangeuses pleines, ou que le nombre dépasse le meilleur */
-  var choix = [];
+  var choix = [], limite = o.budgetMs > 0 ? mel_chrono_() + o.budgetMs : 0, finEssai = 0, coupe = false, nNoeuds = 0;
   /* libre : après un jour aux kg ET nombre donnés à la main (page « Avant »), un manque est accepté (il est dit, pas évité en coupant) */
   /* v0.6.7 (rapidité, mêmes résultats) : un jour aux kg imposés compte pour ses kg, pas pour une mélangeuse pleine ; trou = heures sans ration
      déjà certaines : si le chemin ne peut plus battre le meilleur (trou à 0,25 h près, plus de mélangeuses), on arrête là */
@@ -1985,20 +2018,25 @@ function mel_planifier_(o) {
     plein = Math.max(0, plein);
     return Math.min(plein, x);
   };
-  var explorer = function (d, sPlein, tPrec, nSoFar, dejaEvt, libre, trou) {
+  var explorer = function (d, sPlein, tPrec, nSoFar, dejaEvt, libre, trou, sMin) {
+    if (finEssai && (coupe || ((++nNoeuds & 7) === 0 && (coupe = mel_chrono_() > finEssai)))) return;
     if (meilleur && nSoFar > meilleur.n && !((meilleur.manque || 0) - trou > 0.25)) return;
     if (d === D) { var r = evaluer(choix); if (r && mieux(r, meilleur)) meilleur = r; return; }
     for (var i = 0; i < options[d].length; i++) {
-      var c = options[d][i], s = sPlein, t = tPrec, tr = trou;
+      var c = options[d][i], s = sPlein, t = tPrec, tr = trou, sm = sMin;
       if (c.reste > 0) {
         var tt = d * 1440 + c.heure;
-        s = stockA(s, t, tt);
+        s = stockA(s, t, tt); sm = stockA(sm, t, tt);
+        if (!dejaEvt) sm += manqueInevitable;
+        if (dejaEvt && d < compte && sm > resteMax + 1) continue;
         if (!dejaEvt) s += manqueInevitable;
         if (s < -1) { if (libre) { tr -= s / C; s = 0; } else continue; }
         s += auPlus(d, c.reste); t = tt;
+        var fq = J[d].kgFixes || null, tousF = !!fq, sf = 0; for (var qf = 0; tousF && qf < c.reste; qf++) { tousF = fixe(fq[qf]); if (tousF) sf += impose(fq[qf]); }
+        if (tousF) sm += Math.max(0, sf - (J[d].prepaKg || 0));   // ce qui arrive à coup sûr aux vaches (comme evts)
       }
       choix[d] = c;
-      explorer(d + 1, s, t, nSoFar + (d < compte ? c.nb : 0), dejaEvt || c.reste > 0, libre || (c.reste > 0 && !!J[d].trouOk), tr);
+      explorer(d + 1, s, t, nSoFar + (d < compte ? c.nb : 0), dejaEvt || c.reste > 0, libre || (c.reste > 0 && !!J[d].trouOk), tr, sm);
     }
     choix.length = d;
   };
@@ -2012,7 +2050,9 @@ function mel_planifier_(o) {
     if (es.m && !(o.marge > 0)) continue;
     if (!es.max && resteMax0 === Infinity) continue;
     avecExc = es.exc; options = faireOptions(); resteMax = es.max ? resteMax0 : Infinity; C = es.m ? Corig / (1 + o.marge) : Corig;
-    explorer(0, o.stock0, o.t0, 0, false, false, 0);
+    /* le temps qui reste, moins 60 ms gardées pour chaque essai suivant (moins strict, il trouve vite) */
+    if (limite) { coupe = false; finEssai = mel_chrono_() + Math.max(60, limite - mel_chrono_() - 60 * (essais.length - 1 - ie)); }
+    explorer(0, o.stock0, o.t0, 0, false, false, 0, o.stock0);
     if (meilleur && es.m) margeMangee = true;
   }
   C = Corig;
@@ -2233,14 +2273,18 @@ function mel_numeroter_(mels) {
   mels.forEach(function (x) { delete x.voulu; });
 }
 /* v0.7.3 : la part de la prépa (box 2 et 3) d'une mélangeuse. paille, zeo, parBox viennent de Prepa.gs ; sans parBox : comme avant.
-   parBox = les kg à distribuer dans chaque box ; si la mélangeuse garde d'autres kg que le calcul, ils suivent (total juste au kg). */
-function mel_autrePrepa_(prepa, p) {
+   parBox = les kg à distribuer dans chaque box ; si la mélangeuse garde d'autres kg que le calcul, ils suivent (total juste au kg).
+   B2 : paille, ZeoBooster et parBox au prorata des kg gardés sur CETTE mélangeuse / besoin total (totalParts : la somme des parts
+   du jour, si elle dépasse le besoin) : la paille n'est jamais donnée deux fois. */
+function mel_autrePrepa_(prepa, p, totalParts) {
   var a = { code: "PREPA", nom: "Prépa vêlage", kg: Math.round(p), vaches: prepa.vaches, jours: prepa.jours };
   var paille = Number(prepa.paille) || 0, zeo = Number(prepa.zeo) || 0, mm = mel_num_(mel_reglage_("melangeuse.prepa_melange_min", 3));
   var L = prepa.parBox;
   if (Object.prototype.toString.call(L) !== "[object Array]" || !L.length) return a;   // Prepa.gs d'avant : comme avant
   a.paille = paille; a.zeo = zeo; a.melangeMin = mm !== null && mm >= 0 ? mm : 3;
-  var tout = L.reduce(function (s, x) { return s + (Number(x.kg) || 0); }, 0), voulu = Math.abs(a.kg - (Number(prepa.kg) || 0)) > 1 ? Math.round(a.kg + paille + zeo) : tout, reste = voulu;
+  var besoin = Number(prepa.kg) || 0, d = Math.max(besoin, Number(totalParts) || 0), autre = Math.abs(a.kg - besoin) > 1 || d - besoin > 1;
+  if (autre && besoin > 0) { var fr = Math.min(1, a.kg / d); a.paille = paille = Math.round(paille * fr * 10) / 10; a.zeo = zeo = Math.round(zeo * fr * 10) / 10; }
+  var tout = L.reduce(function (s, x) { return s + (Number(x.kg) || 0); }, 0), voulu = autre ? Math.round(a.kg + paille + zeo) : tout, reste = voulu;
   a.nom = "les box 2 et 3";
   var dernier = L.reduce(function (d, x, i) { return Number(x.kg) > 0 ? i : d; }, L.length - 1);
   a.parBox = L.map(function (x, i) {
@@ -2371,9 +2415,10 @@ function mel_vlCalculSemaine_(f, tz, refus) {
   }
   /* heures enlevées : le planning se fait sans elles (il refuse toute auge vide), puis on les retire des mélangeuses du jour, la dernière d'abord */
   var retire = Math.max(0, -(jours[0].ajoutKg || 0)); if (retire) jours[0].ajoutKg = 0;
-  var planifier = function () { return mel_planifier_({ t0: nowMin, stock0: stock.kg, C: C, cap: cap, capMax: capMax, compte: 7, jours: jours, resteMaxH: resteMaxH, marge: marge }); };
+  var budget = { reste: MEL_PLAN_MS };   // B1 : toutes les relances comprises
+  var planifier = function (maxMs) { return mel_planifierBorne_({ t0: nowMin, stock0: stock.kg, C: C, cap: cap, capMax: capMax, compte: 7, jours: jours, resteMaxH: resteMaxH, marge: marge }, budget, maxMs); };
   var choisi = !!(Number(P.nb_melangeuses) || quand || fixesInfo);   // Kevin a demandé lui-même un nombre de mélangeuses ou des heures
-  var K = avecCmd ? cmd_jour_(tz, auj) : null, KS = K ? cmd_poser_(K, jours, planifier, prepa, base, avert, Math.round(stock.kg / 50) + "/" + Math.round(C), choisi) : null;   // v0.6.7 : les commandes de Kevin prennent leur place dans la semaine
+  var K = avecCmd ? cmd_jour_(tz, auj) : null, KS = K ? cmd_poser_(K, jours, function () { return planifier(MEL_PLAN_AUX_MS); }, prepa, base, avert, Math.round(stock.kg / 50) + "/" + Math.round(C), choisi) : null;   // v0.6.7 : les commandes de Kevin prennent leur place dans la semaine
   var plan = KS && KS.plan || planifier();
   if (nbTj === 1) plan.avert = plan.avert.map(function (a) { return a.replace("Même avec 2 mélangeuses pleines chaque jour", "Avec 1 seule mélangeuse par jour (ton choix)"); });
   plan.avert.forEach(function (a) { avert.push(a); });
@@ -2432,6 +2477,7 @@ function mel_vlCalculSemaine_(f, tz, refus) {
     mels.push({ num: num, fait: false, cibles: cib, total: Math.round(t), heure: hDist === null ? "" : mel_hhmm_(hDist), prepaKg: cmd0 ? KS.prepa[m] || 0 : m === 0 ? restePrepa : 0, commande: cmdM, fige: fige, tournee: cmd0 && KS.rang === 1 && m === 0 ? K.avant.tournee : "" });
   }
   mel_numeroter_(mels);
+  var partsJour = mels.reduce(function (a, x) { return a + (x.fait ? 0 : Number(x.prepaKg) || 0); }, 0);
   var nT = mels.length, tournees = mels.map(function (x) {
     var id = nT > 1 ? "VL" + x.num : "VL", lignes = [];
     if (!x.fait) {
@@ -2440,11 +2486,14 @@ function mel_vlCalculSemaine_(f, tz, refus) {
       lignes = mel_rangOrdre_(lignes, ordreCles);
     }
     var p = x.prepaKg > 0 && x.total > 0 ? Math.min(x.prepaKg, x.total) : 0, rep = { VL_BREHAND: 1 }, anim = { VL_BREHAND: v }, etapes = ["Distribuer aux VL"];
-    if (p) { rep = { VL_BREHAND: Math.round((x.total - p) / x.total * 10000) / 10000, PREPA: Math.round(p / x.total * 10000) / 10000 }; anim.PREPA = prepa.vaches; etapes = ["Garder " + Math.round(p) + " kg pour " + (prepa.parBox ? "les box 2 et 3" : "la prépa vêlage"), "Distribuer le reste aux VL"].concat(prepa.etapes || []); }   // v0.6.8 : puis paille et ZeoBooster dans les box
+    var autre = p ? mel_autrePrepa_(prepa, p, partsJour) : null, etPrepa = (prepa.etapes || []).slice();
+    if (autre && etPrepa.length && autre.parBox && (autre.paille !== prepa.paille || autre.zeo !== prepa.zeo))
+      etPrepa[0] = "Ajouter " + String(autre.paille).replace(".", ",") + " kg de paille" + (autre.zeo > 0 ? " et " + String(autre.zeo).replace(".", ",") + " kg de ZeoBooster" : " (pas de ZeoBooster)");
+    if (p) { rep = { VL_BREHAND: Math.round((x.total - p) / x.total * 10000) / 10000, PREPA: Math.round(p / x.total * 10000) / 10000 }; anim.PREPA = prepa.vaches; etapes = ["Garder " + Math.round(p) + " kg pour " + (prepa.parBox ? "les box 2 et 3" : "la prépa vêlage"), "Distribuer le reste aux VL"].concat(etPrepa); }   // v0.6.8 : puis paille et ZeoBooster dans les box
     else if (prepa.note && !x.fait) etapes.push(prepa.note);   // jour 2, déjà faite, ou nombre pas rempli
     var tour = { id: id, titre: "Vaches laitières" + (nT > 1 ? " · mélangeuse " + x.num + " sur " + nT : ""), court: nT > 1 ? "VL " + x.num : "VL",
       lots: p ? ["VL_BREHAND", "PREPA"] : ["VL_BREHAND"], animaux: v, pct: Math.round((x.total - p) / (baseTotal * v) * 1000) / 1000, jours: 1, joursLots: p ? { PREPA: prepa.jours } : {},
-      repartition: rep, animauxLots: anim, autreLot: p ? mel_autrePrepa_(prepa, p) : null,
+      repartition: rep, animauxLots: anim, autreLot: autre,
       etapesFin: etapes, lignes: lignes, calcul: "appli", heure: x.heure, plafond: cap, plafondMax: capMax,
       faitAilleurs: x.fait ? { source: x.source, total: x.total, heure: x.heure, chauffeur: x.chauffeur } : null };
     if (x.commande) {

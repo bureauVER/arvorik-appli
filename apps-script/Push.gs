@@ -8,7 +8,7 @@
    - Abonnements : propriétés du script (PUSH_ABOS = la liste, PUSH_ABO_<empreinte> = un téléphone), 30 au plus. Rien dans la base.
    - push_verifier_ : envoie si la « décision » de coderation_ a changé le même jour. Jamais bloquant, jamais d'erreur rendue.
    ===================================================================== */
-var PUSH_MAX = 30;
+var PUSH_MAX = 30, PUSH_REPRISES = 3;                // un envoi raté est repris 3 fois au plus, aux relevés suivants
 var PUSH_HEURE_DEBUT = 5, PUSH_HEURE_FIN = 22;      // envois de 5 h à 21 h 59
 var PUSH_FENETRE_MS = 120000, PUSH_PAR_FENETRE = 2; // 2 envois au plus par 2 minutes
 var PUSH_SUJET = "https://bureauver.github.io/arvorik-appli/";   // « sub » du jeton : le site de l'appli
@@ -175,24 +175,29 @@ function push_requete_(abo) {
   return { url: abo.e, method: "post", payload: "", muteHttpExceptions: true, followRedirects: false,
     headers: { TTL: String(PUSH_TTL), Urgency: "high", Topic: "ration", Authorization: "vapid t=" + push_jwt_(push_origine_(abo.e)) + ", k=" + k.pub } };
 }
-/* ids → codes HTTP (0 = pas parti) ; 404 et 410 : l'abonnement n'existe plus, on le retire */
-function push_envoyer_(ids) {
-  var reqs = [], vus = [], codes = [], morts = [];
+/* ids → codes HTTP (0 = pas parti) ; 404 et 410 : l'abonnement n'existe plus, on le retire. Un fetchAll par service d'envoi (un
+   service injoignable ne bloque pas les autres), jamais un par un : la personne qui enregistre attend. rates (facultatif) reçoit les
+   ids à reprendre (pas parti, 429, panne du service). */
+function push_envoyer_(ids, rates) {
+  var groupes = {}, vus = [], codes = [], morts = [];
   ids.forEach(function (id) {
-    var abo = push_abo_(id);
-    if (!abo || !push_origine_(abo.e)) { morts.push(id); return; }
-    try { reqs.push(push_requete_(abo)); vus.push(id); } catch (e) { console.warn("push : demande impossible : " + String(e && e.message).slice(0, 100)); }
+    var abo = push_abo_(id), o = abo ? push_origine_(abo.e) : "";
+    if (!o) { morts.push(id); return; }
+    try { var q = push_requete_(abo); (groupes[o] = groupes[o] || []).push({ id: id, q: q }); }
+    catch (e) { console.warn("push : demande impossible : " + String(e && e.message).slice(0, 100)); }
   });
-  if (reqs.length) {
-    var reps = null;
-    try { reps = UrlFetchApp.fetchAll(reqs); } catch (e) { reps = null; }
-    reqs.forEach(function (q, i) {
+  Object.keys(groupes).forEach(function (o) {
+    var g = groupes[o], reps = null;
+    try { reps = UrlFetchApp.fetchAll(g.map(function (x) { return x.q; })); }
+    catch (e) { console.warn("push : envoi raté : " + String(e && e.message).slice(0, 100)); }
+    g.forEach(function (x, i) {
       var c = 0;
-      try { c = reps ? reps[i].getResponseCode() : UrlFetchApp.fetch(q.url, q).getResponseCode(); } catch (e) { c = 0; }
-      codes.push(c);
-      if (c === 404 || c === 410) morts.push(vus[i]);
+      try { c = reps ? reps[i].getResponseCode() : 0; } catch (e) { c = 0; }
+      codes.push(c); vus.push(x.id);
+      if (c === 404 || c === 410) morts.push(x.id);
+      else if (rates && (c === 0 || c === 429 || c >= 500)) rates.push(x.id);
     });
-  }
+  });
   push_retirer_(morts);
   return codes;
 }
@@ -206,14 +211,19 @@ function push_verifier_(auteur) {
     if (!push_ids_().length || typeof coderation_ !== "function") return { envoyes: 0 };
     var l = LockService.getUserLock();      // pas le verrou des écritures : personne n'attend les alertes pour enregistrer
     if (!l.tryLock(1500)) return { occupe: true };
-    var cibles = [];
+    var cibles = [], essais = 0, auj = "", dec = "";
     try {
-      var tz = tzApi_(), now = new Date(), auj = Utilities.formatDate(now, tz, "yyyy-MM-dd"), h = Number(Utilities.formatDate(now, tz, "H"));
-      var c = coderation_(tz, auj), dec = c && c.decision;
+      var tz = tzApi_(), now = new Date(), h = Number(Utilities.formatDate(now, tz, "H"));
+      auj = Utilities.formatDate(now, tz, "yyyy-MM-dd");
+      var c = coderation_(tz, auj);
+      dec = c && c.decision;
       if (!dec) return { envoyes: 0 };
       var e = push_etat_(), envois = (e.envois || []).filter(function (t) { return now.getTime() - t < PUSH_FENETRE_MS; });
-      if (e.jour !== auj || e.decision === dec || h < PUSH_HEURE_DEBUT || h >= PUSH_HEURE_FIN) {   // noté, sans envoyer
-        push_etat_ecrire_({ jour: auj, decision: dec, envois: envois });
+      var heure = h >= PUSH_HEURE_DEBUT && h < PUSH_HEURE_FIN, meme = e.jour === auj && e.decision === dec;
+      var attente = meme && heure && e.reprise && e.reprise.ids && e.reprise.ids.length ? e.reprise : null;
+      var reprise = auteur ? null : attente;   // un envoi raté est repris par le relevé automatique, pas pendant une saisie
+      if (!reprise && (e.jour !== auj || meme || !heure)) {   // noté, sans envoyer
+        push_etat_ecrire_({ jour: auj, decision: dec, envois: envois, reprise: attente || undefined });
         return { envoyes: 0 };
       }
       /* qui a changé ? un seul auteur : il n'est pas prévenu ; plusieurs (« * ») : tout le monde */
@@ -224,7 +234,8 @@ function push_verifier_(auteur) {
         return { envoyes: 0, attente: true };
       }
       var actifs = push_appareils_actifs_(), morts = [];
-      push_ids_().forEach(function (id) {
+      if (reprise) { essais = reprise.n || 0; par = ""; }
+      push_ids_().filter(function (id) { return !reprise || reprise.ids.indexOf(id) >= 0; }).forEach(function (id) {
         var abo = push_abo_(id);
         if (!abo) { morts.push(id); return; }
         var ok = push_permis_(abo, actifs);
@@ -235,7 +246,13 @@ function push_verifier_(auteur) {
       if (cibles.length) envois.push(now.getTime());
       push_etat_ecrire_({ jour: auj, decision: dec, envois: envois });   // noté AVANT l'envoi : jamais deux fois
     } finally { l.releaseLock(); }
-    var codes = push_envoyer_(cibles);
+    var rates = [], codes = push_envoyer_(cibles, rates);
+    if (rates.length && essais < PUSH_REPRISES && l.tryLock(1500)) {
+      try {
+        var apres = push_etat_();
+        if (apres.jour === auj && apres.decision === dec) { apres.reprise = { ids: rates, n: essais + 1 }; push_etat_ecrire_(apres); }
+      } finally { l.releaseLock(); }
+    }
     return { envoyes: codes.filter(function (x) { return x >= 200 && x < 300; }).length, refuses: codes.filter(function (x) { return !(x >= 200 && x < 300); }).length };
   } catch (err) {
     console.warn("push : " + String((err && err.message) || err).slice(0, 150));
