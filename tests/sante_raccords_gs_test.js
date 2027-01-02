@@ -61,4 +61,14 @@ bloc('onglet Sante_suivi partagé', () => {
   const c = g.cas('9801');
   ok(c && c['Suite J+3'] === 'pas noté', 'un geste du passage n\'est pas pris pour un suivi');
 });
+bloc('un veau au même numéro qu\'une vache', () => {
+  const g = C.monde('2026-12-22T08:00:00');
+  g.charger(['Pharmacie', 'Sante6Noyau', 'Sante6'].map(f => 'apps-script/' + f + '.gs'));
+  g.liste([vache('9801', {v6: {poids_kg: 711, gestante: true}})]);
+  const de = c => J(g.G.sante6Animal_('9801', c));
+  ok(de('vache').poids_kg === 711 && de('vache').trouve === true, 'la vache garde son poids');
+  ok(de('').poids_kg === 711, 'sans catégorie : comme avant');
+  const v = de('veau');
+  ok(v.categorie === 'veau' && v.poids_kg === null && v.gestante === null && v.jours_lactation === null, 'le veau ne reçoit ni poids, ni gestation, ni lait de la vache ' + JSON.stringify(v).slice(0, 200));
+});
 fin('sante_raccords_gs_test');

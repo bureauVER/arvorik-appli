@@ -449,12 +449,15 @@ function sante6Animal_(numero, categorie) {
   var n = sante6Numero_(numero);
   if (!n) return null;
   var a = null, liste = typeof santeApi_ === "function" ? santeApi_() : null;
-  ((liste && liste.vaches) || []).forEach(function (v) { if (!a && sante6MemeAnimal_(v.numero, n)) a = sante6AnimalListe_(v, { categorie: sante6Categorie_(categorie) || "", source: "horizon" }); });
+  /* APPLI-18 : un veau peut porter le même numéro qu'une vache. Demandé comme veau, il ne reçoit jamais le poids, la gestation ou le lait de la vache. */
+  var veau = sante6Categorie_(categorie) === "veau", adulte = function (cat, lact) { var c = sante6Categorie_(cat); return c ? c !== "veau" : lact === true || sante6Num_(lact) > 0; };
+  ((liste && liste.vaches) || []).forEach(function (v) { if (!a && sante6MemeAnimal_(v.numero, n) && !(veau && adulte(v.categorie, true))) a = sante6AnimalListe_(v, { categorie: sante6Categorie_(categorie) || "", source: "horizon" }); });
   var trouve = !!a;
   a = a || sante6AnimalVide_(n, categorie);
   var completer = function (o) { for (var k in o) if (sante6Vide_(a[k]) && !sante6Vide_(o[k])) a[k] = o[k]; };
   var idx = sante6AnimauxIndex_(), x = idx ? (idx[n] || null) : null;
   if (!x && idx) for (var k in idx) if (sante6MemeAnimal_(k, n)) { x = idx[k]; break; }
+  if (x && veau && adulte(x.categorie, x.lactation)) x = null;
   if (x) {
     trouve = true;
     completer({ nom: x.nom, categorie: sante6Categorie_(x.categorie), lactation: sante6Num_(x.lactation), jours_lactation: sante6Num_(x.jours), age_j: sante6Num_(x.age_jours),
