@@ -137,7 +137,7 @@ assert.throws(() => C.appliquer(e, 'veau_ecrire', {numero: '97012', champs: {emp
 C.appliquer(e, 'veau_ecrire', {numero: '97012', champs: {emplacement: 'Box 1', naissance: nais(2), robe: 'pie rouge'}}, 'Kevin', AUJ);
 ok(e.veaux.length === 3 && e.veaux[2].robe === 'pie rouge', 'case : plusieurs veaux ; couleur de robe gardée');
 assert.throws(() => C.appliquer(e, 'veau_ecrire', {numero: '97013', champs: {emplacement: 'Box 9'}}, 'Kevin', AUJ), /pas dans l'allée/); n++;
-assert.throws(() => C.appliquer(e, 'malade', {numero: '97010', signes: ['Diarrhée']}, 'Matteo', AUJ), /Photo obligatoire/); n++;
+{ const e0 = E(), r0 = C.appliquer(e0, 'malade', {numero: '97010', signes: ['Diarrhée']}, 'Matteo', AUJ); ok(r0.photo === null && e0.veaux[0].maladeDepuis === AUJ && !e0.historique[0].photo, 'H-8 : la photo n\'est plus obligatoire'); }
 assert.throws(() => C.appliquer(e, 'malade', {numero: '97010', signes: [], photo: {base64: 'AA=='}}, 'Matteo', AUJ), /au moins un signe/); n++;
 const rM = C.appliquer(e, 'malade', {numero: '97010', signes: ['Diarrhée'], photo: {base64: 'AA=='}, photoLe: AUJ + ' 07:12', rehydratant: true, rehydJours: 3, traitDebut: AUJ, traitFin: C.plusJours(AUJ, 3)}, 'Matteo', AUJ);
 ok(rM.photo.par === 'Matteo' && rM.photo.le === AUJ + ' 07:12' && e.historique[0].photoPar === 'Matteo', 'photo : qui l\'a prise et quand');

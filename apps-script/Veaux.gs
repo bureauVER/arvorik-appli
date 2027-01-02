@@ -2,7 +2,8 @@
    Module Veaux (v0.3, version simple) : naissances et buvées.
    - veaux.liste     → mod_veaux_liste_(u, p)     : naissances des 14 derniers jours, buvées du jour, vêlages attendus.
    - veaux.naissance → mod_veaux_naissance_(u, p) : une ligne dans l'onglet « Veaux – naissances ».
-   - veaux.buvee     → mod_veaux_buvee_(u, p)     : une ligne dans l'onglet « Veaux – buvées ».
+   - veaux.buvee     → mod_veaux_buvee_(u, p)     : une ligne dans l'onglet « Veaux – buvées » (tous = a_bu : « Il a bu », un veau, noté dans la remarque).
+   - veaux.malade_note → mod_veaux_malade_note_(u, p) : un veau noté malade, dans la liste ou non (historique seulement si absent).
    Photos : dossier Drive « Arvorik – photos veaux » (jamais sur GitHub). Sans photo : la raison est notée.
    - veaux.lait      → mod_veaux_lait_(u, p)      : lait des veaux par jour (volumes seulement, jamais de prix).
    Lait des veaux (v0.4, L1) : le PC des robots dépose chaque jour l'export Horizon « Liste des dernières traites »
@@ -39,6 +40,8 @@ function mod_veaux_liste_(u, p) {
     out.naissances.sort(function (a, b) { return (b.date + b.heure) < (a.date + a.heure) ? -1 : 1; });
   }
   out.buvees = veauxBuveesDuJour_(auj, tz);
+  out.buveesHier = veauxBuveesDuJour_(veauxPlusJours_(auj, -1), tz);       // « n'a pas bu » reste affiché jusqu'à la buvée suivante
+  out.aBuPossible = true;
   try { out.attendus = reproAttendus_(10); } catch (e) { out.attendusErreur = String(e.message || e); }
   return out;
 }
@@ -47,9 +50,12 @@ function mod_veaux_liste_(u, p) {
 function veauxBuveesDuJour_(auj, tz) {
   var sb = SpreadsheetApp.getActive().getSheetByName(VEAUX_BUVEES), out = [];
   if (!sb || sb.getLastRow() < 2) return out;
-  var m = Math.min(sb.getLastRow() - 1, 60);
+  var m = Math.min(sb.getLastRow() - 1, 120);
   sb.getRange(sb.getLastRow() - m + 1, 1, m, VEAUX_ENT_BUVEES.length).getValues().forEach(function (r) {
-    if (veauxJour_(r[1], tz) === auj) out.push({ date: auj, moment: r[2], par: r[3], heure: Utilities.formatDate(r[0], tz, "HH:mm"), tous: r[4], pasBu: String(r[5] === null || r[5] === undefined ? "" : r[5]).trim() });
+    if (veauxJour_(r[1], tz) !== auj) return;
+    var x = { date: auj, moment: r[2], par: r[3], heure: Utilities.formatDate(r[0], tz, "HH:mm"), tous: r[4], pasBu: String(r[5] === null || r[5] === undefined ? "" : r[5]).trim() };
+    if (r[4] === "a_bu") x.aBu = String(r[7] || "").replace(/^'?a bu : /, "").trim();       // « a bu : 99001 » dans la remarque
+    out.push(x);
   });
   return out;
 }
@@ -97,14 +103,16 @@ function mod_veaux_naissance_(u, p) {
 
 function mod_veaux_buvee_(u, p) {
   if (["matin", "soir"].indexOf(p.moment) < 0) throw new Error("Matin ou soir ?");
-  if (["oui", "non"].indexOf(p.tous) < 0) throw new Error("Dis si tous les veaux ont bu.");
+  if (["oui", "non", "a_bu"].indexOf(p.tous) < 0) throw new Error("Dis si tous les veaux ont bu.");
+  var aBu = p.tous === "a_bu" ? veauxTexte_(p.aBu, 20) : "";
+  if (p.tous === "a_bu" && !aBu) throw new Error("Quel veau a bu ?");
   var tz = veauxTz_(), auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
   /* saisie gardée sans réseau : le jour où elle a été notée (7 jours au plus), pas celui de l'envoi */
   var date = veauxDateOk_(p.date) && p.date < auj && veauxEcart_(p.date, auj) <= 7 ? p.date : auj;
   /* « ; » entre les n° : « 5210,5214 » serait lu par Sheets comme un nombre à virgule */
   ongletApi_(VEAUX_BUVEES, VEAUX_ENT_BUVEES).appendRow([new Date(), date, p.moment, u.prenom, p.tous, String(p.pasBu || "").replace(/\s*[,;]\s*/g, " ; ").slice(0, 300),
-    veauxPhoto_(p.photo, date + "_buvee_" + p.moment), String(p.remarque || "").slice(0, 500)].map(caseApi_));
-  if (typeof journalApi_ === "function") journalApi_(u, "buvée", p.moment + " · tous : " + p.tous + (p.pasBu ? " · pas bu : " + p.pasBu : ""));
+    veauxPhoto_(p.photo, date + "_buvee_" + p.moment), aBu ? "a bu : " + aBu : String(p.remarque || "").slice(0, 500)].map(caseApi_));
+  if (typeof journalApi_ === "function") journalApi_(u, "buvée", p.moment + (aBu ? " · a bu : " + aBu : " · tous : " + p.tous + (p.pasBu ? " · pas bu : " + p.pasBu : "")));
   return mod_veaux_liste_(u, {});
 }
 
@@ -387,7 +395,7 @@ var VEAUX_COLS = [
   ["baycox", "Baycox"], ["sevrage", "Sevrage"], ["statut", "Statut"], ["maladeDepuis", "Malade depuis"], ["signes", "Signes"], ["ficheSoin", "Fiche suivie"],
   ["traitDebut", "Traitement début"], ["traitFin", "Traitement fin"], ["rehydDebut", "Réhydratant début"], ["rehydFin", "Réhydratant fin"],
   ["revoirLe", "À revoir le"], ["dernierSuivi", "Dernier suivi"], ["remarque", "Remarque"],
-  ["creePar", "Créé par"], ["creeLe", "Créé le"], ["modifiePar", "Modifié par"], ["modifieLe", "Modifié le"]];
+  ["creePar", "Créé par"], ["creeLe", "Créé le"], ["modifiePar", "Modifié par"], ["modifieLe", "Modifié le"], ["listeLe", "Liste modifiée le"]];
 var VEAUX_ENT_FICHE = VEAUX_COLS.map(function (c) { return c[1]; });
 var VEAUX_ENT_HISTO = ["Horodatage", "Date", "Prénom", "N° veau", "Emplacement", "Évènement", "Détail", "Photo", "Photo prise par", "Photo prise le", "Id"];
 var VEAUX_DATES = { naissance: 1, rispoval: 1, ecornage: 1, bovigrip: 1, rappel: 1, baycox: 1, sevrage: 1, maladeDepuis: 1, traitDebut: 1, traitFin: 1, rehydDebut: 1, rehydFin: 1, revoirLe: 1 };
@@ -473,7 +481,12 @@ function veauxLieu_(allee, nom) {
   for (var i = 0; i < allee.length; i++) if (allee[i].nom === nom && allee[i].type !== "repere") return (allee[i].type === "niche" ? "niche " : "") + nom;
   return nom;
 }
-function veauxTouche_(u, v) { v.modifiePar = u.prenom; v.modifieLe = veauxMaintenant_(); if (!v.creePar) { v.creePar = u.prenom; v.creeLe = v.modifieLe; } }
+/* sante = note de maladie : la fiche change, mais la LISTE (« Liste modifiée le ») ne rajeunit pas : le bandeau « liste pas à jour » reste */
+function veauxTouche_(u, v, sante) {
+  if (sante) v.listeLe = v.listeLe || v.modifieLe || "";
+  v.modifiePar = u.prenom; v.modifieLe = veauxMaintenant_(); if (!v.creePar) { v.creePar = u.prenom; v.creeLe = v.modifieLe; }
+  if (!sante) v.listeLe = v.modifieLe;
+}
 /* un veau par niche ; une case (box, appentis) en prend plusieurs */
 function veauxVerifierPlace_(allee, veaux, v, emplacement) {
   if (!emplacement) return;
@@ -496,7 +509,7 @@ function veauxPlan_() {
 function mod_veaux_niches_(u, p) {
   var auj = veauxAujourdhui_(), lim = veauxPlusJours_(auj, -15), toutes = veauxFicheLire_();
   /* SD-11 : jour de la dernière fiche modifiée, veaux sortis compris (bandeau « Veaux pas à jour depuis le … ») */
-  var majLe = toutes.reduce(function (m, v) { var j = String(v.modifieLe || "").slice(0, 10); return veauxDateOk_(j) && j > m ? j : m; }, "");
+  var majLe = toutes.reduce(function (m, v) { var j = String(v.listeLe || v.modifieLe || "").slice(0, 10); return veauxDateOk_(j) && j > m ? j : m; }, "");
   var veaux = toutes.filter(function (v) {
     if (v.statut === "sorti") return false;
     return v.statut !== "sevré" || !v.sevrage || v.sevrage >= lim;
@@ -504,7 +517,7 @@ function mod_veaux_niches_(u, p) {
   var resp = veauxResponsable_(u);
   /* consignes de l'Excel : les salariés ne reçoivent QUE celles validées par le vétérinaire (texte jamais envoyé avant) */
   var consignes = veauxConsignes_().filter(function (c) { return resp || c.statut === "validée"; });
-  return { aujourdhui: auj, majLe: majLe, buvees: veauxBuveesDuJour_(auj, veauxTz_()), allee: veauxAlleeLire_(), veaux: veaux, plan: veauxPlan_(), consignes: consignes, responsable: resp, kevin: veauxEstKevin_(u) };
+  return { aujourdhui: auj, majLe: majLe, buvees: veauxBuveesDuJour_(auj, veauxTz_()), buveesHier: veauxBuveesDuJour_(veauxPlusJours_(auj, -1), veauxTz_()), aBuPossible: true, allee: veauxAlleeLire_(), veaux: veaux, plan: veauxPlan_(), consignes: consignes, responsable: resp, kevin: veauxEstKevin_(u) };
 }
 
 /* ---------- veaux.veau : fiche + historique complet d'un veau ---------- */
@@ -596,11 +609,10 @@ function veauxPoserRehyd_(v, d, nj) {
   v.rehydFin = veauxPlusJours_(d, nj - 1);
 }
 
-/* ---------- veaux.malade : photo OBLIGATOIRE (qui l'a prise et quand), signes, fiche suivie, traitement, réhydratant ---------- */
+/* ---------- veaux.malade : photo possible, jamais obligatoire (qui l'a prise et quand), signes, fiche suivie, traitement, réhydratant ---------- */
 function mod_veaux_malade_(u, p) {
   var veaux = veauxFicheLire_(), v = veauxTrouver_(veaux, p.numero);
   if (!v) throw new Error("Veau " + veauxTexte_(p.numero, 20) + " pas trouvé.");
-  if (!p.photo || !p.photo.base64) throw new Error("Photo obligatoire pour un veau malade : prends la photo.");
   var signes = (Array.isArray(p.signes) ? p.signes : []).map(function (s) { return veauxTexte_(s, 40); }).filter(String).slice(0, 10);
   if (!signes.length) throw new Error("Choisis au moins un signe.");
   var auj = veauxAujourdhui_();
@@ -610,8 +622,7 @@ function mod_veaux_malade_(u, p) {
   if (fin && veauxEcart_(debut, fin) < 0) throw new Error("La fin du traitement est avant le début.");
   if (fin && veauxEcart_(debut, fin) > 30) throw new Error("Traitement de plus de 30 jours : vérifie les dates.");
   var revoir = p.revoirLe ? (veauxDateOk_(p.revoirLe) ? p.revoirLe : "") : veauxPlusJours_(auj, 1);
-  var photoPar = u.prenom, photoLe = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(String(p.photoLe || "")) ? String(p.photoLe).slice(0, 16).replace("T", " ") : veauxMaintenant_();
-  var url = veauxPhoto_({ photo: p.photo, choixExemple: p.choixExemple ? veauxTexte_(p.choixExemple, 60) : "" }, auj + "_veau" + v.numero.replace(/[^0-9A-Za-z]/g, "") + "_malade_" + veauxNormPrenom_(u.prenom));
+  var ph = veauxPhotoMalade_(u, p, v.numero, auj), photoPar = ph.par, photoLe = ph.le, url = ph.url;
   var fiche = veauxTexte_(p.fiche, 120);
   v.maladeDepuis = v.maladeDepuis || auj; v.signes = signes.join(", "); v.ficheSoin = fiche;
   if (debut) { v.traitDebut = debut; v.traitFin = fin; }
@@ -621,7 +632,7 @@ function mod_veaux_malade_(u, p) {
     veauxPoserRehyd_(v, rd, nj);
   }
   v.revoirLe = revoir; v.dernierSuivi = "";
-  veauxTouche_(u, v);
+  veauxTouche_(u, v, true);
   veauxFicheEcrire_(v);
   var obs = veauxTexte_(p.observations, 500);
   veauxHisto_(u, v, "malade", "signes : " + v.signes + (obs ? " · " + obs : "") + (fiche ? " · fiche suivie : " + fiche : " · pas de fiche choisie") +
@@ -629,7 +640,43 @@ function mod_veaux_malade_(u, p) {
     (revoir ? " · à revoir le " + revoir : ""), url, photoPar, photoLe, p._id);
   if (typeof journalApi_ === "function") journalApi_(u, "veau malade", v.numero + " · " + v.signes);
   delete v._ligne;
-  return { veau: v, photo: { par: photoPar, le: photoLe } };
+  return { veau: v, photo: url ? { par: photoPar, le: photoLe } : null };
+}
+function veauxPhotoMalade_(u, p, numero, auj) {
+  if (!p.photo || !p.photo.base64) return { url: "", par: "", le: "" };
+  var le = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(String(p.photoLe || "")) ? String(p.photoLe).slice(0, 16).replace("T", " ") : veauxMaintenant_();
+  return { par: u.prenom, le: le, url: veauxPhoto_({ photo: p.photo, choixExemple: p.choixExemple ? veauxTexte_(p.choixExemple, 60) : "" },
+    auj + "_veau" + String(numero).replace(/[^0-9A-Za-z]/g, "") + "_malade_" + veauxNormPrenom_(u.prenom)) };
+}
+
+/* ---------- veaux.malade_note : un veau noté malade, dans la liste ou non. Absent : l'historique seulement, AUCUNE fiche créée ---------- */
+function mod_veaux_malade_note_(u, p) {
+  var id = veauxTexte_(p.id || p._id, 60), numero = veauxTexte_(p.numero, 20);
+  if (!/^(\d{3,6}|mère \d{3,6})$/.test(numero) && !/^[0-9A-Za-z][0-9A-Za-z .\-]{0,19}$/.test(numero)) throw new Error("N° du veau : 3 à 6 chiffres, ou « mère » puis le n° de la mère.");
+  var signes = (Array.isArray(p.signes) ? p.signes : []).map(function (s) { return veauxTexte_(s, 40); }).filter(String).slice(0, 10);
+  var obs = veauxTexte_(p.observations, 500);
+  if (!signes.length && !obs) throw new Error("Choisis au moins un signe, ou écris ce que tu vois.");
+  var veaux = veauxFicheLire_(), v = veaux.filter(function (x) { return x.numero === numero && x.statut !== "sorti"; })[0];
+  if (id && veauxHistoDeja_(id)) return { enregistre: true, dans_la_liste: !!v };
+  var auj = veauxAujourdhui_(), ph = veauxPhotoMalade_(u, p, numero, auj);
+  var age = p.age_j === null || p.age_j === undefined || p.age_j === "" ? "" : veauxNombre_(p.age_j, 0, 999, "Âge en jours");
+  var detail = (v ? "" : "Veau pas dans la liste · ") + "signes : " + signes.join(", ") + (obs ? " · " + obs : "") + (age !== "" ? " · âge : " + age + " j" : "");
+  if (v) {
+    v.maladeDepuis = v.maladeDepuis || auj; v.signes = signes.join(", ") || v.signes; v.revoirLe = veauxPlusJours_(auj, 1); v.dernierSuivi = "";
+    veauxTouche_(u, v, true);
+    veauxFicheEcrire_(v);
+  }
+  veauxHisto_(u, { numero: "'" + numero, emplacement: v ? v.emplacement : "" }, "malade", detail, ph.url, ph.par, ph.le, id);
+  if (typeof journalApi_ === "function") journalApi_(u, "veau malade", numero + (v ? "" : " (pas dans la liste)") + " · " + signes.join(", "));
+  if (v) delete v._ligne;
+  return { enregistre: true, dans_la_liste: !!v, veau: v };
+}
+/* le même id déjà écrit (renvoi du téléphone) : une seule ligne */
+function veauxHistoDeja_(id) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(VEAUX_HISTO);
+  if (!sh || sh.getLastRow() < 2) return false;
+  var n = Math.min(sh.getLastRow() - 1, 500);
+  return sh.getRange(sh.getLastRow() - n + 1, VEAUX_ENT_HISTO.length, n, 1).getDisplayValues().some(function (r) { return String(r[0]).replace(/^'/, "") === id; });
 }
 
 /* ---------- veaux.suivi : mieux / pareil / pire (+ photo presque obligatoire) ---------- */
@@ -643,7 +690,7 @@ function mod_veaux_suivi_(u, p) {
   else if (p.raison) url = "sans photo : " + veauxTexte_(p.raison, 200);
   v.dernierSuivi = r + " le " + auj + " (" + u.prenom + ")";
   v.revoirLe = p.revoirLe && veauxDateOk_(p.revoirLe) ? p.revoirLe : (r === "mieux" ? "" : veauxPlusJours_(auj, 1));
-  veauxTouche_(u, v);
+  veauxTouche_(u, v, true);
   veauxFicheEcrire_(v);
   veauxHisto_(u, v, "suivi : " + r, veauxTexte_(p.remarque, 300) + (v.revoirLe ? " · à revoir le " + v.revoirLe : ""), url, par, le, p._id);
   delete v._ligne;
@@ -658,7 +705,7 @@ function mod_veaux_traitement_fin_(u, p) {
   var resume = "malade depuis " + (v.maladeDepuis || "?") + " · " + (v.signes || "") + (v.ficheSoin ? " · fiche " + v.ficheSoin : "") +
     (v.traitDebut ? " · traitement du " + v.traitDebut + " au " + (v.traitFin || "?") : "");
   ["maladeDepuis", "signes", "ficheSoin", "traitDebut", "traitFin", "rehydDebut", "rehydFin", "revoirLe", "dernierSuivi"].forEach(function (k) { v[k] = ""; });
-  veauxTouche_(u, v);
+  veauxTouche_(u, v, true);
   veauxFicheEcrire_(v);
   veauxHisto_(u, v, "fin du traitement", (gueri === "oui" ? "guéri" : "PAS guéri") + " · " + resume + (p.remarque ? " · " + veauxTexte_(p.remarque, 300) : ""), "", "", "", p._id);
   delete v._ligne;
@@ -677,7 +724,7 @@ function mod_veaux_rehydratant_(u, p) {
     veauxPoserRehyd_(v, d, nj);
     detail = "du " + v.rehydDebut + " au " + v.rehydFin;
   }
-  veauxTouche_(u, v);
+  veauxTouche_(u, v, true);
   veauxFicheEcrire_(v);
   veauxHisto_(u, v, "réhydratant", detail, "", "", "", p._id);
   delete v._ligne;

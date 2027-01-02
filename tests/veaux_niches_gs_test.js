@@ -162,7 +162,7 @@ ok(r.veau.emplacement === 'Box 1' && r.veau.robe === 'pie rouge' && r.veau.creeP
 assert.throws(() => ctx.mod_veaux_veau_ecrire_(S, {numero: '98099', champs: {decalage: '2'}}), /Kevin ou Xavier/); n++;
 ok(G('mod_veaux_veau_ecrire_', X, {numero: '98099', champs: {decalage: '2'}}).veau.decalage === 2, 'décalage du plan : Xavier peut');
 assert.throws(() => ctx.mod_veaux_veau_ecrire_(S, {numero: '98099', champs: {naissance: iso(-5)}}), /futur/); n++;
-assert.throws(() => ctx.mod_veaux_malade_(S, {numero: '98001', signes: ['Diarrhée']}), /Photo obligatoire/); n++;
+assert.throws(() => ctx.mod_veaux_malade_(S, {numero: '98001', signes: []}), /au moins un signe/); n++;   // H-8 : la photo n'est plus obligatoire (h8_veaux_gs_test)
 r = G('mod_veaux_malade_', S, {numero: '98001', signes: ['Diarrhée'], photo: {base64: 'AAAA', type: 'image/jpeg'}, photoLe: AUJ + 'T06:41', observations: 'bouses jaunes',
   fiche: '', traitDebut: AUJ, traitFin: '', rehydratant: true, rehydJours: 3, _id: 'm1'});
 ok(r.veau.maladeDepuis === AUJ && r.veau.rehydDebut === AUJ && r.veau.rehydFin === ctx.veauxPlusJours_(AUJ, 2) && r.photo.par === 'Matteo' && r.photo.le === AUJ + ' 06:41', 'malade : réhydratant 3 jours, photo de Matteo à 06:41');
