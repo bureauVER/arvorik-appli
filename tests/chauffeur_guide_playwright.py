@@ -1,8 +1,12 @@
 """0.7.3 – le chauffeur guidé (box 2 et 3), la liste du jour, la ration à jour. Démo tests/alim.html (chiffres INVENTÉS), 390 × 844.
-Usage : flock /tmp/nav.lock python3 tests/chauffeur_guide_playwright.py [dossier des captures]"""
+Usage : flock /tmp/nav.lock python3 tests/chauffeur_guide_playwright.py [dossier des captures]
+0.7.4 : la liste du jour du chauffeur, ce sont les gros boutons. « Voir VL 2 avant VL 1 » : le chauffeur l'ouvre d'un toucher et revient par « ‹ Retour » (le titre
+« 2 sur 2 » se lit chez Kevin). La partie E (la ration change) est jouée avec Kevin : lui seul a deux pages entre lesquelles revenir sans relire le plan."""
 import os, re, sys, pathlib, datetime
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright, expect
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mel_ecrans as mel
 
 PAGE = pathlib.Path(__file__).resolve().parent / "alim.html"
 URL = PAGE.as_uri() + "?melangeuse.temps_melange_min=0&melangeuse.vl_calcul=appli&melangeuse.vl_max_kg=5000"
@@ -48,7 +52,7 @@ def ouvrir(p):
 
 def charger(p):
     """Commencer puis photographier chaque aliment (le poids lu se garde tout seul), mélange fini."""
-    p.click("#mg-go")
+    mel.charger(p)
     p.wait_for_selector(".mg-liste")
     nb = p.locator(".mg-liste .mg-al").count()
     for i in range(nb):
@@ -70,13 +74,18 @@ with sync_playwright() as pw:
 
     # ---------- A. le parcours guidé, avec appli fermée en route ----------
     c, p = neuf(nav); ouvrir(p)
-    jour = p.locator(".mg-puce.mg-jour")
+    jour = p.locator('.mg-b4[data-b4^="VL"]')
     expect(jour).to_have_count(2)
     verif(all(re.search(r"VL \d.* kg · \d+ h \d\d", lisse(x)) for x in jour.all_inner_texts()), "liste du jour : %s" % [lisse(x) for x in jour.all_inner_texts()])
     large(p, "liste du jour"); image(p, "s5_01_liste_du_jour.png")
     jour.nth(1).click()
-    verif("mélangeuse 2 sur 2" in p.inner_text(".mg-tete h2") and p.locator("#mg-go").is_enabled(), "VL 2 ouverte et vue avant que VL 1 soit faite")
-    jour.nth(0).click()
+    p.wait_for_selector(".mg-liste")
+    verif("VL 2" in p.inner_text(".mg-mode-haut"), "VL 2 ouverte et vue avant que VL 1 soit faite")
+    p.click("#mg-retour")
+    expect(jour.nth(0)).to_have_attribute("data-etat", "a_faire")
+    k, q = neuf(nav); q.select_option("#t-qui", "Kevin|kevin"); ouvrir(q); mel.detail(q, "VL2")
+    verif("mélangeuse 2 sur 2" in q.inner_text(".mg-tete h2") and q.locator("#mg-go").is_enabled(), "Kevin : « mélangeuse 2 sur 2 » vue avant que VL 1 soit faite")
+    k.close()
     charger(p)
     t = carte(p)
     verif("N'oublie pas de garder 400 kg pour les box 2 et 3, ajouter la paille et le ZeoBooster." in t, "message en grand : " + t[:160])
@@ -117,8 +126,9 @@ with sync_playwright() as pw:
     verif(all(x in e for x in ("Début de la distribution", "Vaches servies", "Ajouté : 80 kg de paille et 32 kg de ZeoBooster", "Mélange prépa fini", "Box 2 : 192 kg", "Box 3 : 320 kg")), "étapes envoyées : " + e)
     servi = next(x["heure"] for x in f["etapes"] if x["etape"] == "Vaches servies")
     verif(f["fin"] == servi and f["dureeDistributionMin"] == 5 and f["autreLot"] == {"code": "PREPA", "kg": 400}, "fin = fin de distribution des vaches (%s, %s min)" % (f["fin"], f["dureeDistributionMin"]))
-    expect(p.locator(".mg-puce.mg-jour.fait")).to_contain_text("faite à")
-    verif(True, "liste du jour : " + lisse(p.locator(".mg-puce.mg-jour").first.inner_text()))
+    p.click("#mg-suiv")
+    expect(p.locator('.mg-b4[data-b4^="VL"][data-etat="faite"]')).to_contain_text("Faite à")
+    verif(True, "liste du jour : " + lisse(p.locator('.mg-b4[data-b4^="VL"]').first.inner_text()))
     c.close()
 
     # ---------- B. kilos changés : mis à l'échelle ; « Passer » ----------
@@ -158,14 +168,14 @@ with sync_playwright() as pw:
     ration = "() => { const d = ARVORIK.modules.melangeuse.demo, f = d.plan; d.plan = x => Object.assign(f(x), {code: 'AAAA'}); window.__ration = {code: () => 'AAAA', confirmeLe: () => Date.now(), actualiser: async () => {}}; }"
     neuve = """code => { const P = ARVORIK.modules.melangeuse.demo.plan({}); P.code = code; P.tournees.forEach(t => t.lignes.forEach(l => { l.cible = Math.round(l.cible * 1.5); }));
         document.dispatchEvent(new CustomEvent('arvorik:ration', {detail: {code, plan: P}})); }"""
-    c, p = neuf(nav, avant=ration); ouvrir(p)
+    c, p = neuf(nav, avant=ration); p.select_option("#t-qui", "Kevin|kevin"); ouvrir(p); mel.boutons(p)
     verif(p.evaluate("ARVORIK.modules.melangeuse.occupe()") is False, "écran libre : occupe() faux")
-    avant = p.locator(".mg-puce.mg-jour").first.inner_text()
+    avant = p.locator('.mg-b4[data-b4^="VL"]').first.inner_text()
     p.evaluate(neuve, "BBBB")
-    p.click(".mg-onglets [data-o=chargement]")   # le socle (S4) redessine ; ici on redessine à la main
-    verif(p.locator(".mg-puce.mg-jour").first.inner_text() != avant, "écran libre : le plan neuf est pris")
+    mel.controle(p); mel.boutons(p)   # le socle (S4) redessine ; ici on redessine à la main, sans relire le plan
+    verif(p.locator('.mg-b4[data-b4^="VL"]').first.inner_text() != avant, "écran libre : le plan neuf est pris")
     large(p, "ration changée"); image(p, "s5_09_ration_changee.png")
-    p.click("#mg-go"); p.wait_for_selector(".mg-liste")
+    mel.charger(p); p.wait_for_selector(".mg-liste")
     verif(p.evaluate("ARVORIK.modules.melangeuse.occupe()") is True, "chargement en cours : occupe() vrai")
     kilos = p.inner_text(".mg-liste")
     p.evaluate(neuve, "CCCC")
@@ -181,16 +191,16 @@ with sync_playwright() as pw:
     vieux = "window.__t = Date.now() - 3600000"
     c, p = neuf(nav, avant="() => { %s; window.__ration = {code: () => 'AAAA', confirmeLe: () => __t, actualiser: () => new Promise(() => {})}; }" % vieux); ouvrir(p)
     expect(p.locator(".mg-cherche")).to_contain_text("Je cherche la ration à jour…")
-    verif(p.locator(".mg-puce").count() == 0 and p.locator("#mg-go").count() == 0, "pas de vieux kilos pendant la recherche")
+    verif(p.locator(".mg-b4").count() == 0 and p.locator("#mg-go").count() == 0, "pas de vieux kilos pendant la recherche")
     image(p, "s5_11_je_cherche.png")
     p.clock.run_for(12500)
     expect(p.locator("#mg-pasverif")).to_contain_text(re.compile(r"Chiffres de 6 h \d\d, pas vérifiés\."))
-    verif(p.locator("#mg-go").is_enabled(), "sans réponse au bout de 12 s : derniers chiffres, dits, et on peut charger")
+    verif(p.locator('.mg-b4[data-etat="a_faire"]').first.is_enabled(), "sans réponse au bout de 12 s : derniers chiffres, dits, et on peut charger")
     large(p, "pas vérifiés"); image(p, "s5_12_pas_verifies.png")
     c.close()
     c, p = neuf(nav, avant="() => { %s; window.__ration = {code: () => 'AAAA', confirmeLe: () => __t, actualiser: async () => { window.__t = Date.now(); }}; }" % vieux); ouvrir(p)
     p.clock.run_for(1000)
-    expect(p.locator("#mg-go")).to_be_visible()
+    expect(p.locator(".mg-b4").first).to_be_visible()
     verif(p.locator("#mg-pasverif").count() == 0, "serveur qui répond : chiffres montrés sans réserve")
     c.close()
     c, p = neuf(nav, avant="() => { %s; window.__ration = {code: () => 'AAAA', confirmeLe: () => __t, actualiser: async () => { throw new Error('x'); }}; }" % vieux)

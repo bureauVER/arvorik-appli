@@ -101,3 +101,24 @@ def commande(p):
 def valider(p):
     _ligne(p, 'valider')
     p.locator('[data-page="valider"]').first.wait_for()
+
+
+def terminer(p):
+    """« Terminé ». Depuis la 0.7.3, dans la minute qui suit le début de la distribution l'appli demande « C'est vraiment fini ? » : on répond Oui."""
+    p.click('#mg-fin')
+    q = p.locator('#mg-finoui')
+    if q.count():
+        q.click()
+
+
+def guide(p):
+    """les étapes guidées de la prépa (0.7.3 : « Vaches servies », « C'est ajouté », box), jusqu'à « Terminé » ; sans prépa : rien"""
+    for _ in range(12):
+        if p.locator('#mg-fin').count():
+            return
+        for sel in ('#mg-servi', '#mg-ajoute', '#mg-passer', '#mg-boxfait'):
+            if p.locator(sel).count():
+                p.click(sel)
+                break
+        else:
+            return

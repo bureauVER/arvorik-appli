@@ -5,10 +5,13 @@
    3. cas D : sans réseau, serveur vieux, 2e lecteur trop lent (8 s) : 2 photos pareilles = montré, à confirmer ;
    4. mauvais aliment, photo reprise pendant la vérification, Stop, page rechargée pendant la vérification ;
    5. désaccord après coup : ligne orange, « Corriger », « Terminé » jamais bloqué ; 6. « Déjà chargé sans photo » ;
-   7. réglages melangeuse.garde_auto et melangeuse.lecteur2 ; 8. prises pour les autres fichiers."""
+   7. réglages melangeuse.garde_auto et melangeuse.lecteur2 ; 8. prises pour les autres fichiers.
+   0.7.3 : « Terminé » dans la minute demande « C'est vraiment fini ? » : l'essai répond Oui (l'essai était rouge avant la 0.7.4).
+   0.7.4 : l'onglet « Mélangeuse » de Kevin devient la ligne « Commande… » de « Contrôle » ; le bloc des box de la page « Avant » se contrôle chez Kevin."""
 import copy, json, os, pathlib, sys, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pesee_v063_playwright as Q
+import mel_ecrans as mel
 import charge_v064_playwright as C
 from charge_v064_playwright import T4, PLAN, NOMS, FOIN, ORGE, MIN, HERBE, SOJA, PLEMY, SILO4
 from pesee_v063_playwright import lisse, serveur
@@ -114,7 +117,7 @@ def apres_coup(T):
     note(t.pese(ORGE).startswith('✔ 164') and p.is_enabled('#mg-melok'), '5. le poids n\'est pas changé, le mélange n\'est pas bloqué')
     p.click('.mg-des button'); p.click('#mg-corpoids'); p.fill('#mg-cor', '170'); p.click('#mg-corok'); p.wait_for_timeout(300); note(p.locator('.mg-des').count() == 0 and t.pese(ORGE).startswith('✔ 170'), '5. corrigé : la ligne disparaît')
     t.ouvrir(3); p.wait_for_timeout(1500); note(len(t.de('melangeuse.controler')) == 1, '5. page rechargée : pas redemandé')
-    t = T(); p = t.p; t.commencer(); t.des = [{'ordre': 2, 'retenu': 164, 'relu': 184}]; t.retenir.add('x'); p.wait_for_timeout(200); t.ctx.set_offline(True); t.tout_charger(); p.click('#mg-melok'); p.click('[data-auge=vide]'); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv')
+    t = T(); p = t.p; t.commencer(); t.des = [{'ordre': 2, 'retenu': 164, 'relu': 184}]; t.retenir.add('x'); p.wait_for_timeout(200); t.ctx.set_offline(True); t.tout_charger(); p.click('#mg-melok'); p.click('[data-auge=vide]'); mel.terminer(p); p.wait_for_selector('#mg-suiv')
     note(not t.de('melangeuse.controler'), '5. sans réseau : « Terminé » n\'attend rien'); t.ctx.set_offline(False); p.wait_for_selector('.mg-des', timeout=10000); note('Déjà envoyé, préviens Kevin' in t.texte('.mg-des') and p.locator('.mg-des button').count() == 0, '5. réponse après « Terminé » : « Déjà envoyé, préviens Kevin »'); note(not t.err, f'5. aucune erreur {t.err[:2]}')
 
 
@@ -138,7 +141,7 @@ def declarer(T):
     fc.value.set_files({'name': 'b.png', 'mimeType': 'image/png', 'buffer': Q.png_chiffres()}); p.fill('#mg-decltxt', 'tout est dedans')
     for i in range(7): p.click(f'[data-decal="{i}"]')
     p.click('#mg-declok'); p.wait_for_selector('#mg-melok'); note(len([x for x in t.file() if x['action'] == 'melangeuse.pesee']) == 7 and not t.pesees(), '6. sans réseau : 7 lignes gardées sur le téléphone'); t.ctx.set_offline(False); note(t.attendre(lambda: len(t.pesees()) == 7, 8000), '6. réseau revenu : parties, une fois')
-    p.click('#mg-melok'); p.click('[data-auge=vide]'); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv'); t.attendre(lambda: t.de('melangeuse.fin')); note(t.de('melangeuse.fin')[0]['origine'] == 'déclarée' and 'Mélangeuse DÉCLARÉE' in t.texte('#mg-action'), '6. tout déclaré : « déclarée », jamais « pesée »'); note(not t.err, f'6. aucune erreur {t.err[:2]}')
+    p.click('#mg-melok'); p.click('[data-auge=vide]'); mel.terminer(p); p.wait_for_selector('#mg-suiv'); t.attendre(lambda: t.de('melangeuse.fin')); note(t.de('melangeuse.fin')[0]['origine'] == 'déclarée' and 'Mélangeuse DÉCLARÉE' in t.texte('#mg-action'), '6. tout déclaré : « déclarée », jamais « pesée »'); note(not t.err, f'6. aucune erreur {t.err[:2]}')
 
 
 def reglages_(T):
@@ -153,18 +156,18 @@ def reglages_(T):
 
 
 def prises(T):
-    t = T(prenom='Kevin', role='kevin'); p = t.p; note(p.locator('[data-o=commande]').count() == 1, '8. modules/commande.js est branché : l\'onglet « Mélangeuse » de Kevin est là')
-    p.evaluate("delete ARVORIK.commande; ARVORIK.socle.aller('accueil'); ARVORIK.socle.aller('melangeuse')"); p.wait_for_selector('#mg-go'); note(p.locator('[data-o=commande]').count() == 0, '8. sans A.commande : pas d\'onglet « Mélangeuse »')
+    t = T(prenom='Kevin', role='kevin'); p = t.p; mel.controle(p); note(p.locator('[data-c=commande]').count() == 1, '8. modules/commande.js est branché : la ligne « Commande » de Kevin est là')
+    p.evaluate("delete ARVORIK.commande; ARVORIK.socle.aller('accueil'); ARVORIK.socle.aller('melangeuse')"); mel.controle(p); note(p.locator('[data-c=commande]').count() == 0, '8. sans A.commande : pas de ligne « Commande »')
     note(p.evaluate("Object.keys(ARVORIK.melPont).sort().join()") == 'avantCalcul,demarrer,poserPlan,prochaineVL,tourneeVL', '8. A.melPont : les 5 noms du contrat')
     p.evaluate("ARVORIK.commande = {rendre: (el, ctx, plan) => { el.innerHTML = '<button id=c1>' + plan.tournees.length + ' ' + ctx.utilisateur.prenom + '</button>'; el.querySelector('button').onclick = () => { window.__d = ARVORIK.melPont.demarrer(ARVORIK.melPont.prochaineVL(plan), 1, 'test'); }; }}; ARVORIK.socle.aller('accueil'); ARVORIK.socle.aller('melangeuse')")
-    p.wait_for_selector('#mg-go'); p.click('[data-o=commande]'); note(t.texte('#c1') == '1 Kevin', '8. avec A.commande : onglet, ctx et plan donnés'); p.click('#c1'); p.wait_for_selector('.mg-liste .cur')
+    mel.commande(p); note(t.texte('#c1') == '1 Kevin', '8. avec A.commande : ligne, ctx et plan donnés'); p.click('#c1'); p.wait_for_selector('.mg-liste .cur')
     note(p.evaluate('window.__d') is True and p.evaluate("ARVORIK.melPont.demarrer(ARVORIK.melPont.prochaineVL({tournees: []}) || {id: 'x', lignes: []}, 1)") is False, '8. melPont.demarrer ouvre « Je charge » ; refuse si un chargement est en cours')
-    t = T(); p = t.p; p.evaluate("ARVORIK.commande = {rendre: () => {}}; ARVORIK.socle.aller('accueil'); ARVORIK.socle.aller('melangeuse')"); p.wait_for_selector('#mg-go'); note(p.locator('[data-o=commande]').count() == 0, '8. un chauffeur ne voit pas l\'onglet de Kevin')
+    t = T(); p = t.p; p.evaluate("ARVORIK.commande = {rendre: () => {}}; ARVORIK.socle.aller('accueil'); ARVORIK.socle.aller('melangeuse')"); mel.boutons(p); note(p.locator('#mg-controle, [data-c=commande]').count() == 0, '8. un chauffeur ne voit pas « Contrôle » ni la commande de Kevin')
     r = p.evaluate("(async () => { const d = ARVORIK.modules.melangeuse; ARVORIK.demoMel = {commander: x => ({v: x.a}), pesee: () => 'remplacée'}; return [d.demo.commander({a: 3}).v, d.demo.pesee(), d.demo.corriger().recu, d.demoBase.pesee().recu]; })()"); note(r == [3, 'remplacée', True, True] and not t.err, f'8. démo : actions ajoutées par d\'autres fichiers {r} {t.err[:2]}')
     pl = {**copy.deepcopy(PLAN), 'vl': {'mode': 'semaine', 'date': '2026-01-01', 'cap': 10000, 'vaches': 50, 'C': 400, 'melangeuses': [{'num': 1, 'total': 10000}], 'base': [], 'ordre': [], 'semaine': []}}
     pl = copy.deepcopy(pl); pl['vl']['prepa'] = {'box': 3, 'mode': 'vl', 'vaches': 6, 'kg': 0, 'jours': 2, 'source': 'box 3', 'etapes': []}   # le bloc des box : seulement quand le box 3 est en prépa (comme en ligne)
-    t = T(plan=pl); p = t.p; p.evaluate("ARVORIK.prepaBox = {rendre: (el, ctx, plan) => { el.textContent = 'boxes'; }}"); p.click('[data-o=avant]'); p.wait_for_selector('#av-go'); note(t.texte('[data-prepabox]') == 'boxes', '8. A.prepaBox : son bloc sur la page « Avant »')
-    p.evaluate("ARVORIK.prepaBox = {rendre: () => { throw new Error('x'); }}"); p.click('[data-o=chargement]'); p.click('[data-o=avant]'); note(p.is_visible('#av-go'), '8. une prise en panne ne casse pas la page')
+    t = T(plan=pl, prenom='Kevin', role='kevin'); p = t.p; p.evaluate("ARVORIK.prepaBox = {rendre: (el, ctx, plan) => { el.textContent = 'boxes'; }}"); mel.avant(p); p.wait_for_selector('#av-go'); note(t.texte('[data-prepabox]') == 'boxes', '8. A.prepaBox : son bloc sur la page « Avant »')
+    p.evaluate("ARVORIK.prepaBox = {rendre: () => { throw new Error('x'); }}"); mel.avant(p); note(p.is_visible('#av-go'), '8. une prise en panne ne casse pas la page')
 
 
 def main():

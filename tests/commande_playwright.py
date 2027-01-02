@@ -1,9 +1,12 @@
 """L'écran « Mélangeuse » de Kevin (modules/commande.js, écrans 9 à 12) : 390 × 844, vrai socle HORS démo, serveur imité, ration INVENTÉE.
    CHROME=/opt/pw-browsers/chromium python3 tests/commande_playwright.py [dossier des captures]
    ARVORIK_RATION_REF=<fichier hors dépôt> : ajoute les 3 cas de référence de Kevin (sa vraie ration ne va jamais dans le dépôt public).
-   L'onglet et A.melPont viennent de modules/melangeuse.js ; s'ils n'y sont pas encore, ce test les ajoute à la volée (PRISES)."""
+   L'onglet et A.melPont viennent de modules/melangeuse.js ; s'ils n'y sont pas encore, ce test les ajoute à la volée (PRISES).
+   0.7.4 : l'onglet « Mélangeuse » de Kevin devient « Contrôle » › « Commande… » ; « J'ai déjà chargé » et « Je me suis trompé » mènent aux 4 gros boutons, où un toucher
+   ouvre le chargement ; un chargement où rien n'est fait montre « ‹ Retour » : l'essai met en pause avant « Réduire »."""
 import datetime, json, os, pathlib, re, subprocess, sys, traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mel_ecrans as mel
 from test_socle import serveur
 from playwright.sync_api import sync_playwright, expect
 
@@ -118,9 +121,9 @@ class Tel:
 
     # --- les gestes
     def ouvrir(self, attendre='.cmd-pied'):
-        self.p.goto(self.url + 'index.html?x=1#m/melangeuse'); self.p.click('[data-o="commande"]'); self.p.wait_for_selector(attendre)
+        self.p.goto(self.url + 'index.html?x=1#m/melangeuse'); mel.commande(self.p); self.p.wait_for_selector(attendre)
         self.p.wait_for_function("[...document.styleSheets].some(s => /commande\\.css/.test(s.href))"); self.n = 0
-    def rouvrir(self): self.p.reload(); self.p.click('[data-o="commande"]'); self.p.wait_for_selector('.cmd-corps')
+    def rouvrir(self): self.p.reload(); mel.commande(self.p); self.p.wait_for_selector('.cmd-corps')
     def t(self, f, v=None): self.p.click(f'.cmd [data-f="{f}"]' + (f'[data-v="{v}"]' if v is not None else '')); self.n += 1
     def txt(self, s='.cmd'): return lisse(self.p.inner_text(s))
     def kilos(self): return self.p.evaluate("Object.fromEntries([...document.querySelectorAll('.cmd-res [data-cle]')].map(x => [x.dataset.cle, Number(x.querySelector('b').lastChild.textContent.replace(/[^\\d,]/g, '').replace(',', '.'))]))")
@@ -205,7 +208,7 @@ def pluie(T):
 
 def reseau(T):
     t = T(); t.ouvrir(); p = t.p; t.coupe = True; t.t('plein'); t.t('oui'); t.etat('garde'); note('Pas encore partie' in t.txt('.cmd-pied') and not t.envois('commander'), f"sans réseau : {t.txt('.cmd-pied .cmd-n')!r}"); t.forme('commande pas encore partie')
-    t.p.reload(); t.p.click('[data-o="commande"]'); t.p.wait_for_selector('.cmd-corps'); t.etat('garde'); note(True, 'appli fermée puis rouverte sans réseau : elle attend toujours')
+    t.p.reload(); mel.commande(t.p); t.p.wait_for_selector('.cmd-corps'); t.etat('garde'); note(True, 'appli fermée puis rouverte sans réseau : elle attend toujours')
     t.coupe = False; p.evaluate("Promise.all([ARVORIK.socle.viderFile(), ARVORIK.socle.viderFile()])"); t.etat('parti'); p.evaluate("ARVORIK.socle.viderFile()"); p.wait_for_timeout(400); note(len([d for d in t.appels if d.get('action') == 'melangeuse.commander']) == 1 and t.cmd, 'réseau revenu : la commande part une seule fois')
     # réponse perdue : le serveur a reçu, le téléphone ne le sait pas
     t2 = T(); t2.ouvrir(); perdu = {'n': 0}
@@ -215,7 +218,7 @@ def reseau(T):
         return route.fallback()
     t2.ctx.route(API + '**', perdre); t2.t('plein'); t2.t('oui'); t2.etat('garde'); t2.p.evaluate("ARVORIK.socle.viderFile()"); t2.etat('parti'); note(len(t2.envois('commander')) == 1, 'réponse perdue en route : comptée une fois (même _id)')
     # appli fermée pendant l'envoi : au retour, le même _id repart
-    t4 = T(); t4.ouvrir(); t4.ctx.route(API + '**', lambda r: None if 'melangeuse.commander' in (r.request.post_data or '') else r.fallback()); t4.t('plein'); t4.t('oui'); t4.etat('envoi'); t4.ctx.unroute(API + '**'); t4.ctx.route(API + '**', t4.api); t4.p.reload(); t4.p.click('[data-o="commande"]'); t4.etat('parti'); note(len(t4.envois('commander')) == 1, "appli fermée pendant l'envoi : la commande repart, une fois")
+    t4 = T(); t4.ouvrir(); t4.ctx.route(API + '**', lambda r: None if 'melangeuse.commander' in (r.request.post_data or '') else r.fallback()); t4.t('plein'); t4.t('oui'); t4.etat('envoi'); t4.ctx.unroute(API + '**'); t4.ctx.route(API + '**', t4.api); t4.p.reload(); mel.commande(t4.p); t4.etat('parti'); note(len(t4.envois('commander')) == 1, "appli fermée pendant l'envoi : la commande repart, une fois")
     # annulée avant d'être partie ; Kevin charge lui-même
     t3 = T(); t3.ouvrir(); t3.coupe = True; t3.t('plein'); t3.t('oui'); t3.etat('garde'); t3.t('annuler'); expect(t3.p.locator('.cmd .cmd-n').first).to_contain_text('Annulée'); note('Annulée sur ce téléphone' in t3.txt(), 'annulée sans réseau : dit'); t3.coupe = False; t3.p.evaluate("ARVORIK.socle.viderFile()"); t3.p.wait_for_timeout(500); note(t3.cmd is None and len(t3.envois('commander')) == 2 and t3.p.locator('.cmd [data-f="plein"]').count() == 1, "commande puis annulation, dans l'ordre")
     t3.coupe = True; t3.t('partir'); t3.t('de', 'total'); t3.p.fill('#cmd-kg', '4000'); t3.t('envoyer'); t3.etat('garde'); t3.t('ici'); t3.p.wait_for_selector('.mg-grille, .mg-liste, #mg-etats'); ch = t3.p.evaluate("JSON.parse(localStorage.getItem('arvorik_mel_v03'))"); note(abs(sum(l['cible'] for l in ch['t']['lignes']) - 4000) < 1 and len(ch['lignes']) == 7, 'sans réseau, Kevin charge : « Je charge » s\'ouvre avec SES kilos')
@@ -225,14 +228,14 @@ def reseau(T):
 def vieux(T):
     t = T(version='0.6.6', absentes=('melangeuse.commander', 'melangeuse.pluie', 'melangeuse.declarer')); t.ouvrir(); p = t.p; t.t('plein'); t.t('oui'); t.etat('vieux'); note("le serveur n'est pas à jour. Rien n'est perdu" in t.txt('.cmd-pied'), f"vieux serveur : {t.txt('.cmd-pied .cmd-n')!r}")
     note(len(p.evaluate("ARVORIK.socle.file()")) == 1, 'vieux serveur : la commande est dans la file'); t.t('pluie', 'A6|1'); p.wait_for_timeout(300); note("serveur n'est pas à jour" in t.txt('.cmd-corps'), 'vieux serveur, pluie : dit'); t.t('ouvrir', 'vide'); t.t('plus', 'vide'); t.t('ok', 'vide'); p.wait_for_timeout(300); note(not any('augeVide' in d for d in t.appels), 'vieux serveur : « auge vide » reste sur le téléphone, et c\'est dit')
-    t.rouvrir(); t.etat('vieux'); t.absentes = set(); t.version = '0.6.7'; p.reload(); p.click('[data-o="commande"]'); p.evaluate("ARVORIK.socle.viderFile()"); t.etat('parti'); note(len(t.envois('commander')) == 1 and len(t.envois('pluie')) == 1, 'serveur mis à jour : tout part, une fois'); note(not t.err, f'aucune erreur {t.err[:2]}')
+    t.rouvrir(); t.etat('vieux'); t.absentes = set(); t.version = '0.6.7'; p.reload(); mel.commande(p); p.evaluate("ARVORIK.socle.viderFile()"); t.etat('parti'); note(len(t.envois('commander')) == 1 and len(t.envois('pluie')) == 1, 'serveur mis à jour : tout part, une fois'); note(not t.err, f'aucune erreur {t.err[:2]}')
     t2 = T(refuse='Pas plus de 10 000 kg.'); t2.ouvrir(); t2.t('plein'); t2.t('oui'); t2.etat('echec'); note('Pas plus de 10 000 kg.' in t2.txt('.cmd-pied'), 'refusée par le serveur : la raison est dite'); t2.refuse = ''; t2.t('renvoyer'); t2.etat('parti'); note(len(t2.envois('commander')) == 1, '« Réessayer » : partie')
 
 
 def chargement(T):
-    t = T(); t.ouvrir(); p = t.p; t.t('deja'); p.wait_for_selector('#mg-go'); note(p.get_attribute('[data-o="chargement"]', 'aria-selected') == 'true', "« J'ai déjà chargé… » ouvre « Je charge »"); p.click('#mg-go'); p.wait_for_function("localStorage.getItem('arvorik_mel_v03')"); p.click('#mg-reduire'); p.click('[data-o="commande"]')
+    t = T(); t.ouvrir(); p = t.p; t.t('deja'); p.wait_for_selector('.mg-b4'); note(p.locator('.mg-b4[data-etat="a_faire"]').count() >= 1, "« J'ai déjà chargé… » mène aux gros boutons"); mel.charger(p); p.wait_for_selector('.mg-mode .mg-liste'); p.click('#mg-stop'); p.click('#mg-reduire'); mel.commande(p)
     t.t('plein'); note('mélangeuse suivante' in t.txt('.cmd-pied'), 'chargement en cours : dit avant'); t.t('oui'); t.etat('parti'); note('vaut pour la mélangeuse suivante' in t.txt('.cmd-pied') and p.locator('.cmd [data-f="ici"]').count() == 0, 'chargement en cours : « vaut pour la mélangeuse suivante »'); note(p.evaluate("JSON.parse(localStorage.getItem('arvorik_mel_v03')).t.lignes[0].cible") != t.cmd['lignes'][0]['kg'], 'le chargement en cours ne change pas')
-    t.t('declarer'); note("Finis-le d'abord" in t.txt(), 'pas de déclaration pendant un chargement'); t.t('accueil'); t.t('trompe'); p.wait_for_function("document.querySelector('[data-o=\"chargement\"]')?.getAttribute('aria-selected') === 'true'"); note(True, '« Je me suis trompé » ouvre « Je charge »'); note(not t.err, f'aucune erreur {t.err[:2]}')
+    t.t('declarer'); note("Finis-le d'abord" in t.txt(), 'pas de déclaration pendant un chargement'); t.t('accueil'); t.t('trompe'); p.wait_for_selector('.mg-b4[data-etat="en_cours"]'); p.click('.mg-b4[data-etat="en_cours"]'); p.wait_for_selector('.mg-mode .mg-liste'); note(True, '« Je me suis trompé » : les boutons, « En cours » rouvre le chargement'); note(not t.err, f'aucune erreur {t.err[:2]}')
 
 
 def autre(T):
@@ -244,14 +247,14 @@ def autre(T):
 
 
 def droits(T):
-    t = T(prenom='Léa', role='chauffeur', responsable=False); t.p.goto(t.url + 'index.html?x=1#m/melangeuse'); t.p.wait_for_selector('.mg-corps .mg-tete'); note(t.p.locator('[data-o="commande"]').count() == 0, 'chauffeur : pas d\'onglet')
+    t = T(prenom='Léa', role='chauffeur', responsable=False); t.p.goto(t.url + 'index.html?x=1#m/melangeuse'); t.p.wait_for_selector('.mg-b4'); note(t.p.locator('#mg-controle, [data-c="commande"]').count() == 0, 'chauffeur : ni « Contrôle » ni commande')
     t.p.evaluate("() => { const z = document.createElement('div'); z.id = 'z'; document.querySelector('.mg').append(z); return ARVORIK.commande.rendre(z, ARVORIK.socle.ctx('melangeuse')); }"); note(t.p.locator('#z .cmd').count() == 0 and 'pour Kevin' in t.txt('#z'), 'chauffeur : même ouvert de force, rien')
     t2 = T(prenom='Xavier', role='salarie', responsable=True); t2.ouvrir('.cmd-corps'); note(t2.p.locator('.cmd [data-f]:not([disabled])').count() == 0 and 'La semaine' in t2.txt(), 'responsable : il lit, aucun bouton'); t2.cmd = {'id': 'x', 'lignes': [{'cle': 'A1', 'code': 'A1', 'aliment': 'Foin inventé', 'kg': 500, 'ms': 86}]}; note(not t.err + t2.err, f'aucune erreur {(t.err + t2.err)[:2]}')
 
 
 def sans(T):
     for quoi, titre in (('module', 'sans le module'), ('casse', 'module cassé')):
-        t = T(sans=(quoi,)); t.p.goto(t.url + 'index.html?x=1#m/melangeuse'); t.p.wait_for_selector('.mg-corps .mg-tete'); n = t.p.locator('[data-o="commande"]').count(); vues = []
+        t = T(sans=(quoi,)); t.p.goto(t.url + 'index.html?x=1#m/melangeuse'); mel.controle(t.p); n = t.p.locator('[data-c="commande"]').count(); vues = []
         for m in ('semaine', 'refus', 'stocks'): t.p.evaluate(f"location.hash = 'm/{m}'"); t.p.wait_for_selector('.mod-' + m); t.p.wait_for_timeout(250); vues.append(t.p.locator('.mod-erreur').count())
         err = [e for e in t.err if 'cassé exprès' not in e]; note(n == 0 and vues == [0] * 3 and (quoi == 'casse' or not err), f'{titre} : pas d\'onglet, les autres écrans marchent {vues}')
     t = T(); t.ouvrir(); vues = []
@@ -282,7 +285,7 @@ def demo(nav, url):
     page = (RACINE / 'index.html').read_text(encoding='utf8'); page = page if 'ration_depart' in page else page.replace('<script src="arbres.js"></script>', '<script src="arbres.js"></script><script src="calculs/ration_depart.js"></script>')
     c.route('**/index.html*', lambda r: r.fulfill(content_type='text/html', body=page)); c.route('**/modules/melangeuse.js', lambda r: r.fulfill(content_type='application/javascript', body=fichier_melangeuse()))
     c.add_init_script("if (!sessionStorage.getItem('arvorik_demo')) sessionStorage.setItem('arvorik_demo', JSON.stringify({reglages: {'melangeuse.vl_calcul': 'appli', 'melangeuse.vl_max_kg': '10000'}}))")
-    p.goto(url + 'index.html?demo=Kevin&modules=melangeuse%2Bcss,commande%2Bcss#m/melangeuse'); p.click('[data-o="commande"]'); p.click('.cmd [data-f="plein"]'); p.click('.cmd [data-f="oui"]'); p.wait_for_selector('.cmd [data-etat="parti"]'); p.click('.cmd [data-f="annuler"]'); p.wait_for_selector('.cmd [data-f="plein"]'); p.click('.cmd [data-f="declarer"]'); p.click('.cmd [data-f="declok"]'); p.wait_for_selector('.cmd-decl'); note(not err, f'démo : commander, annuler, déclarer {err[:2]}'); c.close()
+    p.goto(url + 'index.html?demo=Kevin&modules=melangeuse%2Bcss,commande%2Bcss#m/melangeuse'); mel.commande(p); p.click('.cmd [data-f="plein"]'); p.click('.cmd [data-f="oui"]'); p.wait_for_selector('.cmd [data-etat="parti"]'); p.click('.cmd [data-f="annuler"]'); p.wait_for_selector('.cmd [data-f="plein"]'); p.click('.cmd [data-f="declarer"]'); p.click('.cmd [data-f="declok"]'); p.wait_for_selector('.cmd-decl'); note(not err, f'démo : commander, annuler, déclarer {err[:2]}'); c.close()
 
 
 def main():

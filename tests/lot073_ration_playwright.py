@@ -3,9 +3,12 @@
    CHROME=… flock /tmp/nav-a.lock python3 tests/lot073_ration_playwright.py [dossier des captures]    SEULEMENT=p1,p2 pour une partie
    p1 : Kevin envoie 2 mélangeuses, le chauffeur les voit sans toucher en moins de 20 s, même code ; p1b : l'écran de Kevin après l'envoi
    p2 : changement pendant un chargement ; p5 : tout le parcours sans réseau ; p6 : 2 h après, serveur muet, sans réseau
-   p8 : téléphone neuf, serveur d'avant ; p11 : chargement commencé en 0.7.2 fini dans la version neuve."""
+   p8 : téléphone neuf, serveur d'avant ; p11 : chargement commencé en 0.7.2 fini dans la version neuve.
+   0.7.4 : la liste du jour du chauffeur, ce sont les gros boutons ; choisir une mélangeuse et commencer = toucher son bouton (le téléphone resté en 0.7.2 garde « Commencer »)."""
 import base64, io, json, os, pathlib, re, subprocess, sys, tarfile, tempfile, time, traceback, urllib.parse, urllib.request
 from playwright.sync_api import sync_playwright
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mel_ecrans as mel
 
 ICI = pathlib.Path(__file__).resolve().parent
 RACINE = ICI.parent
@@ -42,6 +45,7 @@ class Serveur:
 class Tel:
     def __init__(self, nav, s, cle, sw=False, plus=0):
         self.s, self.cle, self.err, self.appels, self.coupe, self.i = s, cle, [], [], False, 0
+        self.vl = None      # la mélangeuse à toucher (None : la première à faire)
         self.ctx = c = nav.new_context(viewport={'width': 390, 'height': 844}, service_workers='allow' if sw else 'block', timezone_id='Europe/Paris', locale='fr-FR')
         c.set_default_timeout(15000)
         # l'heure du serveur, plus un décalage gardé d'une page à l'autre (localStorage « t_plus »)
@@ -88,7 +92,11 @@ class Tel:
         fc.value.set_files({'name': 'b.png', 'mimeType': 'image/png', 'buffer': base64.b64decode(b)})
     def ch(self): return self.p.evaluate("JSON.parse(localStorage.getItem('arvorik_mel_v03') || 'null')")
     def commencer(self):
-        self.p.wait_for_selector('#mg-go'); self.p.click('#mg-go'); self.p.wait_for_selector('.mg-mode .mg-liste')
+        self.p.wait_for_selector('.mg-b4, #mg-go')
+        if self.p.locator('#mg-go').count(): self.p.click('#mg-go')          # le téléphone resté en 0.7.2
+        else: mel.charger(self.p, self.vl)
+        self.vl = None
+        self.p.wait_for_selector('.mg-mode .mg-liste')
     def peser(self, jusqua=None):
         """photographie les aliments restants (le poids prévu)"""
         c = self.ch(); cibles = [int(5 * round(x['cible'] * (c.get('facteur') or 1) / 5)) for x in c['t']['lignes']]
@@ -99,7 +107,7 @@ class Tel:
 
 
 def choisir_vl(t, n):
-    t.p.locator(f'.mg-puces [data-t="VL{n}"]').click(); t.p.wait_for_timeout(300)
+    t.p.wait_for_selector(f'.mg-b4[data-b4="VL{n}"]'); t.vl = f'VL{n}'
 
 
 def kevin_prepare(k, total):
@@ -110,7 +118,7 @@ def kevin_prepare(k, total):
 
 def p1(M):
     s = M.serveur(); l = M.tel(s, LEA); k = M.tel(s, KEVIN)
-    l.p.wait_for_selector('.mg-puces'); l.attendre(lambda: l.code(), 15)
+    l.p.wait_for_selector('.mg-b4'); l.attendre(lambda: l.code(), 15)
     avant, code0 = l.txt('.mg-corps'), l.code(); l.image('p1_1_chauffeur_avant', True); l.forme('chauffeur, liste du jour')
     note(code0 and code0 == s.code(), f'chauffeur : la ligne du haut « {l.ligne()} » porte le code du serveur')
     kevin_prepare(k, 9000); k.image('p1_2_kevin_prepare', True); k.forme('Préparer, 2 mélangeuses')
@@ -119,7 +127,7 @@ def p1(M):
     t0 = time.time(); k.p.click('.pp [data-f="envoyer"]')
     vu = l.attendre(lambda: '4 500' in l.txt('.mg-corps') and l.code() != code0, 25); dt = time.time() - t0
     note(vu and dt < 20, f'chauffeur : les 2 mélangeuses de Kevin arrivent sans rien toucher en {dt:.1f} s (moins de 20)')
-    x = l.txt('.mg-puces'); note('VL 1' in x and 'VL 2' in x and x.count('4 500') >= 2, f'chauffeur : liste du jour « {x} »')
+    x = l.txt('.mg-corps'); note('VL 1' in x and 'VL 2' in x and x.count('4 500') >= 2, f'chauffeur : liste du jour « {x} »')
     note(l.code() == s.code(), f'code du chauffeur {l.code()} = code du serveur {s.code()}')
     msgs = l.p.evaluate('window.__msg'); note(any('La ration vient de changer' in m for a, m in msgs), f'il est prévenu (« La ration vient de changer. ») {msgs}')
     l.image('p1_3_chauffeur_apres', True); l.forme('chauffeur après l\'envoi')
@@ -127,7 +135,7 @@ def p1(M):
     # un 2e changement, cette fois chauffeur sur l'accueil (pouls 45 s) puis retour
     l.p.evaluate("location.hash = 'm/kpi'"); l.p.wait_for_timeout(1500); s.commander(3000, 2); t0 = time.time()
     v = l.attendre(lambda: l.code() == s.code(), 60); note(v, f'chauffeur sur un autre écran : la ligne suit en {time.time() - t0:.0f} s (« {l.ligne()} »)')
-    l.p.evaluate("location.hash = 'm/melangeuse'"); note(l.attendre(lambda: '3 000' in l.txt('.mg-puces'), 15), f"retour sur la Mélangeuse : VL 2 à 3 000 ({l.txt('.mg-puces')})")
+    l.p.evaluate("location.hash = 'm/melangeuse'"); note(l.attendre(lambda: '3 000' in l.txt('.mg-corps'), 15), f"retour sur la Mélangeuse : VL 2 à 3 000 ({l.txt('.mg-corps')})")
     note(not k.err + l.err, f'aucune erreur de page {(k.err + l.err)[:3]}')
 
 
@@ -150,7 +158,7 @@ def p1b(M):
 
 def p2(M):
     s = M.serveur(); k = M.tel(s, KEVIN); kevin_prepare(k, 9000); k.p.click('.pp [data-f="envoyer"]'); k.p.wait_for_selector('.pp [data-etat]'); k.p.wait_for_timeout(1000)
-    l = M.tel(s, LEA); l.p.wait_for_selector('.mg-puces'); choisir_vl(l, 1); l.commencer(); l.peser(2)
+    l = M.tel(s, LEA); l.p.wait_for_selector('.mg-b4'); choisir_vl(l, 1); l.commencer(); l.peser(2)
     avant, c0, code0, cible0 = l.kilos(), l.ch(), l.code(), [x['cible'] for x in l.ch()['t']['lignes']]
     l.image('p2_1_chargement_avant', True)
     s.commander(3000, 2); t0 = time.time()          # Kevin change la SUIVANTE (VL 2)
@@ -174,7 +182,7 @@ def p2(M):
     note(not bloque or dt < 5, f'après « Terminé » : l\'écran de fin est là en {dt:.0f} s (bloqué sur « Chargement de la ration… » : {bloque})')
     a = time.time(); s.appel(LEA, 'melangeuse.plan'); a = time.time() - a; note(a < 4, f'le serveur calcule encore le plan en {a:.1f} s')
     l.p.click('#mg-suiv'); l.attendre(lambda: l.code() == s.code(), 120)
-    x = l.txt('.mg-puces'); l.image('p2_4_suivante', True)
+    x = l.txt('.mg-corps'); l.image('p2_4_suivante', True)
     note('3 600' in x and '3 000' in x, f'après « Terminé » : les mélangeuses changées sont là (VL 1 refaite = une de plus) — « {x} »')
     note(l.code() == s.code(), f'le code du haut est redevenu celui du serveur ({l.code()} / {s.code()})')
     note('prochaine mélangeuse' not in l.txt(), 'le message a disparu')
@@ -184,7 +192,7 @@ def p2(M):
 
 def p5(M):
     s = M.serveur(); s.commander(3000, 1, 500); s.commander(2000, 2)
-    l = M.tel(s, LEA, sw=True); l.p.wait_for_selector('.mg-puces'); l.p.wait_for_function('navigator.serviceWorker.controller !== null', timeout=20000); l.p.wait_for_timeout(3000)
+    l = M.tel(s, LEA, sw=True); l.p.wait_for_selector('.mg-b4'); l.p.wait_for_function('navigator.serviceWorker.controller !== null', timeout=20000); l.p.wait_for_timeout(3000)
     l.ctx.set_offline(True); l.p.wait_for_timeout(1500)
     note('pas de réseau · chiffres de' in l.ligne(), f'ligne du haut sans réseau : « {l.ligne()} »'); l.image('p5_1_sans_reseau', True)
     choisir_vl(l, 1); l.commencer()
@@ -200,7 +208,7 @@ def p5(M):
     reouvrir('box 2'); l.p.click('#mg-boxfait'); reouvrir('box 3'); l.p.click('#mg-boxfait'); l.avancer(90); l.p.click('#mg-fin')
     if l.p.locator('#mg-finoui').count(): l.p.click('#mg-finoui')
     l.p.wait_for_selector('#mg-suiv'); note('gardé sur le téléphone' in l.txt('.mg-cours, .mg-corps'), f"VL 1 finie sans réseau : « gardé sur le téléphone »"); l.image('p5_2_vl1_fini', True)
-    l.p.click('#mg-suiv'); l.p.wait_for_timeout(800); x = l.txt('.mg-puces'); note(bool(re.search(r'VL 1[^V]*(faite|✔|✓)', x)), f'liste sans réseau : VL 1 faite — « {x} »'); l.image('p5_3_liste', True)
+    l.p.click('#mg-suiv'); l.p.wait_for_timeout(800); x = l.txt('.mg-corps'); note(bool(re.search(r'VL 1[^V]*(faite|Faite|✔|✓)', x)), f'liste sans réseau : VL 1 faite — « {x} »'); l.image('p5_3_liste', True)
     l.commencer(); l.peser(); l.p.click('#mg-melok'); l.p.click('[data-auge=vide]')
     if l.p.locator('#mg-servi').count(): note(False, 'VL 2 porte aussi la prépa (inattendu)')
     l.avancer(90); l.p.click('#mg-fin')
@@ -231,12 +239,12 @@ def p5(M):
 
 
 def p6(M):
-    s = M.serveur(); s.commander(9000, 1); l = M.tel(s, LEA); l.p.wait_for_selector('.mg-puces'); l.attendre(lambda: '9 000' in l.txt('.mg-corps'), 15)
+    s = M.serveur(); s.commander(9000, 1); l = M.tel(s, LEA); l.p.wait_for_selector('.mg-b4'); l.attendre(lambda: '9 000' in l.txt('.mg-corps'), 15)
     l.p.wait_for_timeout(2000); vieux = l.code(); l.fermer()
     # 2 h après, Kevin a changé
     s.commander(6000, 1); s.lire('/avance', min=120)
     l.ctx.add_init_script("if (!sessionStorage.getItem('t_ok')) { sessionStorage.setItem('t_ok', '1'); localStorage.setItem('t_plus', '7200000'); }")
-    n0 = len(l.appels); l.page(cle=False); l.p.wait_for_selector('.mg-puces', timeout=20000); l.p.wait_for_timeout(1500)
+    n0 = len(l.appels); l.page(cle=False); l.p.wait_for_selector('.mg-b4', timeout=20000); l.p.wait_for_timeout(1500)
     vu = [lisse(x['t']) for x in l.p.evaluate('window.__vu')]
     note(not any('9 000' in x for x in vu), f'2 h après : les vieux 9 000 kg ne sont jamais montrés ({len(vu)} états de l\'écran : {[x[:50] for x in vu[:3]]})')
     note('6 000' in l.txt('.mg-corps') and 'pas vérifiés' not in l.txt(), f"les kilos neufs : 6 000 à l'écran, ligne « {l.ligne()} »")
@@ -249,18 +257,18 @@ def p6(M):
     note(v and 10 <= dt <= 16, f'serveur muet : les derniers chiffres au bout de {dt:.1f} s (attendu 12), « pas vérifiés »'); l.image('p6_2_pas_verifies'); l.image('p6_2b_pas_verifies_entier', True); l.forme('chiffres pas vérifiés')
     a = l.txt('#mg-pasverif'); note(bool(re.match(r'Chiffres de \d+ h \d\d, pas vérifiés\.', a)) and '6 000' in l.txt('.mg-corps'), f'« {a} », avec les 6 000 kg')
     ligne = l.ligne(); note('actualisé à l\'instant' not in ligne, f'la ligne du haut ne dit pas que c\'est frais : « {ligne} »')
-    t0 = time.time(); l.p.wait_for_selector('#mg-go'); l.p.click('#mg-go')
+    t0 = time.time(); mel.charger(l.p)
     v = l.attendre(lambda: l.p.locator('.mg-mode .mg-liste').count(), 45); note(v, f'serveur muet : on peut charger (la liste s\'ouvre {time.time() - t0:.1f} s après le toucher)'); l.image('p6_3_charge_muet', True)
     if v: l.peser(1); note((l.ch().get('seq') or 0) == 1, 'la 1re pesée est gardée, serveur muet')
     # le serveur revient
     s.lire('/panne', v=0)
     # sans réseau à la réouverture
-    s2 = M.serveur(); s2.commander(9000, 1); u = M.tel(s2, LEA); u.p.wait_for_selector('.mg-puces'); u.p.wait_for_timeout(3000); u.fermer()
+    s2 = M.serveur(); s2.commander(9000, 1); u = M.tel(s2, LEA); u.p.wait_for_selector('.mg-b4'); u.p.wait_for_timeout(3000); u.fermer()
     u.ctx.add_init_script("localStorage.setItem('t_plus', '7200000'); localStorage.setItem('t_coupe', '1'); Object.defineProperty(Navigator.prototype, 'onLine', {configurable: true, get: () => false});")
     u.ctx.route('**/exec', lambda r: r.abort()); u.page(cle=False); u.p.wait_for_timeout(3000)
     x = u.txt('.mg-corps'); note('pas vérifiés' in x and '9 000' in x, f"2 h après, sans réseau : « {u.txt('#mg-pasverif')} » « {u.ligne()} »"); u.image('p6_4_sans_reseau')
     note('pas de réseau · chiffres de' in u.ligne(), 'la ligne dit « pas de réseau · chiffres de … »')
-    u.p.click('#mg-go'); note(u.attendre(lambda: u.p.locator('.mg-mode .mg-liste').count(), 20), 'sans réseau : on peut charger')
+    mel.charger(u.p); note(u.attendre(lambda: u.p.locator('.mg-mode .mg-liste').count(), 20), 'sans réseau : on peut charger')
     note(not l.err + u.err, f'aucune erreur de page {(l.err + u.err)[:3]}')
 
 
@@ -271,7 +279,7 @@ def p8(M):
         r = s.appel(KEVIN, 'melangeuse.commander', True, id=f'vieux{s.n}', date=s.jour(), lignes=[{'code': 'A901', 'cle': 'A901', 'aliment': 'Foin inventé', 'kg': total}], total=total, prepaKg=0, depart={'type': 'poids', 'cle': 'A901', 'kg': total}, equilibre={'etat': 'vert'})
         assert r.get('ok'), r
     commander(9000)
-    l = M.tel(s, LEA); l.p.wait_for_selector('.mg-puces'); note(l.attendre(lambda: '9 000' in l.txt('.mg-corps'), 15), f"serveur d'avant : les kilos s'affichent (9 000)")
+    l = M.tel(s, LEA); l.p.wait_for_selector('.mg-b4'); note(l.attendre(lambda: '9 000' in l.txt('.mg-corps'), 15), f"serveur d'avant : les kilos s'affichent (9 000)")
     l.p.wait_for_timeout(2000); l.image('p8_1_serveur_davant', True); note('pas vérifiés' not in l.txt() and 'Action inconnue' not in l.txt(), f"ni « pas vérifiés » ni erreur, ligne « {l.ligne()} »")
     note(l.code() == '', 'aucun code inventé')
     commander(7000); t0 = time.time(); v = l.attendre(lambda: '7 000' in l.txt('.mg-corps'), 80); note(v, f'serveur d\'avant : le changement de Kevin arrive seul en {time.time() - t0:.0f} s (relecture toutes les 60 s)')
