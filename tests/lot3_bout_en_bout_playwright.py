@@ -55,14 +55,15 @@ def matin(M):
 
 def touchers(M):
     for nom, vaches in (('sans prépa', 0), ('jour de prépa, 14 vaches', 14)):
-        R = {}
+        R, P = {}, {}
         for quoi, vieux in (('0.6.7', True), ('0.6.8', False)):
             s = M.serveur(); s.appel(KEVIN, 'melangeuse.chauffeur', prenom='Léa'); box3(s); s.appel(KEVIN, 'prepa.box', box='3', vaches=vaches); s.appel(LEA, 'refus.enregistrer', id='R1', lot='VL_BREHAND', kgRestant=100, resteMin=30, chauffe='non', cas=1, consigne='x')
             l = M.tel(s, LEA, vieux); l.carte(); l.touchers(); T = lambda: l.p.evaluate('window.__t'); commencer(l, vieux); d = T(); b = [rond(x['cible']) for x in l.ch()['t']['lignes']]; pr = (l.ch()['t'].get('autreLot') or {}).get('kg', 0)
             for i, x in enumerate(b): l.photo(x); l.pesees(i + 1)
-            l.p.wait_for_selector('#mg-melok'); m = T(); l.finir(); f = T(); F = lambda: s.feuille('Chargements'); note(l.attendre(lambda: len(F()) == len(b) + 1) and F()[-1]['pese_net_kg'] == sum(b) and (pr > 0) == (vaches > 0), f'{nom}, {quoi} : chargement complet, {sum(b)} kg, {pr} kg gardés'); R[quoi] = (d, m - d, f - m, f)
+            l.p.wait_for_selector('#mg-melok'); m = T(); plus = l.finir(); f = T() - plus; F = lambda: s.feuille('Chargements'); note(l.attendre(lambda: len(F()) == len(b) + 1) and F()[-1]['pese_net_kg'] == sum(b) and (pr > 0) == (vaches > 0), f'{nom}, {quoi} : chargement complet, {sum(b)} kg, {pr} kg gardés'); R[quoi] = (d, m - d, f - m, f); P[quoi] = plus
         a, n = R['0.6.7'], R['0.6.8']; note(n[0] == a[0] + 1 and all(y <= x for x, y in zip(a[1:3], n[1:3])) and n[3] == 12,   # + « Préparer » : écart E1 du train AB
-             f"touchers {nom} (« Commencer », 7 aliments, fin, total) : {R['0.6.7']} en 0.6.7, {R['0.6.8']} en 0.6.8")
+             f"touchers {nom} (« Commencer », 7 aliments, fin, total) : {R['0.6.7']} en 0.6.7, {R['0.6.8']} en 0.6.8 ; en plus, demandés par le contrat § F : {P}")
+        note(P['0.6.7'] == 0 and P['0.6.8'] == (3 if vaches else 0), f'{nom} : touchers de la prépa guidée = « Vaches servies », « C\'est ajouté », 1 box ({P})')
     e = [x for t in M.ts for x in t.err]; note(not e, f'aucune erreur de page {e[:2]}')
 
 

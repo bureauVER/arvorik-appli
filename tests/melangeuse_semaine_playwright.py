@@ -13,6 +13,20 @@ SORTIE = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/mel_sem")
 SORTIE.mkdir(parents=True, exist_ok=True)
 erreurs, ok = [], [0]
 
+def terminer(page):
+    """0.7.3 : jusqu'à « Terminé ». La démo a la prépa guidée (contrat § F) : « Vaches servies », « C'est ajouté », 3 min, « Fait » par box.
+       « Terminé » plus d'une minute après le début de la distribution (comme en vrai) : pas de question."""
+    page.click("#mg-servi")
+    page.click("#mg-ajoute")
+    expect(page.locator("#mg-prepachrono")).to_be_visible()
+    page.clock.run_for(181000)
+    expect(page.locator("#mg-boxfait")).to_be_visible()
+    while page.locator("#mg-boxfait").count():
+        page.click("#mg-boxfait")
+    page.clock.run_for(61000)
+    page.click("#mg-fin")
+
+
 def nb(t):
     t = re.sub(r"[\s  ]", "", t).replace(",", ".")
     m = re.search(r"-?\d+(\.\d+)?", t)
@@ -99,7 +113,7 @@ with sync_playwright() as p:
         page.click("[data-auge=vide]")   # v0.6.4 : l'état de l'auge = la distribution commence
         expect(page.locator(".mg-cours")).to_contain_text("Distribution en cours")
         page.screenshot(path=str(SORTIE / f"{nom}_05_distribution.png"))
-        page.click("#mg-fin")
+        terminer(page)
         expect(page.locator(".mg-note.ok").last).to_contain_text("Chargement enregistré")
         expect(page.locator(".mg-note.ok").last).to_contain_text("de pause")
         expect(page.locator(".mg-plan").last).to_contain_text("Prépa vêlage")

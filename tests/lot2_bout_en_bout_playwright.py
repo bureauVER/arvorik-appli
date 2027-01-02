@@ -83,7 +83,21 @@ class Tel:
     def forme(self, quoi): note(self.p.evaluate('document.documentElement.scrollWidth') <= 390, f'{quoi} : pas de défilement de côté')
     def touchers(self): self.p.evaluate("window.__t = 0; document.addEventListener('click', e => { if (e.isTrusted) window.__t++; }, true)")
     def kilos_ecran(self): return {re.split(r' MS ', lisse(x.locator('span').first.inner_text()))[0]: nb(lisse(x.locator('b').inner_text()).split('→')[-1]) for x in self.p.locator('.cmd .cmd-l').all()}
-    def finir(self): self.p.click('#mg-melok'); self.p.click('[data-auge=vide]'); self.p.click('#mg-fin'); self.p.wait_for_selector('#mg-suiv')
+    def avance(self, s): self.p.evaluate('s => { window.__plus = (window.__plus || 0) + s * 1000; }', s)
+    def terminer(self):
+        """0.7.3 : jusqu'à « Terminé ». Avec la prépa : « Vaches servies », « C'est ajouté », minuteur (horloge avancée), « Fait » par box.
+           « Terminé » plus d'une minute après le début de la distribution (comme en vrai) : pas de question. Rend les touchers en plus demandés par le contrat § F."""
+        p, plus = self.p, 0
+        for _ in range(60):
+            p.wait_for_selector('#mg-servi, #mg-ajoute, #mg-prepachrono, #mg-boxfait, #mg-fin, #mg-suiv')
+            if p.locator('#mg-suiv').count(): return plus
+            if p.locator('#mg-servi').count(): p.click('#mg-servi'); plus += 1
+            elif p.locator('#mg-ajoute').count(): p.click('#mg-ajoute'); plus += 1
+            elif p.locator('#mg-prepachrono').count(): self.avance(181); p.wait_for_selector('#mg-prepachrono', state='detached')
+            elif p.locator('#mg-boxfait').count(): p.click('#mg-boxfait'); plus += 1
+            else: self.avance(61); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv')
+        raise AssertionError('« Terminé » pas atteint')
+    def finir(self): self.p.click('#mg-melok'); self.p.click('[data-auge=vide]'); return self.terminer()
 
 
 def kilos(t): return {l['aliment']: round(l['cible']) for l in t['lignes']}
@@ -127,7 +141,7 @@ def parcours(M):
     n = l.p.evaluate('window.__t'); note(n == 10, f'Léa : {n} touchers = « Commencer », « Préparer » (E1 du train AB) + 1 par aliment + 1 photo reprise')
     l.p.wait_for_selector('.mg-des', timeout=20000); d = l.txt('.mg-des'); l.image('4_desaccord'); note(f'Orge inventée : {b[1]} noté, la photo semble dire {b[1] + 20}. Regarde.' in d and l.p.locator('.mg-des').count() == 1, f'contrôle d\'après, un désaccord : {d!r}')
     note(len(l.de('controler')) == 1 and s.lire('/etat')['reste'] == 0 and l.p.is_enabled('#mg-melok'), 'contrôle demandé une fois, rien n\'est bloqué')
-    l.p.click('#mg-melok'); l.p.click('[data-auge=un_peu]'); l.p.click('[data-chauffe=non]'); l.p.click('#mg-fin'); l.p.wait_for_selector('#mg-suiv'); note('Déjà envoyé, préviens Kevin' in l.txt('.mg-des'), 'après « Terminé » : « Déjà envoyé, préviens Kevin »')
+    l.p.click('#mg-melok'); l.p.click('[data-auge=un_peu]'); l.p.click('[data-chauffe=non]'); l.terminer(); note('Déjà envoyé, préviens Kevin' in l.txt('.mg-des'), 'après « Terminé » : « Déjà envoyé, préviens Kevin »')
     note(l.attendre(lambda: [x['type'] for x in s.feuille('Commandes_melangeuse')] == ['commande', 'faite']), 'le serveur relie le chargement à la commande : « faite »')
     F = s.feuille('Chargements'); A = [x for x in F if x['type'] == 'aliment']; note([x['cas'] for x in A] == ['A'] * 5 + ['B', 'A'] and [x['confiance'] for x in A] == [95] * 5 + [50, 95] and [x['lu_tel_kg'] for x in A] == b and [x['pese_net_kg'] for x in A] == b, 'Chargements : poids inchangés, confiance, cas et chiffre du téléphone')
     fin = [x for x in F if x['type'] == 'fin'][0]; note((fin['pese_net_kg'], fin['auge_avant'], fin['auge_chauffe'], fin['autre_lot_kg'], fin['origine']) == (sum(b), 'un_peu', 'non', prepa, 'pesée'), f"la fin : {fin['pese_net_kg']} kg, auge, prépa")
