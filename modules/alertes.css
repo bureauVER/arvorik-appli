@@ -1,0 +1,7 @@
+/* Alertes « Ration changée » (contrat § C) */
+.al-carte h3 { margin-top: 0; }
+.al-carte p { overflow-wrap: anywhere; }
+.al-carte .btn { width: 100%; min-height: 48px; margin: 4px 0; box-sizing: border-box; }
+.al-carte ol { margin: 8px 0; padding-left: 22px; }
+.al-carte ol li { margin: 4px 0; }
+.al-carte p:empty { display: none; }
