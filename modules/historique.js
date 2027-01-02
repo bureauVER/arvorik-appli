@@ -11,6 +11,8 @@ const A = window.ARVORIK = window.ARVORIK || {};
 A.modules = A.modules || {};
 const CLE_ENV = 'arvorik_rattrapage_v1', CLE_TROUS = 'arvorik_rattrapage_trous_v1';
 const PAR_SERIE = 4;
+/* à partir du 02/01/2027 la prépa vêlage c'est le box 2 et le box 3 ensemble ; avant : le box 3 seul */
+const prepaNom = jour => String(jour) >= '2027-01-02' ? 'les box 2 et 3' : 'le box 3';
 /* code → [bouton, « à qui » dans la phrase, têtes, nom] */
 const LOTS = {VL_BREHAND: ['Vaches', 'aux vaches', 'vaches', 'Vaches laitières'], PREMIX: ['Prémix', 'au prémix', 'animaux', 'Prémix'], GEN_PLEMY: ['Plémy', 'à Plémy', 'génisses', 'Plémy']};
 const PARTS = [['GEN_HANGAR', 'Génisses du hangar'], ['BOX2', 'Box 2'], ['BOX3', 'Box 3'], ['TAR_MAGUELO', 'Maguelo']];
@@ -202,7 +204,7 @@ function panneau(t, f) {
   if (!l.length) h += '<p class="hi-n orange">Ajoute les aliments un par un.</p>';
   if (reste.length) h += `<label class="hi-champ">Ajouter un aliment<select data-k="ajout"><option value="">Choisir…</option>${reste.map(a => `<option value="${esc(a.code)}">${esc(a.nom)}</option>`).join('')}</select></label>`;
   h += `<p class="hi-tot">Total : <b>${kg(totalGrille(t, f))}</b> kg</p>`;
-  if (t.lot === 'VL_BREHAND') h += `<label class="hi-champ">Dont pour le box 3, kg${p && p.prepaKg > 0 ? ` (prévu : ${kg(p.prepaKg)} ; 0 si rien)` : ' (vide si rien)'}<input type="text" inputmode="decimal" autocomplete="off" data-k="prepa" value="${esc(f.prepa || '')}"></label>`;
+  if (t.lot === 'VL_BREHAND') h += `<label class="hi-champ">Dont pour ${prepaNom(t.date)}, kg${p && p.prepaKg > 0 ? ` (prévu : ${kg(p.prepaKg)} ; 0 si rien)` : ' (vide si rien)'}<input type="text" inputmode="decimal" autocomplete="off" data-k="prepa" value="${esc(f.prepa || '')}"></label>`;
   if (t.lot === 'PREMIX' && !p) {
     const d = dernierPartage(t);
     h += `<p><b>Partage entre les lots</b>, en kg servis</p>${PARTS.map(([c, n]) => `<label class="hi-champ">${n}<input type="text" inputmode="decimal" autocomplete="off" data-part="${c}" value="${esc((f.parts || {})[c] || '')}"></label>`).join('')}${d ? bouton('parts', 'Comme le ' + jm(d.date)) : ''}`;
@@ -276,7 +278,7 @@ function preparer(t) {
     d.lignes = l.map(x => ligne(x, nombre(v[x.k]))).filter(x => x.kg > 0);
     if (t.lot === 'VL_BREHAND') {
       const vide = !String(f.prepa || '').trim(), pk = vide ? 0 : nombre(f.prepa);
-      if (pk === null || (vide && p && p.prepaKg > 0)) return {erreur: 'Combien pour le box 3 ? (0 si rien)'};
+      if (pk === null || (vide && p && p.prepaKg > 0)) return {erreur: 'Combien pour ' + prepaNom(t.date) + ' ? (0 si rien)'};
       d.prepaKg = pk;
     }
     if (t.lot === 'PREMIX' && !p) {
@@ -296,7 +298,7 @@ function preparer(t) {
   const total = Math.round(d.lignes.reduce((s, x) => s + x.kg, 0) * 10) / 10;
   if (!(total > 0)) return {erreur: 'Aucun aliment avec un poids.'};
   if (total > 12000) return {erreur: 'Trop lourd : ' + kg(total) + ' kg. Vérifie les poids.'};
-  if (d.prepaKg > total) return {erreur: 'La part du box 3 est plus grande que le total.'};
+  if (d.prepaKg > total) return {erreur: 'La part de la prépa est plus grande que le total.'};
   d.total = total;
   return {action: 'melangeuse.declarer', d, quoi: (prevu ? 'Comme prévu' : 'D\'autres kilos') + ', ' + kg(total) + ' kg.'};
 }

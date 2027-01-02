@@ -10,7 +10,7 @@
    - le nom du cache contient le numéro de version : changer VERSION (ici ET dans config.js) à chaque mise en ligne.
    v0.6.0 (santé v6) : le noyau commun sante6/*.js fait partie des fichiers obligatoires : le diagnostic, la carte et les
    contrôles de sécurité marchent sans réseau (le paquet de données, lui, est gardé par l'appli dans IndexedDB, jamais ici). */
-const VERSION = '0.7.2';
+const VERSION = '0.7.3';
 try { importScripts('config.js'); } catch (e) { /* config illisible : on garde la liste de base */ }
 const CONF = self.ARVORIK_CONFIG || {};
 const CACHE = 'arvorik-v' + (CONF.version || VERSION);
@@ -59,6 +59,63 @@ self.addEventListener('activate', e => {
 self.addEventListener('message', e => {
   if (e.data === 'version' && e.source) e.source.postMessage({version: CONF.version || VERSION, cache: CACHE});
 });
+/* v0.7.3 (contrat § C) : « Ration changée », appli fermée. Le signal arrive VIDE ; on redemande le code au serveur avec la clé
+   que l'appli a laissée dans la base « arvorik_alertes » (modules/alertes.js), 5 s au plus. On affiche TOUJOURS une notification
+   (sinon l'iPhone coupe l'abonnement). Aucune réponse du serveur n'est gardée. */
+function alertesLire() {
+  return new Promise(res => {
+    const t = setTimeout(() => res(null), 2000), fin = v => { clearTimeout(t); res(v); };
+    try {
+      const o = indexedDB.open('arvorik_alertes', 1);
+      o.onupgradeneeded = () => o.result.createObjectStore('k');
+      o.onerror = () => fin(null);
+      o.onsuccess = () => {
+        const db = o.result, r = db.transaction('k', 'readonly').objectStore('k').get('acces');
+        r.onsuccess = () => { db.close(); fin(r.result || null); };
+        r.onerror = () => { db.close(); fin(null); };
+      };
+    } catch (e) { fin(null); }
+  });
+}
+async function alertesDemander(acces, corps) {
+  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const r = await fetch(acces.api, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify(Object.assign({_cle: acces.cle, cle: acces.cle}, corps)), signal: ctrl.signal});
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+async function alertesSignal() {
+  let titre = 'Ration changée. Ouvre l\'appli.';
+  try {
+    const acces = await alertesLire();
+    if (acces && acces.cle && acces.api) {
+      let endpoint = '';
+      try { const s = await self.registration.pushManager.getSubscription(); if (s) endpoint = s.endpoint; } catch (e) {}
+      const j = await alertesDemander(acces, {action: 'alertes.code', endpoint});
+      const code = j && j.ok && /^[A-HJ-NP-Z2-9]{4}$/.test(j.code) ? j.code : '';
+      if (j && j.essai) titre = 'Essai : les alertes marchent.' + (code ? ' Code ' + code : '');
+      else if (code) titre = 'Ration changée, code ' + code;
+    }
+  } catch (e) { /* sans réseau ou serveur muet : le texte général */ }
+  await self.registration.showNotification(titre, {tag: 'arvorik-ration', renotify: true, icon: './icons/icon-192.png', badge: './icons/icon-192.png', lang: 'fr'});
+}
+self.addEventListener('push', e => e.waitUntil(alertesSignal()));
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({type: 'window', includeUncontrolled: true}).then(async l => {
+    const c = l.find(x => x.url.startsWith(self.registration.scope));
+    if (c) { c.postMessage({arvorik: 'melangeuse'}); try { await c.focus(); return; } catch (x) {} }
+    return self.clients.openWindow('./#m/melangeuse');
+  }));
+});
+/* le navigateur change l'adresse d'envoi : on se réabonne avec la même clé et on le dit au serveur (l'appli le refait aussi à l'ouverture) */
+self.addEventListener('pushsubscriptionchange', e => e.waitUntil((async () => {
+  try {
+    const acces = await alertesLire(), options = e.oldSubscription && e.oldSubscription.options;
+    const s = e.newSubscription || (options && await self.registration.pushManager.subscribe(options));
+    if (s && acces && acces.cle && acces.api) await alertesDemander(acces, {action: 'alertes.abonner', endpoint: s.endpoint, _ecriture: true, _id: 'abo-' + Date.now()});
+  } catch (x) { /* l'appli réabonnera à la prochaine ouverture */ }
+})()));
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (!cachable(req)) {

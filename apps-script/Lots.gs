@@ -209,8 +209,9 @@ function lots_repartir_(groupe, jours, entree, tournee) {
   return { ok: true, lots: lots, paille: paille, pailleDabord: pailleDabord };
 }
 
-/* ---------- le box 3 ne mange jamais deux fois ----------
-   En prépa vêlage il a sa part de la mélangeuse des vaches : le prémix ne le compte que les jours où son mode est « maguelo ». */
+/* ---------- les box de la prépa ne mangent jamais deux fois ----------
+   En prépa vêlage ils ont leur part de la mélangeuse des vaches : le prémix ne les compte que les jours où leur mode est « maguelo ».
+   À partir du 02/01/2027 : le box 2 avec le box 3, toujours (même mode). */
 /* le mode du box 3 ce jour-là : maguelo, vl, arret ; "" = pas connu */
 function lots_modeBox3_(date, lignes) {
   if (typeof prepa_mode_ !== "function") return "";
@@ -230,18 +231,43 @@ function lots_joursBox3_(date, jours, debut) {
   }
   return out;
 }
+function lots_deux_(date) { return typeof prepa_ensemble_ === "function" && prepa_ensemble_(date); }
+/* ce lot suit-il la prépa ce jour-là ? */
+function lots_boxPrepa_(code, date) { return code === "BOX3" || (code === "BOX2" && lots_deux_(date)); }
+var LOTS_PHRASE_PREPA = "Box 2 et 3 en prépa vêlage : rien pour eux dans le prémix.";
 function lots_jj_(iso) { return iso.slice(8, 10) + "/" + iso.slice(5, 7); }
-/* La commande telle qu'on peut la charger aujourd'hui : le box 3 enlevé s'il n'est plus en « maguelo », avec la phrase pour le chauffeur.
+/* un box de la prépa qui a des animaux aujourd'hui, mais que la commande ne connaissait pas du tout (ni entrée, ni tournée) */
+function lots_boxOublies_(c, auj) {
+  if (!c.entree || !Array.isArray(c.entree.lots) || !Array.isArray(c.tournee) || typeof effectifs_lot_ !== "function") return false;
+  /* seulement le prémix (Plémy n'a pas ces box) */
+  if (!c.tournee.some(function (e) { return e && LOTS_GROUPES.PREMIX.lots.indexOf(lots_texte_(e.lot)) >= 0; })) return false;
+  return ["BOX2", "BOX3"].some(function (code) {
+    if (!lots_boxPrepa_(code, auj)) return false;
+    var connu = c.entree.lots.concat(c.tournee).some(function (x) { return x && lots_texte_(x.code || x.lot) === code; });
+    var e = connu ? null : lots_essai_(function () { return effectifs_lot_(code, auj); }, null);
+    return !!e && e.effectif > 0;
+  });
+}
+/* La commande telle qu'on peut la charger aujourd'hui : les box de la prépa enlevés s'ils ne sont plus en « maguelo », avec la phrase pour le chauffeur.
    null : il n'y reste rien de sûr à charger. */
 function lots_commandeDuJour_(c, auj) {
-  var sert = Array.isArray(c.tournee) && c.tournee.some(function (e) { return e && e.lot === "BOX3" && lots_nombre_(e.kg) > 0; });
-  if (!sert) return c;
-  var mode = lots_modeBox3_(auj);
+  var sert = Array.isArray(c.tournee) && c.tournee.some(function (e) { return e && lots_boxPrepa_(e.lot, auj) && lots_nombre_(e.kg) > 0; });
+  var mode;
+  if (!sert) {
+    /* commandé quand les box étaient en prépa ou à l'arrêt, repassés en « maguelo » avant le chargement : le dire */
+    if (lots_modeBox3_(auj) !== "maguelo" || !lots_boxOublies_(c, auj)) return c;
+    var copie = {};
+    Object.keys(c).forEach(function (k) { copie[k] = c[k]; });
+    copie.alerte = lots_deux_(auj) ? "Box 2 et 3 ne sont pas comptés dans ce prémix : Kevin doit le refaire."
+      : "Box 3 n'est pas compté dans ce prémix : Kevin doit le refaire.";
+    return copie;
+  }
+  mode = lots_modeBox3_(auj);
   if (mode === "maguelo") return c;
   if (!c.entree || !Array.isArray(c.entree.lots) || typeof ARV_MOTEUR === "undefined" || !ARV_MOTEUR || typeof ARV_MOTEUR.premix !== "function") return null;
   var entree = {};
   Object.keys(c.entree).forEach(function (k) { entree[k] = c.entree[k]; });
-  entree.lots = c.entree.lots.filter(function (l) { return l && lots_texte_(l.code) !== "BOX3"; });
+  entree.lots = c.entree.lots.filter(function (l) { return l && !lots_boxPrepa_(lots_texte_(l.code), auj); });
   var r = lots_essai_(function () { return ARV_MOTEUR.premix(entree); }, null);
   if (!r || !r.ok) return null;
   var ms = {}, out = {};
@@ -249,7 +275,10 @@ function lots_commandeDuJour_(c, auj) {
   Object.keys(c).forEach(function (k) { out[k] = c[k]; });
   out.entree = entree; out.total = r.total; out.tournee = r.tournee;
   out.lignes = r.lignes.map(function (l) { return { code: l.code, nom: l.nom, kg: l.kg, ms: ms[l.code] || "" }; });
-  out.alerte = (mode === "vl" ? "Box 3 en prépa vêlage : rien pour lui dans le prémix." : mode ? "Box 3 à l'arrêt : rien pour lui dans le prémix."
+  var deux = lots_deux_(auj);
+  out.alerte = deux ? (mode === "vl" ? LOTS_PHRASE_PREPA : mode ? "Box 2 et 3 à l'arrêt : rien pour eux dans le prémix."
+    : "Mode des box 2 et 3 pas connu : rien pour eux dans le prémix, vérifie avant de distribuer.") + " Leur part est enlevée"
+    : (mode === "vl" ? "Box 3 en prépa vêlage : rien pour lui dans le prémix." : mode ? "Box 3 à l'arrêt : rien pour lui dans le prémix."
     : "Mode du box 3 pas connu : rien pour lui dans le prémix, vérifie avant de distribuer.") + " Sa part est enlevée";
   /* les deux chiffres comptent les mêmes aliments que le total de « Je charge » : la paille rechargée en route aussi, et c'est dit */
   var ap = lots_ecran_(out), av = lots_ecran_(c);
@@ -380,13 +409,14 @@ function lots_etat_(groupe, date) {
     if (!e) manque.push(nom + " : nombre d'animaux inconnu.");
     if (!c) manque.push(nom + " : kg de MS par tête pas réglés.");
     var modes = null;
-    if (code === "BOX3") {
+    if (lots_boxPrepa_(code, date)) {
       modes = {};
       for (var i = 0; i < LOTS_MODES_JOURS; i++) { var jour = lots_plus_(date, i), md = lots_modeBox3_(jour); if (md) modes[jour] = md; }
     }
     lots.push({ code: code, modes: modes, nom: nom, effectif: e ? e.effectif : null, source: e ? e.source : "", le: e ? e.le : "", par: e ? e.par || "" : "", ancien: !!(e && e.ancien),
       kgMS: c ? c.kgMS : null, pailleKg: c ? c.pailleKg : 0, pailleComprise: c ? c.pailleComprise : code === "TAR_MAGUELO", du: c ? c.du : "" });
   });
+  if (G.lots.indexOf("BOX3") >= 0 && lots_deux_(date) && lots_modeBox3_(date) === "vl") alertes.push({ code: "BOX_PREPA", niveau: "info", texte: LOTS_PHRASE_PREPA });
   var c0 = lots_commande_(groupe, tz, date === auj ? auj : date), commande = null;
   if (c0) commande = { id: c0.id, date: c0.date, heure: c0.heure, par: c0.par, jours: c0.jours, total: c0.total, lignes: c0.lignes, tournee: c0.tournee,
     entree: c0.entree, messages: lots_messages_(c0.entree) };
@@ -480,13 +510,15 @@ function mod_lots_commander_(u, p) {
   var rep = lots_repartir_(groupe, jours, p.entree, p.tournee);
   if (!rep.ok) throw new Error(rep.message);
   rep.lots.forEach(function (l) {
-    if (l.code !== "BOX3" || !(l.total > 0)) return;
-    var x = p.entree.lots.filter(function (y) { return y && lots_texte_(y.code) === "BOX3"; })[0];
+    if (!lots_boxPrepa_(l.code, date) || !(l.total > 0)) return;
+    var x = p.entree.lots.filter(function (y) { return y && lots_texte_(y.code) === l.code; })[0];
     /* resteH : les jours qu'on ne lui compte pas (reste à l'auge et prépa) ; resteReelH : le reste à l'auge seul, tapé à l'écran */
     var compte = jours - (lots_nombre_(x.resteH) || 0) / 24, reel = lots_nombre_(x.resteReelH);
     var K = lots_joursBox3_(date, jours, (reel === null ? lots_nombre_(x.resteH) || 0 : reel) / 24);
     if (K.jours > 0 && compte <= K.jours + 0.01) return;
-    throw new Error((!K.mode ? "Mode du box 3 pas connu." : "Box 3 " + (K.mode === "vl" ? "en prépa vêlage" : "à l'arrêt") + " le " + lots_jj_(K.sortie) + " : il ne mange pas le prémix ce jour-là.")
+    var deux = lots_deux_(date);
+    throw new Error((!K.mode ? "Mode " + (deux ? "des box 2 et 3" : "du box 3") + " pas connu." : (deux ? "Box 2 et 3 " : "Box 3 ") + (K.mode === "vl" ? "en prépa vêlage" : "à l'arrêt") + " le " + lots_jj_(K.sortie)
+      + (deux ? " : rien pour eux dans le prémix ce jour-là." : " : il ne mange pas le prémix ce jour-là."))
       + " Rien n'est enregistré : rouvre « Préparer » et renvoie.");
   });
   var servi = rep.lots.reduce(function (s, l) { return s + l.total; }, 0);

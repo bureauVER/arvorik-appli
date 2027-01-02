@@ -200,6 +200,7 @@ function rapportsVeille() {
   try { if (typeof journalTamponViderApi_ === "function") journalTamponViderApi_(); } catch (x) { /* réessayé à la prochaine veille */ }
   try {
     var e = rapportsEtat_();
+    try { if (typeof push_verifier_ === "function") e.push = push_verifier_(); } catch (x) {}   // v0.7.3 : ration changée à la main dans la feuille
     try {
       var L = rapportsListe_(RAPPORTS_JOURS), t = L.dossier ? rapportsTraiter_(L.rapports) : null;
       e.rapports = { quand: quandApi_(new Date()), dossier: L.dossier, nombre: L.rapports.length, nouveaux: t ? t.nouveaux : 0, alertes: t ? t.alertes : 0 };

@@ -32,7 +32,7 @@
      besoin d'adresse mail. socle.urgents : qui a lu les messages urgents, qui n'a pas l'appli (Kevin et responsables).
    - v0.6.7 : toute écriture d'un texte reçu dans une feuille passe par caseApi_ / casesApi_ (tous les fichiers .gs) : un texte reste un texte.
    ===================================================================== */
-var API_VERSION = "0.7.2";
+var API_VERSION = "0.7.3";
 var API_JOURNAL = "Journal appli";
 var API_OBS = "Observations 6h";
 var API_VALID = "Rations validées";
@@ -128,6 +128,7 @@ function api_(e, body) {
         out = { doublon: true };
         journalAppelApi_(u, a, p, "renvoi déjà reçu (pas refait)");
       } else {
+        REQ_API.ecriture = ecritureApi_(a, p);
         out = routerApi_(u, a, p);
         if (typeof out === "string") throw new Error(out);   // verrou occupé : message de avecVerrou_
         if (out === null || out === undefined) out = {};
@@ -141,6 +142,7 @@ function api_(e, body) {
           catch (xv) { if (REQ_API) REQ_API.details.push("à valider : " + texteCourtApi_(xv.message, 100)); }
         }
         if (p._ecriture && p._id) marquerFaitApi_(p._id);
+        if (REQ_API.ecriture) apresEcritureApi_(u, a);   // le verrou est déjà rendu
         journalAppelApi_(u, a, p, "");
       }
     }
@@ -165,7 +167,24 @@ function api_(e, body) {
 var ACTIONS_PARTICULIERES_API = { "assistant.note": { droit: "sante", sansVerrou: true }, "assistant.relire": { sansVerrou: true },
   "melangeuse.lire": { sansVerrou: true },        // v0.6.7 (Lecteur.gs) : Claude lit une photo de balance
   "melangeuse.controler": { sansVerrou: true },
-  "melangeuse.banc": { sansVerrou: true } };
+  "melangeuse.banc": { sansVerrou: true },
+  /* v0.7.3 (Push.gs) : notifications de changement de ration, avec le droit de l'écran Mélangeuse */
+  "alertes.cle": { droit: "melangeuse" }, "alertes.abonner": { droit: "melangeuse" }, "alertes.couper": { droit: "melangeuse" },
+  "alertes.essai": { droit: "melangeuse", sansVerrou: true },   // envoi réseau : les autres écritures n'attendent pas
+  "alertes.code": { droit: "melangeuse" } };
+/* v0.7.3 : ces actions passent toutes les quelques secondes (ou à chaque notification) : pas de ligne au journal */
+var ACTIONS_SANS_JOURNAL_API = { "melangeuse.pouls": true, "alertes.code": true };
+/* peut-être une écriture : au pire un code de ration recalculé pour rien */
+function ecritureApi_(a, p) { return !!(p._ecriture || p._id) || LEGACY_ECRITURES.indexOf(a) >= 0 || /(ecrire|regler|commander)/.test(a); }
+/* après une écriture réussie : le code de la ration est recalculé au prochain appel ; les téléphones sont prévenus si Push.gs est là.
+   Jamais d'erreur rendue à celui qui enregistre. */
+function apresEcritureApi_(u, a) {
+  if (typeof coderation_effacer_ === "function") coderation_effacer_();
+  if (REQ_API) REQ_API.ecriture = false;
+  if (typeof push_apresEcriture_ === "function") {
+    try { push_apresEcriture_(u, a); } catch (e) { if (REQ_API) REQ_API.details.push("notification : " + texteCourtApi_(e && e.message, 100)); }
+  }
+}
 /* « module.action » → socle ou mod_<module>_<action>_ ; une action sans point = action v0.2 */
 function routerApi_(u, a, p) {
   if (propreApi_(LEGACY_API, a)) return LEGACY_API[a](u, p);
@@ -186,6 +205,7 @@ function marquerFaitApi_(id) { CacheService.getScriptCache().put("fait_" + Strin
 function verrouApi_(fn) {
   var l = LockService.getScriptLock();
   if (!l.tryLock(15000)) throw new Error("Une opération est en cours, réessaie dans un instant.");
+  propOublierApi_();   // sous le verrou : on relit (un autre appel a pu écrire)
   try { return fn(); } finally { l.releaseLock(); }
 }
 
@@ -577,8 +597,31 @@ function textesRendusApi_(json) { return json.indexOf(TEXTE_MARQUE_API) < 0 ? js
 function texteCourtApi_(v, n) { return String(v === null || v === undefined ? "" : v).slice(0, n || 500); }
 
 /* ---------- personnes (clés dans les propriétés du script) ---------- */
-function clesApi_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty("API_CLES") || "{}"); } catch (x) { return {}; } }
-function ecrireClesApi_(m) { PropertiesService.getScriptProperties().setProperty("API_CLES", JSON.stringify(m)); }
+/* v0.7.3 : lecture d'une propriété du script. Une lecture qui LÈVE (quota Google, panne) : « Serveur occupé », jamais « reconnecter »
+   (le téléphone effacerait ses chiffres), et jamais une liste vide qui serait ensuite réécrite. */
+function propLireApi_(nom) {
+  try { return PropertiesService.getScriptProperties().getProperty(nom); }
+  catch (e) { if (typeof console !== "undefined") console.warn("propriété " + nom + " : " + String(e && e.message).slice(0, 150)); throw new Error("Serveur occupé, une opération est en cours, réessaie."); }
+}
+/* lue une seule fois par appel (gardée avec l'appel ; oubliée à la prise du verrou et à toute écriture de clé ou de réglage) */
+var PROPS_HORS_APPEL = null;   // même mémoire pour un calcul lancé par un déclencheur (pas d'appel en cours)
+function propAppelApi_(nom) {
+  var porte = REQ_API || PROPS_HORS_APPEL;
+  if (!porte) return propLireApi_(nom);
+  var m = porte.props || (porte.props = {});
+  if (!Object.prototype.hasOwnProperty.call(m, nom)) m[nom] = propLireApi_(nom);
+  return m[nom];
+}
+function propOublierApi_() { if (REQ_API) REQ_API.props = null; if (PROPS_HORS_APPEL) PROPS_HORS_APPEL.props = null; }
+function propUneFoisApi_(f) {
+  if (REQ_API || PROPS_HORS_APPEL) return f();
+  PROPS_HORS_APPEL = {};
+  try { return f(); } finally { PROPS_HORS_APPEL = null; }
+}
+/* la propriété de script REGLAGES (JSON), pour mel_reglage_ : {} si vide ou abîmée */
+function reglagesProprietesApi_() { try { return JSON.parse(propAppelApi_("REGLAGES") || "{}") || {}; } catch (e) { return {}; } }
+function clesApi_() { var s = propAppelApi_("API_CLES"); try { return JSON.parse(s || "{}"); } catch (x) { return {}; } }
+function ecrireClesApi_(m) { PropertiesService.getScriptProperties().setProperty("API_CLES", JSON.stringify(m)); propOublierApi_(); }
 /* v0.4 : onglet « Personnes » (Prénom | Rôle | Adresse mail | Actif | Remarque) : c'est lui qui dit QUI peut se connecter
    par code mail (seules les adresses écrites ici sont acceptées). Les anciens liens (API_CLES) y sont recopiés par
    personnesInstallerApi_(). Une case Rôle ou Actif remplie dans l'onglet passe avant API_CLES. Adresses : jamais dans le dépôt. */
@@ -731,6 +774,7 @@ function ecrireReglageApi_(u, cle, valeur, description, module, maxLong) {
   var ligne = [cle, texteCourtApi_(valeur, maxLong || 1000), texteCourtApi_(description, 300), texteCourtApi_(module || cle.split(".")[0], 40), u.prenom, new Date()];
   if (lig < 2) sh.appendRow(ligne.map(caseApi_)); else sh.getRange(lig, 1, 1, 6).setValues(casesApi_([ligne]));
   CacheService.getScriptCache().remove("reglages_v03");
+  propOublierApi_();
 }
 /* Pour les fichiers des modules (ex. Stocks.gs) : écrire un réglage depuis le serveur. Objet → JSON (jusqu'à 45 000 caractères).
    « Modifié par » = la personne de l'appel en cours (Kevin), sinon « Appli ». */
@@ -976,7 +1020,7 @@ function hacherApi_(t) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(t), Utilities.Charset.UTF_8)
     .map(function (b) { var h = (b < 0 ? b + 256 : b).toString(16); return h.length < 2 ? "0" + h : h; }).join("");
 }
-function lireJsonPropApi_(nom) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(nom) || "{}") || {}; } catch (x) { return {}; } }
+function lireJsonPropApi_(nom) { var s = propLireApi_(nom); try { return JSON.parse(s || "{}") || {}; } catch (x) { return {}; } }
 function ecrireJsonPropApi_(nom, o) { PropertiesService.getScriptProperties().setProperty(nom, JSON.stringify(o)); }
 function appareilsApi_() { return lireJsonPropApi_("API_APPAREILS"); }
 /* v0.6.5 : seule écriture de API_APPAREILS. Toujours sous verrou (verrouApi_), après une lecture faite sous le même verrou. */
@@ -1200,7 +1244,7 @@ function moduleDeApi_(a) { if (propreApi_(LEGACY_API, a)) return "v0.2"; var m =
 function journalAppelApi_(u, a, p, detailFin, type) {
   p = p || {}; a = actionJournalApi_(a);
   var lignes = journalVusLignesApi_(u);
-  if (!(p._auto && a === "socle.messages")) {
+  if (!(p._auto && a === "socle.messages") && !propreApi_(ACTIONS_SANS_JOURNAL_API, a)) {
     var det = (REQ_API && REQ_API.details.length ? REQ_API.details.join(" | ") : "");
     if (detailFin) det = det ? det + " | " + detailFin : detailFin;
     var t = type || ((p._ecriture || LEGACY_ECRITURES.indexOf(a) >= 0) ? "écriture" : "lecture");
