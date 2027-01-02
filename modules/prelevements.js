@@ -145,7 +145,7 @@ function carte(x, dir) {
 
 A.prelevements = {etiquette};
 A.modules.prelevements = {
-  titre: 'Prélèvements de lait', groupe: 'sante',
+  titre: 'Prélèvements de lait', groupe: 'sante', roles: ['salarie', 'kevin'],   // comme l'écran Santé : le serveur demande le même droit
   icone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8M9 3v5l-3 8a4 4 0 0 0 4 5h4a4 4 0 0 0 4-5l-3-8V3M7 14h10"/></svg>',
   /* sans le serveur de la santé 2 : pas de tuile */
   ouvertPour: () => !!(A.santeAlertes && A.santeAlertes.serveurNeuf()),

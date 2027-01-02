@@ -23,8 +23,8 @@ def att(ligne, bloc=None, **plus):
 
 
 class Essai(Test):
-    def ouvrir(self, sante, qui='Elise', reponses=None, v6='non'):
-        profil = {'utilisateur': {'prenom': qui, 'role': 'kevin' if qui == 'Kevin' else 'salarie'}, 'droits': {}, 'personnes': [],
+    def ouvrir(self, sante, qui='Elise', reponses=None, v6='non', role=None):
+        profil = {'utilisateur': {'prenom': qui, 'role': role or ('kevin' if qui == 'Kevin' else 'salarie')}, 'droits': {'kpi': False}, 'personnes': [],
                   'reglages': {'sante.v6.ouvert_pour': v6, 'acces.semaine_test': 'non'}}
         monde = {'sante': sante, 'appels': [], 'absentes': set(),
                  'reponses': dict({'sante.signales': {'signales': []}, 'sante.a_revoir': {'dus': []}, 'veaux.niches': {'veaux': []},

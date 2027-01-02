@@ -275,9 +275,14 @@ function carte(it, groupe, i, ctx, outils, vieux) {
   const a = it.att || {};
   const info = [it.cat, it.nom, it.lactation ? it.lactation + 'e lactation' : '', it.dim !== undefined && it.dim !== null ? 'vêlée il y a ' + it.dim + ' j' : ''].filter(Boolean).join(' · ');
   const ligne = groupe === 'pousser' ? lignePousser(it, vieux) : `<div class="sa-ligne">${escH(a.ligne || liste(it.pourquoi)[0] || '')}</div>`;
+  /* santé fermée pour cette personne (un chauffeur) : pas de bouton qui répondrait « pas accès », comme dans integres.js ; la note marche */
+  const peutSante = !ctx.voit || ctx.voit('sante');
+  const note = `<button type="button" class="btn" data-sa="note" data-g="${groupe}" data-i="${i}">Note ou vocal</button>`;
+  const boutons = peutSante ? `<div class="btns deux">${note}<button type="button" class="btn" data-sa="diag" data-g="${groupe}" data-i="${i}">Diagnostic à la main</button></div>`
+    : `<p class="bv-appel">Elle va moins bien ? Appelle Xavier ou Kevin.</p><div class="btns">${note}</div>`;
   const corps = `${outils.dejaTraitee(it.traitement)}${groupe === 'surveiller' ? '' : ligne}
     <div class="mut sa-info">${escH(info)}</div>${expliques(a)}${outils.etatAttention(a, ctx.esc)}
-    <div class="btns deux"><button type="button" class="btn" data-sa="note" data-g="${groupe}" data-i="${i}">Note ou vocal</button><button type="button" class="btn" data-sa="diag" data-g="${groupe}" data-i="${i}">Diagnostic à la main</button></div>
+    ${boutons}
     <div class="bv-zone" id="sa-z-${groupe}-${i}"></div>${outils.traceNotes(a.notes, ctx.esc, a.etat && a.derniere_note ? a.derniere_note : '')}`;
   return groupe === 'surveiller'
     ? `<details class="vache bv sa-c" data-n="${escH(it.numero)}"><summary><b>${escH(it.numero)}</b> · <span class="sa-ligne">${escH(a.ligne || '')}</span></summary>${corps}</details>`
@@ -311,7 +316,7 @@ function habiller(el, B, ctx, outils) {
     if (a.bloc === 'a_prelever' && !a.temperatures_obligatoires) aPrelever.push(c); else aExaminer.push(c);
     if (!B.neuf) return;
     const attente = prelev ? prelev.etiquette(S, it.numero) : {texte: '', attente: false};
-    const peut = prelev && ctx.voit && ctx.voit('prelevements');
+    const peut = prelev && ctx.voit && ctx.voit('prelevements') && ctx.voit('sante');
     const veut = a.bloc === 'a_prelever' || a.tache === 'prelever';
     let h = '';
     if (a.a_pousser && a.bloc !== 'a_pousser') h += '<div class="sa-etiq">À pousser au robot aussi</div>';
