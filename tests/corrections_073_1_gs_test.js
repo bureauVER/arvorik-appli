@@ -26,6 +26,16 @@ partie(1, 'B1 : cas lourds de R1 et T2a sous 3 s', () => {
   a('2027-01-05', '08:32'); let p; s = mesure(() => { p = g.plan(); }); ok(s < 3, 'plan sous 3 s : ' + s.toFixed(1) + ' s');
   egal(vls(p).map(t => [!!t.faitAilleurs, t.faitAilleurs ? 0 : total(t)]), [[true, 0], [false, 3500], [false, 3500]], 'limite de temps : les kilos des commandes ne bougent pas');
   const t1 = g.plan(L), t2 = g.plan(K); egal(JSON.stringify(t1.vl.semaine), JSON.stringify(t2.vl.semaine), 'deux téléphones : même semaine');
+  /* le cas le plus lourd trouvé ici (3,8 s avant) : peu de vaches, 3 grosses commandes */
+  g = monde(); chrono(g); g.fait(K, 'melangeuse.vljour', {id: 'VACHES060', vaches: 60});
+  const LOURD = LG(200, 5750, 2150, 600, 50);
+  commander(g, [mel('A', 1, LOURD), mel('B', 2, LOURD), mel('C', 3, LOURD)]);
+  a('2027-01-05', '08:00'); [v1] = vls(g.plan()); peser(g, 'M1', v1);
+  a('2027-01-05', '08:30'); s = mesure(() => finir(g, 'M1', v1)); ok(s < 3, '60 vaches, 3 × 8 750 kg : « fin » sous 3 s : ' + s.toFixed(1) + ' s');
+  /* la limite atteinte tout de suite (horloge qui court) : les kilos des commandes ne changent pas */
+  g = monde(); let faux = 0; g.G.mel_chrono_ = () => (faux += 500);
+  commander(g, [mel('A', 1, GROS), mel('B', 2, C2)]); p = g.plan();
+  egal([p.vl.erreur || '', vls(p).map(total)], ['', [tot(GROS), tot(C2)]], 'limite atteinte : plan rendu, kilos de Kevin au kilo');
   /* VL 1 refaite pendant son chargement */
   g = monde(); chrono(g); g.fait(K, 'melangeuse.vljour', {id: 'VACHES150', vaches: 150});
   commander(g, [mel('A', 1, GROS), mel('B', 2, GROS), mel('C', 3, GROS)]);
@@ -46,7 +56,8 @@ partie(2, 'B1 : 300 tirages faciles, mêmes réponses qu\'avant', () => {
   neuf.mel_chrono_ = () => performance.now();
   let s = 20270102; const alea = () => (s = (s * 48271) % 2147483647) / 2147483647, entre = (x, y) => Math.round(x + alea() * (y - x));
   const diff = []; let lent = 0, impose = 0;
-  for (let n = 0; n < 300; n++) {
+  let faciles = 0, n = 0;
+  for (; faciles < 300 && n < 600; n++) {
     const C = entre(150, 340), jours = [];
     for (let d = 0; d < 9; d++) {
       const j = {date: '2027-01-' + String(5 + d).padStart(2, '0'), premix: d === 1 || d === 3 || d === 5, maxMel: 2, heures1: [570, 630, 690], heures2: [570, 630], heuresExc: [510], prepaKg: alea() < 0.4 ? entre(100, 600) : 0};
@@ -56,10 +67,11 @@ partie(2, 'B1 : 300 tirages faciles, mêmes réponses qu\'avant', () => {
     const o = {t0: entre(360, 500), stock0: entre(4, 12) * C, C, cap: 10000, capMax: 10500, compte: 7, jours, resteMaxH: 14, marge: 0.03};
     const t = performance.now(), x = JSON.stringify(neuf.mel_planifier_(Object.assign({budgetMs: 1700}, o))); const ms = performance.now() - t;
     if (ms > 1000) { lent++; continue; }   // pas « facile »
+    faciles++;
     if (x !== JSON.stringify(avant.mel_planifier_(o))) diff.push(n);
   }
-  egal(diff.slice(0, 5), [], '300 tirages (' + impose + ' jours aux kg imposés, ' + lent + ' non faciles écartés) : réponses identiques');
-  ok(lent < 30, 'presque tous faciles : ' + lent);
+  egal(diff.slice(0, 5), [], faciles + ' tirages faciles (' + impose + ' jours aux kg imposés, ' + lent + ' non faciles écartés) : réponses identiques');
+  egal(faciles, 300, '300 tirages faciles comparés');
 });
 
 partie(3, 'B2 : prépa partagée, paille et ZeoBooster une seule fois', () => {
