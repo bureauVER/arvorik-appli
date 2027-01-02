@@ -2318,6 +2318,14 @@ function saisirGarde(champ, ch, pourQui) {
   if (v === null || v < 0 || (v === 0 && avant > 0 && !confirm(`Tu ne gardes rien pour ${pourQui} ?`))) { ch.autreKg = avant; champ.value = String(avant); return false; }
   ch.autreKg = v; champ.defaultValue = champ.value; return true;
 }
+/* la question attend un instant après la sortie du champ : le toucher qui l'a fait quitter doit compter. Le bouton touché appelle d'abord valider(). */
+function brancherGarde(champ, ch, pourQui, apres) {
+  if (!champ) return () => {};
+  let attente = null;
+  const valider = () => { clearTimeout(attente); if (champ.isConnected) apres(saisirGarde(champ, ch, pourQui)); };
+  champ.addEventListener('change', () => { attente = setTimeout(valider, 300); });
+  return valider;
+}
 /* les écrans après « Vaches servies » */
 function ecranPrepa(zone, t, ch, g, etape, couloirs) {
   const champ = `<label class="mg-lab" for="mg-autre">kg gardés (0 : pas de prépa)</label><input id="mg-autre" class="mg-champ" inputmode="numeric" autocomplete="off" value="${esc0(String(ch.autreKg))}">`;
@@ -2332,9 +2340,14 @@ function ecranPrepa(zone, t, ch, g, etape, couloirs) {
   else h = `${boxServis(ch, g)}${finHtml()}`;
   zone.innerHTML = `<div class="mg-cours" data-prepa="${etape}">${h}</div>`;
   const refaire = () => { store.ecrire(ch); dessiner(); window.scrollTo(0, 0); };
-  zone.querySelector('#mg-autre')?.addEventListener('change', e => { if (saisirGarde(e.target, ch, POUR_BOX)) refaire(); });
+  /* pas de redessin tant qu'il reste une prépa : le toucher qui fait quitter le champ (« C'est ajouté ») ne doit pas se perdre */
+  const valider = brancherGarde(zone.querySelector('#mg-autre'), ch, POUR_BOX, ok => {
+    if (!ok) return;
+    const neuf = guideDe(t, ch); if (!neuf) return refaire();
+    Object.assign(g, neuf); store.ecrire(ch); zone.querySelector('.mg-gros').textContent = `Il reste environ ${kg(g.garde)} kg dans la mélangeuse. Ajoute ${ajouts(g)}.`;
+  });
   zone.querySelector('#mg-ajoute')?.addEventListener('click', () => {
-    if (ch.ajoute) return;
+    valider(); if (ch.ajoute || !(Number(ch.autreKg) > 0)) return;
     ch.ajoute = Date.now(); noterEtape(ch, `Ajouté : ${ajouts(g)}`); store.ecrire(ch); noterPrepa(t, ch, g); refaire();
   });
   zone.querySelector('#mg-passer')?.addEventListener('click', () => {
@@ -2391,7 +2404,7 @@ function dessinerDistribution(zone, t, ch) {
   };
   /* pendant la frappe : champ vide ou 0 = l'ancien nombre reste ; 0 n'est pris qu'après confirmation (champ quitté) */
   zone.querySelector('#mg-autre')?.addEventListener('input', e => { const v = nombre(e.target.value); ch.autreKg = v > 0 ? v : gardeAvant(e.target); suivreGarde(); });
-  zone.querySelector('#mg-autre')?.addEventListener('change', e => { saisirGarde(e.target, ch, guidable ? POUR_BOX : al.nom); refaire(); });
+  const valider = brancherGarde(zone.querySelector('#mg-autre'), ch, guidable ? POUR_BOX : al && al.nom, suivreGarde);
   /* nord et sud : en changer un change l'autre */
   ['nord', 'sud'].forEach(k => zone.querySelector('#mg-' + k)?.addEventListener('input', e => {
     const v = nombre(e.target.value), total = Math.round(partVaches(t, ch));
@@ -2401,6 +2414,7 @@ function dessinerDistribution(zone, t, ch) {
   }));
   ['nord', 'sud'].forEach(k => zone.querySelector('#mg-' + k)?.addEventListener('change', e => { const n = nordSudCh(t, ch); if (n) e.target.value = n[k]; }));
   zone.querySelectorAll('[data-auge]').forEach(b => b.addEventListener('click', () => {
+    valider();
     ch.augeAvant = b.dataset.auge; if (ch.augeAvant === 'vide') ch.augeChauffe = '';
     if (!ch.distribDebut) { ch.distribDebut = ch.distribClic = Date.now(); ch.etapes.push({etape: 'Début de la distribution', heure: hm(new Date())}); }
     refaire();

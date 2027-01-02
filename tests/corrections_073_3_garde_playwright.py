@@ -18,7 +18,7 @@ def dialogue(d):
 
 def taper(p, v):
     """taper puis quitter le champ"""
-    p.fill("#mg-autre", v); p.evaluate("document.activeElement && document.activeElement.blur()"); p.wait_for_timeout(200)
+    p.fill("#mg-autre", v); p.evaluate("document.activeElement && document.activeElement.blur()"); p.wait_for_timeout(700)
 
 
 with sync_playwright() as pw:
@@ -60,7 +60,8 @@ with sync_playwright() as pw:
     for i in range(p.locator(".mg-liste .mg-al").count()):
         p.click("[data-photo] .t-demo-ph"); expect(p.locator(".mg-grille .mg-marque")).to_have_count(i + 1)
     p.click("#mg-melok"); p.wait_for_selector("[data-auge]")
-    reponse[0] = True; taper(p, "0"); note(garde() == 0, f"0 puis « oui » = rien de gardé ({garde()})")
+    reponse[0] = True; p.fill("#mg-autre", "0"); p.click("[data-auge=vide]"); p.wait_for_timeout(300)
+    note(garde() == 0 and p.locator("#mg-fin").count() == 1, f"0 puis « Vide » touché tout de suite : question, « oui », la distribution commence sans 2e toucher ({garde()})")
     c.close()
     # mélangeuse fabriquée par le téléphone (T2b, défaut 1) : « Mélangeuse de … t » reste guidée
     c = nav.new_context(viewport={"width": 390, "height": 844}, timezone_id="Europe/Paris", locale="fr-FR")
