@@ -35,7 +35,7 @@ const S6 = A.sante6 = A.sante6 || (self.S6 = self.S6 || {});
 /* ---------- outils ---------- */
 const DEF_ACT = {PAQUET: 'sante.v6_paquet', ANIMAL: 'sante.v6_animal', TRACE: 'sante.v6_trace', VALIDER: 'sante.v6_valider',
   ADMINISTRATION: 'sante.v6_administration', ARRETER: 'sante.v6_arreter', EN_COURS: 'sante.v6_en_cours', REGISTRE: 'sante.v6_registre',
-  ALERTES: 'sante.v6_alertes', TROUPEAU_SUIVI: 'troupeau.suivi'};
+  ALERTES: 'sante.v6_alertes', TROUPEAU_SUIVI: 'troupeau.suivi', STOCK: 'sante.v6_stock', DATE_PRODUIT: 'sante.v6_date_produit', VELAGE: 'sante.v6_velage'};
 const ACT = n => ((S6.C && S6.C.ACTIONS) || {})[n] || DEF_ACT[n];
 const STO = () => Object.assign({SESSION: 'arvorik_s6_session_', SOINS: 'arvorik_s6_soins'}, (S6.C && S6.C.STOCKAGE) || {});
 const CLE_ENCOURS = 'arvorik_s6_en_cours';          // dernière réponse de sante.v6_en_cours (tuile, hors réseau)
@@ -225,6 +225,57 @@ function brancherDemo() {
   return true;
 }
 
+/* ---------- encyclopédie v7 : le stock sur le téléphone (jamais attendu), les dates de péremption dites ici ---------- */
+const CLE_DATES = 'arvorik_s6_dates';               // {produit: {perime_le, t}} : une date dite n'est plus redemandée, même avant l'envoi
+const cleStock = () => STO().STOCK || 'arvorik_s6_stock';
+const MEM_STOCK = {promesse: null, hors: false};
+const paquetV7 = P => !!(P && S6.choix && S6.C && P.format === S6.C.FORMAT_PAQUET_2);
+function stockGarde(ctx) { const o = LS.lire(cleStock()); return o && o.prenom === ((ctx && ctx.utilisateur) || {}).prenom ? o : null; }
+function datesDites() { return LS.lire(CLE_DATES) || {}; }
+const stockLire = ctx => { const o = stockGarde(ctx); return o && o.stock ? o.stock : null; };
+function stockRelire(ctx) {
+  if (MEM_STOCK.promesse) return MEM_STOCK.promesse;
+  brancherDemo();
+  MEM_STOCK.promesse = Promise.resolve().then(() => ctx.api(ACT('STOCK'), {})).then(r => {
+    MEM_STOCK.hors = false;
+    if (!r || !r.stock) { LS.effacer(cleStock()); return null; }
+    const dites = datesDites();
+    Object.keys(dites).forEach(p => { const e = (r.stock.produits || {})[p]; if (e && !e.perime_le && dites[p].perime_le && Date.now() - dites[p].t < 3 * 864e5) e.perime_le = dites[p].perime_le; });
+    const o = {prenom: ((ctx && ctx.utilisateur) || {}).prenom, t: Date.now(), stock: r.stock, listes: r.listes || null};
+    LS.ecrire(cleStock(), o);
+    return o;
+  }).catch(e => {
+    if (actionAbsente(ctx, e)) { LS.effacer(cleStock()); MEM_STOCK.hors = false; return null; }   // serveur pas à jour : comme sans stock
+    MEM_STOCK.hors = true; return stockGarde(ctx);
+  }).finally(() => { MEM_STOCK.promesse = null; });
+  return MEM_STOCK.promesse;
+}
+/* « Stock de ce matin, 6 h 10 » : montré sans réseau */
+function stockHeure(ctx) {
+  const st = stockLire(ctx); if (!st || !(MEM_STOCK.hors || (typeof navigator !== 'undefined' && navigator.onLine === false))) return '';
+  const d = new Date(st.calcule_le); if (isNaN(d)) return '';
+  const h = d.getHours() + ' h' + (d.getMinutes() ? ' ' + p2(d.getMinutes()) : '');
+  return 'Stock ' + (memeJour(d, new Date()) ? (d.getHours() < 12 ? 'de ce matin' : "d'aujourd'hui") : 'du ' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1)) + ', ' + h;
+}
+/* « pas trouvé », date de péremption, « illisible » : envoyé tout de suite, ou gardé dans la file du socle sans réseau.
+   Une erreur ne bloque jamais le soin. */
+function direProduit(ctx, o) {
+  const id = uid('p');
+  Promise.resolve().then(() => ctx.api(ACT('DATE_PRODUIT'), Object.assign({_ecriture: true, _id: id, id, date: '', fait_le: isoLocal()}, o))).catch(e => console.warn('Santé v7 : date_produit', e));
+}
+/* le téléphone retient la date (ou « illisible ») avant la réponse du serveur */
+function retenirDate(ctx, P, produit, perimeLe) {
+  const d = datesDites(); d[produit] = {perime_le: perimeLe || null, t: Date.now()}; LS.ecrire(CLE_DATES, d);
+  const o = stockGarde(ctx); if (!o || !o.stock || !perimeLe) return;
+  const pr = ((P && P.produits) || {})[produit] || {}, ps = pr.stock || {};
+  o.stock.produits = o.stock.produits || {};
+  const e = o.stock.produits[produit] = o.stock.produits[produit] || {base_id: ps.base_id || '', nom: pr.nom || '', stock: null, unite: '', contenance: null, unite_contenance: '', suppose_present: !!ps.suppose_present, stock_perime: 0, ouvert_le: null, introuvable: null, non_converti: []};
+  e.perime_le = perimeLe; LS.ecrire(cleStock(), o);
+}
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const jourFr = j => String(j || '').slice(0, 10).split('-').reverse().join('/');
+const aujourdhuiJour = (decal) => { const d = new Date(); d.setDate(d.getDate() + (decal || 0)); return isoLocal(d).slice(0, 10); };
+
 /* ---------- « à continuer » : administrations prévues, lait jeté (serveur + soins de ce téléphone pas encore confirmés) ----------
    Forme d'une administration prévue (AdminPrevue, réponse a_faire de sante.v6_en_cours) :
    {soin, animal, categorie, carte, carte_nom, ligne, produit, produit_nom, n, nb, prevu, dose_texte, quantite, unite, voie,
@@ -256,7 +307,7 @@ function prevuesDuSoin(s) {
 }
 function fusionEnCours(r, locaux) {
   r = r || {};
-  const conf = new Set([].concat(r.a_faire || [], r.recents || [], r.lait_jete || []).map(x => x.soin || x.id).filter(Boolean));
+  const conf = new Set([].concat(r.a_faire || [], r.recents || [], r.lait_jete || [], r.attend_velage || []).map(x => x.soin || x.id).filter(Boolean));
   /* un soin de ce téléphone pas encore vu par le serveur, ou dont une écriture attend dans la file : il fait foi */
   const loc = locaux.filter(s => !conf.has(s.id) || s.attente);
   const aFaire = (r.a_faire || []).filter(x => !loc.some(s => s.id === x.soin)).concat(...loc.map(prevuesDuSoin));
@@ -264,7 +315,12 @@ function fusionEnCours(r, locaux) {
   loc.forEach(s => { const f = s.fin && s.fin.lait, q = f && (f.prevue || f.au_moins); if (q && new Date(q) > new Date() && s.statut !== 'arrêté') lait.push({animal: s.numero, fin: q, fin_texte: f.texte, soin: s.id, carte: s.carte}); });
   aFaire.sort((a, b) => new Date(a.prevu) - new Date(b.prevu));
   lait.sort((a, b) => new Date(a.fin) - new Date(b.fin));
-  return {a_faire: aFaire, lait_jete: lait, viande: r.viande || [], recents: r.recents || []};
+  /* taries : la fin du lait attend le vrai vêlage (serveur + soins de ce téléphone) */
+  const vele = new Set(locaux.filter(s => s.velage || s.statut === 'arrêté').map(s => s.id));
+  const attend = (r.attend_velage || []).filter(x => !vele.has(x.soin));
+  loc.forEach(s => { const f = s.fin && s.fin.lait; if (f && f.attend === 'velage' && !vele.has(s.id) && !attend.some(x => x.soin === s.id))
+    attend.push({animal: s.numero, soin: s.id, carte: s.carte, produit_nom: lignesDuSoin(s).map(l => l.produit_nom).join(', '), traite_le: s.cree_le, texte: f.texte || ''}); });
+  return {a_faire: aFaire, lait_jete: lait, viande: r.viande || [], recents: r.recents || [], attend_velage: attend};
 }
 async function enCours(ctx) {
   const u = (ctx && ctx.utilisateur) || {};
@@ -414,6 +470,7 @@ S6.rendre = async function (el, ctx) {
   if (!P && MEM.absente) return rendreV05(el, ctx, true);
   const V = vue(el, ctx, P);
   if (!P) return V.sansPaquet();
+  if (paquetV7(P)) stockRelire(ctx);                                  // en fond : l'écran n'attend pas
   if (S6.complements) {                                              // sources et hypothèses : en fond, l'écran n'attend pas
     const avant = S6.complements(ctx);
     S6.complements.charger(ctx).then(c => { if (c && c !== avant) V.complementsArrives(); }).catch(() => {});
@@ -874,11 +931,27 @@ function vue(el, ctx, P0) {
   function ouvrirCarte(code) {
     /* les réponses de sécurité valent pour CE soin (une nouvelle carte les redemande) ; le poids donné reste */
     const garde = {}; ['animal.poids_kg', 'animal.poids_source'].forEach(f => { if (D.reponses && D.reponses[f] !== undefined) garde[f] = D.reponses[f]; });
+    D.passe = []; D.force = {}; D.peremption = null;
+    (D.etatQ || []).forEach(k => { delete D.etat[k]; }); D.etatQ = [];   // réponses « état » d'une carte : redemandées à la suivante
     D.carte = code; D.choix = {}; D.lus = {}; D.ecran = 'carte'; D.reponses = Object.assign(garde, D.session && S6.moteur.faits ? S6.moteur.faits(P, D.session) : {}); D.voies = {}; D.exclues = []; D.ordre = Object.keys(garde).filter(f => f === 'animal.poids_kg'); D.appel = null; D.onglons = null;
     D.quartiers = null; D.quartiersRobot = false;
     const qa = D.animal && (D.animal.quartiers_alerte || (D.animal.quartier_alerte ? [D.animal.quartier_alerte] : []));
     if (qa && qa.length && qa.every(q => QUARTIERS[q])) { D.quartiers = qa.slice(); D.quartiersRobot = true; }
     calculer(); sauver(); dessiner();
+    if (carteV7()) stockRelire(ctx).then(surStock);
+  }
+  /* carte « v7 » : elle a des besoins (un seul produit par besoin, choisi par le noyau) */
+  const carteV7 = c => { const x = c || (D && P.cartes[D.carte]); return !!(x && S6.choix && Array.isArray(x.besoins) && x.besoins.length); };
+  /* ce qui est proposé : pour savoir si le stock arrivé en fond a changé le produit */
+  const signeChoix = () => PR && PR.choix_v7 ? PR.choix_v7.besoins.map(b => b.id + ':' + b.etat + ':' + (b.retenu || '')).join('|') + '|' + PR.choix_v7.lignes.join() : '';
+  function surStock() {
+    if (!actif() || !D || !D.carte || el.dataset.ecran === 'peremption' || !carteV7() || !['carte', 'question', 'blocage'].includes(D.ecran) || !el.querySelector('.s6')) return;
+    const avant = signeChoix(), vu = D.ecran + '|' + QS.map(q => q.fait).join() + '|' + !!el.querySelector('.s6-stock');
+    calculer();
+    const change = signeChoix() !== avant;
+    if (!change && vu === D.ecran + '|' + QS.map(q => q.fait).join() + '|' + !!stockHeure(ctx)) return;   // rien ne change : rien ne bouge
+    if (change && avant) MSG = "Le stock vient d'être mis à jour : le produit a changé.";
+    sauver(); dessiner();
   }
   /* prescription + questions de sécurité + verdict : tout sur le téléphone, instantané */
   let PR = null, VD = null, QS = [];
@@ -886,6 +959,11 @@ function vue(el, ctx, P0) {
     const opts = {choix: D.choix || {}, debut: isoLocal()};
     if (D.quartiers) opts.quartiers = D.quartiers;
     if (D.onglons) opts.onglons = D.onglons;
+    if (carteV7()) {                                   // le noyau choisit ; « lignes » ne peut qu'en enlever
+      Object.assign(opts, {stock: stockLire(ctx), passe: D.passe || [], force: D.force || {}, exclues: D.exclues || []});
+      if (lignes) opts.lignes = lignes;
+      return voiesChoisies(S6.doses.prescrire(P, D.carte, contexte(), opts));
+    }
     let pr = S6.doses.prescrire(P, D.carte, contexte(), opts);
     /* lignes écartées à la main (« garder celle qui correspond ») : prescription refaite sur les lignes gardées */
     const ex = D.exclues || [];
@@ -893,6 +971,9 @@ function vue(el, ctx, P0) {
       const garde = (lignes || (pr.lignes || []).filter(l => l.etat !== 'hors_condition').map(l => l.ligne)).filter(id => !ex.includes(id));
       if (garde.length) pr = S6.doses.prescrire(P, D.carte, contexte(), Object.assign({}, opts, {lignes: garde}));
     }
+    return voiesChoisies(pr);
+  }
+  function voiesChoisies(pr) {
     /* voie choisie par le salarié (« IM ou SC ») : lue par S6.controles */
     (pr.lignes || []).forEach(l => { const v = D.voies && D.voies[l.ligne]; if (v && (U.direction || voiesDe(l).includes(v))) l.voie_choisie = v; });
     return pr;
@@ -915,8 +996,10 @@ function vue(el, ctx, P0) {
     const deja = f => D.reponses && Object.prototype.hasOwnProperty.call(D.reponses, f) && D.reponses[f] !== null && D.reponses[f] !== undefined;
     const ajoute = q => { if (q && q.fait && !deja(q.fait) && !QS.some(x => x.fait === q.fait)) QS.push(q); };
     const retenues = (PR.lignes || []).filter(l => l.etat !== 'hors_condition');
+    const poidsQ = q => q.fait === 'animal.poids_kg' ? Object.assign({}, q, {type: 'poids', question: 'Poids de ' + D.numero + ' ?'}) : q;
+    ((PR.choix_v7 && PR.choix_v7.questions) || []).forEach(q => ajoute(poidsQ(q)));   // v7 : d'abord ce qui décide du produit
     if ((PR.manque || []).includes('poids')) ajoute({fait: 'animal.poids_kg', type: 'poids', question: 'Poids de ' + D.numero + ' ?'});
-    if (retenues.some(l => l.par === 'quartier' && (l.nb_unites === null || l.nb_unites === undefined)) && !D.quartiers) QS.push({fait: '_quartiers', type: 'quartiers', question: 'Quel quartier est atteint ?'});
+    if (retenues.some(l => l.par === 'quartier' && !ligneSource(l).quartiers_tous && (l.nb_unites === null || l.nb_unites === undefined)) && !D.quartiers) QS.push({fait: '_quartiers', type: 'quartiers', question: 'Quel quartier est atteint ?'});
     if (retenues.some(l => l.par === 'onglon' && (l.nb_unites === null || l.nb_unites === undefined)) && !D.onglons) QS.push({fait: '_onglons', type: 'nombre', unite: 'onglons', question: "Combien d'onglons à soigner ?"});
     let qn = [];
     try { qn = S6.controles.questions ? S6.controles.questions(P, PR, ctxS) || [] : []; } catch (e) { console.warn('Santé v6 : controles.questions', e); }
@@ -940,7 +1023,8 @@ function vue(el, ctx, P0) {
   const reserveDe = ligne => actifs().find(b => estReserveB(b) && b.ligne === ligne) || null;
   const estReservee = l => (l.etat === 'reserve' && !U.direction) || !!reserveDe(l.ligne);
   const faisables = () => lignesRetenues().filter(l => !estReservee(l) && ['ok', 'texte', 'reserve', 'a_completer'].includes(l.etat) && !(l.etat === 'a_completer' && !U.direction));
-  const autres = () => actifs().filter(b => !estReserveB(b));
+  /* v7 : « appeler » (V7_APPEL) se montre sur la carte elle-même, besoin par besoin, pas sur l'écran rouge */
+  const autres = () => actifs().filter(b => !estReserveB(b) && !(PR && PR.choix_v7 && (b.regle_id || b.regle) === 'V7_APPEL'));
   function questionDe(f) {
     const cq = S6.controles && S6.controles.QUESTIONS && S6.controles.QUESTIONS[f];
     const q = QUESTIONS_FAITS[f] || (cq ? {q: cq.question, type: cq.type, unite: cq.unite, options: cq.options} : null);
@@ -983,15 +1067,18 @@ function vue(el, ctx, P0) {
   }
   function repondreQuestion(fait, v) {
     if (fait === '_onglons') { D.onglons = v; D.ordre.push('_onglons'); }
-    else { D.reponses[fait] = v; D.ordre.push(fait); if (fait.startsWith('etat.')) D.etat[fait.slice(5)] = v; }
+    else { D.reponses[fait] = v; D.ordre.push(fait); if (fait.startsWith('etat.')) { D.etat[fait.slice(5)] = v; D.etatQ = (D.etatQ || []).concat(fait.slice(5)); } }
     MSG = ''; calculer(); sauver(); dessiner();
   }
   /* retour arrière dans la partie « carte » : la dernière réponse de sécurité, sinon l'arbre */
   function reculerCarte() {
     MSG = '';
+    if (el.dataset.ecran === 'peremption') { D.peremption = null; sauver(); return dessiner(); }   // de l'écran « date » à la carte
     if (D.ordre && D.ordre.length) {
       const f = D.ordre.pop();
-      if (f === '_quartiers') { D.quartiers = null; D.quartiersRobot = false; }
+      if (f === '_passe') (D.passe || []).pop();                              // « Pas trouvé » défait
+      else if (String(f).startsWith('_force:')) { const [, b, avant] = f.split(':'); if (avant) D.force[b] = avant.replace(/~/g, ':'); else delete D.force[b]; }
+      else if (f === '_quartiers') { D.quartiers = null; D.quartiersRobot = false; }
       else if (f === '_onglons') D.onglons = null;
       else { delete D.reponses[f]; if (f.startsWith('etat.')) delete D.etat[f.slice(5)]; if (f === 'animal.poids_kg') delete D.reponses['animal.poids_source']; }
       calculer(); sauver(); return dessiner();
@@ -1007,6 +1094,7 @@ function vue(el, ctx, P0) {
   const delaiInconnu = (f, carte) => (!f || (!U.direction && f.type === 'a_completer' && !f.au_moins) || (f.type !== 'interdit' && f.type !== 'a_completer' && (!f.prevue && !f.au_moins && !f.h))) && carteIncomplete(carte)
     ? 'Délai : carte incomplète, demande ' + (U.direction ? 'au vétérinaire' : 'à Xavier') + '.' : '';
   function finTexte(f, sorte) {
+    if (f && f.attend === 'velage') return `<b>la date sera calculée au vrai vêlage.</b><small>${escS(sansChiffres(P.cartes[D.carte], f.texte))}</small>`;
     const inconnu = delaiInconnu(f, P.cartes[D.carte]);
     if (inconnu) return `<b class="s6-acomp">${inconnu}</b>`;
     if (!f) return `<b>${sorte === 'lait' ? 'pas de lait jeté' : 'aucun délai'}</b>`;
@@ -1015,7 +1103,9 @@ function vue(el, ctx, P0) {
     return `<b>${escS(f.texte || quand(f.prevue, false))}</b>${f.cite && sansChiffres(P.cartes[D.carte], f.cite) ? `<small>${escS(sansChiffres(P.cartes[D.carte], f.cite))}</small>` : ''}`;
   }
   /* carte incomplète → la phrase à montrer à la place de son texte brut (dose, rythme, délais) ; '' si elle est complète */
-  const carteIncomplete = c => S6.paquet.incomplete(c, U.direction);
+  /* carte v7 : jugée sur les lignes retenues (défaut A5) */
+  const idsDe = c => { if (!carteV7(c)) return undefined; const pr = PR && PR.carte === c.code ? PR : ((soinsLocaux().find(s => D && s.id === D.soin) || {}).prescription); return (pr && pr.choix_v7 && pr.choix_v7.lignes) || []; };
+  const carteIncomplete = c => S6.paquet.incomplete(c, U.direction, idsDe(c));
   const sansChiffres = (c, t) => carteIncomplete(c) ? S6.paquet.sansChiffres(t) : String(t || '');
   const ligneSource = l => (((P.cartes[D.carte] || {}).lignes) || []).find(x => x.id === l.ligne) || {};
   /* voies d'une ligne : « IM ou SC ». Salarié : celles que S6.doses lui permet, jamais la veine, quel que soit le paquet
@@ -1041,7 +1131,7 @@ function vue(el, ctx, P0) {
     if (l.etat !== 'a_completer') return '';
     const src = ligneSource(l), pleine = ((src.condition && src.condition.si) || []).some(c => c.fait === 'animal.gestante' && c.valeur === true);
     if (!pleine) return '';
-    const seg = String(S6.paquet.phrases(P.cartes[D.carte], U.direction).interdits || '').split(/\s*;\s*/).find(x => /interdit/i.test(x) && /(pleine|gestante)/i.test(x));
+    const seg = String(S6.paquet.phrases(P.cartes[D.carte], U.direction, idsDe(P.cartes[D.carte])).interdits || '').split(/\s*;\s*/).find(x => /interdit/i.test(x) && /(pleine|gestante)/i.test(x));
     if (!seg || S6.paquet.chiffree(seg.replace(/\s*[:(].*$/, ''))) return '';
     return `<div class="s6-interdit-court">⛔ ${escS(seg.replace(/\s*[:(].*$/, '').replace(/\s+$/, ''))}.</div>`;
   }
@@ -1052,7 +1142,7 @@ function vue(el, ctx, P0) {
     else if (reserve) dose = `<div class="s6-dose s6-reserve">${escS(texteReserve(l))}</div><div class="s6-pts">${escS(majuscule(formule(P)))}.</div>`;
     else if (l.etat === 'texte') dose = `<div class="s6-dose-texte">${escS(l.dose_texte || l.texte_source)}</div><div class="s6-pts">Dose écrite dans la carte (pas de calcul).</div>${noteVeine(l.dose_texte || l.texte_source)}`;
     else dose = `<div class="s6-dose${doseAffichee(l, aj ? aj.dose_ml : undefined).length > 22 ? ' long' : ''}">${escS(doseAffichee(l, aj ? aj.dose_ml : undefined))}${l.etat === 'reserve' ? ' <small>geste réservé : toi</small>' : ''}</div>
-      ${aj ? `<div class="s6-pts s6-ajuste">${escS(aj.raison || '')}</div>` : ''}${l.par === 'quartier' && D.quartiers ? `<div class="s6-pts">Quartier : ${escS(D.quartiers.map(q => QUARTIERS[q] || q).join(', '))}${D.quartiersRobot ? ' (robot)' : ''} <button type="button" class="s6-lien" data-a="changer_quartier">changer</button></div>` : ''}${l.points && l.points.texte ? `<div class="s6-pts">${escS(l.points.texte)}${l.points_max && l.points_max.texte && l.points_max.texte !== l.points.texte ? ' · au plus haut : ' + escS(l.points_max.texte) : ''}</div>` : ''}`;
+      ${aj ? `<div class="s6-pts s6-ajuste">${escS(aj.raison || '')}</div>` : ''}${l.par === 'quartier' && D.quartiers && !src.quartiers_tous ? `<div class="s6-pts">Quartier : ${escS(D.quartiers.map(q => QUARTIERS[q] || q).join(', '))}${D.quartiersRobot ? ' (robot)' : ''} <button type="button" class="s6-lien" data-a="changer_quartier">changer</button></div>` : ''}${l.points && l.points.texte ? `<div class="s6-pts">${escS(l.points.texte)}${l.points_max && l.points_max.texte && l.points_max.texte !== l.points.texte ? ' · au plus haut : ' + escS(l.points_max.texte) : ''}</div>` : ''}`;
     const adm = l.administrations || [], suivantes = adm.slice(1).filter(a => a.prevu).slice(0, 3).map(a => quand(a.prevu));
     return `<div class="s6-l s6-l-${escS(l.etat)}${reserve ? ' s6-l-reservee' : ''}" data-ligne="${escS(l.ligne)}">
       <div class="s6-l-h"><b>${RONDS[i] || (i + 1) + '.'} ${escS(nomAffiche(l))}</b><span class="s6-voie">${escS(sansVoie ? '' : voiesDe(l).map(voieTxt).join(' ou '))}</span></div>
@@ -1069,11 +1159,140 @@ function vue(el, ctx, P0) {
     return `<details class="s6-robot-rep"><summary>🤖 Le robot a répondu à ${l.length} question${l.length > 1 ? 's' : ''}</summary>${l.map(e => { const c = caseDe(P, e.case);
       return `<div class="s6-robot-l"><span>${escS(String((c && c.texte) || '').split('\n')[0])} → <b>${escS(e.r)}</b>${e.dit ? `<small>${escS(e.dit)}</small>` : ''}</span><button type="button" class="btn petit" data-a="revoir_robot" data-c="${escS(e.case)}">Revoir</button></div>`; }).join('')}</details>`;
   }
+  const avertsCarte = () => [].concat(((VD && VD.avertissements) || []).map(a => ({id: 'a:' + (a.regle || '') + ':' + (a.ligne || '') + ':' + a.message, t: a.message})),
+    ((PR.avertissements || []).filter(a => a.type === 'poids' || a.type === 'plafond' || /^lignes_/.test(a.type || ''))).map(a => ({id: 'p:' + a.texte, t: majuscule(a.texte), lignes: /^lignes_/.test(a.type || '') ? a.lignes || [] : null})));
+  const avertHtml = (a, ls) => (a.lignes || []).length > 1 ? `<div class="s6-avert col"><span>⚠ ${escS(a.t)}</span>${a.lignes.map(id => { const x = ls.find(y => y.ligne === id) || {}; return `<button type="button" class="btn petit" data-a="garder" data-c="${escS(a.lignes.join('|'))}" data-g="${escS(id)}">Garder : ${escS(x.condition || (x.produit_nom || id) + (x.etat === 'a_completer' && !U.direction ? ' (ligne incomplète)' : ''))}</button>`; }).join('')}</div>`
+    : `<div class="s6-avert${D.lus[a.id] ? ' lu' : ''}"><span>⚠ ${escS(a.t)}</span>${D.lus[a.id] ? '<small>lu</small>' : `<button type="button" class="btn petit" data-a="lu" data-c="${escS(a.id)}">J'ai lu</button>`}</div>`;
+
+  /* ---------- la carte v7 : UN produit par besoin, avec la raison ; tout vient du Resultat du noyau ---------- */
+  const choixDe = id => { for (const b of ((P.cartes[D.carte] || {}).besoins) || []) { const c = (b.choix || []).find(x => x.id === id); if (c) return c; } return null; };
+  const texteDe = v => !v ? '' : typeof v === 'string' ? v : v === true ? '' : v.texte || Object.keys(v).map(k => v[k]).filter(x => typeof x === 'string').join(' · ');
+  /* pourquoi un produit n'est pas proposé, en mots simples */
+  function raisonEcart(e) {
+    if (e.code === 'zero') return 'à zéro';
+    if (e.code === 'perime') { const x = (((stockLire(ctx) || {}).produits || {})[e.produit] || {}).perime_le; return 'périmé' + (x && x < aujourdhuiJour() ? ' le ' + jourFr(x) : ''); }
+    const court = {pas_trouve: 'pas trouvé dans l\'armoire', introuvable: 'noté introuvable', ouvert_vieux: 'flacon ouvert depuis trop longtemps', incomplet: 'pas de dose écrite', sans_dose: 'pas de dose écrite : appeler'}[e.code];
+    if (court) return court;
+    return sansChiffres(P.cartes[D.carte], e.raison) || 'ne convient pas';
+  }
+  function ecartesHtml(b) {
+    const vus = new Set([b.produit_nom]), l = (b.ecartes || []).filter(e => e.produit_nom && !vus.has(e.produit_nom) && vus.add(e.produit_nom));
+    return l.length ? `<details class="s6-ecartes"><summary>Pourquoi pas un autre ?</summary>${l.map(e => `<p><b>${escS(e.produit_nom)}</b> : ${escS(raisonEcart(e))}</p>`).join('')}</details>` : '';
+  }
+  const appelBox = (titre, texte, cite, extra) => `<div class="s6-appeler"><b class="s6-appeler-t">${escS(titre)}</b><p>${escS(texte || majuscule(formule(P)) + '.')}</p>${(cite || []).map(x => `<p class="s6-cite">${escS(x)}</p>`).join('')}${boutonsAppel(ctx, false)}${extra || ''}</div>`;
+  /* lignes montrées d'un besoin (ou hors besoin), numérotées à la suite */
+  function lignesHtml(ls, ids, num) { return ls.filter(l => ids.includes(l.ligne)).map(l => blocLigne(l, num.n++)).join(''); }
+  function blocBesoin(b, ls, num) {
+    const titre = b.titre ? `<h3 class="s6-besoin-t">${escS(b.titre)}</h3>` : '';
+    let corps = '';
+    if (b.etat === 'retenu') {
+      const ch = choixDe(b.retenu) || {};
+      const notes = U.direction ? [ch.decision_kevin, ch.note_direction].concat(...b.lignes.map(id => { const x = ligneSource({ligne: id}); return [x.mention, x.note_dose, x.exception_s03]; })).map(texteDe).filter(Boolean) : [];
+      corps = lignesHtml(ls, b.lignes, num) +
+        (b.pourquoi ? `<p class="s6-pourquoi-p">${escS(sansChiffres(P.cartes[D.carte], b.pourquoi))}</p>` : '') +
+        (b.alertes || []).map(a => `<div class="${a.niveau === 'orange' ? 's6-avert' : 's6-info'}" data-alerte="${escS(a.code)}"><span>${a.niveau === 'orange' ? '⚠ ' : ''}${escS(a.texte)}</span></div>`).join('') +
+        [...new Set(notes)].map(t => `<div class="s6-src">${escS(t)}</div>`).join('') +
+        `<button type="button" class="s6-rep s6-manque" data-a="pas_trouve" data-p="${escS(b.produit)}">Pas trouvé dans l'armoire</button>` +
+        ((b.autres || []).length ? `<details class="s6-autres"><summary>Choisir un autre</summary>${b.autres.map(x => `<button type="button" class="s6-rep" data-a="forcer" data-b="${escS(b.id)}" data-c="${escS(x.choix)}">${escS(x.produit_nom)}<small>${escS(sansChiffres(P.cartes[D.carte], x.texte))}</small></button>`).join('')}</details>` : '');
+    } else if (b.etat === 'appeler') {
+      corps = appelBox('APPELER', b.appel && b.appel.texte, b.appel && b.appel.cite);
+    } else if (b.etat === 'appeler_avant') {
+      corps = appelBox("D'abord, appeler", b.appel && b.appel.texte, [], '<button type="button" class="s6-rep" data-a="pas_disponibles">Ils ne sont pas disponibles</button>');
+    } else if (b.etat === 'sans') {
+      if (!b.pourquoi) return '';
+      corps = `<p class="s6-info">${escS(sansChiffres(P.cartes[D.carte], b.pourquoi))}</p>`;
+    } else if (b.etat === 'attente') {
+      corps = '<p class="s6-info">Après l\'antibiotique.</p>';
+    } else corps = '<p class="s6-info">Réponds d\'abord à la question.</p>';
+    return `<section class="s6-besoin" data-besoin="${escS(b.id)}" data-etat="${escS(b.etat)}">${titre}${corps}${ecartesHtml(b)}</section>`;
+  }
+  function ecranCarte7() {
+    const carte = P.cartes[D.carte] || {}, R = PR.choix_v7 || {besoins: [], lignes: [], sans_dose: []}, ls = lignesRetenues(), fs = faisables(), res = ls.filter(estReservee);
+    const appelSeul = carte.statut === 'appel_seul';
+    const avert = avertsCarte(), nonLus = avert.filter(a => !D.lus[a.id]);
+    const peutValider = !autres().length && (appelSeul || fs.length) && !nonLus.length;
+    const incomplete = carteIncomplete(carte), {consignes, interdits, retirees} = S6.paquet.phrases(carte, U.direction, idsDe(carte));
+    const poids = PR.poids_kg ? frN(PR.poids_kg) + ' kg (' + ({horizon: 'Horizon', pese: 'pesé', estime: 'estimé'}[PR.poids_source] || 'source inconnue') + ')' : '';
+    /* le texte commun de la carte porte les signes « appeler tout de suite » : visible, sans la phrase « Voir la ligne… » */
+    const dc = String((carte.texte || {}).dose_et_consigne || '');
+    const signes = /voir la ligne du produit choisi/i.test(dc) ? sansChiffres(carte, dc.replace(/[^.!?\n]*voir la ligne du produit choisi[^.!?\n]*[.!?]?/i, '').trim()) : '';
+    const num = {n: 0}, horsIds = R.lignes.filter(id => !R.besoins.some(b => b.lignes.includes(id)));
+    const hors = lignesHtml(ls, horsIds, num);
+    const bloque = R.bloque && !U.direction;
+    const ordre = bloque ? R.besoins.filter(b => b.id === R.bloque.besoin).concat(R.besoins.filter(b => b.id !== R.bloque.besoin)) : R.besoins;
+    const besoins = ordre.map(b => blocBesoin(b, ls, num)).join('');
+    const heure = stockHeure(ctx), sansDose = (R.sans_dose || []).map(x => x.produit_nom).filter(Boolean);
+    el.innerHTML = `<div class="s6 s6-carte s6-v7">${haut(titreAnimal())}${msgHtml()}
+      <h2 class="s6-carte-t">${escS(D.carte)} · ${escS(carte.nom || '')}</h2>
+      <p class="s6-anim">${escS(D.numero)}${poids ? ' · ' + escS(poids) : ''}${PR.poids_kg ? ' <button type="button" class="s6-lien" data-a="changer_poids">changer</button>' : ''}${escS(gestationTexte())}</p>
+      ${signes ? `<div class="s6-signes">${texteHtml(signes)}${noteVeine(signes)}</div>` : ''}
+      ${heure ? `<p class="s6-stock">${escS(heure)}</p>` : ''}
+      ${incomplete && !U.direction ? `<div class="s6-l"><b class="s6-acomp">${escS(incomplete)}</b></div>` : ''}
+      ${hors}${besoins}
+      ${sansDose.length ? `<p class="s6-info">Aussi sur la carte, sans dose écrite : ${escS(sansDose.join(', '))}. Demande à Xavier.</p>` : ''}
+      ${appelSeul ? `<div class="s6-l"><b>Aucun médicament</b><ul class="s6-consignes">${consignes.map(x => `<li>${escS(x)}</li>`).join('')}</ul></div>` : ''}
+      ${ls.length ? `<div class="s6-delais"><div><span>Lait jeté jusqu'à</span>${finTexte(PR.fin && PR.fin.lait, 'lait')}</div><div><span>Viande jusqu'à</span>${finTexte(PR.fin && PR.fin.viande, 'viande')}</div></div>` : ''}
+      ${ls.length ? `<p class="s6-qui">Qui : ${escS(quiTexte(carte, fs, res))}</p>` : ''}
+      ${!appelSeul && consignes.length ? `<ul class="s6-consignes">${consignes.map(x => `<li>${escS(x)}</li>`).join('')}</ul>` : ''}
+      ${avert.map(a => avertHtml(a, ls)).join('')}
+      ${retirees ? `<div class="s6-avert"><span>⚠ Des consignes de cette carte ne sont pas montrées. Demande ${U.direction ? 'au vétérinaire' : 'à Xavier'} avant de traiter.</span></div>` : ''}
+      ${interdits ? `<details class="s6-interdits"><summary>⚠ Interdits de la carte</summary><p>${escS(interdits)}</p></details>` : ''}
+      ${res.length ? `<div class="s6-reserve-bloc"><b>${fs.length ? 'Pas pour toi' : 'Geste réservé'} :</b> ${escS(res.map(nomAffiche).join(', '))}.${blocFormule(P)}${boutonsAppel(ctx, false)}<button type="button" class="s6-rep" data-a="preparer">Préparer et prévenir Kevin et Xavier</button></div>` : ''}
+      ${carte.appareil === 'mamelle' ? prelevementHtml(D.carte) : ''}
+      <div class="s6-actions">
+        ${peutValider ? `<button type="button" class="s6-rep principal valider" data-a="valider">${appelSeul ? "J'ai fait les consignes" : bloque || fs.length < ls.length ? 'Je valide ce que je fais' : 'Je valide ce soin'}</button>`
+          : nonLus.length && (appelSeul || fs.length) ? '<p class="s6-aide">Lis les points en orange (« J\'ai lu ») pour valider.</p>' : ''}
+        ${D.suite && D.session ? '<button type="button" class="s6-rep" data-a="suite">Continuer le diagnostic sans ce soin</button>' : ''}
+      </div>
+      ${robotHtml()}
+      ${U.direction ? (carte.bandeaux || []).filter(b => b.statut !== 'remplace').map(b => `<div class="s6-qk">Règle en vigueur${b.id ? ' (' + escS(b.id) + ')' : ''} : ${escS(b.texte || '')}</div>`).join('') : ''}
+      <details class="s6-source"><summary>Voir le texte de la carte${carte.page_pdf ? ' (encyclopédie p. ' + escS(carte.page_pdf) + ')' : ''}</summary>${incomplete ? `<p class="s6-acomp"><b>${escS(incomplete)}</b></p>` : ['dose_et_consigne', 'rythme_duree', 'delai_lait', 'delai_viande'].map(k => carte.texte && carte.texte[k] ? `<p><b>${escS({dose_et_consigne: 'Dose', rythme_duree: 'Rythme', delai_lait: 'Lait', delai_viande: 'Viande'}[k])} :</b> ${escS(carte.texte[k])}</p>` : '').join('')}
+        ${incomplete ? '' : noteVeine(Object.values(carte.texte || {}).join(' '))}
+        ${incomplete ? '' : ls.filter(l => l.detail && !estReservee(l)).map(l => `<p class="mut">${escS(l.produit_nom)} : ${escS(l.detail)}</p>`).join('')}</details></div>`;
+  }
+
+  /* ---------- date de péremption, à la première utilisation ---------- */
+  function produitADater(pr) {
+    const st = stockLire(ctx); if (!st) return null;                       // serveur pas à jour ou stock jamais reçu : rien à demander
+    const dites = datesDites();
+    for (const l of (pr.lignes || [])) {
+      const p = l.produit; if (!p || !['ok', 'texte', 'reserve', 'a_completer'].includes(l.etat) || (l.etat === 'reserve' && !U.direction)) continue;
+      const c = S6.choix.choixDeLigne(P, l.ligne); if (c && c.choix.suivi_stock === false) continue;
+      const e = (st.produits || {})[p], ps = (((P.produits || {})[p]) || {}).stock || {}, d = dites[p];
+      if (!(e && e.base_id) && !ps.base_id) continue;
+      if (e && e.perime_le) continue;
+      if (d && Date.now() - d.t < (d.perime_le ? 3 * 864e5 : 864e5)) continue;
+      return {produit: p, nom: l.produit_nom || ((P.produits || {})[p] || {}).nom || ''};
+    }
+    return null;
+  }
+  function ecranPeremption() {
+    const x = D.peremption, an = new Date().getFullYear();
+    el.innerHTML = `<div class="s6 s6-peremption">${haut(titreAnimal())}${msgHtml()}<h2 class="s6-q">Regarde la date sur ${escS(x.nom)}</h2>
+      <label class="s6-mes s6-date"><span>Mois</span><select data-q="mois"><option value="">—</option>${MOIS.map((m, i) => `<option value="${i + 1}">${escS(p2(i + 1) + ' · ' + m)}</option>`).join('')}</select></label>
+      <label class="s6-mes s6-date"><span>Année</span><select data-q="annee"><option value="">—</option>${[0, 1, 2, 3, 4, 5, 6, 7].map(k => `<option value="${an + k}">${an + k}</option>`).join('')}</select></label>
+      <button type="button" class="s6-rep principal" data-a="date_ok">Continuer</button>
+      <button type="button" class="s6-rep" data-a="date_illisible">Je ne peux pas lire</button></div>`;
+    el.dataset.ecran = 'peremption';
+    try { if (typeof scrollTo === 'function') scrollTo(0, 0); } catch (e) { /* rien */ }
+  }
+  /* le mois et l'année lus → dernier jour du mois, ou null */
+  function dateLue() {
+    const m = Number((el.querySelector('[data-q=mois]') || {}).value), a = Number((el.querySelector('[data-q=annee]') || {}).value);
+    return m && a ? a + '-' + p2(m) + '-' + p2(new Date(a, m, 0).getDate()) : null;
+  }
+  const dire = o => direProduit(ctx, Object.assign({animal: D.numero, carte: D.carte}, o));
+  /* le produit qu'on a n'est pas bon (pas trouvé, périmé) : le noyau donne le suivant */
+  function passer(produit, raison) {
+    D.passe = (D.passe || []).concat({produit, raison}); D.ordre.push('_passe'); D.lus = {}; calculer();
+  }
+  const suivantTrouve = () => !!(PR.choix_v7 && PR.choix_v7.besoins.every(b => b.etat !== 'appeler'));
+
   function ecranCarte() {
+    if (carteV7()) return ecranCarte7();
     const carte = P.cartes[D.carte] || {}, ls = lignesRetenues(), appelSeul = carte.statut === 'appel_seul' || (!ls.length && !(carte.lignes || []).length && (U.direction || !carteIncomplete(carte)));
     const fs = faisables(), res = ls.filter(estReservee);
-    const avert = [].concat(((VD && VD.avertissements) || []).map(a => ({id: 'a:' + (a.regle || '') + ':' + (a.ligne || '') + ':' + a.message, t: a.message})),
-      ((PR.avertissements || []).filter(a => a.type === 'poids' || a.type === 'plafond' || /^lignes_/.test(a.type || ''))).map(a => ({id: 'p:' + a.texte, t: majuscule(a.texte), lignes: /^lignes_/.test(a.type || '') ? a.lignes || [] : null})));
+    const avert = avertsCarte();
     const nonLus = avert.filter(a => !D.lus[a.id]);
     const poids = PR.poids_kg ? frN(PR.poids_kg) + ' kg (' + ({horizon: 'Horizon', pese: 'pesé', estime: 'estimé'}[PR.poids_source] || 'source inconnue') + ')' : '';
     const deux = (carte.lignes || []).some(l => Number(l.choix) === 2) && !Object.keys(D.choix || {}).length;
@@ -1088,8 +1307,7 @@ function vue(el, ctx, P0) {
       ${!appelSeul ? `<div class="s6-delais"><div><span>Lait jeté jusqu'à</span>${finTexte(PR.fin && PR.fin.lait, 'lait')}</div><div><span>Viande jusqu'à</span>${finTexte(PR.fin && PR.fin.viande, 'viande')}</div></div>` : ''}
       <p class="s6-qui">Qui : ${escS(quiTexte(carte, fs, res))}</p>
       ${!appelSeul && consignes.length ? `<ul class="s6-consignes">${consignes.map(x => `<li>${escS(x)}</li>`).join('')}</ul>` : ''}
-      ${avert.map(a => (a.lignes || []).length > 1 ? `<div class="s6-avert col"><span>⚠ ${escS(a.t)}</span>${a.lignes.map(id => { const x = ls.find(y => y.ligne === id) || {}; return `<button type="button" class="btn petit" data-a="garder" data-c="${escS(a.lignes.join('|'))}" data-g="${escS(id)}">Garder : ${escS(x.condition || (x.produit_nom || id) + (x.etat === 'a_completer' && !U.direction ? ' (ligne incomplète)' : ''))}</button>`; }).join('')}</div>`
-        : `<div class="s6-avert${D.lus[a.id] ? ' lu' : ''}"><span>⚠ ${escS(a.t)}</span>${D.lus[a.id] ? '<small>lu</small>' : `<button type="button" class="btn petit" data-a="lu" data-c="${escS(a.id)}">J'ai lu</button>`}</div>`).join('')}
+      ${avert.map(a => avertHtml(a, ls)).join('')}
       ${retirees ? `<div class="s6-avert"><span>⚠ Des consignes de cette carte ne sont pas montrées. Demande ${U.direction ? 'au vétérinaire' : 'à Xavier'} avant de traiter.</span></div>` : ''}
       ${interdits ? `<details class="s6-interdits"><summary>⚠ Interdits de la carte</summary><p>${escS(interdits)}</p></details>` : ''}
       ${res.length ? `<div class="s6-reserve-bloc"><b>${fs.length ? 'Pas pour toi' : 'Geste réservé'} :</b> ${escS(res.map(nomAffiche).join(', '))}.${blocFormule(P)}${boutonsAppel(ctx, false)}<button type="button" class="s6-rep" data-a="preparer">Préparer et prévenir Kevin et Xavier</button></div>` : ''}
@@ -1124,7 +1342,7 @@ function vue(el, ctx, P0) {
   /* blocage : écran rouge, pourquoi + la consigne d'appel exacte ; pas de bouton « valider » ; « J'ai eu Kevin / Xavier » est noté */
   function ecranBlocage() {
     const bl = autres(), carte = P.cartes[D.carte] || {}, direct = bl.some(b => b.appel === 'direct');
-    const deuxL = (carte.lignes || []).filter(l => Number(l.choix) === 2 && !Object.keys(D.choix || {}).length);
+    const deuxL = carteV7(carte) ? [] : (carte.lignes || []).filter(l => Number(l.choix) === 2 && !Object.keys(D.choix || {}).length);
     /* 2e choix « sur avis du vétérinaire » (lu dans la condition de la ligne) : pas de bouton à une touche, la consigne d'appel à la place */
     const surAvis = l => /v[ée]t[ée]rinaire/i.test(String((l.condition && l.condition.texte) || l.condition || ''));
     /* salarié : un 2e choix incomplet n'a ni dose ni condition à lire → pas de bouton, « Carte incomplète… Appelle… » à la place */
@@ -1142,10 +1360,13 @@ function vue(el, ctx, P0) {
       <button type="button" class="s6-rep" data-a="retour">Revenir au diagnostic</button></div></div>`;
   }
 
+  const appliquees = pr => (pr.lignes || []).filter(l => ['ok', 'texte', 'reserve', 'a_completer'].includes(l.etat));
   /* ---------- valider : la fiche de soin part (ou attend dans la file), le téléphone la garde ---------- */
   async function valider(btn) {
     if (btn) btn.disabled = true;
+    const vu = signeChoix();
     calculer();
+    if (D.ecran === 'carte' && carteV7() && signeChoix() !== vu) { MSG = 'Le produit a changé : vérifie avant de valider.'; sauver(); return dessiner(); }
     if (D.ecran !== 'carte') { MSG = 'Les réponses ont changé : vérifie encore.'; sauver(); return dessiner(); }
     const carte = P.cartes[D.carte] || {}, ls = lignesRetenues(), fs = faisables(), resL = ls.filter(estReservee);
     /* lignes réservées : le salarié valide ce qu'il fait ; la prescription envoyée ne garde que ses lignes (recontrôlée) */
@@ -1156,11 +1377,23 @@ function vue(el, ctx, P0) {
       const reste = ((vd && vd.bloquants) || []).filter(b => !(b.levee === 'direction' && U.direction));
       if (reste.length || ((vd && vd.a_demander) || []).length) { MSG = 'Les contrôles de sécurité ne passent pas pour la partie à faire : ' + reste.map(b => b.message).join(' '); calculer(); sauver(); return dessiner(); }
     }
+    if (carteV7(carte)) {
+      if (!appliquees(pr).length && carte.statut !== 'appel_seul') { MSG = "Rien à valider sans l'antibiotique. " + majuscule(formule(P)) + '.'; calculer(); sauver(); return dessiner(); }
+      const interdits = S6.choix.verifier(P, D.carte, pr, contexte(), stockLire(ctx));
+      if (interdits.length) { MSG = [...new Set(interdits.map(x => x.message))].join(' '); calculer(); sauver(); return dessiner(); }
+      const aDater = produitADater(pr);
+      if (aDater) { D.peremption = aDater; MSG = ''; sauver(); return ecranPeremption(); }
+      D.peremption = null;
+      /* tarissement : toujours les 4 quartiers */
+      const parQ = appliquees(pr).filter(l => l.par === 'quartier');
+      if (parQ.length && parQ.every(l => ((carte.lignes || []).find(x => x.id === l.ligne) || {}).quartiers_tous)) D.quartiers = Object.keys(QUARTIERS);
+    }
     const aj = {}; ((vd && vd.ajuste) || []).forEach(a => { aj[a.ligne] = a.dose_ml; });
     const id = uid('s'), maintenant = isoLocal(), d = new Date();
     const fiche = {id, diagnostic: D.session ? D.session.id : null, animal: contexte().animal, carte: D.carte, paquet: P.version, prescription: pr, verdict: vd,
       reponses_securite: Object.assign({}, D.reponses), valide_le: maintenant, valide_par: U.prenom, appel: D.appel || null,
       hors_reseau: typeof navigator !== 'undefined' && navigator.onLine === false, fuseau_min: -d.getTimezoneOffset()};
+    if (carteV7(carte)) { fiche.etat = contexte().etat; fiche.options = pr.options; }
     if (D.quartiers) fiche.quartiers = D.quartiers;
     if (D.onglons) fiche.onglons = D.onglons;
     const reservees = resL.map(l => l.ligne);
@@ -1203,7 +1436,7 @@ function vue(el, ctx, P0) {
     const inconnu = k => s.appel_seul ? '' : delaiInconnu(s.fin && s.fin[k], P.cartes[s.carte]);
     const voieDuSoin = l => { const v = l.voie_choisie || l.voie; return v && v !== 'autre' ? v : ''; };   // la voie touchée, pas une autre
     const recap = [new Date().toLocaleDateString('fr-FR'), 'n° ' + s.numero, s.carte_nom || s.carte].concat(ls.map(l => (l.produit_nom || '') + ' ' + doseDe(l) + (voieDuSoin(l) ? ' ' + voieDuSoin(l) : '')))
-      .concat(s.fin && s.fin.lait && s.fin.lait.texte && !inconnu('lait') ? ['fin du lait : ' + s.fin.lait.texte] : []);
+      .concat(s.fin && s.fin.lait && s.fin.lait.texte && s.fin.lait.attend !== 'velage' && !inconnu('lait') ? ['fin du lait : ' + s.fin.lait.texte] : []);
     const ctl = (s.controles_dates || []).length ? s.controles_dates.map(c => 'J' + c.j + (c.date ? ' (' + String(c.date).slice(0, 10).split('-').reverse().join('/') + ')' : '')).join(', ')
       : (s.controles || []).map(c => 'J' + c.j + (c.texte ? ' : ' + c.texte : '')).join(' ; ');
     const coche = (k, n, titre, sous, off) => `<label class="s6-coche${C[k] || fait1 ? ' ok' : ''}"><input type="checkbox" data-a="coche" data-c="${k}" ${C[k] || fait1 ? 'checked' : ''} ${off || fait1 ? 'disabled' : ''}><span><b>${n}. ${escS(titre)}</b>${sous ? `<small>${escS(sous)}</small>` : ''}</span></label>`;
@@ -1220,14 +1453,35 @@ function vue(el, ctx, P0) {
       <div class="s6-suite">
         ${prochains.length ? `<div><span>Prochains gestes</span><b>${escS(prochains.map(x => quand(x.prevu) + ' : ' + (x.produit_nom || '')).join(' · '))}</b></div>` : ''}
         ${ctl ? `<div><span>Contrôles</span><b>${escS(ctl)}</b></div>` : ''}
-        ${inconnu('lait') ? `<div><span>Fin du lait jeté</span><b>${inconnu('lait')}</b></div>` : s.fin && s.fin.lait ? `<div><span>Fin du lait jeté</span><b>${escS(s.fin.lait.type === 'interdit' ? 'jamais' : s.fin.lait.texte || quand(s.fin.lait.prevue, false))}</b></div>` : ''}
+        ${inconnu('lait') ? `<div><span>Fin du lait jeté</span><b>${inconnu('lait')}</b></div>` : s.fin && s.fin.lait && s.fin.lait.attend === 'velage' ? `<div><span>Fin du lait jeté</span><b>Lait : la date sera calculée au vrai vêlage.</b><small>${escS(s.fin.lait.texte || '')}</small></div>` : s.fin && s.fin.lait ? `<div><span>Fin du lait jeté</span><b>${escS(s.fin.lait.type === 'interdit' ? 'jamais' : s.fin.lait.texte || quand(s.fin.lait.prevue, false))}</b></div>` : ''}
         ${inconnu('viande') ? `<div><span>Viande</span><b>${inconnu('viande')}</b></div>` : s.fin && s.fin.viande ? `<div><span>Viande</span><b>${escS(s.fin.viande.type === 'interdit' ? 'jamais' : s.fin.viande.texte || quand(s.fin.viande.prevue, false))}</b></div>` : ''}
       </div>
       ${(s.rappels || []).filter(r => r.message && !/horizon/i.test(r.message) && !/v[ée]t[ée]rinaire par t[ée]l[ée]phone/i.test(r.message)).map(r => `<div class="s6-avert"><span>${escS(r.message)}</span></div>`).join('')}
+      ${manqueHtml(s, ls)}
       <div class="s6-actions">
         ${s.appel_seul || !ls.length || fait1 || rien ? `<div class="alert o">${s.appel_seul || !ls.length ? 'Consignes notées.' : rien ? "Rien à donner aujourd'hui : regarde « Prochains gestes »." : "C'est noté : 1re administration faite."}</div>${D.suite && D.session ? '<button type="button" class="s6-rep principal" data-a="suite">Continuer le diagnostic</button>' : ''}<button type="button" class="s6-rep${D.suite && D.session ? '' : ' principal'}" data-a="fin_soin">Terminé</button>`
           : `<button type="button" class="s6-rep principal" data-a="c_est_fait" ${(robot && !C.horizon) || !C.traite ? 'disabled' : ''}>C'est fait</button><p class="s6-aide">Coche dans l'ordre : Horizon, traite, marque.</p>`}
       </div></div>`;
+  }
+  /* il s'en aperçoit après avoir validé (rien encore noté fait) : le soin s'arrête, la carte se rouvre sur le produit suivant */
+  function manqueHtml(s, ls) {
+    if (!(s.prescription && s.prescription.choix_v7) || (s.faits || []).length || s.statut === 'arrêté') return '';
+    if (!D.manque) return '<button type="button" class="s6-lien s6-manque-lien" data-a="fiche_manque">Périmé ou pas trouvé</button>';
+    return `<div class="s6-l">${ls.filter(l => l.produit).map(l => `<p><b>${escS(l.produit_nom)}</b></p><div class="s6-reps deux"><button type="button" class="s6-rep" data-a="fiche_changer" data-p="${escS(l.produit)}" data-r="pas_trouve">Pas trouvé</button><button type="button" class="s6-rep" data-a="fiche_changer" data-p="${escS(l.produit)}" data-r="perime">Périmé</button></div>`).join('')}</div>`;
+  }
+  async function changerSoin(produit, raison) {
+    const s = soinsLocaux().find(x => x.id === D.soin); if (!s || (s.faits || []).length) return dessiner();
+    const motif = raison === 'perime' ? 'Périmé' : "Pas trouvé dans l'armoire", d = D;
+    let r = null;
+    try { r = await ctx.api(ACT('ARRETER'), {_ecriture: true, _id: uid('x'), soin: s.id, raison: motif}); }
+    catch (e) { MSG = (e.message || String(e)) + ' Appelle Kevin ou Xavier.'; return dessiner(); }
+    if (D !== d) return;
+    soinMaj(s.id, x => { x.statut = 'arrêté'; x.fini = true; if (r && r.enAttente) x.attente = true; });
+    const horizon = (D.coches || {}).horizon;
+    D.soin = null; D.coches = {}; D.manque = false; D.peremption = null; D.ecran = 'carte';
+    passer(produit, raison);
+    MSG = (raison === 'perime' ? 'Mets-le de côté. ' : '') + 'Xavier est prévenu.' + (suivantTrouve() ? ' Voici le suivant.' : '') + (horizon ? ' Efface aussi le premier traitement dans Horizon.' : '');
+    sauver(); dessiner();
   }
   async function cestFait(btn) {
     const s = soinsLocaux().find(x => x.id === D.soin); if (!s) return;
@@ -1251,24 +1505,47 @@ function vue(el, ctx, P0) {
   /* ---------- un soin à continuer (administrations prévues : une touche « Fait » chacune) ---------- */
   function ecranSoin(id) {
     D = null;
-    let ec = enCoursGarde(ctx), note = 0;
+    let ec = enCoursGarde(ctx), note = 0, manque = false, velage = null;   // velage : null | 'choix' | {fin, confirme}
     const dessinerSoin = () => {
       const loc = soinsLocaux().find(x => x.id === id), items = ec.a_faire.filter(x => x.soin === id), s = loc || {}, num = s.numero || (items[0] && items[0].animal) || '';
       const lait = ec.lait_jete.find(x => x.soin === id) || (loc && loc.fin && loc.fin.lait && loc.fin.lait.prevue ? {fin: loc.fin.lait.prevue, fin_texte: loc.fin.lait.texte} : null);
-      el.innerHTML = `<div class="s6 s6-soin">${haut(num, 'accueil')}${msgHtml()}<h2>Soin à continuer · ${escS(num)}</h2>
-        <p class="s6-fil">${escS(s.carte || (items[0] && items[0].carte) || '')} · ${escS(s.carte_nom || (items[0] && items[0].carte_nom) || '')}</p>
+      const att = (ec.attend_velage || []).find(x => x.soin === id), num2 = num || (att && att.animal) || '', v7 = paquetV7(P);
+      el.innerHTML = `<div class="s6 s6-soin">${haut(num2, 'accueil')}${msgHtml()}<h2>Soin à continuer · ${escS(num2)}</h2>
+        <p class="s6-fil">${escS(s.carte || (items[0] && items[0].carte) || (att && att.carte) || '')} · ${escS(s.carte_nom || (items[0] && items[0].carte_nom) || (att && att.produit_nom) || '')}</p>
+        ${manque ? appelBox("Pas trouvé : Xavier est prévenu", "Appelle Kevin ou Xavier : on ne change pas de produit en cours de traitement.") : ''}
+        ${velageHtml(att, velage)}
         ${items.length ? items.map((x, i) => `<div class="s6-l${new Date(x.prevu) < new Date() ? ' du' : ''}"><div class="s6-l-h"><b>${escS(x.produit_nom || '')}</b><span class="s6-voie">${escS(voieTxt(x.voie))}</span></div>
           <div class="s6-dose">${escS(x.dose_texte || '')}</div>${x.points_texte ? `<div class="s6-pts">${escS(x.points_texte)}</div>` : ''}${x.quartiers ? `<div class="s6-pts">Quartier : ${escS([].concat(x.quartiers).map(q => QUARTIERS[q] || q).join(', '))}</div>` : ''}
           <div class="s6-quand">${escS(x.n + (x.nb ? 'e sur ' + x.nb : 'e'))} · prévu ${escS(quand(x.prevu))}${x.en_retard ? ' · en retard' : ''}</div>
           ${!U.direction && voieFermee(x.voie) ? `<div class="s6-dose s6-reserve">${estVeine(x.voie) ? PAS_VEINE + '.' : VOIE_INCONNUE}</div><div class="s6-pts">${escS(majuscule(formule(P)))}.</div>`
             : tropTot(x) ? `<div class="s6-pts s6-tot">${escS(tropTot(x).texte)}</div>`
-            : `<button type="button" class="s6-rep principal" data-a="fait" data-i="${i}">Fait</button>`}</div>`).join('') : '<div class="alert o">Plus rien à faire pour ce soin.</div>'}
-        ${lait ? `<div class="s6-delais"><div><span>Lait jeté jusqu'à</span><b>${escS(lait.fin_texte || quand(lait.fin, false))}</b></div></div>` : ''}
+            : `<button type="button" class="s6-rep principal" data-a="fait" data-i="${i}">Fait</button>`}${v7 && x.produit ? `<button type="button" class="s6-rep s6-manque" data-a="soin_manque" data-p="${escS(x.produit)}">Pas trouvé dans l'armoire</button>` : ''}</div>`).join('') : att || velage ? '' : '<div class="alert o">Plus rien à faire pour ce soin.</div>'}
+        ${lait && !att ? `<div class="s6-delais"><div><span>Lait jeté jusqu'à</span><b>${escS(lait.fin_texte || quand(lait.fin, false))}</b></div></div>` : ''}
         ${U.direction && items.length ? '<button type="button" class="s6-rep" data-a="arreter">Arrêter ce traitement</button>' : ''}
         <button type="button" class="s6-rep" data-a="accueil">Retour</button></div>`;
       el.dataset.ecran = 'soin';
       const encore = Math.max(0, ...items.map(x => (tropTot(x) || {}).encore || 0));   // double toucher arrêté : le bouton revient tout seul
       if (encore) setTimeout(() => { if (!D && actif() && el.querySelector('.s6-soin')) dessinerSoin(); }, encore + 500);
+      ACTIONS.soin_manque = b => {
+        if (!manque) direProduit(ctx, {type: 'pas_trouve', produit: b.dataset.p, soin: id, animal: num, carte: s.carte || (items[0] && items[0].carte) || ''});
+        manque = true; dessinerSoin(); try { scrollTo(0, 0); } catch (e) { /* rien */ }
+      };
+      ACTIONS.velee = () => { velage = 'choix'; MSG = ''; dessinerSoin(); };
+      ACTIONS.velage_jour = b => noterVelage(aujourdhuiJour(Number(b.dataset.d)));
+      ACTIONS.velage_autre = () => { const v = (el.querySelector('[data-q=velage]') || {}).value; if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) { MSG = 'Choisis la date du vêlage.'; return dessinerSoin(); } return noterVelage(v); };
+      const noterVelage = async jour => {
+        const loc2 = soinsLocaux().find(x => x.id === id), traite = String((loc2 && loc2.cree_le) || ((ec.attend_velage || []).find(x => x.soin === id) || {}).traite_le || '').slice(0, 10);
+        if (jour > aujourdhuiJour() || (traite && jour < traite)) { MSG = 'Date impossible : après le traitement, et pas dans le futur.'; return dessinerSoin(); }
+        MSG = '';
+        let r;
+        try { r = await ctx.api(ACT('VELAGE'), {_ecriture: true, _id: uid('v'), soin: id, date: jour}); }
+        catch (e) { MSG = e.message || String(e); return dessinerSoin(); }
+        const calc = loc2 ? finAuVelage(loc2, jour) : null, fin = r && r.fin && r.fin.lait ? r.fin : calc;
+        velage = {fin: fin && fin.lait, confirme: !(r && r.enAttente)};
+        soinMaj(id, x => { x.velage = jour; if (fin) x.fin = fin; if (x.prescription) x.prescription.velage = velageIso(jour); if (r && r.enAttente) x.attente = true; });
+        try { const c = LS.lire(CLE_ENCOURS); if (c && c.r && c.r.attend_velage) { c.r.attend_velage = c.r.attend_velage.filter(x => x.soin !== id); LS.ecrire(CLE_ENCOURS, c); } } catch (e) { /* rien */ }
+        ec = enCoursGarde(ctx); dessinerSoin();
+      };
       ACTIONS.fait = async b => {
         const x = items[+b.dataset.i]; if (!x || Date.now() - note < 1000) return;   // 2e toucher du même geste : le bouton d'une autre ligne a pris la place
         b.disabled = true; MSG = '';
@@ -1315,6 +1592,44 @@ function vue(el, ctx, P0) {
     enCours(ctx).then(r => { ec = r; if (!D && el.querySelector('.s6-soin')) dessinerSoin(); }).catch(() => {});
   }
 
+  /* ---------- vêlage (tarissement : la fin du lait attend la vraie date) ---------- */
+  const velageIso = jour => isoLocal(new Date(jour + 'T23:59:00'));       // sans heure : la fin de journée, la plus prudente
+  function finAuVelage(s, jour) {
+    try { return S6.doses.delais(Object.assign({}, s.prescription, {velage: velageIso(jour)}), (s.faits || []).map(f => ({ligne: f.ligne, n: f.n, fait_le: f.fait_le})), isoLocal()); }
+    catch (e) { console.warn('Santé v7 : délai au vêlage', e); return null; }
+  }
+  function velageHtml(att, velage) {
+    if (velage && typeof velage === 'object') {
+      const f = velage.fin, t = f ? (f.type === 'interdit' ? 'jamais' : f.texte || quand(f.prevue || f.au_moins, false)) : '';
+      return `<div class="s6-velage-fin">${t ? `<span>Lait jeté jusqu'au</span><b>${escS(t)}</b>${velage.confirme ? '' : '<small>à confirmer : pas encore envoyé</small>'}` : '<span>Vêlage noté.</span><small>La date de fin du lait sera calculée quand le réseau reviendra. En attendant, jette le lait.</small>'}</div>`;
+    }
+    if (!att) return '';
+    return `<div class="s6-l s6-velage"><b>Lait : la date sera calculée au vrai vêlage.</b><p>${escS(att.texte || '')}</p>
+      ${velage === 'choix' ? `<div class="s6-reps deux"><button type="button" class="s6-rep" data-a="velage_jour" data-d="0">Aujourd'hui</button><button type="button" class="s6-rep" data-a="velage_jour" data-d="-1">Hier</button></div>
+        <label class="s6-mes s6-date"><span>Autre date</span><input type="date" data-q="velage" max="${aujourdhuiJour()}"></label><button type="button" class="s6-rep" data-a="velage_autre">Noter cette date</button>`
+        : '<button type="button" class="s6-rep principal" data-a="velee">Elle a vêlé</button>'}</div>`;
+  }
+  /* listes de Xavier (recompter, commander) et ordonnances à photographier (Kevin, Xavier) */
+  function listesHtml() {
+    let h = '';
+    const l = (stockGarde(ctx) || {}).listes;
+    const cartesDe = p => Object.keys(P.cartes || {}).filter(c => (P.cartes[c].besoins || []).some(b => (b.choix || []).some(x => x.produit === p)));
+    if (l) {
+      const ligne = (onglet, x, sous) => `<button type="button" class="s6-li" data-a="pharmacie" data-c="${onglet}"><span><b>${escS(x.nom || x.produit)}</b><small>${escS(sous.filter(Boolean).join(' · '))}</small></span><i aria-hidden="true">›</i></button>`;
+      const rec = l.recompter || [], cmd = l.commander || [];
+      h += `<details class="s6-listes"><summary>Pharmacie : à recompter (${rec.length}), à commander (${cmd.length})</summary>
+        <h3>À recompter (${rec.length})</h3>${rec.map(x => { const c = cartesDe(x.produit); return ligne('inventaire', x, [(x.raisons || []).join(', '), c.length ? 'cartes ' + c.join(', ') : '']); }).join('')}
+        <h3>À commander (${cmd.length})</h3>${cmd.map(x => ligne('commande', x, [x.stock === null || x.stock === undefined ? 'jamais compté' : 'reste ' + frN(x.stock) + ' ' + (x.unite || ''), (x.cartes || []).length ? 'cartes ' + x.cartes.join(', ') : '', x.commandee_le ? 'commandé le ' + jourFr(x.commandee_le) : ''])).join('')}</details>`;
+    }
+    const v = U.direction && P.direction && P.direction.v7;
+    if (v) {
+      const ex = v.exceptions_s03 || [], ord = v.ordonnances_a_photographier || [];
+      const bloc = (x, quoi) => `<div class="s6-li"><span><b>${escS(x.produit_nom || x.produit || '')}</b><small>${escS([(x.cartes || []).length ? 'cartes ' + x.cartes.join(', ') : '', quoi].filter(Boolean).join(' · '))}</small></span></div>`;
+      if (ex.length || ord.length) h += `<details class="s6-listes"><summary>Ordonnances à photographier (${ex.length + ord.length})</summary>${ex.map(x => bloc(x, [x.applique, x.decision].filter(Boolean).join(' · '))).join('')}${ord.map(x => bloc(x, x.objet || '')).join('')}</details>`;
+    }
+    return h;
+  }
+
   /* ---------- accueil « Diagnostic et soins » : reprises, à continuer, lait jeté, nouveau diagnostic ---------- */
   function accueil() {
     D = null;
@@ -1329,6 +1644,8 @@ function vue(el, ctx, P0) {
             <button type="button" class="btn p" data-a="reprise" data-c="${escS(o.cle)}">Reprendre</button></div>`; }).join('')}
         <button type="button" class="s6-rep principal" data-a="nouveau">+ Nouveau diagnostic</button>
         ${auj.length ? `<h3>À continuer aujourd'hui</h3>${auj.map(x => `<button type="button" class="s6-li s6-li-${new Date(x.prevu) < new Date() ? 'orange' : 'jaune'}" data-a="soin" data-c="${escS(x.soin)}"><span><b>${escS(x.animal)}</b> · ${escS(x.produit_nom || '')} · ${escS(x.n + (x.nb ? '/' + x.nb : ''))}<small>${escS(quand(x.prevu))}${x.dose_texte ? ' · ' + escS(x.dose_texte) : ''}</small></span><i aria-hidden="true">›</i></button>`).join('')}` : ''}
+        ${(ec.attend_velage || []).length ? `<details class="s6-listes s6-taries"><summary>Taries : lait à calculer au vêlage (${ec.attend_velage.length})</summary>${ec.attend_velage.map(x => `<button type="button" class="s6-li" data-a="soin" data-c="${escS(x.soin)}"><span><b>${escS(x.animal)}</b> · ${escS(x.produit_nom || '')}<small>traitée ${escS(quand(x.traite_le))}</small></span><i aria-hidden="true">›</i></button>`).join('')}</details>` : ''}
+        ${listesHtml()}
         ${ec.lait_jete.length ? `<h3>Lait jeté</h3>${ec.lait_jete.map(x => `<div class="s6-li"><span><b>${escS(x.animal)}</b> jusqu'à ${escS(x.fin_texte || quand(x.fin, false))}</span></div>`).join('')}` : ''}
         <div class="s6-liens">
           <button type="button" class="btn" data-a="aller" data-c="vaches_voir">Bovins à consulter</button>
@@ -1340,6 +1657,7 @@ function vue(el, ctx, P0) {
     };
     dess();
     enCours(ctx).then(r => { ec = r; if (!D && el.querySelector('.s6-accueil')) dess(); }).catch(() => {});
+    if (paquetV7(P)) stockRelire(ctx).then(o => { if (o && o.listes && !D && el.querySelector('.s6-accueil')) dess(); });
   }
   /* nouveau diagnostic : numéro + quel animal */
   function nouveauDiag() {
@@ -1498,6 +1816,45 @@ function vue(el, ctx, P0) {
       MSG = n ? 'Kevin et Xavier sont prévenus. Prépare le matériel.' : 'Message pas envoyé : appelle.'; trace('en_cours'); sauver(); dessiner();
     },
     valider: b => valider(b),
+    /* v7 */
+    pas_trouve: b => {
+      if (Date.now() - (D.touche || 0) < 1000) return;                         // deux touches rapides : une seule (le bouton suivant a pris la place)
+      D.touche = Date.now();
+      const p = b.dataset.p;
+      dire({type: 'pas_trouve', produit: p});
+      passer(p, 'pas_trouve'); MSG = 'Xavier est prévenu.' + (suivantTrouve() ? ' Voici le suivant.' : ''); sauver(); dessiner();
+    },
+    forcer: b => { const k = b.dataset.b; D.ordre.push('_force:' + k + ':' + String(D.force[k] || '').replace(/:/g, '~')); D.force[k] = b.dataset.c; D.lus = {}; MSG = ''; calculer(); sauver(); dessiner(); },
+    pas_disponibles: () => repondreQuestion('etat.direction_absente', true),
+    date_ok: () => {
+      const x = D.peremption, j = dateLue(); if (!x) return dessiner();
+      if (!j) { MSG = 'Choisis le mois et l\'année.'; return ecranPeremption(); }
+      MSG = ''; D.peremption = null;
+      const bonne = j >= aujourdhuiJour();
+      dire(Object.assign({type: 'peremption', produit: x.produit, date: j}, x.fiche ? {soin: D.soin} : {}));
+      if (bonne) retenirDate(ctx, P, x.produit, j);
+      if (x.fiche) {                                                          // depuis la fiche de soin
+        if (!bonne) return changerSoin(x.produit, 'perime');
+        D.manque = false; MSG = 'Cette date est encore bonne : le soin continue.'; return dessiner();
+      }
+      D.ecran = 'carte';
+      if (bonne) return valider(null);
+      passer(x.produit, 'perime'); MSG = 'Mets-le de côté. Xavier est prévenu.'; sauver(); dessiner();
+    },
+    date_illisible: () => {
+      const x = D.peremption; if (!x) return dessiner();
+      dire(Object.assign({type: 'illisible', produit: x.produit}, x.fiche ? {soin: D.soin} : {}));
+      retenirDate(ctx, P, x.produit, null); D.peremption = null; MSG = '';
+      return x.fiche ? dessiner() : valider(null);
+    },
+    fiche_manque: () => { D.manque = true; dessiner(); },
+    fiche_changer: b => {
+      const p = b.dataset.p;
+      if (b.dataset.r !== 'perime') { b.disabled = true; dire({type: 'pas_trouve', produit: p, soin: D.soin}); return changerSoin(p, 'pas_trouve'); }
+      /* périmé : on lit la date, envoyée telle qu'elle est écrite sur le produit */
+      D.peremption = {produit: p, nom: ((P.produits || {})[p] || {}).nom || 'le produit', fiche: true}; MSG = ''; ecranPeremption();
+    },
+    pharmacie: b => ctx.aller('pharmacie', {onglet: b.dataset.c}),
     coche: b => { D.coches = D.coches || {}; D.coches[b.dataset.c] = b.checked;
       if (b.dataset.c === 'horizon') soinMaj(D.soin, x => { if (!(x.faits || []).length) x.saisi_horizon = b.checked; });
       if (!b.checked) { if (b.dataset.c === 'horizon') { D.coches.traite = false; D.coches.marque = false; } if (b.dataset.c === 'traite') D.coches.marque = false; } sauver(); dessiner(); },
@@ -1549,7 +1906,11 @@ function vue(el, ctx, P0) {
    DÉMO : actions sante.v6_* (ajoutées à ARVORIK.modules.sante.demo). Paquet INVENTÉ (S6.DEMO_PAQUET, sante6/demo.js),
    animaux de la liste de démo d'integres.js. Rien n'est envoyé ; l'état vit le temps de l'onglet.
    ===================================================================== */
-const DEMO_MEM = {soins: [], traces: [], registre: [], seme: false};
+const DEMO_MEM = {soins: [], traces: [], registre: [], seme: false, stock: null, dites: []};
+/* « &v7=1 » dans l'adresse : paquet et stock v7 inventés ; sans lui, la démo d'aujourd'hui, inchangée */
+const demoV7 = () => { let q = ''; try { q = new URLSearchParams(location.search).get('v7') || ''; } catch (e) { q = ''; } return q === '1' && !!S6.DEMO_PAQUET_7; };
+const demoBrut = () => demoV7() ? S6.DEMO_PAQUET_7 : S6.DEMO_PAQUET;
+function demoStock() { if (!DEMO_MEM.stock) DEMO_MEM.stock = JSON.parse(JSON.stringify(S6.DEMO_STOCK || null)); return DEMO_MEM.stock; }
 function demoUtil(ctx) {
   const u = (ctx && ctx.utilisateur) || {};
   return {prenom: u.prenom || 'démo', role: u.role || 'salarie', direction: !!(S6.C && S6.C.direction && S6.C.direction(reg(ctx, 'sante.v6.direction', ''), u.prenom, u.role))};
@@ -1560,7 +1921,7 @@ function demoLigneListe(numero) {
 function demoPaquetPrepare() { try { return S6.paquet.preparer(S6.DEMO_PAQUET, {}); } catch (e) { return S6.DEMO_PAQUET; } }
 /* un soin de démo déjà commencé hier (inventé), pour voir « À continuer aujourd'hui » et « Lait jeté » dès l'ouverture */
 function demoSemer() {
-  if (DEMO_MEM.seme || !S6.DEMO_PAQUET || !S6.doses) return;
+  if (DEMO_MEM.seme || !S6.DEMO_PAQUET || !S6.doses || demoV7()) return;
   DEMO_MEM.seme = true;
   try {
     const P = demoPaquetPrepare(), code = Object.keys(P.cartes || {}).find(c => (P.cartes[c].lignes || []).some(l => Number(l.nb) > 1 && l.verifie_pdf && !l.a_completer && (l.qui || []).includes('salarie_forme')));
@@ -1593,10 +1954,10 @@ function demoPrevues(s) {
 S6.demo = {
   v6_paquet: (d, ctx) => {
     if (!S6.DEMO_PAQUET) throw new Error('Mode démo : encyclopédie santé de démo absente (sante6/demo.js).');
-    const u = demoUtil(ctx), role = u.direction ? 'direction' : 'salarie', v = String(S6.DEMO_PAQUET.version || 'demo') + '-' + role;
+    const u = demoUtil(ctx), role = u.direction ? 'direction' : 'salarie', v = String(demoBrut().version || 'demo') + '-' + role;
     if (d && d.version === v) return {inchange: true, version: v, paquet_version: v, role};
     const R = {'sante.v6.dose_reservee_visible': reg(ctx, 'sante.v6.dose_reservee_visible', false)};
-    return {paquet: role === 'direction' ? JSON.parse(JSON.stringify(S6.DEMO_PAQUET)) : S6.paquet.filtrer(S6.DEMO_PAQUET, 'salarie', R), version: v, paquet_version: v, role};
+    return {paquet: role === 'direction' ? JSON.parse(JSON.stringify(demoBrut())) : S6.paquet.filtrer(demoBrut(), 'salarie', R), version: v, paquet_version: v, role};
   },
   v6_animal: d => {
     demoSemer();
@@ -1613,7 +1974,7 @@ S6.demo = {
   v6_valider: (d, ctx) => {
     demoSemer();
     if (DEMO_MEM.soins.some(s => s.id === d.id)) return {enregistre: true, id: d.id, doublon: true, bloquants: [], ecarts: [], controles: [], fin: (DEMO_MEM.soins.find(s => s.id === d.id) || {}).fin};
-    const P = S6.DEMO_PAQUET, carte = (P.cartes || {})[d.carte] || {};
+    const P = demoBrut(), carte = (P.cartes || {})[d.carte] || {};
     const pr = d.prescription || {}, u = demoUtil(ctx);
     const jours = (carte.controles || []).length ? carte.controles.map(c => c.j) : listeS(reg(ctx, 'sante.suivi.jours_defaut', '1 ; 3')).map(Number).filter(n => n > 0);
     const controles = jours.map(j => { const x = new Date(); x.setDate(x.getDate() + j); return {j, date: x.toISOString().slice(0, 10)}; });
@@ -1640,8 +2001,9 @@ S6.demo = {
     return {enregistre: true, fin: s.fin, reste, stock: null};
   },
   v6_arreter: (d, ctx) => {
-    if (!demoUtil(ctx).direction) throw new Error('Réservé à Kevin ou Xavier.');
-    const s = DEMO_MEM.soins.find(x => x.id === d.soin); if (s) { s.statut = 'arrêté'; s.prescription = Object.assign({}, s.prescription, {arrete: true}); s.fin = S6.doses.delais(s.prescription, s.faits, isoLocal()); }
+    const s = DEMO_MEM.soins.find(x => x.id === d.soin);
+    if (!demoUtil(ctx).direction && !(s && s.prenom === demoUtil(ctx).prenom)) throw new Error('Réservé à Kevin ou Xavier.');   // comme le serveur
+    if (s) { s.statut = 'arrêté'; s.prescription = Object.assign({}, s.prescription, {arrete: true}); s.fin = S6.doses.delais(s.prescription, s.faits, isoLocal()); }
     return {enregistre: true};
   },
   v6_en_cours: () => {
@@ -1650,7 +2012,28 @@ S6.demo = {
     const finQ = f => f && (f.prevue || f.au_moins);
     const lait = DEMO_MEM.soins.filter(s => s.statut !== 'arrêté' && s.fin && finQ(s.fin.lait) && new Date(finQ(s.fin.lait)) > new Date()).map(s => ({animal: s.numero, fin: finQ(s.fin.lait), fin_texte: s.fin.lait.texte, soin: s.id, carte: s.carte}));
     const viande = DEMO_MEM.soins.filter(s => s.fin && s.fin.viande && s.fin.viande.prevue && new Date(s.fin.viande.prevue) > new Date()).map(s => ({animal: s.numero, fin: s.fin.viande.prevue, fin_texte: s.fin.viande.texte, soin: s.id, carte: s.carte}));
-    return {a_faire: aFaire, lait_jete: lait, viande, recents: DEMO_MEM.soins.slice(0, 10).map(s => ({id: s.id, soin: s.id, animal: s.numero, carte: s.carte, carte_nom: s.carte_nom, statut: s.statut, cree_le: s.cree_le}))};
+    const attend = DEMO_MEM.soins.filter(s => s.statut !== 'arrêté' && s.fin && s.fin.lait && s.fin.lait.attend === 'velage').map(s => ({animal: s.numero, soin: s.id, carte: s.carte, produit_nom: ((s.prescription || {}).lignes || []).filter(l => l.etat !== 'hors_condition').map(l => l.produit_nom).join(', '), traite_le: s.cree_le, texte: s.fin.lait.texte || ''}));
+    return {a_faire: aFaire, lait_jete: lait, viande, attend_velage: attend, recents: DEMO_MEM.soins.slice(0, 10).map(s => ({id: s.id, soin: s.id, animal: s.numero, carte: s.carte, carte_nom: s.carte_nom, statut: s.statut, cree_le: s.cree_le}))};
+  },
+  v6_stock: (d, ctx) => {
+    if (!demoV7()) return {stock: null, listes: null};
+    const st = JSON.parse(JSON.stringify(demoStock())), nom = p => ((st.produits || {})[p] || {}).nom || p;
+    const zero = Object.keys(st.produits || {}).filter(p => st.produits[p].stock === 0);
+    return {stock: st, listes: demoUtil(ctx).direction ? {recompter: DEMO_MEM.dites.filter(x => x.type === 'pas_trouve').map(x => ({produit: x.produit, base_id: '', nom: nom(x.produit), raisons: ['pas trouvé (démo)']})),
+      commander: zero.map(p => ({produit: p, base_id: st.produits[p].base_id, nom: nom(p), stock: 0, unite: st.produits[p].unite, cartes: [], commandee_le: ''}))} : null};
+  },
+  v6_date_produit: d => {
+    DEMO_MEM.dites.push({produit: d.produit, type: d.type, date: d.date || '', soin: d.soin || '', carte: d.carte || ''});
+    const e = (demoStock().produits || {})[d.produit], perime = d.type === 'peremption' && d.date < isoLocal().slice(0, 10);
+    if (e && d.type === 'peremption' && !perime) e.perime_le = d.date;
+    return {enregistre: true, perime, previens: d.type === 'peremption' && !perime ? [] : ['Xavier'], produit: e || null};
+  },
+  v6_velage: d => {
+    const s = DEMO_MEM.soins.find(x => x.id === d.soin);
+    if (!s) return {enregistre: true, fin: {lait: null, viande: null}};
+    s.prescription = Object.assign({}, s.prescription, {velage: isoLocal(new Date(d.date + 'T23:59:00'))});
+    s.fin = S6.doses.delais(s.prescription, s.faits, isoLocal());
+    return {enregistre: true, fin: s.fin};
   },
   v6_registre: (d, ctx) => { if (!demoUtil(ctx).direction) throw new Error('Réservé à Kevin ou Xavier.'); return {lignes: DEMO_MEM.registre.filter(x => !d || !d.animal || String(x.animal) === String(d.animal))}; },
   v6_alertes: () => {

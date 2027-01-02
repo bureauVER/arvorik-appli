@@ -168,3 +168,25 @@ div.bv6-l{cursor:default}
 .s6-srcs summary{cursor:pointer;padding:8px 0}
 .s6-srcs ul{margin:2px 0 8px;padding-left:18px}
 .s6-srcs small{display:block;color:#555}
+
+/* v7 : un produit par besoin ; lisible avec des gants */
+.s6-besoin{margin:0 0 14px}
+.s6-v7 .s6-dose{font-size:30px;line-height:1.15}
+.s6-v7 .s6-dose.long,.s6-v7 .s6-dose.s6-reserve,.s6-v7 .s6-dose.s6-acomp{font-size:21px}
+.s6-pourquoi-p,.s6-stock,.s6-info{color:var(--mut);font-size:15px;margin:4px 2px 8px}
+.s6-cite{font-size:15px}
+.s6-signes{background:var(--badbg);border-left:6px solid var(--bad);border-radius:10px;padding:8px 12px;margin:0 0 10px}
+.s6-signes p{margin:0 0 4px}
+.s6-appeler{border:3px solid var(--bad);background:var(--badbg);border-radius:14px;padding:12px;margin:0 0 10px}
+.s6-appeler-t{display:block;font-size:24px;color:var(--bad)}
+.s6-manque{font-size:17px;min-height:48px}
+.s6-ecartes summary,.s6-autres summary,.s6-listes summary{min-height:44px;display:flex;align-items:center;font-weight:800;cursor:pointer}
+.s6-ecartes p{margin:2px 0 6px;font-size:16px;overflow-wrap:anywhere}
+.s6-listes{margin:10px 0}
+.s6-listes .s6-li{width:100%;overflow-wrap:anywhere}
+.s6-date select,.s6-date input{min-height:56px;font-size:19px;font-weight:700;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);width:100%;grid-column:2 / -1}
+.s6-date{grid-template-columns:90px 1fr auto}
+.s6-manque-lien{display:block;min-height:44px;margin:6px 0}
+.s6-velage-fin{border:3px solid var(--bad);border-radius:14px;padding:14px;margin:0 0 12px;text-align:center}
+.s6-velage-fin b{display:block;font-size:28px;line-height:1.2}
+.s6-velage-fin span,.s6-velage-fin small{display:block}
