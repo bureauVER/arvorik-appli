@@ -15,7 +15,7 @@ var PLANNING_CLES = ["planning.actif", "planning.nb_semaine", "planning.taille_m
 var PLANNING_NOMS = { "planning.actif": "Planning allumé", "planning.nb_semaine": "Nombre de mélangeuses par jour", "planning.taille_max_kg": "Taille visée d'une mélangeuse (kg)",
   "planning.vieille_ration_pct": "Ancienne ration à l'auge en distribuant (% d'une journée)", "planning.heure_debut": "Distribution des vaches à partir de", "planning.heure_fin": "Distribution des vaches jusqu'à" };
 var PLANNING_JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
-var PLANNING_MS_BASE = 900, PLANNING_MS_ESSAI = 200, PLANNING_MS_GENE = 300;
+var PLANNING_MS_BASE = 900, PLANNING_MS_ESSAI = 350, PLANNING_MS_GENE = 300;
 var PLANNING_ESSAI = null;   // planning.essayer : {cles: {…}, jour: {…}} le temps d'un calcul, jamais écrit
 
 function mod_planning_roles_() { return ["kevin"]; }
@@ -147,17 +147,29 @@ function planning_kgH_(kg, C) { return planning_kgDit_(kg) + ", soit " + plannin
 
 /* ce que le plan de secours a changé par rapport aux règles : seulement ce qui se lit dans son résultat */
 function planning_dire_(o, r) {
-  var dit = [], regle = o.resteMaxH > 0 ? o.resteMaxH * o.C : Infinity;
+  var dit = [], regle = o.resteMaxH > 0 ? o.resteMaxH * o.C : Infinity, trop = [], pire = 0;
   r.jours.slice(0, 8).forEach(function (x, d) {
     var j = o.jours[d], jour = planning_maj_(planning_dateDite_(x.date)), n = planning_nbMax_(j);
     if (x.nb > n && x.nb > (j.deja || 0)) dit.push(jour + " : l'appli met " + x.nb + " mélangeuses au lieu de " + n + ".");
-    if (d >= 1 && d < 7 && x.resteKg !== null && x.resteKg > regle + 50)
-      dit.push(jour + " : il restera " + planning_kgH_(x.resteKg, o.C) + " de vieille ration (ta règle : " + planning_kgH_(regle, o.C) + ").");
+    if (d >= 1 && d < 7 && x.resteKg !== null && x.resteKg > regle + 50) { trop.push(planning_dateDite_(x.date)); pire = Math.max(pire, x.resteKg); }
     var hs = (j.heures1 || []).concat(j.heures2 || []);
     if (d >= 1 && x.heure !== null && x.heure !== undefined && (j.forceHeure === undefined || j.forceHeure === null) && (x.heure < Math.min.apply(null, hs) || x.heure > Math.max.apply(null, hs)))
       dit.push(jour + " : distribution à " + planning_hDit_(x.heure) + ", en dehors de tes heures.");
   });
+  if (trop.length) dit.push("En attendant, " + trop.join(", ") + " : jusqu'à " + planning_kgH_(pire, o.C) + " de vieille ration (ta règle : " + planning_kgH_(regle, o.C) + ").");
   return dit;
+}
+/* La vieille ration au-dessus de la règle, le moins possible : un peu plus, puis davantage, puis sans limite.
+   (Sans limite d'emblée, le planificateur enlèverait des mélangeuses et laisserait bien plus à l'auge qu'il ne faut.) */
+function planning_plusDeReste_(q, essai) {
+  var pas = [1.5, 3, 0];
+  for (var i = 0; i < pas.length; i++) {
+    if (!(q.resteMaxH > 0)) return false;
+    var c = planning_copie_(q); c.resteMaxH = q.resteMaxH * pas[i];
+    var r = essai(c);
+    if (r) return r;
+  }
+  return false;
 }
 /* Règles impossibles à tenir : a) plus de vieille ration ; b) une mélangeuse de plus le jour qui bloque, puis le suivant ;
    c) distribuer jusqu'à 1 h plus tôt ou plus tard ; puis sans le nombre de mélangeuses. Jamais plus lourd que la taille visée.
@@ -165,7 +177,6 @@ function planning_dire_(o, r) {
 function planning_secours_(o, r0, budget) {
   var trouve = null;
   var essai = function (q) { var r = mel_planifierBorne_(q, budget, PLANNING_MS_ESSAI); if (!r.sansSolution) trouve = r; return !!trouve; };
-  var avecReste = function (q, h) { var c = planning_copie_(q); c.resteMaxH = h; return c; };
   var ouvrir = function (ds) {   // une 2e mélangeuse ces jours-là seulement ; null : rien à ouvrir
     var q = planning_copie_(o), n = 0;
     ds.forEach(function (d) { var j = q.jours[d]; if (j && planning_libre_(j) && planning_nbMax_(j) < 2) { j.nbs = [2]; n++; } });
@@ -177,16 +188,16 @@ function planning_secours_(o, r0, budget) {
     return q;
   };
   (function () {
-    if (essai(avecReste(o, 0))) return;
+    if (planning_plusDeReste_(o, essai)) return;
     var B = planning_bloque_(o);
     if (B) {
       var listes = [[B.d], [B.d + 1], [B.d, B.d + 1]];
       for (var i = 0; i < listes.length && budget.reste > 0; i++) {
         var q = ouvrir(listes[i]);
-        if (q && (essai(q) || essai(avecReste(q, 0)))) return;
+        if (q && (essai(q) || planning_plusDeReste_(q, essai))) return;
       }
     }
-    if (budget.reste > 0) { var l = planning_elargir_(o); if (essai(l) || essai(avecReste(l, 0))) return; }
+    if (budget.reste > 0) { var l = planning_elargir_(o); if (essai(l) || planning_plusDeReste_(l, essai)) return; }
     if (essai(sansNombre())) return;
     var t = sansNombre();   // dernier recours : les jours choisis dans le Planning peuvent laisser un manque, qui est dit
     t.jours.forEach(function (j) { if (j.planNb || j.planKg) j.trouOk = true; });
@@ -229,8 +240,7 @@ function planning_gene_(o) {
   }
   /* la vieille ration */
   if (o.resteMaxH > 0) {
-    var s = planning_copie_(o); s.resteMaxH = 0;
-    var rv = essai(s);
+    var rv = planning_plusDeReste_(o, essai);
     if (rv) {
       var pire = null;
       rv.jours.slice(1, 7).forEach(function (y, d) { if (y.resteKg !== null && (!pire || y.resteKg > pire.kg)) pire = { kg: y.resteKg, d: d + 1 }; });
@@ -246,7 +256,7 @@ function planning_gene_(o) {
     }
   }
   /* la taille */
-  var plus = [1.1, 1.25, 1.5];
+  var plus = [1.05, 1.1, 1.17, 1.25, 1.4];
   for (var k = 0; k < plus.length; k++) {
     var t = planning_copie_(o); t.cap = Math.round(o.cap * plus[k]); t.capMax = Math.max(t.capMax || 0, t.cap);
     var rt = essai(t);
