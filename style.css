@@ -234,7 +234,7 @@ button.tuile{appearance:none}
 .haut{box-shadow:0 1px 0 var(--line)}
 header h1{color:var(--act)}
 
-/* barre du bas : Menu · Ma journée · ( + ) · Messages · Assistant */
+/* barre du bas : Menu · Refus · ( + ) · Bovins · Assistant (sans le droit : Ma journée, Messages) */
 nav#barre{background:var(--act);border-top:0;box-shadow:0 -2px 10px rgba(0,0,0,.12)}
 nav#barre .in{grid-template-columns:1fr 1fr 88px 1fr 1fr;align-items:end}
 nav#barre button{color:rgba(255,255,255,.86);min-height:64px;position:relative}
@@ -278,6 +278,9 @@ nav#barre button:focus-visible{outline:3px solid #fff;outline-offset:-3px}
 .feuille-in h3{display:flex;align-items:center;gap:8px;margin:2px 4px 10px}
 .feuille-in .tuile{min-height:64px}
 .feuille-in .tuile .ic{background:var(--actbg);color:var(--act)}
+/* 0.7.4 : les cinq saisies de tous les jours, en gros ; le reste derrière « Autres » */
+.feuille-in .tuile.grosse{min-height:72px}.feuille-in .tuile.grosse b{font-size:19px}
+.feuille-in .btn.autres{grid-column:1/-1;width:100%;min-height:48px}
 
 /* listes à bord coloré (rouge urgent, orange en retard, jaune à faire, vert fait, bleu en cours) */
 .li{display:flex;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;min-height:56px}
