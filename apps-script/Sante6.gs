@@ -10,6 +10,7 @@
      v6_arreter       arrêt d'un traitement (direction ou celui qui l'a validé)
      v6_en_cours      à continuer aujourd'hui, lait jeté, viande, soins récents
      v6_registre      registre d'élevage (direction)
+     v6_stock, v6_date_produit, v6_velage : stock des médicaments, dates et vrai vêlage (Sante6Stock.gs)
      v6_alertes       alertes pour « Ma journée » (à faire, en retard, fin du lait jeté aujourd'hui)
    Fonctions pour les autres fichiers : sante6Ouvert_, sante6Direction_, sante6Paquet_, sante6PaquetPour_, sante6Animal_,
    sante6Soins_, sante6Administrations_, sante6Installer (à lancer une fois dans l'éditeur).
@@ -288,7 +289,8 @@ function sante6Maj_(f) { try { return typeof f.getLastUpdated === "function" ? f
 function sante6PaquetLireDrive_(id) {
   var s = sante6Noyau_([]), f = DriveApp.getFileById(id), maj = sante6Maj_(f), p;
   try { p = JSON.parse(f.getBlob().getDataAsString("UTF-8")); } catch (e) { throw new Error("Paquet santé v6 illisible dans Drive (" + e.message + "). Prévenir Kevin."); }
-  if (!p || p.format !== s.C.FORMAT_PAQUET) throw new Error("Le fichier réglé dans SANTE6_PAQUET_FICHIER n'est pas un paquet santé v6 (format attendu : " + s.C.FORMAT_PAQUET + ").");
+  var formats = s.C.FORMATS_PAQUET || [s.C.FORMAT_PAQUET];
+  if (!p || formats.indexOf(p.format) < 0) throw new Error("Le fichier réglé dans SANTE6_PAQUET_FICHIER n'est pas un paquet santé v6 (format attendu : " + formats.join(" ou ") + ").");
   if (!p.version || !p.arbres || !p.cartes || !p.produits) throw new Error("Paquet santé v6 incomplet (version, arbres, cartes, produits). Prévenir Kevin.");
   var cles = [];
   try { cles = s.paquet && typeof s.paquet.cles === "function" ? s.paquet.cles(p) : (p.reglages || []).map(function (r) { return r.cle; }).filter(String); } catch (e2) { cles = []; }
@@ -368,14 +370,15 @@ function sante6PaquetPrepare_() {
 /* index léger des produits (nom, classes, noms dans Horizon, ordonnance), gardé à part : les lectures ne relisent pas tout le paquet */
 function sante6Produits_() {
   if (SANTE6_MEMO.produits) return SANTE6_MEMO.produits;
-  var m = sante6PaquetMeta_(), base = "s6_prod_" + sante6Cle_(m.version), t = sante6CacheLire_(base), o;
+  var m = sante6PaquetMeta_(), base = "s6_prod2_" + sante6Cle_(m.version), t = sante6CacheLire_(base), o;
   if (t) o = JSON.parse(t);
   else {
     var p = JSON.parse(sante6PaquetTexte_(m)); o = {};
     for (var id in (p.produits || {})) {
       var x = p.produits[id];
       o[id] = { id: id, nom: x.nom || "", statut: x.statut || "", classes: x.classes || [], noms_horizon: x.noms_horizon || [], antibiotique: !!x.antibiotique,
-        ordonnance: x.ordonnance || null, conditionnement: x.conditionnement || null, stock_minimum: x.stock_minimum || null };
+        ordonnance: x.ordonnance || null, conditionnement: x.conditionnement || null, stock_minimum: x.stock_minimum || null,
+        conservation: x.conservation || null, stock: x.stock || null };
     }
     sante6CacheEcrire_(base, sante6Ascii_(JSON.stringify(o)));
   }
@@ -536,6 +539,7 @@ function sante6FinCellule_(f) {
   if (!f) return "";
   if (f.type === "interdit") return "jamais";
   if (f.type === "a_completer") return "à compléter";
+  if (f.attend === "velage") return "attend le vêlage";
   return f.prevue ? "'" + f.prevue : "";
 }
 function sante6SoinEcrire_(s) {
@@ -855,17 +859,25 @@ function sante6Controles_(carte, quand) {
 /* fin des délais : le plus tard du calcul du téléphone (ce qui est donné) et de celui du serveur (son paquet) ;
    « interdit » passe avant tout, puis « à compléter » (pas de date : on n'en invente pas), puis la date la plus tardive */
 function sante6PlusTard_(a, b) {
-  var rang = function (f) { return !f ? 0 : f.type === "interdit" ? 4 : f.type === "a_completer" ? 3 : f.prevue ? 2 : 1; };
+  /* « attend le vêlage » passe avant une date (comme « à compléter ») : on ne libère jamais le lait avant de connaître le vêlage */
+  var rang = function (f) { return !f ? 0 : f.type === "interdit" ? 4 : f.type === "a_completer" ? 3 : f.attend === "velage" ? 2.5 : f.prevue ? 2 : 1; };
   var ra = rang(a), rb = rang(b);
   if (ra !== rb) return ra > rb ? a : b;
   if (ra === 2) return (sante6Date_(a.prevue) || 0) >= (sante6Date_(b.prevue) || 0) ? a : b;
   return a || b || null;
+}
+function sante6DeuxDeparts_(lignes) {
+  return (lignes || []).some(function (l) { return ["lait", "viande"].some(function (k) { var d = l && l.delai && l.delai[k]; return !!(d && d.et); }); });
 }
 /* fins recalculées avec les administrations notées (S6.doses.delais) ; arrêt : chaque ligne s'arrête à sa dernière administration */
 function sante6Fins_(s, maintenant) {
   var S = sante6Noyau_(["doses"]), P = s.P, adm = s.adm.filter(function (a) { return !a.annule; }).map(function (a) { return { ligne: a.ligne, n: a.n, fait_le: a.fait_le }; });
   var tel = sante6Copie_(P.prescription), srv = P.serveur ? sante6Copie_(P.serveur) : null, iso = sante6Iso_(maintenant), A = sante6Actives_(tel);
   if (srv) srv.lignes = (srv.lignes || []).filter(function (l) { return A[l.ligne]; });   // seulement ce qui est donné
+  /* P1 : le vrai vêlage est celui gardé avec le soin ; une ligne à deux départs ne prend jamais une date venue du téléphone */
+  var deux = [tel, srv].some(function (x) { return x && sante6DeuxDeparts_(x.lignes); });
+  if (P.velage && P.velage.date) { var vi = sante6VelageIso_(P.velage.date); tel.velage = vi; if (srv) srv.velage = vi; }
+  else if (deux) { tel.velage = null; if (srv) srv.velage = null; }
   if (P.arret) { tel.arrete = true; if (srv) srv.arrete = true; }
   var a = S.doses.delais(tel, adm, iso) || {}, b = srv && (srv.lignes || []).length ? (S.doses.delais(srv, adm, iso) || {}) : {};
   return { lait: sante6PlusTard_(a.lait || null, b.lait || null), viande: sante6PlusTard_(a.viande || null, b.viande || null) };
@@ -902,6 +914,7 @@ function sante6FinTexte_(f) {
   if (!f) return "";
   if (f.type === "interdit") return "jamais";
   if (f.type === "a_completer") return "à compléter (" + sante6Formule_() + ")";
+  if (f.attend === "velage") return "au vrai vêlage : " + (f.texte || "");
   var d = sante6Date_(f.prevue);
   return d ? Utilities.formatDate(d, sante6Tz_(), "dd/MM/yyyy HH:mm") : (f.texte || "");
 }
@@ -912,13 +925,17 @@ function sante6Consigne_(bloq) {
 }
 /* doses des gestes réservés, calculées pour la direction : le salarié qui prépare ne voit pas la dose (choix G3), Kevin ou Xavier
    qui viennent faire le geste la retrouvent dans « à continuer » */
-function sante6DosesDirection_(S, P, code, ctx, options, tel) {
+function sante6DosesDirection_(S, P, code, ctx, options, tel, faits) {
   var cachees = ((tel && tel.lignes) || []).filter(function (l) { return l.etat === "reserve" && sante6Vide_(l.dose_ml) && sante6Vide_(l.quantite); });
   if (!cachees.length) return null;
   var ids = {}; cachees.forEach(function (l) { ids[l.ligne] = true; });
   try {
     var c = sante6Copie_(ctx); c.utilisateur = { prenom: "", role: "kevin", direction: true, forme: { injection: true, intramammaire: true, voie_orale: true } };
-    var pd = S.doses.prescrire(P, code, c, options), o = {};
+    /* brut : seules les lignes cachées sont calculées, sans refaire le choix (sinon la direction lirait la dose d'un autre produit) */
+    var opts = sante6Copie_(options) || {}; opts.brut = true; opts.lignes = Object.keys(ids); delete opts.stock;
+    c.reponses_securite = c.reponses_securite || {};
+    for (var f in (faits || {})) c.reponses_securite[f] = faits[f];
+    var pd = S.doses.prescrire(P, code, c, opts), o = {};
     (pd.lignes || []).forEach(function (l) {
       if (ids[l.ligne] && (l.etat === "ok" || l.etat === "reserve")) o[l.ligne] = { dose_ml: l.dose_ml, dose_ml_max: l.dose_ml_max, dose_texte: l.dose_texte, quantite: l.quantite, unite: l.unite, points: l.points || null, detail: l.detail || "" };
     });
@@ -935,6 +952,68 @@ function sante6VoiesCarte_(carte) {
   return Object.keys(o).length ? o : null;
 }
 
+/* santé v7 : une prescription pèse jusqu'à 26 000 caractères et elle est gardée deux fois ; au-delà de 49 000 la cellule serait
+   perdue en entier. On garde ce qui se donne, et du reste le strict nécessaire. */
+function sante6Alleger_(presc) {
+  if (!presc) return presc;
+  var o = sante6Copie_(presc);
+  o.lignes = (o.lignes || []).map(function (l) {
+    return l.etat === "hors_condition" ? { ligne: l.ligne, produit: l.produit || null, produit_nom: l.produit_nom || "", etat: l.etat, raison: sante6Txt_(l.raison, 120), choix: l.choix } : l;
+  });
+  var c = o.choix_v7;
+  if (c) o.choix_v7 = { besoins: (c.besoins || []).map(function (b) {
+    return { id: b.id, etat: b.etat, retenu: b.retenu, produit: b.produit, ecartes: (b.ecartes || []).map(function (e) { return { produit: e.produit, code: e.code }; }) };
+  }), lignes: c.lignes, bloque: c.bloque };
+  return o;
+}
+/* dernier filet, si c'est encore trop long : on retire d'abord la copie inutile du serveur, jamais une ligne donnée par le téléphone */
+function sante6Tasser_(P) {
+  var trop = function () { return JSON.stringify(P).length > 47000; };
+  var actives = sante6Actives_(P.prescription);
+  var pas = [
+    function () { if (P.serveur) { P.serveur.lignes = (P.serveur.lignes || []).filter(function (l) { return actives[l.ligne]; }); delete P.serveur.choix_v7; delete P.serveur.consignes; } },
+    function () { P.prescription.lignes = (P.prescription.lignes || []).filter(function (l) { return l.etat !== "hors_condition"; }); delete P.prescription.choix_v7; },
+    function () { [P.prescription, P.serveur].forEach(function (x) { ((x && x.lignes) || []).forEach(function (l) { ["detail", "texte_source", "condition", "voie_texte", "points_max"].forEach(function (k) { delete l[k]; }); }); }); },
+    function () { P.prescription.consignes = []; P.prescription.avertissements = []; P.prescription.anomalies = []; }
+  ];
+  for (var i = 0; i < pas.length && trop(); i++) pas[i]();
+}
+/* choix du téléphone (un produit par besoin) : {besoin: choix} des lignes données */
+function sante6ChoixDonnes_(S, P, code, tel) {
+  var o = [];
+  ((tel && tel.lignes) || []).forEach(function (l) {
+    if (!SANTE6_ACTIFS[l.etat]) return;
+    var x = S.choix.choixDeLigne(P, l.ligne);
+    if (x && x.carte === code) o.push({ ligne: l, besoin: x.besoin, choix: x.choix });
+  });
+  return o;
+}
+function sante6Forces_(donnes) { var f = {}; donnes.forEach(function (d) { f[d.besoin.id] = d.choix.id; }); return f; }
+/* le serveur refait le choix : ce que la prescription du téléphone ne peut pas contenir → [{regle: "CHOIX" | "question", …}].
+   Le stock est laissé de côté (à zéro chez le serveur, le produit est peut-être en main : simple écart) ; le périmé est jugé par verifier. */
+function sante6RefaireChoix_(S, P, code, tel, ctx, options) {
+  var donnes = sante6ChoixDonnes_(S, P, code, tel);
+  if (!donnes.length) return [];
+  var o = sante6Copie_(options) || {};
+  delete o.stock; delete o.lignes; delete o.brut;
+  o.force = sante6Forces_(donnes);
+  var R = S.choix.choisir(P, code, ctx, null, o), out = [];
+  if (!R || !R.v7) return [];
+  donnes.forEach(function (d) {
+    var b = R.besoins.filter(function (x) { return x.id === d.besoin.id; })[0], message = "", fait = null, regle = "CHOIX";
+    if (!b) return;
+    var ecarte = b.ecartes.filter(function (e) { return e.choix === d.choix.id; })[0];
+    if (b.retenu === d.choix.id) {
+      if (b.etat === "retenu" && b.lignes.indexOf(d.ligne.ligne) < 0) message = "Cette ligne ne convient pas à cet animal : " + (d.ligne.produit_nom || d.ligne.produit) + ".";
+    } else if (ecarte) message = (ecarte.produit_nom || d.ligne.produit_nom || "Ce produit") + " : " + ecarte.raison;
+    else if (b.etat === "question") {
+      var q = R.questions.filter(function (x) { return x.besoin === b.id; })[0];
+      regle = "question"; fait = q ? q.fait : null; message = "Question de sécurité sans réponse : " + (q ? q.question : b.titre) + ".";
+    } else if (b.etat !== "retenu" && b.etat !== "appeler_avant") message = (b.appel && b.appel.texte) || sante6Majuscule_(sante6Formule_()) + ".";
+    if (message) out.push({ regle: regle, code: ecarte ? ecarte.code : b.etat, ligne: d.ligne.ligne, produit: d.ligne.produit || d.choix.produit || "", message: message, texte_regle: "", appel: "formule", levee: null, fait: fait });
+  });
+  return out;
+}
 function mod_sante_v6_valider_(u, p) {
   sante6Verifier_(u);
   var S = sante6Noyau_(["doses", "controles"]);
@@ -953,9 +1032,16 @@ function mod_sante_v6_valider_(u, p) {
   if (!carte && !horsReseau) throw new Error("Carte « " + sante6Txt_(codeCarte, 20) + " » inconnue du serveur : mets l'appli à jour, puis recommence. En attendant : " + sante6Formule_() + ".");
   var C = sante6Contexte_(u, numero, p, valideLe, id), ctx = C.ctx;
   var tel = p.prescription && Array.isArray(p.prescription.lignes) ? p.prescription : null;
-  var options = sante6Options_(p, tel, valideLe), srv = null, vSrv = null, errCalc = "";
+  var options = sante6Options_(p, tel, valideLe), srv = null, vSrv = null, errCalc = "", v7 = !!(carte && carte.besoins && carte.besoins.length), stock = null;
+  delete options.brut; delete options.stock;                                     // jamais repris d'un téléphone
+  if (v7) {
+    if (!(p.options && typeof p.options === "object")) delete options.lignes;    // vieil écran : la liste ne limite pas le choix
+    try { stock = sante6Stock_(); } catch (e0) { sante6Journal_(u, "santé v6", "stock illisible à la validation : " + sante6Txt_(e0.message || e0, 200)); }
+  }
+  if (carte && sante6DeuxDeparts_(carte.lignes)) delete options.velage;          // P1 : le vêlage se note après, jamais à la validation
   if (carte) {
-    try { srv = S.doses.prescrire(P, codeCarte, ctx, options); } catch (e) { errCalc = String(e.message || e); }
+    var calc = sante6Copie_(options); if (stock) calc.stock = stock;
+    try { srv = S.doses.prescrire(P, codeCarte, ctx, calc); } catch (e) { errCalc = String(e.message || e); }
     if (srv) { try { vSrv = S.controles.evaluer(P, srv, ctx); } catch (e2) { errCalc = String(e2.message || e2); } }
   }
   if (!tel) tel = srv;
@@ -979,10 +1065,31 @@ function mod_sante_v6_valider_(u, p) {
       bloq.push({ regle: "A_COMPLETER", ligne: l.ligne, produit: l.produit || "", message: "Carte incomplète : pas de dose pour " + (l.produit_nom || l.produit) + ".", texte_regle: "", appel: "formule", levee: "direction" });
   });
   if (!carte) bloq.push({ regle: "carte", ligne: "", produit: "", message: "Carte « " + codeCarte + " » inconnue du serveur.", texte_regle: "", appel: "formule", levee: null });
-  var ecarts = sante6Ecarts_(tel, srv, p.verdict || null, bloq, P, C, p.animal || null, p);
+  /* santé v7 : un seul produit par besoin, jamais d'anti-inflammatoire sans l'antibiotique, rien de périmé. Écran d'avant la 0.7.4
+     (ancien paquet, sans choix du produit) : le geste est accepté comme avant, les points sont notés ; seul le périmé bloque. */
+  var ancien = v7 && !tel.choix_v7 && !!p.paquet && String(p.paquet) !== String(P.version), notes = [];
+  if (v7) {
+    var points = [];
+    try {
+      points = S.choix.verifier(P, codeCarte, tel, ctx, stock).map(function (x) {
+        return { regle: "CHOIX", code: x.code, ligne: x.ligne, produit: x.produit || "", message: x.message, texte_regle: "", appel: "formule", levee: null };
+      });
+      if (!ancien) sante6RefaireChoix_(S, P, codeCarte, tel, ctx, options).forEach(function (x) {
+        if (!points.some(function (y) { return y.ligne === x.ligne && y.regle === x.regle; })) points.push(x);
+      });
+    } catch (e7) {                                                               // en ligne : refus ; venu de la file : enregistré avec alerte
+      bloq.push({ regle: "serveur", ligne: "", produit: "", message: "Contrôle du choix du produit impossible au serveur : " + (e7.message || e7), texte_regle: "", appel: "formule", levee: null });
+    }
+    points.forEach(function (x) {
+      if (ancien && x.code !== "PERIME") notes.push({ type: "ancien_telephone", code: x.code, ligne: x.ligne, message: "ancien écran : " + x.message });
+      else if (!bloq.some(function (y) { return y.regle === x.regle && y.ligne === x.ligne && y.message === x.message; })) bloq.push(x);
+    });
+  }
+  var ecarts = sante6Ecarts_(tel, srv, p.verdict || null, bloq, P, C, p.animal || null, p).concat(notes);
   if (bloq.length && !horsReseau) {
     /* REFUS : rien n'est écrit, l'appel n'est pas marqué « fait » par le socle (le même soin pourra être revalidé) */
-    var err = new Error("Pas ce traitement. " + bloq.map(function (b) { return b.message; }).join(" ") + " " + sante6Consigne_(bloq));
+    var vieux = v7 && !tel.choix_v7 && bloq.some(function (b) { return b.regle === "question" || b.regle === "CHOIX"; });
+    var err = new Error("Pas ce traitement. " + bloq.map(function (b) { return b.message; }).join(" ") + " " + sante6Consigne_(bloq) + (vieux ? " Ferme l'appli et rouvre-la pour la mettre à jour." : ""));
     err.donnees = { refuse: true, id: id, bloquants: bloq, formule_appel: sante6Formule_(),
       ecarts: ctx.utilisateur.direction ? ecarts : sante6EcartsSalarie_(ecarts, sante6Cachees_({ P: { prescription: tel, serveur: srv, voies: voies, incompletes: incompletes } })) };
     throw err;
@@ -995,13 +1102,15 @@ function mod_sante_v6_valider_(u, p) {
     P: { prescription: tel, serveur: srv && srv !== tel ? srv : null, options: options, carte_nom: carte ? carte.nom || "" : "", appareil: carte ? carte.appareil || "" : "",
       animal: { numero: numero, categorie: a.categorie, au_robot: a.au_robot, tarie: a.tarie, gestante: a.gestante, gestation_j: a.gestation_j, poids_kg: a.poids_kg, poids_source: a.poids_source },
       controles: controles, valide_le: sante6Iso_(valideLe), valide_par: u.prenom, fiche_valide_par: sante6Txt_(p.valide_par, 40), appel: p.appel || null, arret: null, fin: null,
-      doses_direction: carte ? sante6DosesDirection_(S, P, codeCarte, ctx, options, tel) : null, voies: voies, incompletes: incompletes },
+      doses_direction: carte ? sante6DosesDirection_(S, P, codeCarte, ctx, options, tel, ((tel.choix_v7 || (srv && srv.choix_v7) || {}).faits)) : null, voies: voies, incompletes: incompletes },
     S: { reponses_securite: ctx.reponses_securite, reponses_telephone: p.reponses_securite || {}, etat: ctx.etat, telephone: p.verdict || null, serveur: vTel, recalcul: vSrv && vSrv !== vTel ? vSrv : null,
       bloquants: bloq, ecarts: ecarts, en_cours: ctx.en_cours.slice(0, 30) },
     adm: [] };
+  if (v7) { s.P.prescription = sante6Alleger_(s.P.prescription); s.P.serveur = sante6Alleger_(s.P.serveur); sante6Tasser_(s.P); }
   s.P.fin = sante6Fins_(s, maint);
   sante6SoinEcrire_(s);
   sante6SoinV05_(s, carte, valideLe);
+  if (v7 && stock && !ancien) { try { sante6CureCourte_(S, P, codeCarte, u, numero, tel, ctx, options, stock); } catch (e6) { sante6Journal_(u, "santé v6", "cure courte non signalée : " + sante6Txt_(e6.message || e6, 120)); } }
   var alerte = false;
   if (bloq.length) {   // hors réseau : le soin est peut-être déjà fait → enregistré, et la direction est prévenue tout de suite
     try {
@@ -1023,6 +1132,17 @@ function mod_sante_v6_valider_(u, p) {
   r.alerte = alerte;
   return r;
 }
+/* pas assez en stock pour tout le traitement : un seul message à la pharmacie pour ce soin */
+function sante6CureCourte_(S, P, code, u, numero, tel, ctx, options, stock) {
+  var donnes = sante6ChoixDonnes_(S, P, code, tel);
+  if (!donnes.length) return;
+  var o = sante6Copie_(options) || {}; delete o.lignes; o.force = sante6Forces_(donnes);
+  var R = S.choix.choisir(P, code, ctx, stock, o), noms = [];
+  ((R && R.besoins) || []).forEach(function (b) {
+    if (b.retenu === o.force[b.id] && b.alertes.some(function (x) { return x.code === "cure_courte"; })) noms.push(b.produit_nom || b.produit);
+  });
+  if (noms.length) pharmaMessageStock_(u, numero + " : pas assez de " + noms.join(", ") + " pour tout le traitement. En commander.", "sante");
+}
 /* ligne incomplète (à compléter, ou pas vérifiée sur le PDF) : aucun chiffre pour un salarié, même si Kevin l'a validée */
 function sante6Incomplete_(l, s) {
   return l.etat === "a_completer" || /non vérifiée/.test(String(l.raison || "")) || (((s && s.P) || {}).incompletes || []).indexOf(l.ligne) >= 0;
@@ -1038,7 +1158,7 @@ function sante6Cachees_(s) {
 function sante6FinSalarie_(f, cachees) {
   if (!f || !cachees[f.ligne]) return f || null;
   var o = sante6Copie_(f); o.h = null; o.cite = ""; if ("regle" in o) o.regle = "";
-  if (!o.prevue && o.type !== "interdit") o.texte = "à compléter (" + sante6Formule_() + ")";
+  if (!o.prevue && o.type !== "interdit") o.texte = o.attend === "velage" ? "attend le vêlage" : "à compléter (" + sante6Formule_() + ")";
   return o;
 }
 function sante6FinsSalarie_(fin, cachees) { return { lait: sante6FinSalarie_((fin || {}).lait, cachees), viande: sante6FinSalarie_((fin || {}).viande, cachees) }; }
@@ -1121,10 +1241,15 @@ function sante6OrdonnanceTexte_(produit, carte) {
 function sante6Destocker_(u, s, l, n, quantite, unite, quand) {
   var ref = "soin:" + s.id + ":" + l.ligne + ":" + n;
   if (typeof pharmaSortieSoin_ !== "function") return { ref: ref, sorti: false, raison: "pharmacie pas encore à jour" };
-  var r;
+  var r, prod = null, choix = null;
+  try { prod = sante6Produits_()[l.produit] || null; } catch (e0) { prod = null; }
+  try { var x = sante6Noyau_(["choix"]).choix.choixDeLigne(sante6PaquetPrepare_(), l.ligne); choix = x && x.choix; } catch (e1) { choix = null; }
+  if (choix && choix.suivi_stock === false) return { ref: ref, sorti: false, sans_suivi: true, raison: "" };   // produit dont on ne suit pas le stock
+  var ps = (prod && prod.stock) || {};
   try {
     r = pharmaSortieSoin_(u, { ref: ref, produit_id: l.produit || "", produit_nom: l.produit_nom || "", quantite: quantite, unite: unite || "", date: sante6Jour_(quand),
-      quand: sante6Iso_(quand), animal: s.animal, soin: s.id }) || {};
+      quand: sante6Iso_(quand), animal: s.animal, soin: s.id, conditionnement: (prod && prod.conditionnement) || null, meme_unite: ps.meme_unite === true,
+      a_finir: !!prod && prod.statut === "a_finir", base_id: ps.base_id || "" }) || {};
   } catch (e) { return { ref: ref, sorti: false, raison: "pharmacie : " + sante6Txt_(e.message || e, 120) }; }
   return { ref: ref, sorti: !!(r.decompte || r.deja_horizon), deja_horizon: !!r.deja_horizon, a_verifier: !!r.a_verifier, quantite: r.quantite === undefined ? null : r.quantite,
     unite: r.unite || "", stock: r.stock === undefined ? null : r.stock, sous_seuil: !!r.sous_seuil, raison: sante6Txt_(r.raison || "", 120) };
@@ -1156,6 +1281,10 @@ function mod_sante_v6_administration_(u, p) {
     "n° " + n + " noté DEUX FOIS (déjà par " + autre.par + " à " + sante6Heure_(autre.fait_le) + ")");
   var faitLe = sante6Date_(p.fait_le) || maint;
   if (faitLe.getTime() > maint.getTime() + 10 * 60000) faitLe = maint;
+  /* produit entièrement périmé à la date du geste */
+  var perime = null;
+  try { var st = l.produit ? sante6Stock_().produits[l.produit] : null; if (st && st.perime_le && st.perime_le < sante6Jour_(faitLe)) perime = st.perime_le; } catch (e0) { perime = null; }
+  if (perime) { var pf = perime.split("-").reverse().join("/"); refuser("Périmé le " + pf + " : ne pas le donner. " + sante6Majuscule_(sante6Formule_()) + ".", "produit PÉRIMÉ (le " + pf + ") noté comme donné"); }
   /* « Fait » touché deux fois : la prise d'un autre jour, ou juste après celle d'avant, n'est pas notée (S6.doses.tropTot, même règle
      qu'au téléphone). L'écran envoie « prevu » avec chaque « Fait » ; sans lui, Kevin ou Xavier saisissent après coup : permis. */
   var tot = !dir || p.prevu ? S6.doses.tropTot(l, n, s.adm, sante6Iso_(faitLe)) : null;
@@ -1191,7 +1320,7 @@ function mod_sante_v6_administration_(u, p) {
     sante6Onglet_(SANTE6_ONGLETS.REGISTRE, SANTE6_ENT_REGISTRE).appendRow([maint, "'" + sante6Jour_(faitLe), "'" + sante6Heure_(faitLe), "'" + s.animal, s.categorie, s.carte,
       sante6Txt_(s.P.carte_nom, 120), l.produit || "", sante6Txt_(l.produit_nom || (prod && prod.nom) || "", 120), q === null ? "" : q, unite, voie, quartiers.join(", "),
       sante6OrdonnanceTexte_(prod, s.carte), sante6FinTexte_(s.P.fin.lait), sante6FinTexte_(s.P.fin.viande), u.prenom, saisi ? "oui" : "non", a.marque ? "oui" : "non", s.id, n,
-      sante6Txt_([a.remarque].concat(alertes).concat(stock.sorti ? [] : ["stock : " + (stock.raison || "à vérifier")]).filter(String).join(" ; "), 500)].map(caseApi_));
+      sante6Txt_([a.remarque].concat(alertes).concat(stock.sorti || stock.sans_suivi ? [] : ["stock : " + (stock.raison || "à vérifier")]).filter(String).join(" ; "), 500)].map(caseApi_));
   } catch (e2) {
     s.adm.pop(); s.P.fin = sante6Fins_(s, maint); s.definitifs = false; if (s.statut === "fini") s.statut = "en cours";
     sante6SoinEcrire_(s);
@@ -1243,14 +1372,21 @@ function sante6Etat_(u) {
   var c = CacheService.getScriptCache(), t = c.get(cle);
   if (t) { var o = sante6Json_(t, null); if (o) return o; }
   var maint = new Date(), finJour = sante6DateLocale_(sante6Jour_(maint), "23:59").getTime() + 60000, recent = maint.getTime() - 7 * 864e5, vieux = maint.getTime() - 120 * 864e5;
-  var out = { a_faire: [], lait_jete: [], viande: [], recents: [] };
+  var out = { a_faire: [], lait_jete: [], viande: [], recents: [], attend_velage: [] };
+  /* un soin qui attend le vêlage reste utile, même fini et vieux */
+  var attend = function (s) { return /^attend/.test(s.fin_lait) || /^attend/.test(s.fin_viande); };
   var futur = function (d, txt) { return (d && d.getTime() > maint.getTime()) || txt === "jamais" || /^à compléter/.test(txt); };
   var utiles = sante6SoinsLire_(1500).filter(function (s) {
     var cree = sante6Date_(s.cree_le), fl = sante6Date_(s.fin_lait), fv = sante6Date_(s.fin_viande);
+    if (attend(s)) return !(cree && cree.getTime() < maint.getTime() - SANTE6_ATTENTE_MAX_J * 864e5);
     var utile = s.statut === "en cours" || futur(fl, s.fin_lait) || futur(fv, s.fin_viande) || (cree && cree.getTime() >= recent);
     return utile && !(cree && cree.getTime() < vieux && s.statut !== "en cours");
   });
   sante6SoinsJson_(utiles);
+  /* vrai vêlage lu dans la liste Horizon (ou écart avec une date donnée à la main) */
+  utiles.forEach(function (s) {
+    if (!s.P.arret || s.adm.length) { try { sante6VelageLecture_(s); } catch (e) { sante6Journal_(u, "santé v6", "vêlage non traité : " + sante6Txt_(e.message || e, 150)); } }
+  });
   utiles.forEach(function (s) {
     var cree = sante6Date_(s.cree_le), fl = sante6Date_(s.fin_lait), fv = sante6Date_(s.fin_viande), nom = s.P.carte_nom || "", fin = s.P.fin || {}, dd = s.P.doses_direction || {};
     var premiere = !s.adm.some(function (a) { return !a.annule; });
@@ -1272,6 +1408,14 @@ function sante6Etat_(u) {
     });
     [["lait", "lait_jete", fl, s.fin_lait], ["viande", "viande", fv, s.fin_viande]].forEach(function (k) {
       var f = dir ? fin[k[0]] : sante6FinSalarie_(fin[k[0]], sante6Cachees_(s));
+      if (f && f.attend === "velage") {                                           // pas de date tant qu'elle n'a pas vêlé
+        var der = sante6DerniereAdmin_(s);
+        if (k[0] !== "lait" || !der) return;
+        var lp = (((s.P.prescription || {}).lignes) || []).filter(function (x) { return x.ligne === f.ligne; })[0] || {};
+        out.attend_velage.push({ animal: s.animal, soin: s.id, carte: s.carte, produit_nom: lp.produit_nom || "", traite_le: sante6Iso_(der),
+          texte: dir || !sante6Cachees_(s)[f.ligne] ? f.texte || "" : "" });
+        return;
+      }
       if (!f || !futur(k[2], k[3])) return;
       out[k[1]].push({ animal: s.animal, soin: s.id, carte: s.carte, nom: nom, fin: f.type === "interdit" ? "jamais" : f.type === "a_completer" ? "a_completer" : f.prevue, texte: sante6FinTexte_(f),
         fin_texte: f.texte || sante6FinTexte_(f), type: f.type || "", definitif: s.definitifs, cite: f.cite || "" });
@@ -1376,6 +1520,7 @@ function sante6Installer() {
   var l = [];
   sante6Onglet_(SANTE6_ONGLETS.TRACES, SANTE6_ENT_TRACES); sante6Onglet_(SANTE6_ONGLETS.SOINS, SANTE6_ENT_SOINS);
   sante6Onglet_(SANTE6_ONGLETS.REGISTRE, SANTE6_ENT_REGISTRE); sante6Onglet_(SANTE6_ONGLETS.ORDONNANCES, SANTE6_ENT_ORDONNANCES);
+  try { pharmaOnglet_(PHARMA_ONGLET_DATES, PHARMA_ENTETES_DATES); l.push("Onglet " + PHARMA_ONGLET_DATES + " prêt."); } catch (e0) { l.push("Onglet Pharmacie_dates : " + e0.message); }
   l.push("Onglets prêts : " + [SANTE6_ONGLETS.TRACES, SANTE6_ONGLETS.SOINS, SANTE6_ONGLETS.REGISTRE, SANTE6_ONGLETS.ORDONNANCES].join(", ") + ".");
   var s = sante6S6_();
   l.push(s ? "Noyau : " + ["moteur", "horizon", "doses", "controles", "paquet"].map(function (x) { return x + (s[x] ? " ok" : " MANQUANT"); }).join(", ") + "." : "Noyau : Sante6Noyau MANQUANT (ajouter le fichier).");
@@ -1385,6 +1530,16 @@ function sante6Installer() {
     var nA = 0, nT = 0; for (var k in P.arbres) { if (P.arbres[k].type === "T") nT++; else nA++; }
     l.push("Paquet lu : version " + m.version + " – " + nA + " arbres, " + nT + " fiches troupeau, " + Object.keys(P.cartes).length + " cartes, " + Object.keys(P.produits).length + " produits, " + (P.regles || []).length + " règles.");
     PropertiesService.getScriptProperties().setProperty("SANTE6_PAQUET_VERSION_LUE", m.version);
+    var nB = 0, aFinir = [];
+    for (var c in P.cartes) if ((P.cartes[c].besoins || []).length) nB++;
+    for (var id in P.produits) if (P.produits[id].statut === "a_finir") aFinir.push(P.produits[id].nom);
+    l.push("Format " + P.format + " – " + nB + " cartes avec besoins – " + aFinir.length + " produits à finir" + (aFinir.length ? " : " + aFinir.join(", ") : "") + ".");
+    try {
+      var r = sante6StockSynchro_();
+      l.push(r.faite ? "Pharmacie synchronisée : " + r.resultat.ajoutes + " ajoutés, " + r.resultat.modifies + " modifiés, écarts : " +
+        (r.resultat.ecarts.length ? r.resultat.ecarts.map(function (x) { return x.produit + " (" + x.champ + " : base " + x.garde + ", paquet " + x.paquet + ")"; }).join(" ; ") : "aucun") + "."
+        : "Pharmacie : pas de synchro à faire.");
+    } catch (e4) { l.push("Synchro de la pharmacie : " + e4.message); }
   } catch (e) { l.push("Paquet : " + e.message); }
   l.push("Dossier des ordonnances (SANTE6_ORDONNANCES_DOSSIER) : " + (PropertiesService.getScriptProperties().getProperty("SANTE6_ORDONNANCES_DOSSIER") ? "réglé." : "pas réglé (les photos vont dans le dossier des photos de l'appli)."));
   ["sante6TroupeauInstaller_", "sante6DirectionInstaller_"].forEach(function (f) { var g = typeof GLOBAL_API !== "undefined" ? GLOBAL_API[f] : null; if (typeof g === "function") { try { l.push(String(g())); } catch (e2) { l.push(f + " : " + e2.message); } } });

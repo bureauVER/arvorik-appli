@@ -154,7 +154,7 @@ function pharmaAnimalMouv_(m) {
 function pharmaPoolAppli_(mouv) {
   var liees = {};
   (mouv || []).forEach(function (m) { if (m.lie) liees[m.lie] = true; });
-  return (mouv || []).filter(function (m) { return /^soin:/.test(m.ref) && m.type === "sortie" && m.quantite > 0 && !liees[m.ref]; })
+  return (mouv || []).filter(function (m) { return /^soin:/.test(m.ref) && (m.type === "sortie" || pharmaACompter_(m)) && m.quantite > 0 && !liees[m.ref]; })
     .map(function (m) { return { ref: m.ref, id: m.id, animal: m.animal, date: m.date }; });
 }
 /* lignes Horizon → sorties de stock. Une ligne déjà comptée (même réf) ou datée du jour d'un inventaire ou avant n'est pas recomptée.
@@ -190,6 +190,19 @@ function pharmaDecompte_(lignes, produits, refsDeja, inventaires, depuis, appli)
   });
   return out;
 }
+/* santé v7 : sortie d'un soin dont on n'a pas su compter les flacons (la dose est gardée telle quelle : 50 mL). Elle compte dans le
+   stock dès que la fiche du produit permet de la convertir : calcul à la lecture, rien n'est réécrit. */
+var PHARMA_A_COMPTER = "contenance à compter";
+function pharmaACompter_(m) { return m.type === "à vérifier" && /^soin:/.test(m.ref) && String(m.remarque || "").indexOf(PHARMA_A_COMPTER) === 0; }
+function pharmaConverti_(m, p) {
+  if (!pharmaACompter_(m) || !(m.quantite > 0) || !m.unite) return null;
+  var q = pharmaQuantite_(String(m.quantite) + " " + m.unite, p);
+  if (q === null || !(q > 0)) return null;
+  var o = {}; for (var k in m) o[k] = m[k];
+  o.type = "sortie"; o.quantite = q; o.unite = p.unite;
+  return o;
+}
+function pharmaEffectifs_(p, mouvements) { return (mouvements || []).map(function (m) { return pharmaConverti_(m, p) || m; }); }
 /* stock : dernier inventaire (point de départ) + entrées et corrections notées après lui − sorties datées après lui.
    Sortie Horizon : datée du JOUR (le jour de l'inventaire est déjà dans le comptage). Sortie de l'appli (réf. « soin:… ») : à l'heure
    exacte de l'administration, comparée à l'heure de l'inventaire. Les lignes de trace (à vérifier, déjà compté) ne comptent jamais.
@@ -198,7 +211,7 @@ function pharmaStock_(produits, mouvements) {
   var par = {};
   (mouvements || []).forEach(function (m) { (par[m.id] = par[m.id] || []).push(m); });
   return (produits || []).filter(function (p) { return p.actif !== false; }).map(function (p) {
-    var ms = (par[p.id] || []).filter(function (m) { return PHARMA_TYPES_NEUTRES.indexOf(m.type) < 0; }).sort(function (a, b) { return String(a.quand).localeCompare(String(b.quand)); });
+    var ms = pharmaEffectifs_(p, par[p.id] || []).filter(function (m) { return PHARMA_TYPES_NEUTRES.indexOf(m.type) < 0; }).sort(function (a, b) { return String(a.quand).localeCompare(String(b.quand)); });
     var inv = null;
     ms.forEach(function (m) { if (m.type === "inventaire" && (!inv || m.date > inv.date || (m.date === inv.date && String(m.quand) >= String(inv.quand)))) inv = m; });
     var stock = inv ? Number(inv.quantite) : (ms.length ? 0 : null), entrees = 0, sorties = 0;
@@ -269,6 +282,18 @@ function pharmaAlertes_(u, etat, enCours, inventaireMois, inconnus, valideur, op
   return out;
 }
 
+/* santé v7 : le STOCK gardé 60 s par Sante6Stock.gs est refait après toute sortie, entrée, inventaire ou date */
+function pharmaOublierStock_() { if (typeof sante6StockOublier_ === "function") sante6StockOublier_(); }
+/* message à ceux qui tiennent la pharmacie (Xavier par défaut), jamais à soi-même → [prénoms prévenus] */
+function pharmaMessageStock_(u, texte, lien) {
+  var envoyes = [], moi = pharmaNorm_(u && u.prenom);
+  if (typeof destinatairesApi_ !== "function" || typeof messageApi_ !== "function") return envoyes;
+  destinatairesApi_(pharmaAlerteStockCible_()).forEach(function (q) {
+    if (pharmaNorm_(q) === moi) return;
+    try { messageApi_((u && u.prenom) || "Appli", q, texte, lien || "pharmacie?onglet=commande", "pharmacie", { heures: true }); envoyes.push(q); } catch (e) { /* prénom inconnu */ }
+  });
+  return envoyes;
+}
 /* ---------- lecture des onglets ---------- */
 function pharmaTz_() { return SpreadsheetApp.getActive().getSpreadsheetTimeZone(); }
 function pharmaAujourdhui_() { return Utilities.formatDate(new Date(), pharmaTz_(), "yyyy-MM-dd"); }
@@ -316,7 +341,7 @@ function pharmaProduits_() {
     var statut6 = pharmaNorm_(r[13]);
     return { id: String(r[0]), nom: String(r[1]), unite: String(r[2] || "unité"), contenance: r[3], unite_contenance: String(r[4] || ""), seuil: Number(r[5]) || 0,
       vise: Number(r[6]) || 0, alias: String(r[7] || ""), actif: !/^(non|faux|false|0)$/i.test(String(r[8]).trim()), remarque: String(r[9] || ""), modifie_par: String(r[10] || ""), _ligne: i + 2,
-      id6: String(r[12] || ""), statut6: statut6, retire: statut6 === "retire", au_besoin: pharmaOui_(r[14]), seuil_a_completer: pharmaOui_(r[15]), contenance_a_completer: pharmaOui_(r[16]),
+      id6: String(r[12] || ""), statut6: statut6, retire: statut6 === "retire", a_finir: statut6 === "a finir", au_besoin: pharmaOui_(r[14]), seuil_a_completer: pharmaOui_(r[15]), contenance_a_completer: pharmaOui_(r[16]),
       remplace_par: String(r[17] || "").split(/\s*[;,]\s*/).filter(String), remplace_texte: String(r[18] || ""), stock_restant: String(r[19] || ""), cond_texte: String(r[20] || ""), seuil_texte: String(r[21] || ""), synchro: r[22] ? pharmaQuand_(r[22]) : "" };
   }).filter(function (p) { return p.id && p.nom; });
 }
@@ -364,6 +389,7 @@ function pharmacieDecompter_() {
     var sh = pharmaOnglet_(PHARMA_ONGLET_MOUV, PHARMA_ENTETES_MOUV);
     lignes.forEach(function (l) { while (l.length < PHARMA_ENTETES_MOUV.length) l.push(""); });
     sh.getRange(sh.getLastRow() + 1, 1, lignes.length, PHARMA_ENTETES_MOUV.length).setValues(casesApi_(lignes));
+    pharmaOublierStock_();
   }
   return { sorties: d.sorties.length, inconnus: d.inconnus.length, retires: d.retires.length, deja_comptes_appli: d.lies.length, depuis: depuis };
 }
@@ -377,6 +403,8 @@ function pharmaRestes_(mouv, produits) {
   }
   var limite = pharmaDateDecalee_(-60);
   mouv.forEach(function (m) {
+    var fiche = pharmaACompter_(m) ? (produits || []).filter(function (x) { return x.id === m.id; })[0] : null;
+    if (fiche && pharmaConverti_(m, fiche)) return;                              // la fiche est complétée : comptée dans le stock
     if (m.type === "à vérifier" && !/^inv:/.test(m.ref) && m.date >= limite) inconnus.push({ ref: m.ref, date: m.date, animal: m.animal, produit: m.produit, dose: m.quantite ? m.quantite + " " + m.unite : "", raison: m.remarque || "quantité à vérifier" });
   });
   return { inconnus: inconnus, retires: retires };
@@ -434,6 +462,7 @@ function pharmaSortieSoin_(u, o) {
   var produits = pharmaProduits_(), mouv = pharmaMouvements_();
   var chercher = function (id, nom) {
     var pr = id ? produits.filter(function (x) { return x.id6 === String(id) || x.id === String(id); })[0] : null;
+    if (!pr && o.base_id) pr = produits.filter(function (x) { return x.id === String(o.base_id) && !x.id6; })[0];
     return pr || (nom ? pharmaTrouverProduit_(nom, produits) || pharmaChercherNom_(nom, produits.filter(function (x) { return x.retire; })) : null);
   };
   var pr = chercher(o.produit_id, o.produit_nom);
@@ -448,25 +477,40 @@ function pharmaSortieSoin_(u, o) {
   var ecrire = function (type, q, uniteStock, remarque, lie) { sh.appendRow([quand, "'" + jour, pr ? pr.id : String(o.produit_id || ""), nom, type, q, uniteStock, ref, source, (u && u.prenom) || "", remarque || "", animal, lie || "", String(o.soin || "").slice(0, 40)].map(caseApi_)); };
   var verifier = function (raison) {
     ecrire("à vérifier", qte > 0 ? qte : 0, unite, raison);
+    pharmaOublierStock_();
     return { ok: true, decompte: false, a_verifier: true, raison: raison, stock: null, sous_seuil: false };
   };
   if (!pr) return verifier("produit pas dans la pharmacie (liste v6 à mettre à jour ?)");
-  if (pr.actif === false) return verifier("produit retiré ou désactivé : sortie pas décomptée");
-  if (!(qte > 0) || !unite) return verifier("quantité ou unité manquante");
-  var q = pharmaQuantite_(String(qte) + " " + unite, pr);
-  if (q === null || !(q > 0)) return verifier(pharmaRaison_(String(qte) + " " + unite, pr));
-  /* déjà décompté par Horizon (le décompte est passé avant la remontée de l'appli) ? */
+  if (pr.actif === false && !(o.a_finir || pr.a_finir)) return verifier("produit retiré ou désactivé : sortie pas décomptée");
+  /* déjà décompté par Horizon (le décompte est passé avant la remontée de l'appli) ? Cherché AVANT la conversion : une dose qu'on ne
+     sait pas convertir ne doit pas non plus compter une 2e fois. Un produit à finir désactivé se compte quand même. */
   var liees = {}; mouv.forEach(function (m) { if (m.lie) liees[m.lie] = true; });
   var hz = mouv.filter(function (m) {
     return m.type === "sortie" && m.quantite > 0 && !/^soin:/.test(m.ref) && !liees[m.ref] && m.id === pr.id && pharmaJoursEntre_(m.date, jour) <= 1 && animal && pharmaMemeAnimal_(pharmaAnimalMouv_(m), animal);
   })[0];
+  if (o.a_finir || pr.a_finir) pr.actif = true;
   var avant = etatDe(mouv);
   if (hz) {
     ecrire("déjà compté (Horizon)", 0, pr.unite, "déjà décompté par la ligne Horizon " + hz.ref, hz.ref);
+    pharmaOublierStock_();
     return { ok: true, decompte: false, deja_horizon: true, stock: avant ? avant.stock : null, sous_seuil: !!avant && (avant.statut === "sous_seuil" || avant.statut === "rupture") };
+  }
+  if (!(qte > 0) || !unite) return verifier("quantité ou unité manquante");
+  var dose = String(qte) + " " + unite, q = pharmaQuantite_(dose, pr);
+  /* fiche de la base incomplète mais « 1 unité comptée = 1 flacon » : le conditionnement du paquet dit combien contient un flacon */
+  if ((q === null || !(q > 0)) && o.meme_unite && o.conditionnement)
+    q = pharmaQuantite_(dose, { nom: pr.nom, unite: o.conditionnement.unite || pr.unite, contenance: o.conditionnement.contenance, unite_contenance: o.conditionnement.unite_contenance });
+  if (q === null || !(q > 0)) {
+    var depuis = ""; mouv.forEach(function (m) { if (m.id === pr.id && (m.type === "inventaire" || m.type === "entrée") && String(m.quand) > depuis) depuis = String(m.quand); });
+    var dejaDit = mouv.some(function (m) { return m.id === pr.id && pharmaACompter_(m) && String(m.quand) >= depuis; });
+    var rep = verifier(PHARMA_A_COMPTER + " : " + pharmaRaison_(dose, pr));
+    rep.contenance_a_compter = true;
+    if (!dejaDit) pharmaMessageStock_(u, pr.nom + " : " + String(qte).replace(".", ",") + " " + unite + " sortis, contenance à compter.", "pharmacie?onglet=produits");
+    return rep;
   }
   ecrire("sortie", q, pr.unite, "", "");
   mouv.push({ quand: pharmaQuand_(quand), date: jour, id: pr.id, produit: nom, type: "sortie", quantite: q, unite: pr.unite, ref: ref, source: source, prenom: "", remarque: "", animal: animal, lie: "", soin: "" });
+  pharmaOublierStock_();
   var apres = etatDe(mouv), dessous = !!apres && (apres.statut === "sous_seuil" || apres.statut === "rupture"), alerte = false;
   if (dessous && !(avant && (avant.statut === "sous_seuil" || avant.statut === "rupture")) && typeof alerteApi_ === "function") {
     try {
@@ -515,7 +559,9 @@ function pharmaV6Normaliser_(x) {
   var num = function (v) { var n = Number(String(v === undefined || v === null ? "" : v).replace(",", ".").replace(/\s/g, "")); return v === undefined || v === null || v === "" || isNaN(n) ? null : n; };
   var n = num(sm.quantite !== undefined ? sm.quantite : sm.nombre);
   var besoin = sm.au_besoin === true || /besoin/i.test(stexte);
-  var retire = /^retir/.test(pharmaNorm_(x.statut));
+  var retire = /^retir/.test(pharmaNorm_(x.statut)), aFinir = pharmaNorm_(x.statut) === "a finir";   // à finir : plus racheté, jamais rouge
+  if (aFinir) { besoin = true; n = null; }
+  var stk = x.stock || {};
   var remplace = x.remplace_par;
   if (typeof remplace === "string") remplace = [remplace]; else if (!Array.isArray(remplace)) remplace = [];
   remplace = remplace.map(function (r) { return typeof r === "string" ? r : (r && r.id) || ""; }).filter(String);
@@ -523,7 +569,8 @@ function pharmaV6Normaliser_(x) {
   (Array.isArray(x.noms_horizon) ? x.noms_horizon : String(x.noms_horizon || "").split(/\s*;\s*/)).concat(pharmaAliasDe_(x.nom), x.code ? [x.code] : []).forEach(function (a) { a = pharmaSansPrix_(a); if (a && alias.indexOf(a) < 0 && pharmaNorm_(a) !== pharmaNorm_(x.nom)) alias.push(a); });
   var aCompleterCond = /à compléter/i.test(String(c.texte || "")) || /\bou\b/.test(ctexte);   // « [À COMPLÉTER] » ou plusieurs tailles (plusieurs tailles de flacon)
   return { id6: String(x.id || ""), nom: pharmaSansPrix_(x.nom).slice(0, 80), retire: retire, unite: pharmaUniteV6_(forme, c.texte), contenance: num(cont), unite_contenance: String(uc || "").slice(0, 20),
-    seuil: n === null ? 0 : n, au_besoin: besoin, seuil_a_completer: !retire && !besoin && n === null, contenance_a_completer: aCompleterCond && !retire,
+    seuil: n === null ? 0 : n, au_besoin: besoin, seuil_a_completer: !retire && !besoin && n === null, contenance_a_completer: aCompleterCond && !retire && !aFinir,
+    a_finir: aFinir, base_id: String(stk.base_id || ""), meme_unite: stk.meme_unite === true,
     alias: alias, remplace_par: remplace, remplace_texte: pharmaSansPrix_(x.remplace_texte || x.remplace_par_texte).slice(0, 300), stock_restant: pharmaSansPrix_(x.stock_restant_texte !== undefined ? x.stock_restant_texte : x.stock_restant).slice(0, 300),
     cond_texte: ctexte.slice(0, 200), seuil_texte: stexte.slice(0, 200) };
 }
@@ -544,13 +591,17 @@ function pharmaV6Synchroniser_(produits, opts) {
   var avecMouv = {}; mouv.forEach(function (m) { if (PHARMA_TYPES_NEUTRES.indexOf(m.type) < 0) avecMouv[m.id] = true; });
   var stockPar = {}; pharmaStock_(existants, mouv).forEach(function (e) { stockPar[e.id] = e; });
   var rez = { ajoutes: 0, modifies: 0, retires: 0, inchanges: 0, total_gardes: 0, total_retires: 0, ecarts: [], conserves: [], retires_avec_stock: [], a_completer: { stock_minimum: [], conditionnement: [] } };
-  var num = existants.reduce(function (m, x) { return Math.max(m, Number(String(x.id).replace(/\D/g, "")) || 0); }, 0), nouvelles = [], misesAJour = [];
+  var num = existants.reduce(function (m, x) { return Math.max(m, Number(String(x.id).replace(/\D/g, "")) || 0); }, 0), nouvelles = [], misesAJour = [], prises = {};
   liste.forEach(function (brut) {
     var n = pharmaV6Normaliser_(brut);
     if (!n.id6 || !n.nom) return;
     if (n.retire) rez.total_retires++; else rez.total_gardes++;
-    var ex = existants.filter(function (x) { return x.id6 === n.id6; })[0] || existants.filter(function (x) { return !x.id6 && (pharmaNorm_(x.nom) === pharmaNorm_(n.nom) || pharmaNorm_(x.nom).replace(/ /g, "") === pharmaNorm_(n.nom).replace(/ /g, "")); })[0];
-    var statut6 = n.retire ? "retiré" : "gardé";
+    var libre = function (x) { return !prises[x.id]; };
+    var ex = existants.filter(function (x) { return x.id6 === n.id6; })[0]
+      || (n.base_id ? existants.filter(function (x) { return libre(x) && !x.id6 && x.id === n.base_id; })[0] : null)
+      || existants.filter(function (x) { return libre(x) && !x.id6 && (pharmaNorm_(x.nom) === pharmaNorm_(n.nom) || pharmaNorm_(x.nom).replace(/ /g, "") === pharmaNorm_(n.nom).replace(/ /g, "")); })[0];
+    if (ex) prises[ex.id] = true;
+    var statut6 = n.retire ? "retiré" : n.a_finir ? "à finir" : "gardé";
     if (!n.retire) {
       if (n.seuil_a_completer) rez.a_completer.stock_minimum.push(n.nom);
       if (n.contenance_a_completer || /à compléter/i.test(n.cond_texte)) rez.a_completer.conditionnement.push(n.nom);
@@ -572,7 +623,7 @@ function pharmaV6Synchroniser_(produits, opts) {
     if (!n.retire) {
       if (main) rez.conserves.push(ex.nom);
       else {
-        if (avecMouv[ex.id] && pharmaNorm_(ex.unite) !== pharmaNorm_(n.unite)) rez.ecarts.push({ produit: ex.nom, champ: "unité de stock", garde: ex.unite, paquet: n.unite });   // l'historique du stock reste dans l'ancienne unité (et sa contenance)
+        if (avecMouv[ex.id] && pharmaNorm_(ex.unite) !== pharmaNorm_(n.unite) && !n.meme_unite) rez.ecarts.push({ produit: ex.nom, champ: "unité de stock", garde: ex.unite, paquet: n.unite });   // l'historique du stock reste dans l'ancienne unité (et sa contenance)
         else { l[2] = n.unite; l[3] = n.contenance === null ? "" : n.contenance; l[4] = n.unite_contenance; }
         if (Number(ex.seuil) && Number(ex.seuil) !== n.seuil && ex.id6 === "") rez.ecarts.push({ produit: ex.nom, champ: "stock minimum", garde: ex.seuil, paquet: n.seuil });
         l[5] = n.seuil;
@@ -580,6 +631,7 @@ function pharmaV6Synchroniser_(produits, opts) {
         if (ex.statut6 === "retire") l[8] = "oui";
         l[10] = PHARMA_SYNCHRO;
       }
+      if (n.a_finir) l[8] = "oui";                                               // à finir : ses sorties doivent se compter
     } else {
       /* retiré : jamais supprimé. Désactivé, sauf s'il reste du stock compté (règle pour finir les stocks : réponse de Kevin à QK-03) */
       if (stock && stock.stock > 0) { rez.retires_avec_stock.push({ produit: ex.nom, stock: stock.stock, unite: ex.unite }); l[8] = "oui"; }
@@ -594,6 +646,7 @@ function pharmaV6Synchroniser_(produits, opts) {
   });
   misesAJour.forEach(function (m) { sh.getRange(m.ligne, 1, 1, m.valeurs.length).setValues(casesApi_([m.valeurs])); });
   if (nouvelles.length) sh.getRange(sh.getLastRow() + 1, 1, nouvelles.length, PHARMA_ENTETES_PRODUITS.length).setValues(casesApi_(nouvelles));
+  pharmaOublierStock_();
   return rez;
 }
 function mod_pharmacie_v6_synchroniser_(u, p) {
@@ -604,6 +657,7 @@ function mod_pharmacie_v6_synchroniser_(u, p) {
 /* ---------- actions ---------- */
 function pharmaNote_(e, pr, produits) {   // petite phrase sous le nom du produit
   if (pr && pr.retire) return pharmaRemplacement_(pr, produits).texte;
+  if (pr && pr.a_finir) return "À finir, ne plus en racheter.";
   if (e.au_besoin) return "Pas de stock permanent : commandé au besoin.";
   if (e.seuil_a_completer) return "Stock minimum à compléter par Kevin.";
   return "";
@@ -662,6 +716,7 @@ function mod_pharmacie_produit_(u, p) {
   var besoin = p.au_besoin === undefined ? (ex ? ex.au_besoin : false) : (p.au_besoin === true || /^(oui|vrai|true|1|on|x)$/i.test(String(p.au_besoin)));
   if (ex) { sh.getRange(ex._ligne, 1, 1, ligne.length).setValues(casesApi_([ligne])); sh.getRange(ex._ligne, 15, 1, 1).setValues(casesApi_([[besoin ? "oui" : ""]])); }
   else { sh.appendRow(ligne.concat(["", "", besoin ? "oui" : ""]).map(caseApi_)); }
+  pharmaOublierStock_();
   return { enregistre: true, id: id };
 }
 /* ---------- inventaire V1 « Rien de faux » ----------
@@ -773,6 +828,7 @@ function mod_pharmacie_inventaire_(u, p) {
   });
   if (fini) pharmaClore_(u, p, inventaire, g.quand, jour, idPhoto, f2 ? null : { n: comptes.length - out.a_ranger.length, ecarts: out.ecarts }, mouv, douteux);
   out.fini = fini;
+  pharmaOublierStock_();
   if (comptes.length) pharmaFermerAlertesStock_(u);
   return out;
 }
@@ -819,6 +875,7 @@ function mod_pharmacie_entree_(u, p) {
   if (!pr) throw new Error("Produit inconnu.");
   if (!(q > 0) || q > 10000) throw new Error("Quantité reçue ?");
   pharmaOnglet_(PHARMA_ONGLET_MOUV, PHARMA_ENTETES_MOUV).appendRow([new Date(), "'" + pharmaAujourdhui_(), pr.id, pr.nom, p.type === "correction" ? "correction" : "entrée", p.type === "correction" ? Number(p.quantite) : q, pr.unite, "", String(p.source || "réception").slice(0, 120), u.prenom, String(p.remarque || "").slice(0, 200)].map(caseApi_));
+  pharmaOublierStock_();
   pharmaFermerAlertesStock_(u);
   return { enregistre: true };
 }
