@@ -116,11 +116,12 @@ egal(etat(g), [['VL1', 'A2', T3], ['VL2', 'B2', T1]], 'commander avec numero 2 :
 
 /* ---------- 6. refaire pendant un chargement en cours ---------- */
 g = deux(); a('08:30'); pese(g, 'V1', C1.slice(0, 2), '08:31', 'VL1', 'A'); g.appel(L, 'melangeuse.plan');
-a('08:35'); jour(g, [mel('A2', 1, C3)]);
-Q = plan(g); egal(vue(Q), [['VL1', 'auto', T1], ['VL2', 'A2', T3], ['VL3', 'B', T2]], 'le chargement en cours garde ses kilos, la nouvelle vaut après');
+a('08:35'); r = jour(g, [mel('A2', 1, C3)]);
+ok(/VL 1 est en cours de chargement : elle garde ses kilos\. Tes nouveaux kilos remplacent la VL 2\./.test(r.dit || ''), 'Kevin est prévenu : VL 1 en cours, la nouvelle remplace la VL 2' + (r.dit ? '' : ' : ' + JSON.stringify(r.erreur)));
+Q = plan(g); egal(vue(Q), [['VL1', 'A', T1], ['VL2', 'A2', T3]], 'UN NUMÉRO = UNE MÉLANGEUSE : le chargement en cours garde ses kilos, la nouvelle prend la VL 2 (2 mélangeuses, pas 3)');
 egal([Q.vl.commande.id, Q.vl.commande.attend, Object.keys(Q.commencees || {})], ['A2', true, ['VL1']], 'attend, et « commencée » sur la sienne');
 a('09:10'); finir(g, 'V1', C1, '08:30', '09:05', 'VL1', {commande: 'A'});
-egal(etat(g), [['VL1', 'faite', 0], ['VL2', 'A2', T3], ['VL3', 'B', T2]], 'son « fait » se relie à SON numéro : rien d\'autre n\'est consommé');
+egal(etat(g), [['VL1', 'faite', 0], ['VL2', 'A2', T3]], 'son « fait » se relie à SON numéro : rien d\'autre n\'est consommé');
 egal(lignes(g, 'Commandes_melangeuse').filter(x => x.type === 'faite').map(x => x.id), ['A'], 'ligne « faite » sur A');
 
 /* ---------- 7. ancien téléphone : commander sans numéro ---------- */
@@ -153,7 +154,7 @@ env(g, K, 'commander', {id: 'n1', annule: true}); egal(etat(g), [['VL', 'n2', T3
 const prep = (p, x) => g.executer(`JSON.stringify(mel_autrePrepa_(${JSON.stringify(x)}, ${p}))`);
 const X = {vaches: 12, jours: 2, kg: 600, paille: 30, zeo: 6, parBox: [{box: 2, vaches: 5, kg: 265}, {box: 3, vaches: 7, kg: 371}]};
 let A = JSON.parse(prep(600, X)); egal([A.nom, A.paille, A.zeo, A.melangeMin, A.parBox.map(b => b.kg)], ['les box 2 et 3', 30, 6, 3, [265, 371]], 'autreLot : paille, ZeoBooster, par box, 3 min');
-A = JSON.parse(prep(500, X)); egal([A.parBox.map(b => b.kg), A.parBox.reduce((s, b) => s + b.kg, 0)], [[223, 313], 536], 'kilos gardés différents : les box suivent, total juste');
+A = JSON.parse(prep(500, X)); egal([A.paille, A.zeo, A.parBox.map(b => b.kg), A.parBox.reduce((s, b) => s + b.kg, 0)], [25, 5, [221, 309], 530], '500 kg gardés sur 600 : paille et ZeoBooster au prorata, les box suivent, total juste');
 A = JSON.parse(prep(600, {vaches: 8, jours: 2, kg: 600})); egal(A, {code: 'PREPA', nom: 'Prépa vêlage', kg: 600, vaches: 8, jours: 2}, 'Prepa.gs d\'avant : comme avant');
 
 console.log(`commandes_jour_gs_test : ${nOk} OK, ${nKo} échec(s)`);

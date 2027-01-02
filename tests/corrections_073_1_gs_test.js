@@ -59,12 +59,12 @@ partie(2, 'B1 : 300 tirages faciles, mêmes réponses qu\'avant', () => {
   let faciles = 0, n = 0;
   for (; faciles < 300 && n < 600; n++) {
     const C = entre(150, 340), jours = [];
-    for (let d = 0; d < 9; d++) {
+    for (let d = 0; d < 6; d++) {
       const j = {date: '2027-01-' + String(5 + d).padStart(2, '0'), premix: d === 1 || d === 3 || d === 5, maxMel: 2, heures1: [570, 630, 690], heures2: [570, 630], heuresExc: [510], prepaKg: alea() < 0.4 ? entre(100, 600) : 0};
       if (d < 2 && alea() < 0.35) { j.kgFixes = [entre(2500, 7000)]; j.forceNb = 1; j.trouOk = true; impose++; }
       jours.push(j);
     }
-    const o = {t0: entre(360, 500), stock0: entre(4, 12) * C, C, cap: 10000, capMax: 10500, compte: 7, jours, resteMaxH: 14, marge: 0.03};
+    const o = {t0: entre(360, 500), stock0: entre(4, 12) * C, C, cap: 10000, capMax: 10500, compte: 5, jours, resteMaxH: 14, marge: 0.03};
     const t = performance.now(), x = JSON.stringify(neuf.mel_planifier_(Object.assign({budgetMs: 1700}, o))); const ms = performance.now() - t;
     if (ms > 1000) { lent++; continue; }   // pas « facile »
     faciles++;

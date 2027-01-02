@@ -12,7 +12,7 @@ const VD = Date; let T0 = 0;
 const figer = V => { const D = function (...z) { return z.length ? new V(...z) : new V(T0); }; D.prototype = V.prototype; D.now = () => T0; D.parse = V.parse; D.UTC = V.UTC; return D; };
 const src = (f, v) => v ? cp.execFileSync('git', ['show', v + ':' + f], {cwd: F.RACINE, encoding: 'utf8'}) : fs.readFileSync(path.join(F.RACINE, f), 'utf8');
 /* le planificateur (fonction pure) est joué hors du bac à sable : mêmes résultats, beaucoup plus vite */
-const natif = v => { const s = src('apps-script/Melangeuse.gs', v), i = s.indexOf('function mel_planifier_(o)'), j = s.indexOf('/* ---------- lectures pour le planning', i); return new Function(/var MEL_JOURS_FR = [^\n]*/.exec(s)[0] + '\n' + /function mel_jourSemaine_[^\n]*/.exec(s)[0] + '\n' + s.slice(i, j) + '\nreturn mel_planifier_;')(); };
+const natif = v => { const s = src('apps-script/Melangeuse.gs', v), i = s.indexOf('function mel_planifier_(o)'), j = s.indexOf('/* ---------- lectures pour le planning', i); return new Function(/var MEL_JOURS_FR = [^\n]*/.exec(s)[0] + '\n' + /function mel_jourSemaine_[^\n]*/.exec(s)[0] + '\n' + 'function mel_chrono_() { return Date.now(); }\n' + s.slice(i, j) + '\nreturn mel_planifier_;')(); };
 const NATIF = {nouveau: natif(''), avant: natif(AVANT)};
 const alea = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const p2 = n => String(n).padStart(2, '0'), iso = t => { const d = new VD(t); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
