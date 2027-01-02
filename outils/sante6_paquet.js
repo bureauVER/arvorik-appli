@@ -45,6 +45,7 @@ require(path.join(RACINE, 'sante6', 'paquet.js'));
 const C = S6.C, O = S6.outils;
 const FAUX = path.join(RACINE, 'tests', 'donnees', 'sante6_paquet_FAUX.json');
 const DEMO = path.join(RACINE, 'sante6', 'demo.js');
+const FAUX7 = path.join(RACINE, 'tests', 'donnees', 'sante7_paquet_FAUX.json');   // format 2, inventé ; « _stock » : STOCK inventé
 const TAILLE_MAX = 600000;
 const FORMULE = "appeler Kevin ou Xavier ; s'ils sont absents, demander conseil au vétérinaire par téléphone";
 /* cartes que la mission range parmi les cartes sans dose (déclaration du 20/12) : toutes leurs lignes restent à compléter */
@@ -1712,7 +1713,8 @@ function tableDesDoses(paquet, fichier, J, noms) {
 
 /* ---------------------------------------------------------------- démo ---------------------------------------------------------------- */
 /* texte exact de sante6/demo.js pour le paquet FAUX donné (un test vérifie que le fichier du dépôt est à jour) */
-function texteDemo(faux) {
+function texteDemo(faux, faux7) {
+  const p7 = copie(faux7 || lireJson(FAUX7)), stock = p7._stock; delete p7._stock;
   return `/* Arvorik v0.6.0 – santé v6 – DÉMO : paquet INVENTÉ (FAUX) pour le mode démo et les tests. JS pur.
    FICHIER GÉNÉRÉ par « node outils/sante6_paquet.js --demo » depuis tests/donnees/sante6_paquet_FAUX.json : ne pas modifier à la main
    (un test vérifie qu'il est identique au FAUX). Aucune donnée de la ferme : aucun produit, aucune dose, aucun seuil réel. */
@@ -1722,6 +1724,8 @@ function texteDemo(faux) {
   if (racine.ARVORIK) racine.ARVORIK.sante6 = S6;
   else if (typeof window !== 'undefined') { window.ARVORIK = window.ARVORIK || {modules: {}}; window.ARVORIK.sante6 = S6; }
   S6.DEMO_PAQUET = ${JSON.stringify(faux)};
+  S6.DEMO_PAQUET_7 = ${JSON.stringify(p7)};
+  S6.DEMO_STOCK = ${JSON.stringify(stock)};
   if (typeof module !== 'undefined' && module.exports) module.exports = S6;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
 `;

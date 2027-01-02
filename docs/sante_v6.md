@@ -440,3 +440,65 @@ plus haut, « règles des fraîches » sans chiffre.
 - **Anciens écrans ouverts depuis la v6** (« Contrôles à revoir », « Photos ») : `params.v05` = 1, ou `'serveur'` si la v6 n'est pas encore
   sur le serveur. Dans le premier cas, « Ouvrir Diagnostic » et « Refaire un passage » mènent au Diagnostic v6.
 - `Sante6.gs` et `Sante6Noyau.gs` se remplacent **ensemble** (le premier appelle `tropTot`, qui est dans le second) : `Sante6Noyau.gs` d'abord.
+
+## Format 2 (encyclopédie v7)
+
+#### Le paquet format 2 (`format: "arvorik-sante6-2"`)
+Comme le format 1 (`docs/sante_v6.md` § 3), plus, sur chaque carte, `besoins[]`. Un besoin = un rôle (antibiotique, anti-inflammatoire…) : **un seul produit sort par besoin**.
+- **besoin** : `id`, `titre`, `choix[]`, `si_rien {type: "appeler"|"sans", texte}`, et facultatifs `exige` (id d'un autre besoin de la carte, ex. `antibiotique`), `exige_texte`, `demande {fait, question}`.
+- **choix** : `id` (`CODE/besoin/n`), `rang`, `rang_kevin` (nombre ou null), `source` (`stock`|`v6`), `produit`, `produit_nom`, `usage` (`notice`|`ordonnance`|`appeler`), `suivi_stock`, `condition {texte, si[], question?}`, `lignes[]` (ids ; vide si `appeler`), `appel_texte`, `pourquoi`, `decision_kevin`, `note_direction`, `ordonnance_statut?`, et facultatifs `demande {fait, question}`, `appeler_avant {texte}`.
+- **ligne** : les champs du format 1, plus `besoin`, `choix_id`, et facultatifs `quartiers_tous: true` (tarissement : toujours les 4 quartiers), `exception_s03`, `mention`, `note_dose`. Dans `delai.lait` : facultatifs `et: [{depart: "velage", h}, {depart: "derniere_administration", h}]` et `regle: "la_plus_tardive"`, `et_derive: true`.
+- **produit** : plus `statut: "a_finir"`, `conservation {apres_ouverture_j, texte}`, `stock {base_id, suppose_present, meme_unite}`, `ordonnance.statut: "declaree"`.
+- Une ligne qui n'est citée par aucun choix est « hors besoin ».
+- `demande`, `appeler_avant`, `quartiers_tous`, `et_derive` sont posés par l'outil `outils/sante7_paquet.js` (mission D), à partir des textes de la v7.
+
+#### `S6.choix.choisir(paquet, code, contexte, stock, options)` → Resultat (fichier `sante6/choix.js`, pur ; mission A)
+`stock` = objet STOCK ci-dessous, ou `null` (jamais reçu). `options` = `{passe: [{produit, raison: "pas_trouve"|"perime"}], force: {<id besoin>: <id choix>}, exclues: [id ligne], debut, velage, quartiers, onglons}`.
+```
+Resultat = {v7: true, besoins: [Besoin], lignes: [ids retenus, hors besoin compris], a_demander: [faits], questions: [Question],
+            bloque: null | {besoin, texte}, sans_dose: [{ligne, produit_nom}], faits: {"etat.antibiotique_prevu": true|false}}
+Besoin   = {id, titre, etat: "retenu"|"question"|"attente"|"appeler_avant"|"appeler"|"sans", retenu: id choix|null, produit, produit_nom, pourquoi,
+            lignes: [ids], ecartes: [{choix, produit, produit_nom, code, raison}], autres: [{choix, produit, produit_nom, texte}],
+            alertes: [{code, niveau: "orange"|"info", texte}], appel: null|{texte, cite: [textes]}}
+code d'un écarté : sans_dose | categorie | condition | pas_trouve | zero | introuvable | perime | ouvert_vieux | regle | incomplet
+code d'une alerte : jamais_compte | cure_courte | cure_inconnue | ouvert_vieux | ouverture_inconnue | ordonnance_non_vue
+```
+Carte sans `besoins` (format 1, ou liste vide) : rend `{v7: false}` et rien ne change par rapport à aujourd'hui.
+
+`S6.choix.verifier(paquet, code, prescription, contexte, stock)` → `[{code, ligne, produit, message}]` : ce qui est interdit dans une prescription déjà faite. Codes : `DEUX_CHOIX` (deux produits pour un besoin), `EXIGE` (anti-inflammatoire sans l'antibiotique demandé), `CONDITION` (condition de la ligne ou du choix fausse), `PERIME`, `PLUSIEURS_LIGNES` (deux lignes « au choix » du même produit), `APPELER_AVANT`. Stock à 0 : **pas** interdit.
+`S6.choix.choixDeLigne(paquet, idLigne)` → `{carte, besoin, choix}` ou `null`.
+
+`S6.doses.prescrire(paquet, code, contexte, options)` appelle `choisir` toute seule quand la carte a des `besoins` (options en plus : `stock`, `passe`, `force`, `exclues`). La prescription rendue porte `choix_v7` = le Resultat. Personne ne peut donc obtenir deux antibiotiques, même en oubliant d'appeler `choisir`. Option interne `brut: true` : calcul des seules lignes de `options.lignes`, sans choix (même si la liste est vide).
+
+#### STOCK (fabriqué par le serveur, lu par `choisir` ; mêmes champs partout)
+```
+{calcule_le: ISO, paquet: version, produits: {"P-xxx": {base_id, nom, stock: nombre|null, unite, contenance: nombre|null, unite_contenance,
+   suppose_present: bool, perime_le: "AAAA-MM-JJ"|null, stock_perime: nombre (0 si rien), ouvert_le: "AAAA-MM-JJ"|null,
+   introuvable: null|{le, par}, non_converti: [{quantite, unite}]}}}
+```
+`stock: null` = jamais compté. Produit absent de la liste = jamais compté. `perime_le` = la date la plus proche parmi les flacons encore bons ; si tout est périmé, la dernière date, et `stock_perime` = tout le stock.
+
+#### Les actions de l'API (mission B ; noms dans `S6.C.ACTIONS`, mission A)
+| Clé | Action | Entrée → réponse |
+|---|---|---|
+| `STOCK` | `sante.v6_stock` | `{}` → `{stock: STOCK, listes: null | {recompter: [{produit, base_id, nom, raisons: [textes]}], commander: [{produit, base_id, nom, stock, unite, cartes: [codes], commandee_le: ""|date}]}}` ; `listes` seulement pour la direction et les valideurs |
+| `DATE_PRODUIT` | `sante.v6_date_produit` | `{_ecriture: true, _id, id, produit: "P-xxx", type: "peremption"|"illisible"|"pas_trouve"|"ouverture"|"fini", date: "AAAA-MM-JJ"|"", soin?, animal?, carte?, fait_le}` → `{enregistre: true, deja?, perime: bool, previens: [prénoms], produit: entrée STOCK à jour}` |
+| `VELAGE` | `sante.v6_velage` | `{_ecriture: true, _id, soin, date: "AAAA-MM-JJ"}` → `{enregistre: true, fin: {lait, viande}}`. **Troisième action, ajoutée par le chef 3** : sans elle, le délai du Cepravin ne peut pas être calculé au vrai vêlage quand Horizon ne le dit pas |
+
+`sante.v6_en_cours` rend en plus `attend_velage: [{animal, soin, carte, produit_nom, traite_le, texte}]`. La fiche envoyée à `sante.v6_valider` porte en plus `etat` (les faits `etat.*` connus du téléphone) et `options` = `prescription.options`.
+
+Onglet neuf de la base `Pharmacie_dates` (on ajoute, on n'efface jamais), colonnes dans cet ordre : `Horodatage`, `Id produit` (id de la base, PHxxx), `Type` (`péremption`, `illisible`, `pas trouvé`, `ouverture`, `fini`), `Date`, `Prénom`, `Id soin`, `Réf` (l'`id` de l'envoi, contre les doublons), `Remarque`.
+
+#### Fin du lait au vrai vêlage (P1)
+`S6.doses.delais(prescription, administrations, maintenant)` lit `prescription.velage` (ISO, vide tant qu'elle n'a pas vêlé). Ligne avec `delai.lait.et` et sans vêlage connu : `fin.lait = {h: null, type, prevue: null, au_moins: null, attend: "velage", plancher: ISO (traitement + le délai compté depuis le traitement), texte: le texte de la ligne, definitive: false}`. Vêlage connu : `prevue` = la plus tardive des deux dates.
+
+#### Précisions posées par le noyau (mission A)
+- `choixDeLigne` rend `{carte: code, besoin: objet du paquet, choix: objet du paquet}`.
+- `Resultat.questions` : `{fait, question, type, options?, unite?, regle, ligne?, besoin, choix?}`. Les réponses se mettent dans `contexte.reponses_securite` (y compris `ligne.<id choix>` et les faits d'une `demande`) : le téléphone doit les envoyer au serveur pour qu'il refasse le même choix.
+- `S6.C.FAITS_APPEL` (`etat.mammite_tres_legere`) : si un choix du besoin en dépend, la question est posée avant tout ; « non » → besoin `appeler`, aucun produit (pas même le choix v6) ; sans réponse → aucune dose.
+- Antibiotique en `appeler` ou `appeler_avant`, personne hors direction : `bloque` rempli, les autres besoins passent `attente` sans ligne (les lignes hors besoin restent). Antibiotique en `question` : un autre besoin déjà décidé attend aussi (ses questions, elles, restent posées).
+- Un `perime_le` du STOCK déjà passé à `contexte.maintenant` (stock gardé longtemps au téléphone) écarte le produit (`perime`).
+- `ordonnance_non_vue` : alerte pour la direction seulement.
+- `evaluer` d'une prescription v7 : ses `choix_v7.questions` sont redemandées ; rien à donner et un besoin en `appeler` → bloquant `V7_APPEL`.
+- `P.choix_v7` absent : la carte n'a pas de `besoins`. `prescrire` rend des `options` sans `lignes` ni `stock` : le serveur rappelle `prescrire` avec `options.stock`.
+- Tests : `tests/donnees/sante7_paquet_FAUX.json` (inventé) ; sa clé `_stock` est le STOCK de démonstration (`S6.DEMO_STOCK`), retirée de `S6.DEMO_PAQUET_7`.

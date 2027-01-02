@@ -86,7 +86,15 @@
     'etat.diarrhee_depuis_h': {question: 'La diarrhée a commencé il y a combien d\'heures ?', type: 'nombre', unite: 'h'},
     'etat.choc': {question: 'Elle est en choc ?', type: 'oui_non'},
     'etat.ains_aujourdhui': {question: 'Elle a déjà reçu un anti-inflammatoire aujourd\'hui ou dans les dernières 24 h ?', type: 'oui_non'},
-    'etat.corticoide_aujourdhui': {question: 'Elle a déjà reçu un corticoïde aujourd\'hui ou dans les dernières 24 h ?', type: 'oui_non'}
+    'etat.corticoide_aujourdhui': {question: 'Elle a déjà reçu un corticoïde aujourd\'hui ou dans les dernières 24 h ?', type: 'oui_non'},
+    'etat.mammite_tres_legere': {question: 'Lait peu modifié, quartier PAS gonflé, et vache qui mange et rumine bien ?', type: 'oui_non'},
+    'etat.velage_plus_47j': {question: 'Le vêlage est prévu dans plus de 47 jours ?', type: 'oui_non'},
+    'etat.mal_delivre': {question: 'Elle a mal délivré après ce vêlage ?', type: 'oui_non'},
+    'etat.mammite_clinique': {question: 'Elle a une mammite en ce moment (lait anormal ou quartier malade) ?', type: 'oui_non'},
+    'etat.velage_48h': {question: 'Le vêlage est prévu dans les 48 h ?', type: 'oui_non'},
+    'etat.direction_absente': {question: 'Kevin et Xavier sont absents ?', type: 'oui_non'},
+    'etat.bhb': {question: 'BHB mesuré (mmol/L) ?', type: 'nombre', unite: 'mmol/L'},
+    'animal.resultat_labo': {question: 'Le laboratoire a trouvé un germe ?', type: 'oui_non'}
   };
 
   function O() {
@@ -192,7 +200,7 @@
   function Verdict() { return {ok: false, bloquants: [], avertissements: [], rappels: [], ajuste: [], a_demander: []}; }
 
   function evaluerInterne(paquet, P, contexte) {
-    var o = O(), V = Verdict(), ctx = contexteEvalue(contexte || {}), dir = estDirection(ctx);
+    var o = O(), V = Verdict(), ctx = contexteEvalue(o.contexteSur(contexte)), dir = estDirection(ctx);
     var vus = {}, origines = {}, rs = ctx.reponses_securite || {};
     var ctxR = {reponses_securite: rs, animal: {}, etat: {}, utilisateur: ctx.utilisateur || {}};   // réponses de l'écran seulement
     /* réglage absent ou vide (serveur compris) → défaut du contrat S6.C.REGLAGES (« confirmer ») */
@@ -273,7 +281,14 @@
     var attente = lignes.filter(enAttente).map(function (lp) { return elementLigne(paquet, P, lp); });
     var medicament = elements.some(function (el) { return !!el.produit; });
 
-    /* 0. ce que la prescription attend encore (poids, faits des conditions de lignes) */
+    /* 0. ce que la prescription attend encore (poids, faits des conditions de lignes). Carte v7 : les questions du choix du
+       produit gardent leur texte et leurs réponses possibles */
+    var v7 = P.choix_v7;
+    liste(v7 && v7.questions).forEach(function (q) {
+      if (q.fait === 'animal.poids_kg' || !q.fait) return;
+      if (V.a_demander.indexOf(q.fait) < 0) V.a_demander.push(q.fait);
+      if (!origines[q.fait]) origines[q.fait] = {v7: q, regle: q.regle || null, ligne: q.ligne || null};
+    });
     liste(P.manque).forEach(function (f) { demander(f === 'poids' ? 'animal.poids_kg' : f, null, null, null); });
 
     /* 1. contrôles de base */
@@ -298,6 +313,15 @@
     if (P.statut_carte === 'a_completer' && !elements.some(function (el) { return el.lp.etat === 'a_completer'; }))
       bloquer({id: 'A_COMPLETER', texte: '[À COMPLÉTER] : carte pas encore complète (ordonnance à recopier).', levee: 'direction',
         message_direction: 'Carte pas encore complète [À COMPLÉTER] : suivre les consignes, noter ce qui est donné.'}, null, 'Cette carte n\'est pas encore complète [À COMPLÉTER].');
+
+    /* carte v7 : rien à donner et il faut appeler → on ne valide pas un soin vide */
+    if (v7 && !elements.length && !V.a_demander.length) {
+      var appels = liste(v7.besoins).filter(function (b) { return b.etat === 'appeler' || b.etat === 'appeler_avant' || (b.etat === 'attente' && v7.bloque); });
+      if (appels.length || v7.bloque) {
+        var tx = (v7.bloque && v7.bloque.texte) || (appels[0] && appels[0].appel && appels[0].appel.texte) || formule(paquet);
+        bloquer({id: 'V7_APPEL', texte: tx, levee: null}, null, tx);
+      }
+    }
 
     /* 2. règles du paquet */
     liste(paquet && paquet.regles).forEach(function (r) {
@@ -477,6 +501,7 @@
 
   /* texte et forme de la question d'un fait : la règle qui le demande d'abord, puis le texte par défaut, puis la condition */
   function questionDe(paquet, fait, origine) {
+    if (origine && origine.v7) { var cop = {}; Object.keys(origine.v7).forEach(function (k) { cop[k] = origine.v7[k]; }); return cop; }
     var regles = liste(paquet && paquet.regles), d = null;
     var r0 = origine && origine.regle ? regles.filter(function (r) { return r && r.id === origine.regle; })[0] : null;
     [r0].concat(regles).some(function (r) {
@@ -519,7 +544,7 @@
     return r.V.a_demander.map(function (f) {
       var org = r.origines[f], q = questionDe(paquet, f, org);
       var r0 = org && org.regle ? regles.filter(function (x) { return x && x.id === org.regle; })[0] : null;
-      var p = r0 && r0.reponse_obligatoire ? null : propose(f, contexte);
+      var p = r0 && r0.reponse_obligatoire ? null : propose(f, O().contexteSur(contexte));
       if (p) q.propose = p;
       return q;
     });
