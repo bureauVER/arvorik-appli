@@ -38,7 +38,7 @@ main{max-width:430px;margin:0 auto;padding:16px}
 <body>
 <div class="t-barre"><b>Test démo · alimentation</b>
   <select id="t-qui" aria-label="Personne"><option value="Paul|salarie">Paul (salarié)</option><option value="Léa|chauffeur">Léa (chauffeur)</option><option value="Kevin|kevin">Kevin</option><option value="Vitalac|nutritionniste">Vitalac (nutritionniste)</option></select>
-  <button data-v="accueil">Accueil</button><button data-v="refus">Refus</button><button data-v="melangeuse">Mélangeuse</button><button data-v="ration">Ration</button>
+  <button data-v="accueil">Accueil</button><button data-v="refus">Refus</button><button data-v="melangeuse">Mélangeuse</button><button data-v="bouses">Bouses</button><button data-v="matiere">Matière sèche</button><button data-v="ration">Ration</button>
 </div>
 <div class="t-demo">Mode démo : ration et personnes fictives, sans prix. Rien n'est enregistré.</div>
 <div id="t-bandeau"></div>
@@ -48,6 +48,8 @@ main{max-width:430px;margin:0 auto;padding:16px}
 <script>window.ARVORIK_CONFIG = {apiUrl: '', version: 'test'};</script>
 <script src="../modules/refus.js"></script>
 <script src="../modules/melangeuse.js"></script>
+<script src="../modules/bouses.js"></script>
+<script src="../modules/matiere.js"></script>
 <script>
 (function () {
 'use strict';
