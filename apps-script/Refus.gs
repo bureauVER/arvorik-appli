@@ -41,6 +41,7 @@ function mod_refus_jour_(u, p) {
   res.auges = refus_augesDuJour_(tz, refus_voitPhotos_(u));   // v0.6.8
   var duJour = refus_duJour_(tz, refus_estKevin_(u)), gr = refus_derniersGrattages_(tz);
   for (var code in REFUS_LOTS) res.lots[code] = { dernier: duJour[code] || null, grattage: gr[code] || null };
+  if (typeof rauge_jour_ === "function") try { rauge_jour_(u, res, tz); } catch (e) { res.passagesErreur = String(e.message || e).slice(0, 200); }   // auge par auge (RefusAuges.gs)
   if (p && p.avecVL) res.vl = refus_vl_();
   return res;
 }
@@ -193,7 +194,8 @@ function auge_notes_(v) { try { var o = JSON.parse(String(v || "{}")); return o 
 
 function mod_refus_auge_vue_(u, p) {
   if (!refus_estKevin_(u)) throw new Error("Réservé à Kevin.");
-  var id = auge_id_(p);
+  var id = auge_id_(p), vu = typeof rauge_vue_ === "function" ? rauge_vue_(id) : null;
+  if (vu) return vu;   // une saisie auge par auge
   if (refus_trouverLigne_(refus_onglet_(), "id", id) < 0) throw new Error("Cette auge n'est pas dans la base.");
   var l = auge_ligne_(u, p, id), tz = refus_tz_();
   if (!l.lire("vu_par_kevin")) l.ecrire("vu_par_kevin", "'" + Utilities.formatDate(new Date(), tz, "HH:mm"));
@@ -274,6 +276,8 @@ function refus_consoHoraire_() {
   }
   /* v0.5.9 : VL = appétit mesuré entre les refus (la mélangeuse peut charger pour plus d'un jour) */
   if (typeof mel_vlConsoHeure_ === "function") { try { var cv = mel_vlConsoHeure_(); if (cv > 0) jour.VL_BREHAND = cv * 24; } catch (e) {} }
+  /* la même consommation partout (Conso.gs), quand elle est là */
+  if (typeof conso_vl_ === "function") { try { var tzc = refus_tz_(), cc = conso_vl_(tzc, Utilities.formatDate(new Date(), tzc, "yyyy-MM-dd")); if (cc && cc.kgH > 0) jour.VL_BREHAND = cc.kgH * 24; } catch (e) {} }
   for (var code in REFUS_LOTS) {
     var r = Number(String(refus_reglage_("refus.conso_kg_h_" + code.toLowerCase(), 0)).replace(",", "."));
     if (r > 0) out[code] = r;

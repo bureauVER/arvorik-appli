@@ -263,6 +263,18 @@ function augev_taux_(dateIso, vachesSaisies) {
     return f;
   };
   var v = Number(vachesSaisies);
+  /* la même consommation partout (Conso.gs), quand elle est là ; le réglage de Kevin passe devant */
+  if (typeof conso_vl_ === "function") {
+    try {
+      var c = conso_vl_(augev_tz_(), dateIso);
+      if (c && c.kgH > 0) {
+        var saisies = v > 0 && v <= 2000, r = typeof refus_reglage_ === "function" ? Number(String(refus_reglage_("refus.conso_kg_h_vl_brehand", 0)).replace(",", ".")) : 0;
+        if (saisies) return { kg: Math.round(c.kgVacheJour * v / 24 * 10000) / 10000, vaches: v, source: c.source };
+        if (r > 0) return { kg: r, vaches: c.vaches, source: "reglage" };
+        return { kg: c.kgH, vaches: c.vaches, source: c.source };
+      }
+    } catch (e) {}
+  }
   if (!(v > 0 && v <= 2000)) {
     v = 0;
     if (typeof mel_vlVaches_ === "function") {
