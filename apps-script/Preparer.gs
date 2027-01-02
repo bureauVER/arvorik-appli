@@ -179,10 +179,10 @@ function preparer_prepa_(f, tz, date, lignes, alertes) {
     var p = mel_vlPrepa_(f, tz, date, base);
     var aDonner = p.kg > 0 && (!p.prochaine || date >= p.prochaine) && !p.donneeAujourdhui;
     out = { kg: aDonner ? Math.round(p.kg) : 0, vaches: p.manque && !(p.vaches > 0) ? null : p.vaches, jours: p.jours, mode: p.mode || "vl",
-      kgBrutVache: p.kgBrutVacheExact || null, prochaine: p.prochaine || "", source: p.source || "" };
+      kgBrutVache: p.kgBrutVacheExact || null, prochaine: p.prochaine || "", source: p.source || "", parBox: p.parBox || [] };
     if (p.alerte) alertes.push(preparer_alerte_("PREPA", "orange", p.alerte));
   } catch (e) {
-    alertes.push(preparer_alerte_("PREPA", "orange", "Part du box 3 pas calculée : " + String((e && e.message) || e).slice(0, 160)));
+    alertes.push(preparer_alerte_("PREPA", "orange", "Part de la prépa vêlage (box 2 et 3) pas calculée : " + String((e && e.message) || e).slice(0, 160)));
   }
   return out;
 }

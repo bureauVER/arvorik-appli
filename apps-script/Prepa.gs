@@ -1,7 +1,8 @@
 /* =====================================================================
-   Prepa.gs – « La prépa par box ». Onglets : Lots_modes, Effectifs_jour, Ration_reference (lot PREPA), Prepa_box, Ajouts_hors_melangeuse.
+   Prepa.gs – « La prépa par box ». À partir du 02/01/2027 : la prépa vêlage, c'est le box 2 ET le box 3, toujours ensemble
+   (un seul mode, celui du box 3 ; vaches = box 2 + box 3 ; même recette par vache). Avant cette date : le box 3 seul. Onglets : Lots_modes, Effectifs_jour, Ration_reference (lot PREPA), Prepa_box, Ajouts_hors_melangeuse.
    - Chaque box a un MODE daté (« Lots_modes », Kevin seul) : vl (prise sur la mélangeuse des vaches), maguelo (ration de Maguelo),
-     arret. Aucune ligne = arret. Seul le box 3 peut être en prépa ; le box 2 jamais, et jamais de ZeoBooster au box 2.
+     arret. Aucune ligne = arret. Le box 2 suit le box 3, quoi que dise sa ligne (avant le 02/01/2027 : jamais en prépa).
    - La recette (kg bruts par vache et par jour) est une donnée datée de la base (« Ration_reference ») : aucun chiffre de recette ici.
      Recette, nombre de vaches ou moteur de calcul absent : 0 kg et une alerte, jamais un chiffre deviné, jamais une erreur qui casse le plan.
    - Vaches de chaque box (« Effectifs_jour ») : la dernière ligne « main » du jour ; sinon la PREMIÈRE ligne du passage du matin ce jour-là ;
@@ -21,6 +22,8 @@ var PREPA_AJOUTS_ENTETES = ["id", "saisi_le", "date", "heure", "box", "code_lot"
 var PREPA_DUREES = [0.5, 1, 1.5, 2];
 var PREPA_JOURS = 2;     // durée pré-réglée d'une prépa
 var PREPA_ZEO_MAX = 5;   // garde contre une virgule oubliée (16 pour 1,6) ; pas une règle de ration
+var PREPA_ENSEMBLE_DU = "2027-01-02";   // à partir de ce jour, les box 2 et 3 sont en prépa ensemble
+function prepa_ensemble_(dateIso) { return String(dateIso || "").slice(0, 10) >= PREPA_ENSEMBLE_DU; }
 
 function mod_prepa_roles_() { return ["salarie", "chauffeur", "kevin"]; }   // voir ; pour changer : prepa_droits_
 /* nombre de vaches : tous ceux qui voient l'écran (qui fait la ration compte les vaches) ; durée : Kevin et le responsable ; le reste : Kevin */
@@ -90,13 +93,18 @@ function prepa_modes_() {
 function prepa_mode_(box, dateIso, lignes) {
   var M = prepa_moteur_();
   if (!M) return { mode: "arret", du: "", source: "moteur absent" };
-  var r = M.modeDuLot(lignes || prepa_modes_(), prepa_box_(box), dateIso || jourIsoApi_(new Date()));
+  var jour = dateIso || jourIsoApi_(new Date()), b = prepa_box_(box);
+  if (b === "box2" && prepa_ensemble_(jour)) b = "box3";   // le box 2 suit le box 3
+  var r = M.modeDuLot(lignes || prepa_modes_(), b, jour);
   return r && r.mode ? { mode: r.mode, du: r.du || "", source: r.source || "" } : { mode: "arret", du: "", source: "defaut" };
 }
 /* le prochain changement de mode déjà prévu : {mode, du} ou null */
 function prepa_prochain_(box, auj, lignes) {
   var actuel = prepa_mode_(box, auj, lignes).mode;
-  var dates = lignes.filter(function (l) { return l.box === prepa_box_(box) && l.du > auj; }).map(function (l) { return l.du; }).sort();
+  var b = prepa_box_(box);
+  var dates = lignes.filter(function (l) { return l.du > auj && (l.box === b || (b === "box2" && l.box === "box3" && prepa_ensemble_(l.du))); }).map(function (l) { return l.du; });
+  if (b === "box2" && !prepa_ensemble_(auj)) dates.push(PREPA_ENSEMBLE_DU);
+  dates.sort();
   for (var i = 0; i < dates.length; i++) { var m = prepa_mode_(box, dates[i], lignes).mode; if (m !== actuel) return { mode: m, du: dates[i] }; }
   return null;
 }
@@ -125,34 +133,65 @@ function prepa_txt_(x) { return String(prepa_kg_(x)).replace(".", ","); }
 function prepa_jours_(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 864e5); }   // de a à b, dates AAAA-MM-JJ
 function prepa_jj_(iso) { return iso.slice(8, 10) + "/" + iso.slice(5, 7); }
 function prepa_vaches_(n) { return n + " vache" + (n > 1 ? "s" : ""); }
-/* Le box 3 passe avant tout, même à 0 vache. manque = nombre de vaches, recette ou calcul absent (pourquoi) : 0 kg, rien de deviné.
-   Box 3 en ration de Maguelo ou arrêté : 0 vache, 0 kg, aucune alerte. vieux = compté il y a une prépa entière (2 jours au moins). */
+/* Les boxes de la prépa à la date : [{box, c (prepa_compte_)}] ; plus de PREPA_BOX_MAX dans un box : pas cru (null). */
+function prepa_boites_(auj, lignes) {
+  return (prepa_ensemble_(auj) ? [2, 3] : [3]).map(function (n) {
+    var c = prepa_compte_("BOX" + n, auj, lignes);
+    if (c.vaches > PREPA_BOX_MAX) c.vaches = null;
+    return { box: n, c: c };
+  });
+}
+/* kg à distribuer dans chaque box, au prorata des vaches ; le dernier box servi prend le reste : la somme tombe juste */
+function prepa_parBox_(total, boites) {
+  var V = boites.reduce(function (s, b) { return s + b.vaches; }, 0), dernier = boites.filter(function (b) { return b.vaches > 0; }).pop(), reste = total;
+  return boites.map(function (b) {
+    var kg = !(b.vaches > 0) ? 0 : b === dernier ? prepa_kg_(reste) : Math.round(total * b.vaches / V);
+    reste -= kg;
+    return { box: b.box, vaches: b.vaches, kg: kg };
+  });
+}
+/* « box 3 : à la main le … » ; les deux boxes : la source une seule fois si c'est la même */
+function prepa_sources_(boites) {
+  if (boites.length === 1) return "box 3, " + boites[0].c.source;
+  return "box 2 et 3, " + (boites[0].c.source === boites[1].c.source ? boites[0].c.source : boites.map(function (b) { return "box " + b.box + " : " + b.c.source; }).join(" ; "));
+}
+/* La prépa passe avant tout, même à 0 vache. manque = nombre de vaches (d'un seul box suffit), recette ou calcul absent (pourquoi) : 0 kg, rien de deviné.
+   Ration de Maguelo ou arrêt : 0 vache, 0 kg, aucune alerte. vieux = compté il y a une prépa entière (2 jours au moins).
+   sansNombre = les boxes dont le nombre manque ; parBox = les kg à distribuer dans chacun. */
 function prepa_pourPlan_(auj) {
   auj = auj || jourIsoApi_(new Date());
-  var e = prepa_etat_()["3"], jours = e.jours || PREPA_JOURS;
-  var x = { box: 3, mode: "arret", manque: false, pourquoi: "", vaches: 0, jours: jours, kg: 0, kgBrutVache: 0, paille: 0, zeo: 0, age: null, vieux: false, source: "", etapes: [] };
+  var e = prepa_etat_()["3"], jours = e.jours || PREPA_JOURS, deux = prepa_ensemble_(auj), nom = deux ? "box 2 et 3" : "box 3";
+  var x = { box: 3, mode: "arret", manque: false, pourquoi: "", vaches: 0, jours: jours, kg: 0, kgBrutVache: 0, paille: 0, zeo: 0, age: null, vieux: false, source: "", etapes: [], sansNombre: [], parBox: [] };
   var M = prepa_moteur_();
-  if (!M) { x.manque = true; x.pourquoi = "moteur"; x.source = "box 3 : calcul de la prépa pas installé"; return x; }
+  if (!M) { x.manque = true; x.pourquoi = "moteur"; x.source = nom + " : calcul de la prépa pas installé"; return x; }
   var L = prepa_modes_(), mo = prepa_mode_("box3", auj, L), pro = prepa_prochain_("box3", auj, L);
   x.mode = mo.mode; x.sansMode = mo.source === "defaut";
   if (x.mode !== "vl") {
-    x.source = "box 3 : " + (x.mode === "maguelo" ? "ration de Maguelo" : x.sansMode ? "aucun mode enregistré, prépa arrêtée" : "prépa arrêtée");
+    x.source = nom + " : " + (x.mode === "maguelo" ? "ration de Maguelo" : x.sansMode ? "aucun mode enregistré, prépa arrêtée" : "prépa arrêtée");
     x.reprise = pro && pro.mode === "vl" ? pro.du : "";
     return x;
   }
-  var c = prepa_compte_("BOX3", auj), recette = prepa_recetteDuBox_(e, auj);
-  if (c.vaches > PREPA_BOX_MAX) c.vaches = null;
-  x.source = "box 3, " + c.source;
-  if (c.vaches === 0) return x;
-  if (c.vaches !== null) { x.vaches = c.vaches; x.age = c.le ? Math.max(0, prepa_jours_(c.le, auj)) : null; x.vieux = x.age !== null && x.age >= Math.max(PREPA_JOURS, jours); }
+  var boites = prepa_boites_(auj), recette = prepa_recetteDuBox_(e, auj);
+  x.source = prepa_sources_(boites);
+  x.sansNombre = boites.filter(function (b) { return b.c.vaches === null; }).map(function (b) { return b.box; });
+  var connu = !x.sansNombre.length, total = connu ? boites.reduce(function (s, b) { return s + b.c.vaches; }, 0) : null;
+  if (total === 0) return x;
+  if (connu) {
+    x.vaches = total;
+    boites.forEach(function (b) { if (b.c.vaches > 0 && b.c.le) x.age = Math.max(x.age === null ? 0 : x.age, prepa_jours_(b.c.le, auj)); });
+    x.vieux = x.age !== null && x.age >= Math.max(PREPA_JOURS, jours);
+  }
   var k = null;
-  if (recette && c.vaches !== null) k = M.prepaVitalac({ vaches: c.vaches, jours: jours, recette: recette });
+  if (recette && connu) k = M.prepaVitalac({ vaches: total, jours: jours, recette: recette });
   if (!recette) { x.manque = true; x.pourquoi = "recette"; }
-  else if (c.vaches === null) { x.manque = true; x.pourquoi = "vaches"; }
+  else if (!connu) { x.manque = true; x.pourquoi = "vaches"; }
   else if (!k || !k.ok) { x.manque = true; x.pourquoi = "moteur"; }
   if (x.manque) return x;
   x.kg = Math.round(k.rationKg); x.kgBrutVache = recette.rationVL; x.paille = prepa_kg_(k.pailleKg); x.zeo = prepa_kg_(k.zeoKg);
-  x.etapes = ["Ajouter " + prepa_txt_(x.paille) + " kg de paille" + (x.zeo > 0 ? " et " + prepa_txt_(x.zeo) + " kg de ZeoBooster" : " (pas de ZeoBooster)"), "Mélanger, puis distribuer au box 3"];
+  x.parBox = prepa_parBox_(prepa_kg_(x.kg + x.paille + x.zeo), boites.map(function (b) { return { box: b.box, vaches: b.c.vaches }; }));
+  var servis = x.parBox.filter(function (b) { return b.vaches > 0; }).map(function (b) { return b.box; });
+  x.etapes = ["Ajouter " + prepa_txt_(x.paille) + " kg de paille" + (x.zeo > 0 ? " et " + prepa_txt_(x.zeo) + " kg de ZeoBooster" : " (pas de ZeoBooster)"),
+    "Mélanger, puis distribuer " + (servis.length > 1 ? "aux box " + servis.join(" et ") : "au box " + servis[0])];
   return x;
 }
 /* Complète la prépa du plan (mel_vlPrepa_) avec ce que le chauffeur lit ce jour-là :
@@ -160,21 +199,23 @@ function prepa_pourPlan_(auj) {
 function prepa_completer_(r, x, auj, der, derJ, base) {
   r.box = 3; r.mode = x.mode; r.manque = x.manque; r.pourquoi = x.pourquoi; r.vaches = x.vaches; r.jours = x.jours;
   r.kg = x.kg; r.kgBrutVache = prepa_kg_(x.kgBrutVache); r.kgBrutVacheExact = x.kgBrutVache; r.kgMsVache = null;
-  r.paille = x.paille; r.zeo = x.zeo; r.etapes = x.etapes; r.age = x.age; r.vieux = x.vieux; r.note = ""; r.alerte = ""; r.jour = 0; r.jourSur = 0; r.aFaire = false;
-  if (x.pourquoi !== "moteur" && x.mode !== "vl") { r.note = "Box 3 : " + (x.mode === "maguelo" ? "ration de Maguelo, pas de prépa." : x.sansMode ? "aucun mode enregistré, donc pas de prépa (0 kg)." : "pas de prépa (arrêtée).") + (x.reprise ? " Reprend le " + prepa_jj_(x.reprise) + "." : ""); return r; }
+  r.paille = x.paille; r.zeo = x.zeo; r.parBox = x.parBox; r.etapes = x.etapes; r.age = x.age; r.vieux = x.vieux; r.note = ""; r.alerte = ""; r.jour = 0; r.jourSur = 0; r.aFaire = false;
+  var deux = prepa_ensemble_(auj), Nom = deux ? "Prépa vêlage (box 2 et 3)" : "Box 3", pour = deux ? "les box 2 et 3" : "le box 3";
+  if (x.pourquoi !== "moteur" && x.mode !== "vl") { r.note = Nom + " : " + (x.mode === "maguelo" ? "ration de Maguelo, pas de prépa." : x.sansMode ? "aucun mode enregistré, donc pas de prépa (0 kg)." : "pas de prépa (arrêtée).") + (x.reprise ? " Reprend le " + prepa_jj_(x.reprise) + "." : ""); return r; }
   var sur = Math.max(1, Math.floor(derJ)), k = der ? prepa_jours_(der, auj) + 1 : 0, tient = k >= 1 && k <= sur;
   r.jour = tient ? k : 0; r.jourSur = tient ? sur : 0; r.aFaire = !tient;   // jour 1 = celui de la prépa ; 0 = une prépa est à faire
-  if (tient) r.note = "Box 3 : rien à garder, " + (k === 1 ? "la prépa d'aujourd'hui est faite" : "jour " + k + " sur " + sur + " de la prépa du " + prepa_jj_(der)) + ". Prochaine le " + prepa_jj_(r.prochaine) + ".";
+  if (tient) r.note = Nom + " : rien à garder, " + (k === 1 ? "la prépa d'aujourd'hui est faite" : "jour " + k + " sur " + sur + " de la prépa du " + prepa_jj_(der)) + ". Prochaine le " + prepa_jj_(r.prochaine) + ".";
   if (x.pourquoi === "recette") {
-    r.alerte = "Recette de prépa absente : Kevin doit l'enregistrer. Rien n'est gardé pour le box 3.";
+    r.alerte = "Recette de prépa absente : Kevin doit l'enregistrer. Rien n'est gardé pour " + pour + ".";
     if (!tient) r.note = r.alerte;
   } else if (x.pourquoi === "vaches") {
-    r.alerte = "Box 3 : nombre de vaches pas rempli. L'appli ne garde rien pour le box 3 (0 kg). Avant de charger, tape-le dans « Avant la mélangeuse » (0 si le box est vide).";
-    if (!tient) r.note = "Box 3 : nombre de vaches pas rempli, 0 kg gardé. Tape-le dans « Avant la mélangeuse ».";
+    var qui = x.sansNombre.length > 1 ? "Box " + x.sansNombre.join(" et ") : "Box " + x.sansNombre[0];
+    r.alerte = qui + " : nombre de vaches pas rempli. L'appli ne garde rien pour " + pour + " (0 kg). Avant de charger, tape-le dans « Avant la mélangeuse » (0 si le box est vide).";
+    if (!tient) r.note = qui + " : nombre de vaches pas rempli, 0 kg gardé. Tape-le dans « Avant la mélangeuse ».";
   } else if (x.pourquoi) {
-    r.alerte = "Box 3 : prépa pas calculée (une partie de l'appli manque). Rien n'est gardé pour le box 3.";
+    r.alerte = Nom + " : prépa pas calculée (une partie de l'appli manque). Rien n'est gardé pour " + pour + ".";
     if (!tient) r.note = r.alerte;
-  } else if (x.vieux && !tient) r.alerte = "Box 3 : " + prepa_vaches_(x.vaches) + ", compté il y a " + x.age + " jours. Recompte avant de charger.";
+  } else if (x.vieux && !tient) r.alerte = Nom + " : " + prepa_vaches_(x.vaches) + ", compté il y a " + x.age + " jours. Recompte avant de charger.";
   return r;
 }
 /* Kevin est prévenu une fois par jour, au premier plan lu : nombre pas rempli, recette ou calcul absent, ou nombre trop vieux le jour d'une prépa. Ne bloque jamais le plan. */
@@ -219,10 +260,15 @@ function prepa_consoHeure_(auj) {
     return c > 0 ? c : undefined;
   } catch (e) { return undefined; }
 }
-/* « C'est donné » déjà noté ce jour-là, par n'importe quel téléphone : la dernière saisie, ou null */
+/* « C'est donné » déjà noté ce jour-là, par n'importe quel téléphone : la dernière saisie (vaches = ses boxes additionnés), ou null */
 function prepa_donneeDuJour_(auj) {
-  var l = prepa_lire_(PREPA_AJOUTS_ONGLET).filter(function (o) { return prepa_box_(o.box) === "box3" && prepa_jour_(o.date) === auj; }).pop();
-  return l ? { date: auj, heure: prepa_estDate_(l.heure) ? Utilities.formatDate(l.heure, tzApi_(), "HH:mm") : String(l.heure || "").replace(/^'/, "").slice(0, 5), vaches: Number(l.vaches) || 0, jours: Number(l.jours) || 0, par: String(l.auteur || "") } : null;
+  var L = prepa_lire_(PREPA_AJOUTS_ONGLET).filter(function (o) { var b = prepa_box_(o.box); return (b === "box3" || (b === "box2" && prepa_ensemble_(auj))) && prepa_jour_(o.date) === auj; });
+  var l = L[L.length - 1];
+  if (!l) return null;
+  var parBox = {};
+  L.forEach(function (o) { if (String(o.id) === String(l.id)) parBox[prepa_box_(o.box)] = Number(o.vaches) || 0; });
+  var vaches = Object.keys(parBox).reduce(function (s, b) { return s + parBox[b]; }, 0);
+  return { date: auj, heure: prepa_estDate_(l.heure) ? Utilities.formatDate(l.heure, tzApi_(), "HH:mm") : String(l.heure || "").replace(/^'/, "").slice(0, 5), vaches: vaches, jours: Number(l.jours) || 0, par: String(l.auteur || "") };
 }
 function prepa_cartes_(u) {
   var tz = tzApi_(), m = new Date(), auj = Utilities.formatDate(m, tz, "yyyy-MM-dd"), E = prepa_etat_(), F = prepa_effectifs_(), M = prepa_moteur_(), L = prepa_modes_(), der = null;
@@ -231,16 +277,20 @@ function prepa_cartes_(u) {
     var c = prepa_compte_("BOX" + n, auj, F), mo = prepa_mode_(n, auj, L);
     return { box: n, nom: "Box " + n, ration: "maguelo", mode: mo.mode, du: mo.du, prochain: prepa_prochain_(n, auj, L), vaches: c.vaches, vuLe: c.le, vuPar: c.par, source: c.source, main: c.main, ancien: c.ancien, horizon: c.horizon };
   };
-  var b2 = carte("2"), b3 = carte("3"), e3 = E["3"], jours = e3.jours || PREPA_JOURS, recette = prepa_recetteDuBox_(e3, auj), calcul = null;
-  if (M && b3.mode === "vl" && recette && b3.vaches !== null)
-    calcul = M.prepaVitalac({ vaches: b3.vaches, jours: jours, recette: recette, consoHeure: prepa_consoHeure_(auj), depuis: auj + "T" + Utilities.formatDate(m, tz, "HH:mm") });
+  var b2 = carte("2"), b3 = carte("3"), e3 = E["3"], jours = e3.jours || PREPA_JOURS, recette = prepa_recetteDuBox_(e3, auj), calcul = null, parBox = [];
+  var deux = prepa_ensemble_(auj), boites = prepa_boites_(auj, F), connu = boites.every(function (b) { return b.c.vaches !== null; });
+  var vaches = connu ? boites.reduce(function (s, b) { return s + b.c.vaches; }, 0) : null;
+  if (M && b3.mode === "vl" && recette && vaches !== null)
+    calcul = M.prepaVitalac({ vaches: vaches, jours: jours, recette: recette, consoHeure: prepa_consoHeure_(auj), depuis: auj + "T" + Utilities.formatDate(m, tz, "HH:mm") });
+  if (calcul && calcul.ok && vaches > 0) parBox = prepa_parBox_(prepa_kg_(calcul.total), boites.map(function (b) { return { box: b.box, vaches: b.c.vaches }; }));
+  if (deux) b2.ration = b2.mode === "arret" ? "" : b2.mode;
   b3.ration = b3.mode === "arret" ? "" : b3.mode;
   b3.zeo = { kg: recette ? recette.zeo : e3.zeo, depuis: e3.zeoDepuis, revoir: e3.zeoRevoir, par: e3.zeoPar };
   b3.jours = jours; b3.recette = recette; b3.calcul = calcul;
   var cartes = [b2, b3], v = prepa_compte_("BOX_VELAGE", auj, F);
   if (v.vaches !== null) cartes.push({ box: "velage", nom: "Box vêlage", ration: "", vaches: v.vaches, vuLe: v.le, vuPar: v.par, source: v.source, main: v.main, ancien: v.ancien, horizon: v.horizon });
   var D = prepa_droits_(u);
-  return { date: auj, cartes: cartes, vide: b3.vaches === null, mode: b3.mode, jours: jours, recette: recette, calcul: calcul, moteur: !!M, sacZeoKg: prepa_sacZeo_(), derniere: der, donnee: prepa_donneeDuJour_(auj), droits: D };
+  return { date: auj, cartes: cartes, vide: !connu, ensemble: deux, vaches: vaches, parBox: parBox, mode: b3.mode, jours: jours, recette: recette, calcul: calcul, moteur: !!M, sacZeoKg: prepa_sacZeo_(), derniere: der, donnee: prepa_donneeDuJour_(auj), droits: D };
 }
 
 /* ---------- l'action ---------- */
@@ -282,20 +332,23 @@ function prepa_id_(v) {
 }
 function prepa_dejaEcrit_(onglet, id) { return prepa_lire_(onglet).some(function (o) { return String(o.id) === id; }); }
 
-/* prepa.mode {id, box, mode, du, motif} : Kevin seul ; la date peut être à venir. */
+/* prepa.mode {id, box (2, 3 ou « prepa »), mode, du, motif} : Kevin seul ; la date peut être à venir. À partir du 02/01/2027, les DEUX boxes
+   sont écrits d'un coup (une ligne chacun, même id). */
 function mod_prepa_mode_(u, p) {
   if (!u || u.role !== "kevin") throw new Error("Réservé à Kevin.");
   if (!p._ecriture) throw new Error("Saisie incomplète : recommence.");
-  var id = prepa_id_(p.id), box = prepa_box_(p.box), mode = typeof p.mode === "string" ? p.mode : "";
+  var id = prepa_id_(p.id), box = p.box === "prepa" ? "prepa" : prepa_box_(p.box), mode = typeof p.mode === "string" ? p.mode : "";
   if (!box) throw new Error("Box inconnu : box 2 ou box 3.");
   if (!/^(vl|maguelo|arret)$/.test(mode)) throw new Error("Mode inconnu.");
-  if (box === "box2" && mode === "vl") throw new Error("Le box 2 n'est jamais de la prépa : ration de Maguelo ou arrêt.");
   var du = prepa_date_(p.du, "À partir du");
   if (!du) throw new Error("Dis à partir de quelle date.");
+  var deux = prepa_ensemble_(du);
+  if (!deux && box === "prepa") box = "box3";
+  if (!deux && box === "box2" && mode === "vl") throw new Error("Avant le 02/01/2027, le box 2 n'est pas de la prépa : ration de Maguelo ou arrêt.");
   if (prepa_dejaEcrit_(PREPA_MODES_ONGLET, id)) return prepa_cartes_(u);
-  var avant = prepa_mode_(box, du).mode, motif = String(p.motif === undefined || p.motif === null ? "" : p.motif).slice(0, 200);
-  prepa_ajouter_(PREPA_MODES_ONGLET, PREPA_MODES_ENTETES, [{ id: id, saisi_le: new Date(), box: box, mode: mode, du: "'" + du, motif: motif, auteur: u.prenom }]);
-  journalApi_(u, "prépa, mode du " + box.replace("box", "box "), avant + " → " + mode + " à partir du " + du);
+  var avant = prepa_mode_(deux ? "box3" : box, du).mode, motif = String(p.motif === undefined || p.motif === null ? "" : p.motif).slice(0, 200), m = new Date();
+  prepa_ajouter_(PREPA_MODES_ONGLET, PREPA_MODES_ENTETES, (deux ? ["box2", "box3"] : [box]).map(function (b) { return { id: id, saisi_le: m, box: b, mode: mode, du: "'" + du, motif: motif, auteur: u.prenom }; }));
+  journalApi_(u, "prépa, mode du " + (deux ? "box 2 et 3" : box.replace("box", "box ")), avant + " → " + mode + " à partir du " + du);
   return prepa_cartes_(u);
 }
 
@@ -327,50 +380,65 @@ function mod_prepa_recette_(u, p) {
   var out = prepa_cartes_(u); out.recettes = rationref_versions_("PREPA"); return out;
 }
 
-/* prepa.donnee {id, box, date, heure, vaches, jours, paille, zeo} : la paille et le ZeoBooster donnés, hors mélangeuse.
-   paille et zeo = kg de toute la prépa. Pas envoyés : calculés avec la recette (origine « estimé »). */
+/* prepa.donnee {id, box (« prepa », 3 ou 2), date, heure, vaches, jours, paille, zeo} : la paille et le ZeoBooster donnés, hors mélangeuse.
+   paille et zeo = kg de toute la prépa. Pas envoyés : calculés avec la recette (origine « estimé »). À partir du 02/01/2027, quel que soit le box dit
+   (un vieux téléphone dit « box3 »), c'est pour les deux : une ligne par box et par aliment, au prorata des vaches comptées ; l'un des deux pas
+   compté : tout est noté au box 3, avec le nombre envoyé (jamais refusé pour ça). */
 function mod_prepa_donnee_(u, p) {
   if (!p._ecriture) throw new Error("Saisie incomplète : recommence.");
-  var id = prepa_id_(p.id), box = prepa_box_(p.box), m = new Date(), tz = tzApi_(), auj = Utilities.formatDate(m, tz, "yyyy-MM-dd");
-  if (!box) throw new Error("Box inconnu : box 3.");
-  if (box === "box2") throw new Error("Le box 2 n'est pas de la prépa : ni paille de prépa, ni ZeoBooster.");
+  var id = prepa_id_(p.id), box = p.box === "prepa" ? "prepa" : prepa_box_(p.box), m = new Date(), tz = tzApi_(), auj = Utilities.formatDate(m, tz, "yyyy-MM-dd");
+  if (!box) throw new Error("Box inconnu : box 2 et 3.");
   var date = prepa_date_(p.date, "Date") || auj, heure = prepa_donne_(p.heure) ? String(p.heure) : Utilities.formatDate(m, tz, "HH:mm");
   if (date > auj) throw new Error("Date : pas une date à venir.");
+  var deux = prepa_ensemble_(date);
+  if (!deux && box === "box2") throw new Error("Avant le 02/01/2027, le box 2 n'est pas de la prépa : ni paille de prépa, ni ZeoBooster.");
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(heure)) throw new Error("Heure pas valable.");
   var n = prepa_nombre_(p.vaches), jours = prepa_duree_(p.jours);
   if (n === null || n % 1 !== 0 || n < 1 || n > 200) throw new Error("Nombre de vaches : un nombre entier entre 1 et 200.");
   if (jours === null) throw new Error("Durée : ½, 1, 1,5 ou 2 jours.");
   if (prepa_dejaEcrit_(PREPA_AJOUTS_ONGLET, id)) return prepa_cartes_(u);
-  var M = prepa_moteur_(), recette = prepa_recetteDuBox_(prepa_etat_()["3"], date), k = M && recette ? M.prepaVitalac({ vaches: n, jours: jours, recette: recette }) : null;
-  var version = prepa_version_(date), lignes = [];
+  var boites = deux ? prepa_boites_(date).map(function (b) { return { box: b.box, vaches: b.c.vaches }; }) : [];
+  var total = boites.length && boites.every(function (b) { return b.vaches !== null; }) ? boites[0].vaches + boites[1].vaches : 0;
+  if (!(total > 0)) boites = [{ box: 3, vaches: n }];
+  var M = prepa_moteur_(), recette = prepa_recetteDuBox_(prepa_etat_()["3"], date), k = M && recette ? M.prepaVitalac({ vaches: total || n, jours: jours, recette: recette }) : null;
+  var version = prepa_version_(date), lignes = [], dit = [];
   [["paille", "Paille", p.paille, "pailleKg"], ["zeo", "ZeoBooster", p.zeo, "zeoKg"]].forEach(function (a) {
     var donne = prepa_donne_(a[2]), kg = donne ? prepa_nombre_(a[2]) : k && k.ok ? prepa_kg_(k[a[3]]) : null;
     if (kg === null && !donne) throw new Error("Recette de la prépa pas enregistrée : dis les kilos de paille et de ZeoBooster.");
     if (kg === null || kg > 5000) throw new Error(a[1] + " : des kilos, entre 0 et 5000.");
     if (!(kg > 0)) return;
     var ref = ((version && version.lignes) || []).filter(function (l) { return l.role === a[0]; })[0] || {};
-    lignes.push({ id: id, saisi_le: m, date: "'" + date, heure: "'" + heure, box: box, code_lot: "PREPA", code: String(ref.code || ""), aliment: String(ref.aliment || a[1]),
-      kg: kg, jours: jours, vaches: n, origine: donne ? "confirmé" : "estimé", id_chargement: "", auteur: u.prenom });
+    dit.push(String(ref.aliment || a[1]) + " " + prepa_txt_(kg) + " kg");
+    prepa_parBox_(kg, boites).forEach(function (b) {
+      if (b.kg > 0) lignes.push({ id: id, saisi_le: m, date: "'" + date, heure: "'" + heure, box: "box" + b.box, code_lot: "PREPA", code: String(ref.code || ""), aliment: String(ref.aliment || a[1]),
+        kg: b.kg, jours: jours, vaches: b.vaches, origine: donne ? "confirmé" : "estimé", id_chargement: "", auteur: u.prenom });
+    });
   });
   if (!lignes.length) throw new Error("Rien à enregistrer.");
   prepa_ajouter_(PREPA_AJOUTS_ONGLET, PREPA_AJOUTS_ENTETES, lignes);
-  journalApi_(u, "prépa donnée, box 3", lignes.map(function (l) { return l.aliment + " " + prepa_txt_(l.kg) + " kg"; }).join(", ") + " ; " + n + " vaches, " + prepa_txt_(jours) + " j, le " + date);
+  journalApi_(u, "prépa donnée, " + (deux ? "box 2 et 3" : "box 3"), dit.join(", ") + " ; " + (total || n) + " vaches, " + prepa_txt_(jours) + " j, le " + date);
   return prepa_cartes_(u);
 }
 
-/* prepa.box {} → les cartes. {box: 2, 3 ou velage, vaches} : tout le monde (une ligne « main » dans Effectifs_jour). {box: 3, jours} : Kevin et le
-   responsable. {box: 3, zeo (kg par vache et par jour, 0 = arrêté), depuis, revoir} : Kevin seul. */
+/* prepa.box {} → les cartes. {box: 2, 3 ou velage, vaches} : tout le monde (une ligne « main » dans Effectifs_jour, pour ce box-là). {box: 3 ou
+   « prepa », jours} : Kevin et le responsable. {box: 3 ou « prepa », zeo (kg par vache et par jour, 0 = arrêté), depuis, revoir} : Kevin seul.
+   Durée et ZeoBooster valent pour la prépa, donc pour les box 2 et 3 (gardés sous « 3 »). */
 function mod_prepa_box_(u, p) {
   if (!prepa_donne_(p.box)) return prepa_cartes_(u);
   if (!p._ecriture) throw new Error("Saisie incomplète : recommence.");   // sans _ecriture : pas de verrou ni d'anti-doublon
-  var box = typeof p.box === "string" || typeof p.box === "number" ? String(p.box).trim() : "", D = prepa_droits_(u), lot = box === "velage" ? "BOX_VELAGE" : "BOX" + box;
+  var box = typeof p.box === "string" || typeof p.box === "number" ? String(p.box).trim() : "", D = prepa_droits_(u);
+  if (box === "prepa") {
+    if (prepa_donne_(p.vaches)) throw new Error("Les vaches se comptent box par box : box 2 ou box 3.");
+    box = "3";
+  }
+  var lot = box === "velage" ? "BOX_VELAGE" : "BOX" + box;
   if (box !== "2" && box !== "3" && box !== "velage") throw new Error("Box inconnu : box 2, box 3 ou box vêlage.");
   var aZeo = prepa_donne_(p.zeo) || prepa_donne_(p.depuis) || prepa_donne_(p.revoir), aVaches = prepa_donne_(p.vaches), aJours = prepa_donne_(p.jours);
   if (aZeo && !D.zeo) throw new Error("Seul Kevin change le ZeoBooster.");
   if (aJours && !D.jours) throw new Error("Seuls Kevin et le responsable changent la durée.");
   if (!aZeo && !aVaches && !aJours) throw new Error("Rien à enregistrer.");
-  if (aZeo && box !== "3") throw new Error("Pas de ZeoBooster au box 2 ni au box vêlage : seul le box 3 est de la prépa.");
-  if (aJours && box !== "3") throw new Error("Seul le box 3 est de la prépa.");
+  if (aZeo && box !== "3") throw new Error("Le ZeoBooster se règle pour la prépa vêlage (box 2 et 3), sur la carte du box 3.");
+  if (aJours && box !== "3") throw new Error("La durée se règle pour la prépa vêlage (box 2 et 3), sur la carte du box 3.");
   var m = new Date(), quand = prepa_quand_(p, m), jour = jourIsoApi_(quand), auj = jourIsoApi_(m), avant = prepa_etat_()["3"], n = "", z = "", depuis = "", revoir = "", jours = "", dit = [];
   if (aVaches || aZeo) {
     var compte = prepa_compte_(lot, auj);
