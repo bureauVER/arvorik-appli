@@ -174,7 +174,9 @@ with sync_playwright() as p:
     note(page.evaluate('location.hash') == '#m/kpi', "Xavier : arrive aussi sur l'Accueil Arvorik")
     note(page.locator('#v-module .kt[data-kpi="ms_vache"]').count() == 1 and page.locator('#v-module .kt[data-kpi="mammites_pct"]').count() == 1, 'Xavier : complet (ration et santé du mois)')
     note(page.locator('#v-module .kpi-etat').count() == 0 and page.locator('#v-module [data-regler]').count() == 0, 'Xavier : ni sources ni paramètres')
-    page.click('#barre [data-v="accueil"]')
+    page.click('#bMenu')                                  # 0.7.4 : « Ma journée » est dans le menu (« Refus » a pris sa place en bas)
+    page.wait_for_timeout(300)
+    page.click('#menuListe [data-mn="accueil"]')
     page.wait_for_timeout(300)
     # lot 2 : « Ma journée » n'a plus de tuiles d'écrans pour qui a les KPI
     note(page.locator('#journeeAccueil .jr').is_visible() and page.locator('#tuilesAccueil .tuile').count() == 0, '« Ma journée » reste à un toucher, sans tuiles d\'écrans')

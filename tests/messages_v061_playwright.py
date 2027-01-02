@@ -57,20 +57,20 @@ def main():
         note(page.locator('#bCourrier').count() == 0 and page.locator('.courrier').count() == 0, 'plus de lien bleu « Message de … »')
         page.evaluate("location.hash = 'plus'"); page.wait_for_timeout(300)
         note('Messages' not in page.inner_text('#plusAppli'), 'écran Plus : plus de tuile Messages')
-        # menu (téléphone) : pas d'entrée Messages visible
+        # 0.7.4 : « Bovins » a pris la place de « Messages » en bas : la seule porte est la ligne du menu, la pastille est sur « Menu »
+        pastille = lambda: page.evaluate("(document.querySelector('#menuListe [data-mn=messages] .pt') || {textContent: ''}).textContent")
+        menu_pt = lambda: page.inner_text('#ptMenu') if page.locator('#ptMenu').is_visible() else ''
+        note(page.locator('#barre [data-v=messages]').count() == 0, 'barre du bas : plus de bouton Messages (pas de 2e porte)')
+        note(menu_pt() != '' and menu_pt() == pastille(), f'pastille sur « Menu » « {menu_pt()} », la même sur la ligne Messages « {pastille()} »')
         page.click('#bMenu'); page.wait_for_timeout(300)
-        note(not page.locator('#menuListe [data-mn="messages"]').is_visible(), 'menu du téléphone : pas de 2e porte vers Messages')
-        page.click('#voile', position={'x': 370, 'y': 400}); page.wait_for_timeout(300)
-        # bouton du bas
-        lib = page.inner_text('#barre [data-v=messages]').strip()
-        note('Messages (' in lib, f'bouton du bas « {lib} »')
-        page.click('#barre [data-v=messages]'); page.wait_for_timeout(500)
+        note(page.locator('#menuListe [data-mn="messages"]').is_visible(), 'menu du téléphone : ligne Messages')
+        page.click('#menuListe [data-mn="messages"]'); page.wait_for_timeout(500)
         cartes = page.locator('#msgListe .msg')
         txt = page.inner_text('#msgListe')
         note('Résumé du' not in txt and '9 tâches' not in txt, 'liste : aucun résumé automatique')
         note('URGENT : vache 6643' in txt and 'La 4521 boite' in txt, 'liste : alerte urgente et message d\'une personne')
         n = cartes.count()
-        note(n == 3 and page.inner_text('#barre [data-v=messages]').strip() == 'Messages (2)', f'{n} cartes ; bouton « {page.inner_text("#barre [data-v=messages]").strip()} »')
+        note(n == 3 and menu_pt() == '2', f'{n} cartes ; pastille « {menu_pt()} »')
         note(page.locator('#msgListe .msg .auteur').count() == n and page.locator('#msgListe .msg .heure').count() == n, 'chaque carte : auteur et heure')
         boites = page.evaluate("[...document.querySelectorAll('#msgListe .msg')].map(e => e.getBoundingClientRect()).map(r => [r.top, r.bottom, r.left, r.right])")
         espaces = [boites[i + 1][0] - boites[i][1] for i in range(len(boites) - 1)]
@@ -78,10 +78,10 @@ def main():
         taille = page.evaluate("parseFloat(getComputedStyle(document.querySelector('#msgListe .msg p')).fontSize)")
         note(taille >= 16, f'texte lisible ({taille} px)')
         # « Lu » : le compteur baisse
-        avant = page.inner_text('#barre [data-v=messages]').strip()
+        avant = menu_pt()
         page.click('#msgListe [data-lu]'); page.wait_for_timeout(400)
-        apres = page.inner_text('#barre [data-v=messages]').strip()
-        note(avant != apres, f'compteur du bouton après « Lu » : {avant} → {apres}')
+        apres = menu_pt()
+        note(avant != apres and apres == pastille(), f'pastille après « Lu » : {avant} → {apres}')
         # ordinateur : l'entrée du menu fixe existe (pas de barre du bas)
         page.set_viewport_size({'width': 1280, 'height': 900}); page.wait_for_timeout(400)
         note(page.locator('#menuListe [data-mn="messages"]').is_visible(), 'ordinateur : Messages dans le menu fixe')

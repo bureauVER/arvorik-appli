@@ -1633,7 +1633,7 @@ const PRINCIPALES = [
   {module: 'stocks', titre: 'Inventaire', params: {onglet: 'inventaire'}, deja: x => x.params.onglet === 'inventaire'},
   {module: 'consignes', titre: 'Consigne avec photo', params: {nouveau: 1}, deja: x => !!x.params.nouveau}
 ];
-let SAISIES = [], feuilleNumero = 0;
+let SAISIES = [], feuilleNumero = 0, autresMontrees = 0;
 const principales = () => PRINCIPALES.filter(x => voit(x.module) && (!x.si || x.si()));
 const boutonSaisie = (x, i, gros) => `<button type="button" class="tuile${gros ? ' grosse' : ''}" data-saisie="${i}"><span class="ic">${x.icone || (MODS[x.module] && MODS[x.module].icone) || ICONES.module}</span><span class="tx"><b>${esc(x.titre)}</b>${x.sous ? `<span>${esc(x.sous)}</span>` : ''}</span></button>`;
 /* les autres saisies, ajoutées à la suite des gros boutons (les numéros data-saisie se suivent) */
@@ -1663,9 +1663,12 @@ $('#feuille') && $('#feuille').addEventListener('click', async e => {
     a.disabled = true;
     const h = await autresSaisies(principales(), feuilleNumero); if (h === null || !a.isConnected) return;
     a.outerHTML = h || '<p class="mut">Rien d\'autre pour toi.</p>';
+    autresMontrees = Date.now();
     return;
   }
   const b = e.target.closest('[data-saisie]'); if (!b) return;
+  /* double toucher sur « Autres » : le 2e tombait sur la saisie apparue sous le doigt */
+  if (Date.now() - autresMontrees < 500 && !b.classList.contains('grosse')) return;
   const x = SAISIES[+b.dataset.saisie]; feuilleFermer();
   if (x) aller(x.module, {...x.params, saisie: 1});
 });

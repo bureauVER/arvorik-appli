@@ -83,14 +83,14 @@ def main():
             note('attend la mise à jour du serveur' in te and 'Qui fait quoi' in te and 'Léa' in te, 'Équipe : carte d\'attente + qui fait quoi (planning)')
             capture(page, 'Kevin equipe en attente')
             page.click('#bPlus'); page.wait_for_timeout(500)
-            note('Nouvelle consigne' in page.inner_text('#feuilleListe'), '« + » : saisies proposées')
+            note('Consigne avec photo' in page.inner_text('#feuilleListe'), '« + » : saisies proposées')   # 0.7.4 : gros bouton, nouveau nom
             note(not err, 'Kevin : aucune erreur console' + ('' if not err else ' : ' + ' | '.join(err[:4])))
             ctx.close()
             # ---- Léa (chauffeur) : la consigne de Kevin arrive en message, sa journée = mélangeuse ----
             ctx, page, err = ouvrir('LEATESTANCIENLIEN01')
             t = page.inner_text('#journeeAccueil')
             note('Chargements de la mélangeuse' in t and 'Refus de tous les lots' not in t, 'Léa : Ma journée = Mélangeuse (planning)')
-            # v0.6.1 : plus de bandeau bleu « Message de … » : la seule porte est le bouton du bas « Messages (N) »
+            # v0.6.1 : plus de bandeau bleu « Message de … » ; 0.7.4 : on entre par la ligne Messages du menu
             page.evaluate("location.hash = 'messages'"); page.wait_for_timeout(1500)
             note('Consigne : La barrière de la case 3' in page.inner_text('#msgListe'), 'Léa : la consigne de Kevin arrive en message')
             page.evaluate("location.hash = 'accueil'"); page.wait_for_timeout(800)
