@@ -236,12 +236,33 @@ function lots_deux_(date) { return typeof prepa_ensemble_ === "function" && prep
 function lots_boxPrepa_(code, date) { return code === "BOX3" || (code === "BOX2" && lots_deux_(date)); }
 var LOTS_PHRASE_PREPA = "Box 2 et 3 en prépa vêlage : rien pour eux dans le prémix.";
 function lots_jj_(iso) { return iso.slice(8, 10) + "/" + iso.slice(5, 7); }
+/* un box de la prépa qui a des animaux aujourd'hui, mais que la commande ne connaissait pas du tout (ni entrée, ni tournée) */
+function lots_boxOublies_(c, auj) {
+  if (!c.entree || !Array.isArray(c.entree.lots) || !Array.isArray(c.tournee) || typeof effectifs_lot_ !== "function") return false;
+  /* seulement le prémix (Plémy n'a pas ces box) */
+  if (!c.tournee.some(function (e) { return e && LOTS_GROUPES.PREMIX.lots.indexOf(lots_texte_(e.lot)) >= 0; })) return false;
+  return ["BOX2", "BOX3"].some(function (code) {
+    if (!lots_boxPrepa_(code, auj)) return false;
+    var connu = c.entree.lots.concat(c.tournee).some(function (x) { return x && lots_texte_(x.code || x.lot) === code; });
+    var e = connu ? null : lots_essai_(function () { return effectifs_lot_(code, auj); }, null);
+    return !!e && e.effectif > 0;
+  });
+}
 /* La commande telle qu'on peut la charger aujourd'hui : les box de la prépa enlevés s'ils ne sont plus en « maguelo », avec la phrase pour le chauffeur.
    null : il n'y reste rien de sûr à charger. */
 function lots_commandeDuJour_(c, auj) {
   var sert = Array.isArray(c.tournee) && c.tournee.some(function (e) { return e && lots_boxPrepa_(e.lot, auj) && lots_nombre_(e.kg) > 0; });
-  if (!sert) return c;
-  var mode = lots_modeBox3_(auj);
+  var mode;
+  if (!sert) {
+    /* commandé quand les box étaient en prépa ou à l'arrêt, repassés en « maguelo » avant le chargement : le dire */
+    if (lots_modeBox3_(auj) !== "maguelo" || !lots_boxOublies_(c, auj)) return c;
+    var copie = {};
+    Object.keys(c).forEach(function (k) { copie[k] = c[k]; });
+    copie.alerte = lots_deux_(auj) ? "Box 2 et 3 ne sont pas comptés dans ce prémix : Kevin doit le refaire."
+      : "Box 3 n'est pas compté dans ce prémix : Kevin doit le refaire.";
+    return copie;
+  }
+  mode = lots_modeBox3_(auj);
   if (mode === "maguelo") return c;
   if (!c.entree || !Array.isArray(c.entree.lots) || typeof ARV_MOTEUR === "undefined" || !ARV_MOTEUR || typeof ARV_MOTEUR.premix !== "function") return null;
   var entree = {};
