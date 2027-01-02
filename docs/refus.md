@@ -1,19 +1,27 @@
 # Module Refus
 
-## La page unique (lot 2, Kevin 01/01/2027) — `modules/refus_page.js`, `refus_page.css`
-`A.refusPage.rendre(el, ctx)` remplace les onglets et les questions lot par lot (`modules/refus.js` délègue ; l'ancien écran reste le
-secours si la page ne se charge pas). La règle, les contrôles et les envois sont dans `A.refusEnvoi` (docs/auge.md).
-- **Vert « Encore bon : on repousse au fond »** : vaches nord et sud (0 ½ 1 2 3 4 h, ± ½ h), poids estimé qu'on peut corriger, génisses.
-- **Rouge « Plus bon : fumière de la métha »** : vaches nord et sud (godet, heures, m³, kg ; changer d'unité vide les nombres), génisses
-  en heures, « Pourquoi » seulement si on a jeté. Partie vaches cachée sans le droit « Refus jetés ».
-- Lundi : case « Grand nettoyage du lundi », jamais cochée d'avance. Kevin : le reste de lundi oublié, une autre date (jour passé :
-  vaches seules), photos et « Vu », poids du godet et du m³, tableau de décision.
-- Photos (4, jamais obligatoires, ouvertes avant 9 h) : elles partent seulement avec ce qui reste ; sinon elles restent à l'écran.
-- Repliés : autres lots (`<section data-place="autres-lots">`, place du lot 3), grattage (ligne orange si c'est dû).
-- Un seul bouton, collé en bas. Après l'envoi : ce qui est noté, la consigne, l'heure de fin, « Voir la mélangeuse ».
-- Brouillon : `localStorage` `arvorik_refus_page_<qui>` (démo : `…_demo_<qui>`), photos dans le coffre « refus » (`rp:<qui>:<case>`).
-  Celui d'un jour d'avant n'est jamais envoyé : la page le dit.
-- Anciens liens : `params.bloc` = `auge` (photos ouvertes), `auge_jete` (partie rouge), `auge_lundi` (case), suivi une fois par `params.t`.
+## Auge par auge (APPLI-18) — `modules/refus_page.js`, `refus_page.css`, `apps-script/RefusAuges.gs`
+Accueil « Refus » : 7 gros boutons (Vaches nord, Vaches sud, Prépas → Box 2 / Box 3, Hangar génisses, Maguelo, Plémy, Godet), chacun avec
+son état. Dessous : « Noté aujourd'hui » (Corriger ; Kevin : photos, « sans photo », Vu), grattage, nettoyage du lundi, réglages de Kevin.
+
+**Une auge, 5 étapes qui se déplient** : photos avant de repousser (2 côtés) ; « Dans combien d'heures cette auge sera vide ? » ; les kilos
+(« C'est juste » ou « Corriger » ; consommation inconnue : à écrire) ; « Ça chauffe ? » Non / Une partie / Tout (jeté : fumière de la
+métha) ; photos après. Sans photo : une raison, sinon on ne peut pas enregistrer.
+**Godet** : photo de l'intérieur ; d'où il vient ; combien de godets ; kilos (jamais pesé : à écrire). Si des refus jetés sont déjà notés
+le même jour du même côté : « C'est le même tas ? » Oui : le godet remplace, rien n'est compté deux fois.
+
+**Ce qui part** : `refus.passage` (une saisie), puis `refus.passage_photo` (une par photo), numéros fixes, file du socle. Le serveur écrit
+l'onglet `Refus_auges` (le détail), puis :
+- vaches : les heures et le jeté à l'auge (`Auge_evenements`) ; quand nord ET sud du jour sont là, UNE ligne `VL_BREHAND` dans `Refus` ;
+- box 2 / box 3 : une ligne `PREPA` (somme des dernières saisies du jour) ; autres auges : la ligne de leur lot ;
+- godet : un « jeté » en kg.
+La dernière saisie d'une auge compte ; une correction annule l'ancienne (rien n'est effacé). S'il n'y a pas assez pour tenir jusqu'à la
+prochaine distribution, Kevin seul est prévenu, une fois par auge et par jour.
+
+**Gardé sur le téléphone** : un brouillon par auge, personne et jour (`arvorik_refus_auges_<qui>`, photos coffre `ra:<qui>:<auge>:<place>`) ;
+celui d'un autre jour n'est jamais envoyé, la page le dit. Les brouillons 0.7.x sont repris. Serveur pas encore à jour : tout attend.
+Un téléphone resté en 0.7.3 marche toujours (`refus.enregistrer`, `auge.*`) et ses saisies cochent les mêmes boutons.
+Anciens liens : `params.bloc` = `auge` (Vaches nord), `auge_jete` (Godet), `auge_lundi` (nettoyage).
 
 **Les chapitres suivants décrivent l'écran d'avant (secours) et les règles, toujours valables.**
 

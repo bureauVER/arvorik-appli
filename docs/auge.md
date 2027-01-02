@@ -53,6 +53,11 @@ Pour le planning des mélangeuses : `refus_augeObservation_(tz)` (0, 1, 3 ou 5 h
 ## Tests
 `node tests/auge_test.js` · `node tests/auge_gs_test.js` · `python3 tests/auge_playwright.py <dossier des captures>`
 
+## Depuis APPLI-18 : la page Refus note auge par auge
+La page Refus n'utilise plus les envois groupés ci-dessous pour les saisies du jour : voir docs/refus.md, « Auge par auge ».
+`modules/refus_envoi.js` sert encore à lire, à reprendre les anciens brouillons et au lundi quand nord et sud ne sont pas notés.
+Tests : `tests/refus_auges_gs_test.js`, `tests/refus_auges_playwright.py`, `tests/refus_page_playwright.py` (passage depuis la 0.7.3).
+
 ## La page Refus (lot 2) : ce qui part (`modules/refus_envoi.js`)
 La page (`modules/refus_page.js`) remplit un formulaire `F` et appelle `A.refusEnvoi`. Les anciens écrans restent le secours sans elle.
 - `neuve` : formulaire vide. Le lundi, la case du nettoyage n'est **jamais** cochée d'avance.
