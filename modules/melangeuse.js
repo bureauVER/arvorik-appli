@@ -2834,6 +2834,7 @@ function demoVLSemaine(m, refus) {
   const calc = cap !== 5000 || ['vaches', 'margePct', 'prepaVaches', 'heures', 'mel2Quand', 'mel2Heure', 'dixT'].some(k => P[k] !== undefined);
   const vD = Number(P.vaches) || v, margeD = P.margePct !== undefined ? Number(P.margePct) / 100 : marge, C2 = calc ? Math.round(vD * bt / 24 * (1 + margeD) * 10) / 10 : C;
   if (P.prepaVaches !== undefined) { prepa.vaches = Number(P.prepaVaches); prepa.source = 'donné dans l\'appli'; prepa.kg = Math.round(prepa.vaches * 25 * 2); }
+  (({paille, zeo, parBox}) => Object.assign(prepa, {paille, zeo, parBox}))(demoAutreLot(prepa.kg, prepa.vaches));   // comme le serveur : la mélangeuse de 10 t reste guidée
   const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes(), hD = minutesDe(P.mel1) ?? 570, dix = Number(P.dixT) === 1, hChoisie = minutesDe(P.mel2Heure), quand = P.mel2Quand === 'soir' ? (hChoisie !== null ? 'soir' : '') : (P.mel2Quand || '');
   let jour0 = null, deuxieme;
   if (calc) {
