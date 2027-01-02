@@ -24,8 +24,24 @@ function santeRetourLignes_(nom, nc, max) {
   var n = Math.min(sh.getLastRow() - 1, max);
   return sh.getRange(sh.getLastRow() - n + 1, 1, n, nc).getValues();
 }
-/* questions à poser aujourd'hui : [{id, animal, source, id_source, titre, depuis}] */
+var RETOURS_PAR_JOUR = 3;
+/* questions à poser aujourd'hui : 3 au plus par jour (celles déjà répondues comptent), les plus anciennes d'abord. Pas de
+   « guérie ? » quand le suivi par Horizon répond déjà (guérie), ni quand la vache est de toute façon à voir (APPLI-18). */
 function santeRetoursCalculer_() {
+  var l = santeRetoursCandidats_();
+  if (typeof santeSuiviPour_ !== "function") return l;
+  var sait = {};
+  try {
+    var s = santeSuiviPour_(null);
+    [].concat((s.suivies || []).filter(function (x) { return x.etat === "guerie"; }), s.a_revoir || [], s.degradees || []).forEach(function (x) { sait[santeAttentionCle_(x.animal)] = 1; });
+  } catch (e) { sait = {}; }
+  var auj = santeRetourJour_(typeof santeSignesMaintenant_ === "function" ? santeSignesMaintenant_() : new Date());
+  var faites = santeRetourLignes_(RETOURS_ONGLET, RETOURS_ENTETES.length, 1500).filter(function (r) { return r[1] && typeof r[1].getTime === "function" && santeRetourJour_(r[1]) === auj; }).length;
+  return l.filter(function (x) { return !sait[santeAttentionCle_(x.animal)]; })
+    .sort(function (a, b) { return a.depuis.localeCompare(b.depuis); }).slice(0, Math.max(0, RETOURS_PAR_JOUR - faites));
+}
+/* toutes les questions possibles : [{id, animal, source, id_source, titre, depuis}] */
+function santeRetoursCandidats_() {
   var t = function (x) { return String(x === null || x === undefined ? "" : x).replace(/^'/, ""); };
   var jourDe = function (x) { if (x instanceof Date) return santeRetourJour_(x); var m = /^(\d{4}-\d{2}-\d{2})/.exec(t(x)); return m ? m[1] : ""; };
   var auj = santeRetourJour_(typeof santeSignesMaintenant_ === "function" ? santeSignesMaintenant_() : new Date());
@@ -78,7 +94,7 @@ function mod_sante_retour_noter_(u, p) {
   var m = /^r_(soin|diagnostic)_(.+)$/.exec(id);
   if (!m) throw new Error("Question introuvable.");
   /* la question peut arriver après le 7e jour (téléphone resté hors réseau) : la réponse est quand même gardée */
-  var du = santeRetoursCalculer_().filter(function (x) { return x.id === id; })[0] || null, animal = du ? du.animal : "", carte = "";
+  var du = santeRetoursCandidats_().filter(function (x) { return x.id === id; })[0] || null, animal = du ? du.animal : "", carte = "";
   var soin = m[1] === "soin" && typeof santeSoinTrouver_ === "function" ? santeSoinTrouver_(m[2]) : null;
   if (soin) { animal = animal || soin.animal; carte = soin.fiche || ""; }
   if (!animal) santeRetourLignes_(m[1] === "soin" ? "Sante6_soins" : "Sante6_traces", 4, 1200).forEach(function (r) {

@@ -246,11 +246,11 @@ function pourFiche(rep, tr, tv) {
   return o;
 }
 
-/* ---------- rétabli d'après Horizon : pas besoin de contrôle physique (choix de Kevin du 07/12/2026) ----------
-   Les 4 conditions : plus d'alerte du robot (plus dans le rapport « Attentions Santé » du jour, donc ni conductivité ni
-   T° du lait en alerte), lait revenu à 90 % de sa normale, rumination revenue à sa normale (90 %, même règle que la
-   réussite des arbres), T° du lait normale. La normale = celle donnée par le passage santé (champ « normale »), sinon la
-   médiane des jours mesurés AVANT le début du traitement. Sans normale ou sans chiffre : on ne sait pas → contrôle à faire. */
+/* ---------- rétabli d'après Horizon : pas besoin de contrôle physique (choix de Kevin du 07/12/2026, durci le 02/01/2027) ----------
+   TOUT doit être revenu : plus d'alerte du robot (plus dans le rapport « Attentions Santé » du jour), lait, rumination et
+   INGESTION à 90 % de sa normale au moins, T° du lait à moins de 1 °C de sa normale ET sous 39,5 °C. La normale = celle
+   donnée par le passage santé (champ « normale »), sinon la médiane des jours mesurés AVANT le début du traitement.
+   Une mesure absente = pas rétablie : contrôle à faire. */
 function retablie(o) {
   o = o || {};
   if (o.dansRapport) return {ok: false, pourquoi: 'encore dans les alertes santé d\'Horizon'};
@@ -258,16 +258,19 @@ function retablie(o) {
   let ref = o.normale || null;
   if (!ref && o.debut) {
     const av = jours.map((j, i) => [j, i]).filter(([j]) => txt(j) < txt(o.debut).slice(0, 10)).map(([, i]) => i);
-    if (av.length) ref = {lait: mediane(av.map(i => (m.lait || [])[i])), rumination: mediane(av.map(i => (m.rumination || [])[i])), temp_lait_max: mediane(av.map(i => (m.temp_lait_max || [])[i]))};
+    if (av.length) ref = {lait: mediane(av.map(i => (m.lait || [])[i])), rumination: mediane(av.map(i => (m.rumination || [])[i])),
+      ingestion: mediane(av.map(i => (m.ingestion || [])[i])), temp_lait_max: mediane(av.map(i => (m.temp_lait_max || [])[i]))};
   }
   if (!ref) return {ok: false, pourquoi: 'pas de normale connue dans Horizon'};
-  const l = nb(d.lait), r = nb(d.rumination), t = nb(d.temp_lait_max), lr = nb(ref.lait), rr = nb(ref.rumination), tr = nb(ref.temp_lait_max);
-  if (l === null || r === null || lr === null || rr === null) return {ok: false, pourquoi: 'chiffres d\'Horizon incomplets'};
-  const pl = Math.round(l / lr * 100), pr = Math.round(r / rr * 100);
-  if (pl < 90) return {ok: false, pourquoi: 'lait à ' + pl + ' % de sa normale'};
-  if (pr < 90) return {ok: false, pourquoi: 'rumination à ' + pr + ' % de sa normale'};
-  if (t !== null && tr !== null && t >= tr + 1) return {ok: false, pourquoi: 'T° du lait encore haute'};
-  return {ok: true, pourquoi: 'lait ' + pl + ' %, rumination ' + pr + ' % de sa normale, plus d\'alerte du robot'};
+  for (const [cle, nom] of [['lait', 'lait'], ['rumination', 'rumination'], ['ingestion', 'ingestion']]) {
+    const x = nb(d[cle]), n = nb(ref[cle]);
+    if (x === null || n === null || !(n > 0)) return {ok: false, pourquoi: 'chiffres d\'Horizon incomplets (' + nom + ')'};
+    if (x / n * 100 < 90) return {ok: false, pourquoi: nom + ' à ' + Math.floor(x / n * 100) + ' % de sa normale'};
+  }
+  const t = nb(d.temp_lait_max), tr = nb(ref.temp_lait_max);
+  if (t === null || tr === null) return {ok: false, pourquoi: 'chiffres d\'Horizon incomplets (T° du lait)'};
+  if (t >= tr + 1 || t >= FIEVRE) return {ok: false, pourquoi: 'T° du lait encore haute'};
+  return {ok: true, pourquoi: 'lait, rumination et ingestion revenus, plus d\'alerte'};
 }
 
 A.arbres = {BRANCHES, NOMS, MOTIFS, FIEVRE, A_VALIDER, SOURCE, signes, prediagnostic, candidatsDe, questions, visibles, manquantes, conclure, retablie};
