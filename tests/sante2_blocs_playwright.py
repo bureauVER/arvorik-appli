@@ -164,8 +164,9 @@ def main():
     c, p, m = T.ouvrir(ancien, qui='Kevin')
     T.note(p.locator('.sa-titre, .sa-groupe, .sa-regle, .sa-retour, [data-sa], .bv-grise').count() == 0 and noms(p, '#v-module') == ['9865', '9895'], 'ancien serveur : même liste, aucun groupe, aucun bouton neuf')
     T.note(p.locator('.vache[data-n="9865"] [data-act=diag]').inner_text() == 'Faire le diagnostic' or p.locator('.vache[data-n="9865"] [data-act=diag]').inner_text() == 'Diagnostic', 'ancien serveur : bouton de diagnostic inchangé')
-    p.evaluate("location.hash = 'accueil'"); p.wait_for_selector('#tuilesAccueil [data-aller="vaches_voir"]'); p.wait_for_timeout(500)
-    T.note(p.locator('[data-aller=prelevements], [data-aller=sante_alertes]').count() == 0, 'ancien serveur : pas de tuile neuve')
+    # depuis la 0.7, l'accueil de Kevin montre ses chiffres, sans tuiles : ses écrans sont dans le menu
+    p.evaluate("location.hash = 'accueil'"); p.wait_for_selector('#menuListe [data-mn="m/vaches_voir"]', state='attached'); p.wait_for_timeout(500)
+    T.note(p.locator('[data-mn="m/prelevements"], [data-mn="m/sante_alertes"], [data-aller=prelevements], [data-aller=sante_alertes]').count() == 0, 'ancien serveur : aucun écran neuf au menu')
     T.note(not [d for d in m['appels'] if str(d.get('action')).startswith(('sante.maj', 'sante.regle', 'sante.prelev', 'sante.retour'))], 'ancien serveur : aucune action neuve demandée')
     T.large(p, 'ancien serveur')
     c.close()
