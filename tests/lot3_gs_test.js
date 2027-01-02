@@ -54,7 +54,7 @@ function matin(o, nom) {
   ok(r1 >= r0 - 2 && (vl(p1).length > 1 || r1 <= r0 + 2), `${nom} : la prépa n'enlève rien aux vaches (${r1} kg avec, ${r0} sans)`);   // 2 mélangeuses : la semaine peut avancer des kilos, jamais en enlever
   const l = commander(g, 10000), p2x = g.plan(), t = vl(p2x)[0]; noter('Commande de Kevin, 10 000 kg', p2x);
   ok(vl(p2x).every(x => somme(x) <= 10000) && somme(t) === 10000 && t.commande && l.every(x => t.lignes.find(y => y.cle === x.cle).cible === x.kg), `${nom} : la commande arrive chez le chauffeur au dixième près, 10 000 kg, jamais plus`);
-  ok(t.autreLot.kg === due && t.etapesFin.join(' | ') === `Garder ${due} kg pour la prépa vêlage | Distribuer le reste aux VL | Ajouter 110 kg de paille et 42 kg de ZeoBooster | Mélanger, puis distribuer au box 3`, `${nom} : le chauffeur lit : ${t.etapesFin.join(' | ')}`);
+  ok(t.autreLot.kg === due && t.etapesFin.join(' | ') === `Garder ${due} kg pour les box 2 et 3 | Distribuer le reste aux VL | Ajouter 110 kg de paille et 42 kg de ZeoBooster | Mélanger, puis distribuer au box 3`, `${nom} : le chauffeur lit : ${t.etapesFin.join(' | ')}`);
   const kv = g.plan(K).vl; ok(kv.prepaJour === due && kv.commande.prepaKg === due && kv.commande.total === 10000 && kv.melangeuses[0].prepaKg === due && kv.melangeuses[0].total === 10000, `${nom} : mêmes chiffres dans le plan de Kevin`);
   ok(!kv.avertissements.some(x => /Prépa|Box 3/.test(x)), `${nom} : rien à dire sur la prépa`);
   /* l'auge est refaite après la commande : la commande ne bouge pas */
@@ -73,7 +73,7 @@ if (process.env.ARVORIK_RATION_REF) { const R = JSON.parse(fs.readFileSync(proce
 
 /* ---------- 2. ce qui doit être dit ---------- */
 { const g = ferme(); box(g, 14); auge(g, 'beaucoup'); const due = g.plan().vl.prepa.kg, dit = re => g.plan(K).vl.avertissements.some(x => re.test(x)) && g.plan(L).vl.avertissements.some(x => re.test(x));
-  commander(g, 500); let p = g.plan(); ok(part(p) === 500 && dit(new RegExp(`garde 500 kg pour le box 3, il en faut maintenant ${due} kg. Kevin doit la refaire`)), 'commande plus petite que la part du box 3 : c\'est dit à Kevin et au chauffeur');
+  commander(g, 500); let p = g.plan(); ok(part(p) === 500 && dit(new RegExp(`garde 500 kg pour les box 2 et 3, il en faut maintenant ${due} kg. Kevin doit la refaire`)), 'commande plus petite que la part du box 3 : c\'est dit à Kevin et au chauffeur');
   commander(g, 6000, 'CMDLOT3002'); box(g, 20); p = g.plan(); ok(somme(vl(p)[0]) === 6000 && part(p) === due && dit(/Kevin doit la refaire/), 'box 3 recompté (20) après la commande : la commande ne bouge pas, et c\'est dit');
   commander(g, 6000, 'CMDLOT3003'); p = g.plan(); ok(part(p) === p.vl.prepa.kg && part(p) > due && !dit(/Kevin doit la refaire/), `Kevin la refait : la part suit (${part(p)} kg pour 20 vaches), plus rien à dire`); }
 { const g = ferme(); auge(g, 'beaucoup'); const p = g.plan(); ok(part(p) === 0 && p.vl.prepa.manque && vl(p).every(t => t.etapesFin.some(e => /^Box 3 : nombre de vaches pas rempli, 0 kg gardé/.test(e))) && (g.feuilles.Messages || {d: []}).d.filter(l => new VD(l[1]).getDate() === 22 && l.some(x => /Box 3 : nombre de vaches pas rempli/.test(String(x)))).length === 1, 'box 3 pas rempli, auge « beaucoup » : 0 kg gardé, dit au chauffeur, Kevin a un message (un seul ce jour-là)');
