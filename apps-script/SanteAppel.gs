@@ -19,7 +19,7 @@ function mod_sante_appel_roles_() { return ["salarie", "kevin"]; }
 
 /* ---------- petits outils ---------- */
 function santeAppelMaintenant_() { return typeof santeSignesMaintenant_ === "function" ? santeSignesMaintenant_() : new Date(); }
-function santeAppelIso_(d) { return Utilities.formatDate(d, tzApi_(), "yyyy-MM-dd'T'HH:mm:ss"); }
+function santeAppelIso_(d) { return Utilities.formatDate(d, tzApi_(), "yyyy-MM-dd HH:mm:ss").replace(" ", "T"); }
 function santeAppelJourDe_(x) { var m = /^(\d{4}-\d{2}-\d{2})/.exec(String(x || "")); return m ? m[1] : ""; }
 function santeAppelPlus_(jour, n) {
   var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(jour); if (!m) return "";
