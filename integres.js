@@ -747,7 +747,7 @@ const DEMO_JOUR = {
     {numero: '3987', categorie: 'vache en lactation', lactation: 2, jours: 140, robot: '104', niveau: 18, criteres: ['Conductivité AvG', 'Chute de lait'], pourquoi: ['Conductivité avant gauche en alerte', 'Lait −12 % en 24 h (31 kg)'],
       revoir: {heure: '13:05', raisons: ['conductivité avant gauche en hausse depuis ce matin']},
       v6: {poids_kg: 650, poids_date: null, gestante: false, gestation_j: null, tarie: false, lot: 'VL', au_robot: true, propylene_robot: null, cellules: null, quartiers: {AVG: {conductivite: null, temperature: null, alerte: true}}, activite: null, alertes_robot: ['Conductivité AvG'], mammites_lactation: 0, derniere_mammite: null}}],
-    suivi: [{numero: '3375', normale: {lait: 34, rumination: 560, temp_lait_max: 38.6}, mesures: {jours: ['j-5', 'j-4', 'j-3', 'j-2', 'j-1'], rumination: [480, 500, 540, 560, 570], ingestion: [200, 210, 230, 240, 250], lait: [27, 29, 31, 32, 33], temp_lait_max: [39.4, 38.9, 38.7, 38.6, 38.6], dernieres_24h: {rumination: 575, ingestion: 252, lait: 33.5, temp_lait_max: 38.6}}}],
+    suivi: [{numero: '3375', normale: {lait: 34, rumination: 560, ingestion: 250, temp_lait_max: 38.6}, mesures: {jours: ['j-5', 'j-4', 'j-3', 'j-2', 'j-1'], rumination: [480, 500, 540, 560, 570], ingestion: [200, 210, 230, 240, 250], lait: [27, 29, 31, 32, 33], temp_lait_max: [39.4, 38.9, 38.7, 38.6, 38.6], dernieres_24h: {rumination: 575, ingestion: 252, lait: 33.5, temp_lait_max: 38.6}}}],
     laitSepare: [], rappels: []}
 };
 /* ---------- v0.6.1 (lot b) : démo des cartes d'attention (blocs « attention » comme les calcule SanteAttention.gs ; tout INVENTÉ) ---------- */

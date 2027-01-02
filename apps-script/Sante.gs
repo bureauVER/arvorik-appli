@@ -329,6 +329,8 @@ function santeDossierPhotos_() {
 
 /* ---------- sante.suivi : appels, « c'est fait », « Kevin a répondu » ---------- */
 function mod_sante_suivi_(u, p) {
+  p = p || {};
+  if (!p.evenement && !p._ecriture && typeof santeSuiviAction_ === "function") return santeSuiviAction_(u, p);   // APPLI-18 : lecture du suivi par Horizon
   var tz = santeTz_();
   ongletApi_(SANTE_ONGLET_SUIVI, ["Horodatage", "Heure (téléphone)", "Prénom", "Id passage", "Animal", "Événement"])
     .appendRow([new Date(), p.heure_locale ? Utilities.formatDate(new Date(p.heure_locale), tz, "dd/MM/yyyy HH:mm") : "", u.prenom,
