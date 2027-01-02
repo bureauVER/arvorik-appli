@@ -531,6 +531,15 @@ function brancher(el) {
 }
 function panne(e) { console.error('Écran Mélangeuse de Kevin :', e); if (EL && EL.isConnected) EL.innerHTML = `<div class="cmd-corps">${note('rouge', 'Cet écran a un problème : ' + (e && e.message || e))}<p>Les autres onglets marchent.</p></div>`; }
 
+/* une saisie commencée et pas envoyée : l'écran ne se redessine pas tout seul (ouvrir l'onglet ne suffit pas) */
+function brouillon() {
+  if (occupe || S.confirme) return true;
+  if (S.vue === 'partir') return !!S.partir && (!!S.val.trim() || S.heures !== 24 || S.jour !== 1 || S.finH !== 600);
+  if (S.vue === 'manque') return !!S.val.trim();
+  const d = S.vue === 'declarer' && S.decl;
+  return !!d && !d.fait && (!!d.auge || d.lignes.some(l => l.v !== ''));
+}
+
 /* rendre(zone, ctx, plan) : plan = celui que l'écran Mélangeuse a déjà ; sans lui, il est demandé */
 async function rendre(zone, ctx, plan) {
   CTX = ctx;
@@ -567,5 +576,5 @@ A.demoMel = Object.assign(A.demoMel || {}, {
   declarer: c => { const m = A.demoAlim.mel, k = {}; c.lignes.forEach(l => { k[l.cle] = l.kg; }); (m.vlFaits = m.vlFaits || []).push({kg: k, total: Math.round(c.total), heure: c.heure, chauffeur: qui()}); DM.cmd = null; return dBase('plan'); }
 });
 
-A.commande = {titre: 'Mélangeuse', visible, rendre, decrire, _test: {vieux, somme}};
+A.commande = {titre: 'Mélangeuse', visible, rendre, decrire, brouillon, _test: {vieux, somme}};
 })();

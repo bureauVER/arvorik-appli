@@ -485,14 +485,19 @@ async function chercherRation() {
 }
 const pasVerifieHtml = () => E.pasVerifie && confirmeMs() < E.pasVerifie.depuis ? `<div class="mg-note w mg-pasverif" id="mg-pasverif" role="alert"><b>Chiffres de ${hFr(E.pasVerifie.h)}, pas vérifiés.</b></div>` : '';
 const changeeHtml = ch => ch && !ch.fini && ch.changee ? '<div class="mg-note i" role="status"><b>Ration changée par Kevin : elle vaut pour la prochaine mélangeuse.</b></div>' : '';
-/* vrai pendant un chargement ou une saisie commencée : le socle ne redessine pas sous les doigts */
+/* vrai pendant un chargement ou une saisie commencée : le socle ne redessine pas sous les doigts.
+   Ouvrir un onglet ne suffit pas : sinon le code et les kilos affichés restent vieux. */
 function occupe() {
   const ch = E.ch && E.ch.date === aujourdhui() ? E.ch : store.lire();
-  if ((ch && !ch.fini) || E.enEnvoi || E.ordreEdit) return true;
+  if ((ch && !ch.fini) || E.enEnvoi) return true;
+  /* effectif tapé mais pas validé (écran « Préparer », rangé dans la mélangeuse) */
+  const eff = typeof document !== 'undefined' && document.querySelector && document.querySelector('.pp-lot-saisie input');
+  if (eff && eff.value !== eff.defaultValue) return true;
   const a = typeof document !== 'undefined' && document.activeElement;
   if (EL && a && EL.contains(a) && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
   if (!EL || !document.body.contains(EL)) return false;
-  if (E.onglet === 'commande') return true;
+  if (E.onglet === 'commande') return !!(A.commande && A.commande.brouillon && A.commande.brouillon());
+  if (E.onglet === 'chargement' && E.ordreEdit) return true;
   if (E.onglet === 'bouses') return !!(E.bouses.niveau || E.bouses.photo);
   if (E.onglet === 'ms') return !!EL.querySelector('#mg-msform .mg-carte');
   if (E.onglet === 'valider') return !!(EL.querySelector('#mg-vcom') || {}).value;
@@ -1195,6 +1200,30 @@ function valeursAvant(e) {
   }
   return o;
 }
+/* la part de la prépa d'une mélangeuse fabriquée par le téléphone : paille, ZeoBooster et box au prorata kilos gardés / besoin
+   (même règle que le serveur, mel_autrePrepa_). Serveur d'avant (pas de parBox) : comme avant, sans guidage. */
+function autrePrepa(pr, p) {
+  const a = {code: 'PREPA', nom: 'Prépa vêlage', kg: Math.round(p), vaches: pr.vaches || 0, jours: pr.jours || 2};
+  if (!Array.isArray(pr.parBox) || !pr.parBox.length) return a;
+  const besoin = Number(pr.kg) || 0, autre = besoin > 0 && Math.abs(a.kg - besoin) > 1, f = autre ? Math.min(1, a.kg / besoin) : 1;
+  const part = v => Math.round((Number(v) || 0) * f * 10) / 10, m = Number(String(CTX && CTX.reglage ? CTX.reglage('melangeuse.prepa_melange_min', 3) : 3).replace(',', '.'));
+  Object.assign(a, {nom: 'les box 2 et 3', paille: part(pr.paille), zeo: part(pr.zeo), melangeMin: m >= 0 ? m : 3});
+  const tout = pr.parBox.reduce((x, b) => x + (Number(b.kg) || 0), 0), voulu = autre ? Math.round(a.kg + a.paille + a.zeo) : tout;
+  const dernier = pr.parBox.reduce((d, b, i) => Number(b.kg) > 0 ? i : d, pr.parBox.length - 1);
+  let reste = voulu;
+  a.parBox = pr.parBox.map((b, i) => {
+    const k = !autre ? Number(b.kg) || 0 : i === dernier ? reste : Math.round((Number(b.kg) || 0) * voulu / (tout || 1));
+    if (i !== dernier) reste -= k;
+    return {box: b.box, vaches: b.vaches, kg: k};
+  });
+  return a;
+}
+/* les phrases d'après les vaches, avec les kilos de paille et de ZeoBooster de cette mélangeuse */
+function etapesPrepa(pr, a) {
+  const l = (pr.etapes || []).slice(), fr = v => String(v).replace('.', ',');
+  if (a.parBox && l.length && (a.paille !== pr.paille || a.zeo !== pr.zeo)) l[0] = 'Ajouter ' + fr(a.paille) + ' kg de paille' + (a.zeo > 0 ? ' et ' + fr(a.zeo) + ' kg de ZeoBooster' : ' (pas de ZeoBooster)');
+  return ['Garder ' + a.kg + ' kg pour ' + (a.parBox ? 'les box 2 et 3' : 'la prépa vêlage'), 'Distribuer le reste aux VL'].concat(l);
+}
 /* tournée VL de N kg (prépa comprise) : aliments dans les proportions de la mélangeuse prévue, dans le même ordre */
 function tourneeVL(P, t, totalKg, prepaKg, titre) {
   const V = P.vl || {}, s = reglages(CTX), cap = Number(V.cap) || s.cap, capMax = Number(V.capMax) || s.capMax;
@@ -1212,14 +1241,14 @@ function tourneeVL(P, t, totalKg, prepaKg, titre) {
   const exces = Math.round((lignes.reduce((a, l) => a + l.cible, 0) - totalKg) * 10) / 10;
   if (exces > 0 && lignes.length) { const g = lignes.reduce((a, l) => l.cible > a.cible ? l : a, lignes[0]); g.cible = Math.round((g.cible - exces) * 10) / 10; }
   const total = lignes.reduce((a, l) => a + l.cible, 0), p = prepaKg > 0 ? Math.min(prepaKg, total) : 0, pr = V.prepa || {}, v = Number(V.vaches) || (t && t.animaux) || 0;
-  const id = t ? t.id : 'VL', x = Object.assign({}, t || {id, court: 'VL', lots: ['VL_BREHAND'], jours: 1, calcul: 'appli'}, {
+  const autre = p ? autrePrepa(pr, p) : null, id = t ? t.id : 'VL', x = Object.assign({}, t || {id, court: 'VL', lots: ['VL_BREHAND'], jours: 1, calcul: 'appli'}, {
     titre: 'Vaches laitières' + (titre ? ' · ' + titre : (t && t.titre && t.titre.indexOf('·') > 0 ? ' ·' + t.titre.split('·').slice(1).join('·') : '')),
     lignes, animaux: v, plafond: cap, plafondMax: capMax, faitAilleurs: null, calcul: 'appli',
     lots: p ? ['VL_BREHAND', 'PREPA'] : ['VL_BREHAND'], joursLots: p ? {PREPA: pr.jours || 2} : {},
     repartition: p && total > 0 ? {VL_BREHAND: Math.round((total - p) / total * 10000) / 10000, PREPA: Math.round(p / total * 10000) / 10000} : {VL_BREHAND: 1},
     animauxLots: p ? {VL_BREHAND: v, PREPA: pr.vaches || 0} : {VL_BREHAND: v},
-    autreLot: p ? {code: 'PREPA', nom: 'Prépa vêlage', kg: Math.round(p), vaches: pr.vaches || 0, jours: pr.jours || 2} : null,
-    etapesFin: p ? ['Garder ' + Math.round(p) + ' kg pour la prépa vêlage', 'Distribuer le reste aux VL'].concat(pr.etapes || []) : ['Distribuer aux VL'].concat(pr.note && !((V.prepaJour || 0) > 0) ? [pr.note] : [])});
+    autreLot: autre,
+    etapesFin: autre ? etapesPrepa(pr, autre) : ['Distribuer aux VL'].concat(pr.note && !((V.prepaJour || 0) > 0) ? [pr.note] : [])});
   return x;
 }
 
@@ -2282,6 +2311,21 @@ function noterPrepa(t, ch, g) {
     .catch(e => { const C = E.ch && E.ch.id === ch.id ? E.ch : ch; C.prepaRefus = String(e && e.message || e); store.ecrire(C); msg('Paille et ZeoBooster pas notés : ' + C.prepaRefus + ' Continue. Préviens Kevin.', 'w'); });
 }
 const boxServis = (ch, g) => g.boxes.filter(b => (ch.boxFaits || {})[b.box]).map(b => `<div class="mg-lu">✔ Box ${esc0(b.box)} servi</div>`).join('');
+/* « kg gardés » tapé : champ vide ou illisible = l'ancien nombre reste ; 0 se confirme (box, paille et minuteur disparaissent) */
+const gardeAvant = champ => Math.max(0, nombre(champ.defaultValue) || 0);   // le nombre montré avant la saisie
+function saisirGarde(champ, ch, pourQui) {
+  const v = nombre(champ.value), avant = gardeAvant(champ);
+  if (v === null || v < 0 || (v === 0 && avant > 0 && !confirm(`Tu ne gardes rien pour ${pourQui} ?`))) { ch.autreKg = avant; champ.value = String(avant); return false; }
+  ch.autreKg = v; champ.defaultValue = champ.value; return true;
+}
+/* la question attend un instant après la sortie du champ : le toucher qui l'a fait quitter doit compter. Le bouton touché appelle d'abord valider(). */
+function brancherGarde(champ, ch, pourQui, apres) {
+  if (!champ) return () => {};
+  let attente = null;
+  const valider = () => { clearTimeout(attente); if (champ.isConnected) apres(saisirGarde(champ, ch, pourQui)); };
+  champ.addEventListener('change', () => { attente = setTimeout(valider, 300); });
+  return valider;
+}
 /* les écrans après « Vaches servies » */
 function ecranPrepa(zone, t, ch, g, etape, couloirs) {
   const champ = `<label class="mg-lab" for="mg-autre">kg gardés (0 : pas de prépa)</label><input id="mg-autre" class="mg-champ" inputmode="numeric" autocomplete="off" value="${esc0(String(ch.autreKg))}">`;
@@ -2296,9 +2340,14 @@ function ecranPrepa(zone, t, ch, g, etape, couloirs) {
   else h = `${boxServis(ch, g)}${finHtml()}`;
   zone.innerHTML = `<div class="mg-cours" data-prepa="${etape}">${h}</div>`;
   const refaire = () => { store.ecrire(ch); dessiner(); window.scrollTo(0, 0); };
-  zone.querySelector('#mg-autre')?.addEventListener('change', e => { const v = nombre(e.target.value); ch.autreKg = v === null ? 0 : Math.max(0, v); refaire(); });
+  /* pas de redessin tant qu'il reste une prépa : le toucher qui fait quitter le champ (« C'est ajouté ») ne doit pas se perdre */
+  const valider = brancherGarde(zone.querySelector('#mg-autre'), ch, POUR_BOX, ok => {
+    if (!ok) return;
+    const neuf = guideDe(t, ch); if (!neuf) return refaire();
+    Object.assign(g, neuf); store.ecrire(ch); zone.querySelector('.mg-gros').textContent = `Il reste environ ${kg(g.garde)} kg dans la mélangeuse. Ajoute ${ajouts(g)}.`;
+  });
   zone.querySelector('#mg-ajoute')?.addEventListener('click', () => {
-    if (ch.ajoute) return;
+    valider(); if (ch.ajoute || !(Number(ch.autreKg) > 0)) return;
     ch.ajoute = Date.now(); noterEtape(ch, `Ajouté : ${ajouts(g)}`); store.ecrire(ch); noterPrepa(t, ch, g); refaire();
   });
   zone.querySelector('#mg-passer')?.addEventListener('click', () => {
@@ -2348,11 +2397,14 @@ function dessinerDistribution(zone, t, ch) {
       <div class="mg-q2">Heure de distribution</div><div class="mg-heure"><button class="mg-btn" type="button" data-hd="-15" aria-label="15 minutes plus tôt">−</button><b>${hFr(hm(new Date(debut)))}</b><button class="mg-btn" type="button" data-hd="15" aria-label="15 minutes plus tard">+</button></div>
       ${g && !ch.servi ? '<button class="mg-blanc" id="mg-servi" type="button">Vaches servies</button>' : finHtml()}</div>`;
   const refaire = () => { store.ecrire(ch); dessiner(); };
-  zone.querySelector('#mg-autre')?.addEventListener('input', e => {
-    const v = nombre(e.target.value); ch.autreKg = v === null ? 0 : Math.max(0, v); store.ecrire(ch);
+  const suivreGarde = () => {
+    store.ecrire(ch);
     const n = nordSudCh(t, ch); if (n) ['nord', 'sud'].forEach(k => { const x = zone.querySelector('#mg-' + k); if (x) x.value = n[k]; });
     const m = zone.querySelector('#mg-garder'), gn = guideDe(t, ch); if (m) m.textContent = gn ? garderTxt(gn) : 'Distribue aux vaches.';
-  });
+  };
+  /* pendant la frappe : champ vide ou 0 = l'ancien nombre reste ; 0 n'est pris qu'après confirmation (champ quitté) */
+  zone.querySelector('#mg-autre')?.addEventListener('input', e => { const v = nombre(e.target.value); ch.autreKg = v > 0 ? v : gardeAvant(e.target); suivreGarde(); });
+  const valider = brancherGarde(zone.querySelector('#mg-autre'), ch, guidable ? POUR_BOX : al && al.nom, suivreGarde);
   /* nord et sud : en changer un change l'autre */
   ['nord', 'sud'].forEach(k => zone.querySelector('#mg-' + k)?.addEventListener('input', e => {
     const v = nombre(e.target.value), total = Math.round(partVaches(t, ch));
@@ -2362,6 +2414,7 @@ function dessinerDistribution(zone, t, ch) {
   }));
   ['nord', 'sud'].forEach(k => zone.querySelector('#mg-' + k)?.addEventListener('change', e => { const n = nordSudCh(t, ch); if (n) e.target.value = n[k]; }));
   zone.querySelectorAll('[data-auge]').forEach(b => b.addEventListener('click', () => {
+    valider();
     ch.augeAvant = b.dataset.auge; if (ch.augeAvant === 'vide') ch.augeChauffe = '';
     if (!ch.distribDebut) { ch.distribDebut = ch.distribClic = Date.now(); ch.etapes.push({etape: 'Début de la distribution', heure: hm(new Date())}); }
     refaire();
@@ -2795,6 +2848,7 @@ function demoVLSemaine(m, refus) {
   const calc = cap !== 5000 || ['vaches', 'margePct', 'prepaVaches', 'heures', 'mel2Quand', 'mel2Heure', 'dixT'].some(k => P[k] !== undefined);
   const vD = Number(P.vaches) || v, margeD = P.margePct !== undefined ? Number(P.margePct) / 100 : marge, C2 = calc ? Math.round(vD * bt / 24 * (1 + margeD) * 10) / 10 : C;
   if (P.prepaVaches !== undefined) { prepa.vaches = Number(P.prepaVaches); prepa.source = 'donné dans l\'appli'; prepa.kg = Math.round(prepa.vaches * 25 * 2); }
+  (({paille, zeo, parBox}) => Object.assign(prepa, {paille, zeo, parBox}))(demoAutreLot(prepa.kg, prepa.vaches));   // comme le serveur : la mélangeuse de 10 t reste guidée
   const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes(), hD = minutesDe(P.mel1) ?? 570, dix = Number(P.dixT) === 1, hChoisie = minutesDe(P.mel2Heure), quand = P.mel2Quand === 'soir' ? (hChoisie !== null ? 'soir' : '') : (P.mel2Quand || '');
   let jour0 = null, deuxieme;
   if (calc) {
