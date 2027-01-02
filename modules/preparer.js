@@ -926,6 +926,8 @@ async function rendre(zone, ctx) {
   } catch (e) { panne(e); }
 }
 
-A.preparer = {titre: 'Préparer', groupe: 'alim', responsables: true, rendre, entree, effectifs, aEnregistrer, _test: {depuisDemande, lotsDe}};
+A.preparer = {titre: 'Préparer', groupe: 'alim',
+  icone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  responsables: true, rendre, entree, effectifs, aEnregistrer, _test: {depuisDemande, lotsDe}};
 (A.modules = A.modules || {}).preparer = A.preparer;
 })();

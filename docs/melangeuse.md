@@ -91,7 +91,7 @@ Ces règles **remplacent** « 2 % ou 10 kg », « 3 % », le plafond de 10 500 k
   heure, total, tapes}]}], compte}`. Étiquettes : pesée, déclarée, reprise, à vérifier.
 - v0.6.7 : `chargements[].id`, `declare: [{ordre, aliment, kg, n}]` (aliments déclarés, pas pesés) et `corriges`. Kevin corrige après « Terminé » : `melangeuse.corriger {apresFin: true, id, ordre, n, net}` → une ligne de plus dans Chargements (origine « après fin »), l'écart en plus ou en moins dans Consommations_jour. Kevin seul.
 - v0.6.7 : un poids lu n'est gardé tout seul que **vu** (écran visible) et **dans la tolérance**. Au-delà : « C'est bon » ou « Corriger » d'abord.
-- Écran « La semaine » (`modules/semaine.js`) : ces mélangeuses et les messages urgents (`socle.urgents`, voir `docs/socle.md`). Relu sans réseau.
+- Écran « La semaine » (`modules/semaine.js`) : ces mélangeuses. Relu sans réseau.
 - Tests : `tests/semaine_gs_test.js`, `tests/semaine_playwright.py`, `tests/entree_prete_playwright.py` (de bout en bout, avec l'entrée par code).
 
 ## v0.6.1 (20/12/2026, Kevin) – mélangeuse de 10 t et page « Avant la mélangeuse »
@@ -275,7 +275,7 @@ La ration est lue dans la feuille mélangeuse en service (identifiant dans la pr
 | R11 | Temps de mélange imposé : 5 min | compte à rebours, bouton bloqué jusqu'à la fin |
 | R12 | L'écran de pesée affiche le NET : tare à chaque ingrédient | `melangeuse.lecture = net` ; « Fais la tare (zéro), puis charge : l'écran doit afficher X kg net » |
 | R13 | Si les refus VL finissent à une autre heure, la ration s'ajuste toute seule | `melangeuse.ajuster_refus = oui` |
-| R14 | Bouses notées le matin par le salarié des vaches ; à défaut le chauffeur | onglet Bouses (qui doit le faire) + rappel au chauffeur avant de charger |
+| R14 | Bouses notées le matin par le salarié des vaches ; à défaut le chauffeur | écran Bouses (qui doit le faire) + rappel au chauffeur avant de charger |
 
 ## Ce que fait le module (maquette Melangeuse)
 

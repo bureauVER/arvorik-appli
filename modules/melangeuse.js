@@ -3114,7 +3114,7 @@ function raJour(c) {
         <div class="ra-ms"><input class="mg-champ" inputmode="decimal" data-msi="${i}" placeholder="Nouvelle MS %" aria-label="Nouvelle MS ${esc0(x.nom)}">
           <input class="mg-champ hide" inputmode="decimal" data-msi2="${i}" placeholder="2e analyse %" aria-label="Deuxième analyse ${esc0(x.nom)}">
           <button class="mg-btn" data-msok="${i}">Recalculer</button></div></div>`).join('') || '<div class="mg-mut">Pas de fourrage lu dans la feuille.</div>'}
-      <div class="mg-mut">Une MS pesée par un salarié (mélangeuse › MS) ou saisie ici recalcule la ration : même kg de MS, kg brut corrigés. Plus de ${n1(ECART_MS_2E)} points d'écart avec l'analyse : une 2e analyse est obligatoire.</div></div>
+      <div class="mg-mut">Une matière sèche pesée par un salarié (menu Matière sèche) ou saisie ici recalcule la ration : même kg de MS, kg brut corrigés. Plus de ${n1(ECART_MS_2E)} points d'écart avec l'analyse : une 2e analyse est obligatoire.</div></div>
     <div class="mg-carte"><div class="mg-q">Ration de base par VL (100 %)</div>
       <table class="mg-tab ra-tab"><thead><tr><th>Aliment</th><th class="d">% MS</th><th class="d">kg MS</th><th class="d">kg brut feuille</th><th class="d">kg brut calculé</th></tr></thead><tbody>
       ${(rj.ration100 || []).filter(a => a.kgMS || a.kgBrut).map(a => { const f0 = (E.ration100 || []).find(x => x.aliment === a.aliment) || {}; return `<tr class="${a.change ? 'ra-change' : ''}"><td>${esc0(a.aliment)}</td><td class="d">${n1(a.ms)}</td><td class="d">${n2(a.kgMS)}</td><td class="d">${n2(f0.kgBrut)}</td><td class="d">${n2(a.kgBrut)}</td></tr>`; }).join('')}
