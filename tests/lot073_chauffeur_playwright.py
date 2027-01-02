@@ -204,7 +204,10 @@ def vite(M):
 def zero(M):
     """kilos gardés à 0 ; un box à 0"""
     s = M.serveur(); s.preparer(); l = Tel(M.nav, M.base, s); l.p.wait_for_selector('#mg-go'); l.charger(); p = l.p
-    p.fill('#mg-autre', '0'); t = l.txt('#mg-garder'); note('N\'oublie pas' not in t, f'0 kg gardé : plus de rappel ({t!r})')
+    q = []; p.once('dialog', lambda d: (q.append(d.message), d.accept()))
+    p.fill('#mg-autre', '0'); p.evaluate('document.activeElement.blur()'); p.wait_for_timeout(400)
+    note(q == ['Tu ne gardes rien pour les box 2 et 3 ?'], f'0 tapé : la question est posée ({q})')
+    t = l.txt('#mg-garder'); note('N\'oublie pas' not in t, f'0 kg gardé : plus de rappel ({t!r})')
     p.click('[data-auge=vide]'); note(p.locator('#mg-servi').count() == 0 and p.locator('#mg-fin').count() == 1, '0 kg : distribution puis « Terminé » directement'); l.forme('0 kg'); l.image('T2b_11_zero_kg')
     l.avancer(70); p.click('#mg-fin'); p.wait_for_selector('#mg-suiv')
     note(l.attendre(lambda: any(x['type'] == 'fin' for x in s.feuille('Chargements'))), 'fin au serveur')

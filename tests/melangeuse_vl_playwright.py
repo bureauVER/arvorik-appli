@@ -115,6 +115,7 @@ with sync_playwright() as p:
     expect(page.locator("#mg-melok")).to_have_text("Mélange fini", timeout=5000)
     page.click("#mg-melok")
     page.click("[data-auge=vide]")   # v0.6.4 : l'état de l'auge = la distribution commence
+    page.clock.run_for(61000)   # 0.7.3 : « Terminé » plus d'une minute après le début, comme en vrai (sinon : « C'est vraiment fini ? »)
     page.click("#mg-fin")
     expect(page.locator(".mg-note.ok").last).to_contain_text("Chargement enregistré")
     expect(page.locator(".t-barre")).to_be_visible()   # fini : on retrouve les bandeaux
