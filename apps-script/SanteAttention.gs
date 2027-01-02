@@ -292,7 +292,7 @@ function santeAttentionChiffres_(v, a, cacheHeures) {
     aj(plus / 15, "Conductivité " + ATTENTION_QUARTIERS[haut], "+ " + plus + " % sur les autres quartiers");
   }
   var cel = typeof santeSignesCellules_ === "function" ? santeSignesCellules_(v) : nb(v.v6 && v.v6.cellules);
-  if (cel !== null && cel >= 200) aj(cel / 400, "Cellules", Math.round(cel) + " 000");
+  if (cel !== null && cel >= 200) aj(cel / 400, "Cellules", typeof santeSignesMilliers_ === "function" ? santeSignesMilliers_(cel) : Math.round(cel) + " 000");
   if (!cacheHeures && h !== null && h >= 12) aj(h / 12, "Sans traite", Math.round(h) + " h");
   return l.sort(function (x, y) { return y.f - x.f; }).slice(0, 2).map(function (x) { return { nom: x.nom, texte: x.texte }; });
 }
@@ -766,7 +766,7 @@ function santeAttentionRang_(v, a, x, genere) {
   }
   if (monte || grave || couchee || x.appelUrgent) return "urgence";
   if (a.bloc === "a_prelever" && x.pause) return x.attente || x.suivi === "a_revoir" || x.signale ? "voir" : "suivie";
-  if (!a.bloc || a.bloc === "a_examiner" || a.bloc === "a_prelever" || x.attente || x.suivi === "a_revoir" || a.sans_traite_long || v.revoir) return "voir";
+  if (!a.bloc || a.bloc === "a_examiner" || a.bloc === "a_prelever" || x.attente || x.suivi === "a_revoir" || x.nommee || a.sans_traite_long || v.revoir) return "voir";
   if (x.retour) return "controle";
   return "suivie";
 }
@@ -780,6 +780,9 @@ function santeAttentionCompleter_(out, u, sig) {
   var SH = out.suivi_horizon || {}, attentes = cles(out.attentes), degr = cles(SH.degradees), revoir = cles(SH.a_revoir), retours = cles(out.retours && out.retours.dus);
   var urgents = cles((out.appels || []).filter(function (p) { return p && p.urgent && p.etat !== "clos"; }));
   sig = sig || {};
+  /* une vache que le « mot du PC » nomme (« Demain matin : 9801 (échantillon) ») n'est jamais repliée ni mise en pause */
+  var nommees = {};
+  (String(out.probleme || "").match(/\b\d{4,}\b/g) || []).forEach(function (n) { nommees[santeAttentionCle_(n)] = 1; });
   (out.vaches || []).forEach(function (v) {
     var a = v.attention; if (!a) return;
     var k = santeAttentionCle_(v.numero);
@@ -790,10 +793,10 @@ function santeAttentionCompleter_(out, u, sig) {
       var le = v.v6 && v.v6.aimant_le ? santeSignesJour_(v.v6.aimant_le) : "";
       if (droit && le && a.aimants.indexOf(le) < 0) a.aimants.push(le);
       a.fait = faits[k] || null;
-      var pause = a.bloc === "a_prelever" && santeEchantillonEnPause_(v.numero);
+      var pause = a.bloc === "a_prelever" && !nommees[k] && santeEchantillonEnPause_(v.numero);
       if (pause) { a.tache = null; a.ligne = santeSignesMilliers_(santeSignesCellules_(v)) + " cellules, sans autre signe. Suivie par Horizon."; }
       a.rang = santeAttentionRang_(v, a, { fait: a.fait, attente: attentes[k], suivi: degr[k] ? "degradee" : revoir[k] ? "a_revoir" : "",
-        appelUrgent: !!urgents[k], signale: !!sig[k], retour: retours[k], pause: pause }, out.genere);
+        appelUrgent: !!urgents[k], signale: !!sig[k], retour: retours[k], pause: pause, nommee: !!nommees[k] }, out.genere);
     } catch (e) { a.donnes = a.donnes || []; a.aimants = a.aimants || []; a.fait = null; a.rang = a.gravite === "grave" ? "urgence" : "voir"; }
   });
   try { out.lots = santeAttentionLots_(out); } catch (e) { out.lots = []; }

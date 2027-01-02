@@ -18,6 +18,8 @@
      de Claude s'affiche (message, délai viande qui bloque le départ, réformée, diagnostic arrêté) ; jamais bloquant ;
    - vache grave : « Diagnostic obligatoire » (la note reste possible) ; vache qui s'aggrave après une note, ou note grave :
      pas de note rapide, températures rectale ET vaginale d'abord (vaches_voir.temperatures), puis diagnostic complet ;
+   APPLI-18 (H-1) : un pré-diagnostic sur CHAQUE carte (« On pense à : … »), ce qui a déjà été donné, ce qui est fait
+   aujourd'hui, et l'ordre : Urgences, À voir aujourd'hui, Contrôles, À pousser au robot, Faites aujourd'hui, Suivies par Horizon.
    - une vache vue avec une note sort de la liste (« Vues avec une note ») ; Kevin et Xavier voient la trace des notes. */
 (() => {
 'use strict';
@@ -79,16 +81,16 @@ const jj = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''))
 let BV = null, BVt = 0;
 /* santé 1 (SD-7, SD-9) : de quand date la liste, en jours du calendrier (pas en heures) :
    {etat: 'jour' | 'vieille' | 'sans_date' | 'absente', texte} ; absente = pas reçue ou illisible : on ne sait rien, jamais « rien à voir » */
-const PAS_RECUE = 'Liste pas reçue. On ne sait pas. Préviens Kevin.';
+const PAS_RECUE = 'La liste d\'Horizon n\'est pas arrivée. On ne sait pas s\'il y a des vaches à voir. Préviens Kevin.';
 function dateListe(S) {
   if (!S || S.erreur || !Array.isArray(S.vaches)) return {etat: 'absente', texte: PAS_RECUE};
   const d = S && S.genere ? new Date(String(S.genere).replace(' ', 'T')) : null;
   if (!d || isNaN(d.getTime())) return {etat: 'sans_date', texte: 'Liste sans date'};
   const minuit = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), n = Math.round((minuit(new Date()) - minuit(d)) / 864e5);
   const h = d.getHours() + ' h ' + p2i(d.getMinutes()), le = p2i(d.getDate()) + '/' + p2i(d.getMonth() + 1);
-  if (n === 0) return {etat: 'jour', texte: (d.getHours() < 12 ? 'Liste de ce matin, ' : 'Liste d\'aujourd\'hui, ') + h};
-  if (n === 1) return {etat: 'vieille', texte: 'Liste d\'HIER ' + h};
-  return {etat: 'vieille', texte: 'Liste du ' + le + ', ' + h + (n > 1 ? ' (il y a ' + n + ' jours)' : '')};
+  if (n === 0) return {etat: 'jour', texte: 'Horizon lu à ' + h};
+  if (n === 1) return {etat: 'vieille', texte: 'Horizon lu hier à ' + h};
+  return {etat: 'vieille', texte: 'Horizon lu le ' + le + ' à ' + h + (n > 1 ? ' (il y a ' + n + ' jours)' : '')};
 }
 function blocDate(S, esc) {
   const D = dateListe(S), gros = 'font-size:18px;font-weight:800;';
@@ -96,10 +98,88 @@ function blocDate(S, esc) {
   if (D.etat === 'absente') return `<div class="alert w"><div style="${gros}">${esc(D.texte)}</div>${S && S.erreur ? `<small>${esc(S.erreur)}</small>` : ''}</div>`;
   return `<div class="alert w"><div style="${gros}">${esc(D.texte)}</div>${D.etat === 'vieille' ? 'Ce n\'est pas la liste d\'aujourd\'hui. Les vaches ont pu changer.' : 'On ne sait pas de quand elle est. Préviens Kevin.'}</div>`;
 }
+/* ---------- APPLI-18 : pré-diagnostic (même règle que SanteAttention.gs, pour un ancien serveur ou une réponse gardée) ---------- */
+const PREDIAG_RE = /pr[eé][\s-]?diagnostic(?:\s+(?:de\s+)?claude)?\s*[:\-–—]?\s*/i;
+const PREDIAG_GUERIE = /gueri|guerison|retabli|va mieux/;
+const PREDIAG_REVOIR = 'Soignée, mais pas revenue à la normale : la revoir.';
+const NOMS_MALADIE = {mammite: 'Mammite possible', boiterie: 'Boiterie possible', 'cétose': 'Cétose possible', 'métrite': 'Métrite possible'};
+const nrmA = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const coupe120 = t => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > 120 ? t.slice(0, 119).trim() + '…' : t; };
+const nombre = x => x === null || x === undefined || x === '' || isNaN(Number(x)) ? null : Number(x);
+function nomPropre(nom) {
+  const s = String(nom || '').normalize('NFC'), m = PREDIAG_RE.exec(s);
+  return m ? {nom: s.slice(0, m.index).replace(/[\s\-–—(\[{:·,;\/|]+$/, ''), texte: s.slice(m.index + m[0].length).replace(/^[\s(\[]+|[\s)\]}\-–—]+$/g, '')} : {nom: nom || '', texte: ''};
+}
+/* part de sa normale sur 24 h : {lait: 95, ingestion: null (inconnu), rumination: 88} */
+function retours(v, a) {
+  const d = ((v && v.mesures) || {}).dernieres_24h || {}, no = (v && v.normale) || {}, h = a && a.retard_h, o = {};
+  ['lait', 'ingestion', 'rumination'].forEach(k => { const x = nombre(d[k]), n = nombre(no[k]); o[k] = x !== null && n > 0 && !(k === 'lait' && h > 24) ? Math.round(x / n * 100) : null; });
+  return o;
+}
+const revenue = (v, a) => { const r = retours(v, a); return r.lait >= 90 && r.ingestion >= 90; };
+function prediagTel(v, a) {
+  v = v || {}; a = a || {};
+  const pourquoi = (v.pourquoi || []).map(x => String(x || '').normalize('NFC').trim());
+  const pc = pourquoi.map(x => { const m = PREDIAG_RE.exec(x); return m && m.index === 0 ? x.slice(m[0].length).trim() : ''; }).find(Boolean) || nomPropre(v.nom).texte;
+  const susp = (v.suspicions || []).map(x => String((x && x.motif) || '').trim()).filter(Boolean);
+  let texte, source, autres = [];
+  if (pc) { texte = pc; source = 'pc'; autres = susp; }
+  else if (a.maladie) {
+    texte = (NOMS_MALADIE[a.maladie] || a.maladie + ' possible') + (a.quartier_txt ? ', ' + a.quartier_txt : '');
+    if (a.cause && a.cause.type === 'retard_robot') texte += ' · retard au robot' + (/\(\d+ h\)/.test(a.cause.texte || '') ? ' (' + a.cause.heures + ' h)' : '');
+    source = 'regles'; autres = susp.filter(m => !nrmA(m).includes(nrmA(a.maladie)));
+  } else if (susp.length) { texte = susp[0]; source = 'horizon'; autres = susp.slice(1); }
+  else {
+    /* un retard au robot expliqué (elle apprend, groupe) n'est pas un signe */
+    const explique = a.bloc === 'a_pousser' || (a.explique || []).some(x => x && x.motif === 'retard_robot');
+    const l = pourquoi.filter(x => x && !PREDIAG_RE.test(x) && !(explique && /pas venue|au robot|traite depuis/.test(nrmA(x)))).slice(0, 2).map(x => x.replace(/[\s.]+$/, ''));
+    let milieu = l.length ? l.join(', ') : '';
+    if (milieu) milieu = milieu.charAt(0).toUpperCase() + milieu.slice(1, 82) + '. ';
+    texte = 'Pas de maladie reconnue. ' + milieu + 'À examiner.'; source = 'signes';
+  }
+  return gardeGuerie({texte, source, autres}, revenue(v, a));
+}
+/* jamais « guérie » ou « va mieux » si le lait ou l'ingestion n'est pas revenu */
+function gardeGuerie(p, ok) {
+  const dit = t => PREDIAG_GUERIE.test(nrmA(t));
+  return {texte: coupe120(!ok && dit(p.texte) ? PREDIAG_REVOIR : p.texte), source: p.source, autres: (p.autres || []).filter(t => ok || !dit(t)).map(coupe120).slice(0, 2)};
+}
+/* ce que porte la carte : le serveur, sinon le téléphone ; jamais vide */
+function pense(it, v) {
+  const p = it.att && it.att.prediag;
+  if (p && String(p.texte || '').trim()) return {texte: coupe120(p.texte), source: p.source || '', autres: (p.autres || []).filter(Boolean).slice(0, 2)};
+  return prediagTel(v, it.att);
+}
+const penseSimple = t => gardeGuerie({texte: String(t || '').trim() || 'À examiner', source: 'dit', autres: []}, false);
+const aujourdhuiJJ = d => d && !isNaN(new Date(d).getTime()) && new Date(d).toDateString() === new Date().toDateString();
+const faitDuJour = it => { const f = it.att && it.att.fait; return f && f.reponse && aujourdhuiJJ(f.quand) ? f : null; };
+/* dans quel groupe va la carte */
+function groupeDe(it) {
+  const a = it.att || {}, r = a.rang, couchee = !!it.signale && (it.signale.motifs || []).some(m => m === 'couchee' || m === 'abattue');
+  const monte = a.etat === 'aggrave' || a.etat === 'grave_note';
+  if (r === 'faite' && faitDuJour(it) && !couchee && !it.signeGrave && !monte && !it.revoir && !(it.appel && it.appel.urgent)) return 'faites';
+  if (it.signeGrave || it.rang === 0 || a.temperatures_obligatoires || a.gravite === 'grave' || (r === 'urgence' && !faitDuJour(it)) || couchee || signaleGrave(it.signale) || (it.appel && it.appel.urgent) || it.degradee) return 'urgences';
+  if (it.signale || it.attente || it.injection || it.revoir || it.a_revoir || a.sans_traite_long) return 'voir';
+  if (it.type === 'controle') return 'controles';
+  if (a.bloc === 'a_pousser' && !it.controle && r !== 'voir') return 'pousser';
+  if (it.controle || r === 'controle') return 'controles';
+  if (it.suivie) return 'suivies';
+  if (it.cat !== 'veau' && !a.diagnostic_obligatoire && (r ? r === 'suivie' : a.bloc === 'en_traitement' || a.bloc === 'a_surveiller')) return 'suivies';
+  return 'voir';
+}
+const heuresSans = it => { const a = it.att || {}, p = a.a_pousser; return Number(p && p.heures !== undefined && p.heures !== null ? p.heures : a.retard_h) || 0; };
+function repartir(B) {
+  const tous = [].concat(B.consulter, B.pousser || [], B.traitement || [], B.surveiller || []);
+  const G = {urgences: [], voir: [], controles: [], pousser: [], faites: [], suivies: []};
+  tous.forEach(it => G[groupeDe(it)].push(it));
+  G.pousser.sort((a, b) => heuresSans(b) - heuresSans(a));
+  return G;
+}
 /* peut-on dire « aucun bovin à consulter » ? seulement si la liste est là, du jour, sans mot du PC, et que tout a chargé */
 const toutVu = B => dateListe(B.S).etat === 'jour' && !B.S.probleme && !B.pasCharges.length;
-/* santé 2 : les vaches rangées dans les autres groupes (à pousser, en traitement, à surveiller) ne sont pas « rien » */
-const autresGroupes = B => [['pousser', 'à pousser'], ['traitement', 'en traitement'], ['surveiller', 'à surveiller']].filter(g => (B[g[0]] || []).length).map(g => B[g[0]].length + ' ' + g[1]).join(', ');
+/* les vaches à pousser, faites ou suivies ne sont pas « rien » */
+const autresGroupes = B => { const G = repartir(B); return [['pousser', 'à pousser'], ['faites', 'faites aujourd\'hui'], ['suivies', 'suivies']].filter(g => G[g[0]].length).map(g => G[g[0]].length + ' ' + g[1]).join(', '); };
+const aVoir = B => { const G = repartir(B); return G.urgences.length + G.voir.length + G.controles.length; };
 function phraseVide(B) {
   if (autresGroupes(B)) return '';                                        // les groupes et la ligne du compte le disent
   const e = dateListe(B.S).etat;
@@ -165,7 +245,8 @@ async function bovins(ctx, force) {
       if (as.diagnostic_obligatoire) att = Object.assign({}, att || {}, {etat: 'grave_note', gravite: 'grave', temperatures_obligatoires: true, diagnostic_obligatoire: true, note_possible: false,
         derniere_note: as.note ? {quand: '', quand_txt: as.note.quand || '', prenom: as.note.par || '', texte_propre: as.note.texte || '', statut: as.note.statut} : null});
     }
-    ajoute({type: 'horizon', numero: String(v.numero), cat: CAT_TXT(v.categorie), nom: v.nom || '', dim: v.jours, lactation: v.lactation, robot: v.robot,
+    const propre = nomPropre(v.nom).nom;
+    ajoute({type: 'horizon', pense: pense({att}, v), brute: v, numero: String(v.numero), cat: CAT_TXT(v.categorie), nom: propre, dim: v.jours, lactation: v.lactation, robot: v.robot,
       niveau: v.niveau || 0, changement: v.changement || '', pourquoi: v.pourquoi || [], prediag: p, revoir: rv, vueMatin: !!v.vueMatin, att, traitement: v.traitement || null,
       ...(P6 ? {ligne: v, piste: p6 && p6.piste ? p6.piste : null} : {}),
       tags: rv ? ['examinée ce matin · à revoir (passage de ' + pass + ') : ' + rv0.raisons.join(', ')]
@@ -175,36 +256,59 @@ async function bovins(ctx, force) {
   /* 2. bovins signalés par un salarié */
   ((sig && sig.signales) || []).forEach(x => {
     const cand = !P6 && ARB ? ARB.candidatsDe(x.motifs || [], x.categorie, null) : [];
-    ajoute({type: 'signale', numero: String(x.animal), cat: CAT_TXT(x.categorie), nom: '', signale: x, pourquoi: [], tags: ['signalé par ' + x.prenom + (x.heure ? ' à ' + x.heure : '') + (x.motifs_txt ? ' : ' + x.motifs_txt : '') + (x.remarque ? ' (« ' + x.remarque + ' »)' : '')],
+    ajoute({type: 'signale', pense: penseSimple([x.motifs_txt, x.remarque].filter(Boolean).join(', ')), numero: String(x.animal), cat: CAT_TXT(x.categorie), nom: '', signale: x, pourquoi: [], tags: ['signalé par ' + x.prenom + (x.heure ? ' à ' + x.heure : '') + (x.motifs_txt ? ' : ' + x.motifs_txt : '') + (x.remarque ? ' (« ' + x.remarque + ' »)' : '')],
       prediag: P6 ? null : {candidats: cand, titre: cand.length ? 'À vérifier : ' + cand.map(c => c.nom).join(', ') : 'Diagnostic complet', stat: '', raisons: []}, rang: 2});
   });
   /* 3. soins dont le contrôle est dû : pas de contrôle physique si Horizon montre qu'elle s'est rétablie */
   ((rev && rev.dus) || []).forEach(x => {
     const s = x.soin || {}, n = String(s.animal || ''), cat = CAT_TXT(s.categorie), hz = cat === 'vache' ? mesuresDe(n) : null;
     const r = hz && ARB ? ARB.retablie({dansRapport: dansRapport.has(n), mesures: hz.mesures, normale: hz.normale, debut: s.date}) : {ok: false, pourquoi: cat === 'vache' ? 'pas de chiffres Horizon pour elle' : 'pas de données Horizon (' + cat + ')'};
-    const it = {type: 'controle', numero: n, cat, nom: '', controle: {soin: s.id, j: x.j, retard: x.retard, maladie: s.probleme_nom || s.hypothese || '', date: s.date, horizon: r},
+    const it = {type: 'controle', pense: penseSimple(s.probleme_nom || s.hypothese), brute: hz, numero: n, cat, nom: '', controle: {soin: s.id, j: x.j, retard: x.retard, maladie: s.probleme_nom || s.hypothese || '', date: s.date, horizon: r},
       tags: ['contrôle J' + x.j + (x.retard > 0 ? ' en retard de ' + x.retard + ' j' : ' aujourd\'hui') + (s.probleme_nom ? ' · ' + s.probleme_nom : '')], pourquoi: [], rang: x.retard > 0 ? 2 : 4};
     if (r.ok && !dansRapport.has(n)) retablies.push(it); else { it.tags.push('Horizon : ' + r.pourquoi); ajoute(it); }
   });
   /* 4. veaux notés malades */
   (((vx && vx.veaux) || []).filter(v => v.maladeDepuis && v.statut !== 'sorti')).forEach(v => {
     const pire = /^pire/i.test(v.dernierSuivi || ''), du = pire || (v.revoirLe && v.revoirLe <= auj);
-    const it = {type: 'veau', numero: String(v.numero), cat: 'veau', nom: v.nom || '', pourquoi: [], rang: pire ? 0 : 4,
+    const it = {type: 'veau', pense: penseSimple(v.signes), numero: String(v.numero), cat: 'veau', nom: nomPropre(v.nom).nom, pourquoi: [], rang: pire ? 0 : 4,
       tags: [(pire ? 'PIRE au dernier contrôle' : 'malade depuis le ' + jj(v.maladeDepuis)) + (v.signes ? ' · ' + v.signes : '') + (v.revoirLe ? ' · à revoir le ' + jj(v.revoirLe) : '')]};
     if (du) ajoute(it); else enCours.push(it);
   });
   /* v0.6.1 : notes envoyées depuis ce téléphone que le serveur ne connaît pas encore (file hors réseau, réponse en route) */
   const vuesLoc = appliquerNotesLocales(consulter, S);
+  /* APPLI-18 (K8) : attentes dues, injections dites par le vétérinaire, appels ouverts, suivi par Horizon (champs absents : rien) */
+  try { annexesListe(consulter, S, vuesLoc); } catch (e) { console.error('santé : annexes de la liste', e); pasCharges.push('Attentes et suivi'); }
   consulter.sort((a, b) => a.rang - b.rang || (b.niveau || 0) - (a.niveau || 0));
-  BV = {consulter, retablies, enCours, S, pasCharges: ['Signalés', 'Contrôles', 'Veaux'].filter(x => pasCharges.includes(x)), vues: (S.attention_vues || []).concat(vuesAss, vuesLoc.filter(x => !(S.attention_vues || []).some(y => String(y.numero) === x.numero)))}; BVt = perdu || pasCharges.length ? 0 : Date.now();   // pas tout reçu : redemandé à la prochaine ouverture
+  BV = {consulter, retablies, enCours, S, pasCharges: ['Signalés', 'Contrôles', 'Veaux', 'Attentes et suivi'].filter(x => pasCharges.includes(x)), vues: (S.attention_vues || []).concat(vuesAss, vuesLoc.filter(x => !(S.attention_vues || []).some(y => String(y.numero) === x.numero)))}; BVt = perdu || pasCharges.length ? 0 : Date.now();   // pas tout reçu : redemandé à la prochaine ouverture
   if (P6) BV.v6 = true;
   if (A.santeAlertes) A.santeAlertes.ranger(BV);
   return BV;
 }
+/* une attente due, une injection à refaire, un appel ouvert ou un suivi qui va mal : sur la carte de la vache, ou une carte à part */
+function annexesListe(consulter, S) {
+  const liste = x => Array.isArray(x) ? x : [];
+  const trouver = (numero, cat) => {
+    let it = consulter.find(x => x.numero === numero && x.cat !== 'veau') || consulter.find(x => x.numero === numero);
+    if (!it) consulter.push(it = {type: 'annexe', numero, cat: CAT_TXT(cat), nom: '', att: {}, pourquoi: [], tags: [], rang: 2});
+    return it;
+  };
+  const avec = (it, texte) => { if (!it.pense) it.pense = penseSimple(texte); return it; };
+  liste(S.attentes).forEach(x => { const it = avec(trouver(String(x.animal), x.categorie), x.pourquoi); it.attente = x; });
+  liste(S.injections_avis).forEach(x => { const it = avec(trouver(String(x.animal)), x.texte || 'Piqûre à refaire'); it.injection = x; });
+  liste(S.appels).filter(x => x && x.etat !== 'clos').forEach(x => { const it = avec(trouver(String(x.animal), x.categorie), x.raison); it.appel = x; });
+  const H = S.suivi_horizon || {};
+  ['degradees', 'a_revoir', 'suivies'].forEach(k => liste(H[k]).forEach(x => {
+    const deja = consulter.some(y => y.numero === String(x.animal));
+    const it = avec(trouver(String(x.animal), x.categorie), x.maladie);
+    it.suivi = x;
+    if (k === 'degradees') it.degradee = true; else if (k === 'a_revoir') it.a_revoir = true; else if (!deja) it.suivie = true;
+  }));
+}
 /* v0.6.0 : ouvrir le diagnostic v6 de ce bovin (D.13) ; la ligne Horizon part avec (pré-remplissage, poids, gestation…)
    v0.6.1 : temps = {temperature_rectale, temperature_vaginale} déjà prises (vache qui s'aggrave) : pré-remplies dans l'arbre */
 function diag6(b, genere, temps) {
-  return {diag6: {numero: b.numero, cat: b.cat === 'génisse' ? 'genisse' : b.cat, source: b.type, signaleId: b.signale ? b.signale.id : '', extra: b.manuel ? null : b.ligne || null, genere: b.manuel ? null : genere || null, ...(temps ? {temperatures: temps} : {})}};
+  const a = b.att || {};
+  return {diag6: {numero: b.numero, cat: b.cat === 'génisse' ? 'genisse' : b.cat, prediag: b.manuel ? null : b.pense || null, donnes: a.donnes || [], aimants: a.aimants || [], reforme: a.reforme || null, source: b.type === 'annexe' ? 'horizon' : b.type, signaleId: b.signale ? b.signale.id : '', extra: b.manuel ? null : b.ligne || null, genere: b.manuel ? null : genere || null, ...(temps ? {temperatures: temps} : {})}};
 }
 function dossierDiag(b) {
   const p = b.manuel ? {} : b.prediag || {};                              // santé 2 (A7) : liste périmée, rien de prérempli
@@ -216,7 +320,7 @@ A.integres.vaches_voir = {
   titre: 'Bovins à consulter', groupe: 'sante', integre: true, premier: true,
   icone: IC('<path d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z"/><path d="M12 9v6M9 12h6"/>'),
   async tuile(ctx) {
-    const B = await bovins(ctx), n = B.consulter.length, D = dateListe(B.S);
+    const B = await bovins(ctx), n = aVoir(B), D = dateListe(B.S);
     /* santé 1 (SD-9) : ce qu'on ne sait pas est écrit sur la tuile ; « rien à voir » seulement si tout a été vu */
     const doute = D.etat === 'absente' ? (n ? 'liste pas reçue' : D.texte) : D.etat !== 'jour' ? (n ? D.texte : D.texte + ' : on ne sait pas') : B.pasCharges.length ? B.pasCharges.join(', ') + ' : pas chargés' : n || toutVu(B) ? '' : 'lis le mot du PC';
     const autres = autresGroupes(B);
@@ -229,55 +333,89 @@ A.integres.vaches_voir = {
   },
   async rendre(el, ctx, force) {
     const {esc} = ctx, ARB = A.arbres;
+    const signaler = !force && ctx.params && ctx.params.signaler;
     if (ctx.demo) brancherDemoNote();
     el.innerHTML = '<h2>Bovins à consulter</h2><p class="mut">Chargement…</p>';
     let B; try { B = await bovins(ctx, force); } catch (e) { el.innerHTML = `<h2>Bovins à consulter</h2><div class="alert w">${esc(e.message || e)}</div>`; return; }
     const S = B.S || {};
     /* santé fermée pour cette personne (un chauffeur) : aucun bouton qui répondrait « pas accès » ; qui appeler, et la note, qui marche */
     const peutSante = !ctx.voit || ctx.voit('sante');
-    const carte = (b, i, liste) => {
+    const carte = (b, i, liste, groupe) => {
       const p = b.prediag, info = [b.cat, b.nom, b.lactation ? b.lactation + 'e lactation' : '', b.dim !== undefined && b.dim !== null && b.cat === 'vache' ? 'vêlée il y a ' + b.dim + ' j' : '', b.robot ? 'robot ' + b.robot : ''].filter(Boolean).join(' · ');
       const rp = B.v6 && b.type !== 'veau' && !b.revoir && b.type !== 'controle' && S6E() ? S6E().reprise(ctx, b.numero) : null;
-      const act = b.type === 'veau' ? ['veau', 'Voir le veau'] : b.revoir ? ['court', 'Contrôle court'] : (b.type === 'controle' ? ['ctl', 'Faire le contrôle'] : ['diag', rp ? 'Reprendre le diagnostic' : 'Faire le diagnostic']);
+      const act = b.type === 'veau' ? ['veau', 'Voir le veau'] : b.revoir ? ['court', 'Contrôle court'] : (b.type === 'controle' ? ['ctl', 'Faire le contrôle'] : ['diag', rp ? 'Reprendre' : 'Commencer']);
       /* v0.6.1 : trois boutons [Diagnostic] [Note ou vocal] [Autre] sur chaque vache de la liste ou signalée (pas les veaux) */
-      const a = b.att || {}, trois = (b.type === 'horizon' || b.type === 'signale') && b.cat !== 'veau';
+      const a = b.att || {}, trois = (b.type === 'horizon' || b.type === 'signale' || b.type === 'annexe') && b.cat !== 'veau';
       const tObl = trois && !!a.temperatures_obligatoires, dObl = !!a.diagnostic_obligatoire, court = B.v6 && b.type === 'horizon' && a.ligne;
-      const urgent = b.rang <= 1 || dObl;
-      const labDiag = rp ? 'Reprendre le diagnostic' : dObl ? 'Diagnostic obligatoire' : B.v6 ? 'Diagnostic' : 'Faire le diagnostic';
-      const boutons = !peutSante
+      const calme = groupe === 'pousser' || groupe === 'suivies', urgent = groupe === 'urgences' || (!calme && groupe !== 'faites' && dObl);
+      const coul = urgent ? 'bad' : 'pri';
+      const labDiag = rp ? 'Reprendre' : 'Commencer';
+      const noteBt = `<button type="button" class="btn" data-act="note" data-sa="note" data-l="${liste}" data-i="${i}">Note ou vocal</button>`;
+      const boutons = !peutSante && calme
+        ? `<p class="bv-appel">Elle va moins bien ? Appelle Xavier ou Kevin.</p><div class="btns">${noteBt}</div>`
+        : calme && !tObl && !b.revoir && !b.controle
+        ? `<div class="btns deux">${noteBt}<button type="button" class="btn" data-act="diag" data-l="${liste}" data-i="${i}">Diagnostic à la main</button></div>`
+        : !peutSante
         ? `<p class="bv-appel"><b>${urgent || tObl ? 'Appelle Xavier ou Kevin maintenant.' : 'Diagnostic : appelle Xavier ou Kevin.'}</b></p>${trois ? `<div class="btns deux"><button type="button" class="btn" data-act="note" data-l="${liste}" data-i="${i}">Note ou vocal</button><button type="button" class="btn" data-act="autre" data-l="${liste}" data-i="${i}">Autre</button></div>` : ''}`
         : tObl
         ? `<div class="btns bv3 un"><button type="button" class="btn bad" data-act="temps" data-l="${liste}" data-i="${i}">Températures puis diagnostic</button></div>`
-        : trois ? `${b.revoir ? `<div class="btns deux"><button type="button" class="btn ${urgent ? 'bad' : 'pri'}" data-act="court" data-l="${liste}" data-i="${i}">Contrôle court</button><button type="button" class="btn" data-act="diag" data-l="${liste}" data-i="${i}">Diagnostic complet</button></div>` : ''}
-          <div class="btns bv3${b.revoir ? ' deux' : ''}">${b.revoir ? '' : `<button type="button" class="btn ${urgent ? 'bad' : 'pri'}" data-act="diag" data-l="${liste}" data-i="${i}">${labDiag}</button>`}<button type="button" class="btn" data-act="note" data-l="${liste}" data-i="${i}">Note ou vocal</button><button type="button" class="btn" data-act="autre" data-l="${liste}" data-i="${i}">Autre</button></div>
+        : trois ? `${b.revoir ? `<div class="btns deux"><button type="button" class="btn ${coul}" data-act="court" data-l="${liste}" data-i="${i}">Contrôle court</button><button type="button" class="btn" data-act="diag" data-l="${liste}" data-i="${i}">Diagnostic complet</button></div>` : ''}
+          <div class="btns bv3${b.revoir ? ' deux' : ''}">${b.revoir ? '' : `<button type="button" class="btn ${coul}" data-act="diag" data-l="${liste}" data-i="${i}">${labDiag}</button>`}<button type="button" class="btn" data-act="note" data-l="${liste}" data-i="${i}">Note ou vocal</button><button type="button" class="btn" data-act="autre" data-l="${liste}" data-i="${i}">Autre</button></div>
           ${b.controle && b.type !== 'controle' ? `<div class="btns"><button type="button" class="btn petit" data-act="ctl" data-l="${liste}" data-i="${i}">Contrôle J${esc(b.controle.j)}</button></div>` : ''}`
         : `<div class="btns${(b.type === 'horizon' && b.controle) || b.revoir ? ' deux' : ''}"><button type="button" class="btn ${b.rang <= 1 ? 'bad' : 'pri'}" data-act="${act[0]}" data-l="${liste}" data-i="${i}">${act[1]}</button>
         ${b.revoir ? `<button type="button" class="btn" data-act="diag" data-l="${liste}" data-i="${i}">Diagnostic complet</button>` : ''}
         ${b.controle && b.type !== 'controle' && !b.revoir ? `<button type="button" class="btn" data-act="ctl" data-l="${liste}" data-i="${i}">Contrôle J${esc(b.controle.j)}</button>` : ''}</div>`;
-      /* v6 ouverte : la ligne seule (sans badge « attention », sans « premier diagnostic », sans alerte du robot en double) */
-      const haut = court ? '' : b.niveau ? `<span class="badge ${b.niveau >= 40 ? 'b' : b.niveau >= 15 ? 'w' : ''}">attention ${esc(b.niveau)}${b.changement ? ' · ' + esc(String(b.changement).toLowerCase()) : ''}</span>` : '';
-      return `<div class="vache bv ${urgent ? 'bv-urgent' : ''}${a.gravite === 'grave' ? ' bv-grave' : ''}" data-n="${esc(b.numero)}"><div class="h"><span class="n">${esc(b.numero)}</span>${haut}</div>
+      /* APPLI-18 : de haut en bas : numéro et robot ; fait ; « On pense à » ; aussi ; chiffres ; déjà donné ; le reste ; boutons */
+      const pn = b.pense || penseSimple(''), fait = groupe === 'faites' ? faitDuJour(b) : null;
+      const texte = calme ? pn.texte.replace(/ À examiner\.$/, ' À surveiller.') : pn.texte;
+      const chiffres = (a.chiffres || []).map(c => c.texte).filter(Boolean);
+      /* la ligne d'Horizon ne se répète pas quand elle dit la même chose que le pré-diagnostic */
+      const ligne = groupe !== 'pousser' && b.type === 'horizon' && a.ligne && !/^Suspicion [a-zé]+( · (avant|arrière) (gauche|droit))?( · légère)?$/.test(a.ligne) && a.ligne !== texte ? a.ligne : '';
+      const raisons = calme ? [] : (b.pourquoi || []).filter(x => !PREDIAG_RE.test(x) && (revenue(b.brute, a) || !PREDIAG_GUERIE.test(nrmA(x)))).slice(0, 5);
+      const bloc = `<div class="bv-att${a.gravite === 'grave' ? ' grave' : a.cause && a.cause.type === 'retard_robot' ? ' cause' : ''}">On pense à : ${esc(texte)}</div>
+        ${pn.autres.length ? `<div class="bv-aussi">Aussi : ${esc(pn.autres.join(' · '))}</div>` : ''}
+        ${chiffres.length && groupe !== 'suivies' ? `<div class="bv-chif">${esc(chiffres.join(' · '))}</div>` : ''}
+        ${groupe === 'suivies' ? suiviTxt(b, esc) : ''}
+        ${donneTxt(a, b.numero, esc)}
+        ${a.lot_cause ? '<div class="bv-lot">Cause de lot d\'abord</div>' : ''}
+        ${ligne ? `<div class="bv-ligne sa-ligne">${esc(ligne)}</div>` : ''}
+        ${annexeTxt(b, liste, i, ctx, peutSante)}`;
+      return `<div class="vache bv${calme ? ' sa-c' : ''}${urgent ? ' bv-urgent' : ''}${a.gravite === 'grave' && groupe !== 'faites' ? ' bv-grave' : ''}${groupe === 'faites' ? ' bv-faite' : ''}" data-n="${esc(b.numero)}" data-i="${i}" data-g="${groupe}">
+        <div class="h"><span class="n">${esc(b.numero)}</span>${b.robot ? `<span class="bv-rob">robot ${esc(b.robot)}</span>` : ''}</div>
+        ${fait ? `<div class="bv-etat">${fait.reponse === 'TRAITEE' ? 'TRAITÉE' : fait.reponse === 'APPELE' ? 'APPELÉ' : 'ATTENDRE'}</div>
+          <div class="bv-par">par ${esc(fait.par || '?')} à ${esc(heureTxt(fait.quand))}</div>` : ''}
         ${b.signeGrave || signaleGrave(b.signale) ? SIGNE_GRAVE : ''}${dejaTraitee(b.traitement)}
-        ${court ? ligneAttention(a, esc) : ''}
+        ${bloc}
         <div class="mut" style="font-size:13px">${esc(info)}</div>
-        ${court ? '' : p && p.titre ? `<div class="bv-susp"><b>Premier diagnostic de Claude</b> · ${esc(p.titre)}${p.candidats && p.candidats[0] && p.candidats[0].raisons.length ? ' — ' + esc(p.candidats[0].raisons.join(', ')) : ''}</div>` : ''}${B.v6 && b.type === 'horizon' && !court ? robotPiste(b, esc) : ''}
-        ${!(B.v6 && b.type === 'horizon') && ((b.pourquoi || []).length || (p && p.raisons && p.raisons.length)) ? `<ul>${(b.pourquoi || []).slice(0, 5).map(x => `<li>${esc(x)}</li>`).join('')}${(p && p.raisons || []).map(x => `<li>${esc(x)} sur 24 h (Horizon)</li>`).join('')}</ul>` : ''}
+        ${!court && !calme && p && p.titre ? `<div class="bv-susp"><b>Premier diagnostic de Claude</b> · ${esc(p.titre)}${p.candidats && p.candidats[0] && p.candidats[0].raisons.length ? ' — ' + esc(p.candidats[0].raisons.join(', ')) : ''}</div>` : ''}${B.v6 && b.type === 'horizon' && !court && !calme ? robotPiste(b, esc) : ''}
+        ${court ? (raisons.length ? `<details class="bv-pourquoi"><summary>Pourquoi elle est là</summary><ul>${raisons.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '')
+          : !calme && !(B.v6 && b.type === 'horizon') && (raisons.length || (p && p.raisons && p.raisons.length)) ? `<ul>${raisons.map(x => `<li>${esc(x)}</li>`).join('')}${(p && p.raisons || []).map(x => `<li>${esc(x)} sur 24 h (Horizon)</li>`).join('')}</ul>` : ''}
         ${etatAttention(a, esc)}
         ${b.tags.length ? `<div class="bv-tags">${b.tags.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
-        ${!court && p && p.stat ? `<div class="bv-stat">${esc(p.stat)}</div>` : ''}
-        ${boutons}
+        ${!court && !calme && p && p.stat ? `<div class="bv-stat">${esc(p.stat)}</div>` : ''}
+        ${fait ? `<div class="btns"><button type="button" class="btn" data-act="rouvrir">Rouvrir</button></div><div class="bv-rouvrir hide">${boutons}</div>` : boutons}
         <div class="${b.revoir ? 'bv-court' : 'bv-zone'}" id="bv-court-${liste}-${i}"></div>
         ${traceNotes(a.notes, esc, a.etat && a.derniere_note ? a.derniere_note : '')}</div>`;
     };
+    const G = repartir(B), tous = B.tous = [].concat(...Object.values(G));
+    const cartesDe = g => G[g].map(b => carte(b, tous.indexOf(b), 'c', g)).join('');
+    const lots = (Array.isArray(S.lots) ? S.lots : []).map(l => `<div class="card bv-lotc">${esc(l.texte)}</div>`).join('');
+    const TITRES = [['urgences', 'Urgences'], ['a_examiner', 'À voir aujourd\'hui', 'voir'], ['controles', 'Contrôles'], ['pousser', 'À pousser au robot'], ['faites', 'Faites aujourd\'hui']];
+    const groupes = TITRES.map(([bloc, t, g]) => {
+      const html = (bloc === 'a_examiner' ? lots : '') + cartesDe(g || bloc);
+      return html ? `<section class="sa-groupe" data-bloc="${bloc}"><h3 class="bloc sa-titre" data-bloc="${bloc}">${t}</h3>${html}</section>` : '';
+    }).join('') + (G.suivies.length ? `<details class="sa-groupe" data-bloc="suivies"><summary class="sa-titre"><b>Suivies par Horizon (${G.suivies.length})</b></summary>${cartesDe('suivies')}</details>` : '');
+    const n = G.urgences.length + G.voir.length + G.controles.length;
+    const compte = tous.length ? [n + ' à voir', G.pousser.length ? G.pousser.length + ' à pousser' : '', G.faites.length ? G.faites.length + ' faite' + (G.faites.length > 1 ? 's' : '') : '', G.suivies.length ? G.suivies.length + ' suivie' + (G.suivies.length > 1 ? 's' : '') : ''].filter(Boolean).join(', ') + '.' : toutVu(B) ? 'Rien à voir pour l\'instant.' : '';
     el.innerHTML = `<h2>Bovins à consulter</h2>
       <div id="bv-date">${blocDate(S, esc)}</div>
       <div id="bv-rep">${blocReponses(esc)}</div>
-      <p class="mut" style="margin:0 2px 8px">${B.consulter.length ? B.consulter.length + ' à voir.' : toutVu(B) ? 'Rien à voir pour l\'instant.' : ''}</p>
+      <p class="mut bv-compte" style="margin:0 2px 8px">${compte}</p>
       ${B.pasCharges.map(x => `<div class="alert w"><b>${esc(x)} : pas chargés</b></div>`).join('')}
       ${S.probleme ? `<div class="alert w"><b>Le mot du PC :</b> ${esc(S.probleme)}</div>` : ''}
       ${B.v6 ? '<div id="bv6-haut"></div>\n      ' : ''}${peutSante ? '<div class="btns"><button type="button" class="btn" data-act="signaler">+ Signaler un bovin</button></div>' : '<p class="bv-appel">Un autre bovin ne va pas bien ? Appelle Xavier ou Kevin.</p>'}
       <div id="bv-sig"></div>
-      ${B.consulter.map((b, i) => carte(b, i, 'c')).join('') || phraseVide(B)}
+      ${groupes || phraseVide(B)}
       ${blocVues(B.vues || [], ctx)}
       ${B.retablies.length ? `<details class="card bv-plie"><summary><b>Pas besoin de contrôle : Horizon montre qu'elle va mieux (${B.retablies.length})</b></summary>
         ${B.retablies.map((b, i) => `<div class="bv-l"><span><b>${esc(b.numero)}</b> · ${esc(b.controle.maladie || 'soin du ' + jj(b.controle.date))} · J${esc(b.controle.j)}<small>${esc(b.controle.horizon.pourquoi)}</small></span><button type="button" class="btn petit" data-act="ctl" data-l="r" data-i="${i}">Contrôler quand même</button></div>`).join('')}
@@ -290,14 +428,18 @@ A.integres.vaches_voir = {
         : B.v6 ? '<p class="mut">Le robot dit : ce que montre Horizon. Piste : l\'arbre de l\'encyclopédie santé à suivre. Le diagnostic se confirme sur la vache.</p>'
         : '<p class="mut">Premier diagnostic : ce que montre Horizon comparé à l\'historique 2023–2026 de la ferme. Ce n\'est pas une ordonnance : le diagnostic se confirme sur la vache.</p>'}`;
     AFF = {el, ctx, S, texte: dateListe(S).texte};
-    if (B.v6) hautV6(el.querySelector('#bv6-haut'), ctx);
+    if (B.v6) hautV6(el.querySelector('#bv6-haut'), ctx, S);
+    else if ((S.lait_separe_avis || []).length) el.querySelector('#bv-sig').insertAdjacentHTML('afterend', laitAvis(S, esc));
     if (A.santeAlertes) A.santeAlertes.apresRendu(el, B, ctx, OUTILS_BV);
-    const liste = l => l === 'r' ? B.retablies : l === 'e' ? B.enCours : B.consulter;
+    const liste = l => l === 'r' ? B.retablies : l === 'e' ? B.enCours : B.tous;
     el.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => {
       const a = btn.dataset.act;
       if (a === 'signaler') return formSignaler(el.querySelector('#bv-sig'), ctx, () => A.integres.vaches_voir.rendre(el, ctx, true));
+      if (a === 'rouvrir') { btn.closest('.bv').querySelector('.bv-rouvrir').classList.remove('hide'); btn.parentNode.remove(); return; }
       const b = liste(btn.dataset.l)[+btn.dataset.i]; if (!b) return;
       if (a === 'veau') return ctx.aller('veaux', {veau: b.numero});
+      if (a === 'test6') return ctx.aller('sante', {test6: {attente: b.attente.id, numero: b.numero, cat: b.cat === 'génisse' ? 'genisse' : b.cat}});
+      if (a === 'appel') return ctx.aller('sante_appel', {id: b.injection.appel});
       if (a === 'court') return controleCourt(el.querySelector('#bv-court-' + btn.dataset.l + '-' + btn.dataset.i), b, ctx, B.S.passage || '', () => ctx.aller('sante', B.v6 ? diag6(b, S.genere) : {diag: dossierDiag(b)}), () => { BV = null; A.integres.vaches_voir.rendre(el, ctx, true); });
       /* v0.6.1 : Note ou vocal, Autre, températures d'abord (vache qui s'aggrave ou note grave) */
       const zone = el.querySelector('#bv-court-' + btn.dataset.l + '-' + btn.dataset.i), carteEl = btn.closest('.bv');
@@ -308,8 +450,49 @@ A.integres.vaches_voir = {
       if (b.cat === 'veau') return ctx.aller('sante', {nouveau: 1, numero: b.numero});
       return ctx.aller('sante', {diag: dossierDiag(b)});
     }));
+    if (signaler && peutSante) { delete ctx.params.signaler; formSignaler(el.querySelector('#bv-sig'), ctx, () => A.integres.vaches_voir.rendre(el, ctx, true)); }   // une seule fois
   }
 };
+/* ---------- APPLI-18 : les morceaux d'une carte ---------- */
+const heureTxt = iso => { const d = new Date(iso); return isNaN(d.getTime()) ? '?' : d.getHours() + ' h ' + p2i(d.getMinutes()); };
+/* « Déjà donné : Produit X le 30/12 · Produit Y ce matin » */
+function donneTxt(a, numero, esc) {
+  const p = d => d.getFullYear() + '-' + p2i(d.getMonth() + 1) + '-' + p2i(d.getDate()), auj = p(new Date()), hier = p(new Date(Date.now() - 864e5));
+  const quand = x => x.date === auj ? (x.heure && x.heure < '12' ? 'ce matin' : 'aujourd\'hui') : x.date === hier ? 'hier' : 'le ' + jj(x.date);
+  const l = (a.donnes || []).filter(x => x && x.produit), aimants = (a.aimants || []).filter(Boolean);
+  return (l.length ? `<div class="bv-donne">Déjà donné : ${l.length > 4 ? '… · ' : ''}${l.slice(-4).map(x => esc(x.produit + ' ' + quand(x))).join(' · ')}</div>` : '')
+    + (aimants.length ? `<div class="bv-donne">Aimant donné le ${esc(jj(aimants[aimants.length - 1]))}</div>` : '');
+}
+/* suivie par Horizon : ce qui est revenu, ce qui ne l'est pas */
+function suiviTxt(b, esc) {
+  let revenu = [], manque = [], inconnu = [];
+  const s = b.suivi;
+  if (s && ((s.revenu || []).length || (s.manque || []).length)) { revenu = s.revenu || []; manque = s.manque || []; }
+  else {
+    const r = retours(b.brute, b.att);
+    ['lait', 'ingestion', 'rumination'].forEach(k => { if (r[k] === null) inconnu.push(k); else if (r[k] >= 90) revenu.push(k); else manque.push(k + ' à ' + r[k] + ' % de sa normale'); });
+  }
+  return [revenu.length ? 'Revenu : ' + revenu.join(', ') : '', manque.length ? 'Pas revenu : ' + manque.join(', ') : '', inconnu.length ? 'On ne sait pas : ' + inconnu.join(', ') : '']
+    .filter(Boolean).map(t => `<div class="bv-chif">${esc(t)}</div>`).join('');
+}
+/* attente due, injection dite par le vétérinaire, appel ouvert */
+function annexeTxt(b, liste, i, ctx, peutSante) {
+  const {esc} = ctx, att = b.attente, inj = b.injection, ap = b.appel, bt = (act, t) => peutSante ? `<div class="btns"><button type="button" class="btn pri" data-act="${act}" data-l="${liste}" data-i="${i}">${t}</button></div>` : '';
+  let h = '';
+  if (att) {
+    const NOMS = {bhb: ['BHB', 'Faire le BHB'], cmt: ['CMT', 'Faire le CMT'], temperature: ['température', 'Prendre la température']}, t = NOMS[att.test];
+    h += `<div class="bv-fairea">${t ? 'Test à faire : ' + esc(t[0]) : esc(att.geste || att.pourquoi || 'À revoir aujourd\'hui')}</div>`;
+    if (t && A.sante6 && A.sante6.accepte && A.sante6.accepte.test6) h += bt('test6', t[1]);
+  }
+  if (inj) {
+    h += `<div class="bv-fairea">${esc(inj.produit || 'Piqûre')} à refaire aujourd'hui (dit par le vétérinaire)</div>`;
+    if (A.santeAppel || (A.modules && A.modules.sante_appel)) h += bt('appel', 'Voir ce qu\'il a dit');
+  }
+  if (ap && ap.etat !== 'clos') h += `<div class="bv-fairea">Appel en cours${ap.raison ? ' : ' + esc(ap.raison) : ''}</div>`;
+  return h;
+}
+/* lait à garder séparé d'après un appel (délai pas connu) */
+const laitAvis = (S, esc) => (S && S.lait_separe_avis || []).length ? `<div class="bv6-sec bv-laitavis"><h3>Lait jeté</h3>${S.lait_separe_avis.map(x => `<div class="bv6-l"><span>Lait à garder séparé : <b>${esc(x.animal)}</b> (délai pas connu)</span></div>`).join('')}</div>` : '';
 /* santé 1 (SD-5) : traitement déjà noté dans Horizon : dit en tête de la carte, pour ne pas traiter deux fois. Ni produit ni dose. */
 function dejaTraitee(t) {
   if (!t || !(t.debut || t.maladie)) return '';
@@ -598,15 +781,15 @@ function formTemperatures(z, b, ctx, B, raison) {
 }
 /* v0.6.0 : en haut de « Bovins à consulter » : Santé du troupeau (orange ou rouge), À continuer aujourd'hui, Lait jeté.
    Rien n'attend : la liste est déjà là, ces blocs arrivent derrière (lectures gardées sur le téléphone). */
-function hautV6(z, ctx) {
+function hautV6(z, ctx, S) {
   if (!z || !S6E()) return;
-  const {esc} = ctx, E = S6E();
+  const {esc} = ctx, E = S6E(), avis = (S && S.lait_separe_avis) || [];
   const dessiner = (ec, tr) => {
     const auj = E.aujourdhui(ec.a_faire), al = ((tr && tr.alertes) || []).filter(a => a && /rouge|orange/.test(String(a.niveau || '')));
     const rouges = al.filter(a => /rouge/.test(a.niveau)).length, oranges = al.length - rouges;
     z.innerHTML = (al.length ? `<button type="button" class="bv6-troupeau${rouges ? '' : ' orange'}" data-v6="troupeau">⚠ Santé du troupeau : ${[rouges ? rouges + ' rouge' + (rouges > 1 ? 's' : '') : '', oranges ? oranges + ' orange' + (oranges > 1 ? 's' : '') : ''].filter(Boolean).join(', ')}<span style="margin-left:auto">›</span></button>` : '') +
       (auj.length ? `<div class="bv6-sec"><h3>À continuer aujourd'hui</h3>${auj.map(x => `<button type="button" class="bv6-l${new Date(x.prevu) < new Date() ? ' du' : ''}" data-v6="soin" data-c="${esc(x.soin)}"><span><b>${esc(x.animal)}</b> · ${esc(x.produit_nom || '')} · ${esc(x.n + (x.nb ? 'e sur ' + x.nb : 'e'))}<small>${esc(E.quand(x.prevu))}${x.dose_texte ? ' · ' + esc(x.dose_texte) : ''}</small></span><span aria-hidden="true" style="flex:none">›</span></button>`).join('')}</div>` : '') +
-      ((ec.lait_jete || []).length ? `<div class="bv6-sec"><h3>Lait jeté</h3>${ec.lait_jete.map(x => `<div class="bv6-l"><span><b>${esc(x.animal)}</b> jusqu'à ${esc(x.fin_texte || E.quand(x.fin, false))}</span></div>`).join('')}</div>` : '');
+      ((ec.lait_jete || []).length || avis.length ? `<div class="bv6-sec"><h3>Lait jeté</h3>${(ec.lait_jete || []).map(x => `<div class="bv6-l"><span><b>${esc(x.animal)}</b> jusqu'à ${esc(x.fin_texte || E.quand(x.fin, false))}</span></div>`).join('')}${avis.map(x => `<div class="bv6-l"><span>Lait à garder séparé : <b>${esc(x.animal)}</b> (délai pas connu)</span></div>`).join('')}</div>` : '');
   };
   let ec = E.enCoursGarde(ctx), tr = null;
   dessiner(ec, tr);
@@ -682,6 +865,7 @@ function formSignaler(z, ctx, apres) {
     <div class="mut">Ce qui t'inquiète (plusieurs possibles)</div>
     <div class="bv-choix" data-g="motifs">${M.map(m => `<button type="button" class="btn petit" data-v="${esc(m.id)}" aria-pressed="false">${esc(m.texte)}</button>`).join('')}</div>
     <label for="bv-rq">Remarque (facultatif)</label><input id="bv-rq" maxlength="140" autocomplete="off">
+    ${ctx.dicteePossible && ctx.dicteePossible() ? '<div class="btns"><button type="button" class="btn" data-dire>🎤 Dire ce que tu vois</button></div>' : ''}
     <div id="bv-msg"></div>
     <div class="btns deux"><button type="button" class="btn pri" data-f="diag">Diagnostic maintenant</button><button type="button" class="btn" data-f="plus_tard">Pour plus tard</button></div></div>`;
   z.querySelectorAll('.bv-choix button').forEach(b => b.addEventListener('click', () => {
@@ -689,12 +873,19 @@ function formSignaler(z, ctx, apres) {
     if (g === 'cat') { st.cat = b.dataset.v; b.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }
     else { const v = b.dataset.v; st.motifs = st.motifs.includes(v) ? st.motifs.filter(x => x !== v) : st.motifs.concat(v); b.setAttribute('aria-pressed', st.motifs.includes(v)); }
   }));
+  const dire = z.querySelector('[data-dire]');
+  if (dire) dire.addEventListener('click', async () => {
+    dire.disabled = true; dire.textContent = 'Je t\'écoute…';
+    try { const t = await ctx.dicter({}); if (t) { const c = z.querySelector('#bv-rq'); c.value = ((c.value ? c.value + ' ' : '') + t).slice(0, 140); } }
+    catch (e) { z.querySelector('#bv-msg').innerHTML = `<div class="alert w">${esc(e.message || e)}</div>`; }
+    dire.disabled = false; dire.textContent = '🎤 Dire ce que tu vois';
+  });
   z.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', async () => {
     const n = z.querySelector('#bv-num').value.trim(), rq = z.querySelector('#bv-rq').value.trim(), msg = z.querySelector('#bv-msg');
     if (!n) { msg.innerHTML = '<div class="alert b">Écris le numéro.</div>'; return; }
     const motifsTxt = st.motifs.map(id => (M.find(m => m.id === id) || {}).texte).filter(Boolean).join(', ');
     if (b.dataset.f === 'diag') {
-      if (v6Ouverte(ctx)) return ctx.aller('sante', {diag6: {numero: n, cat: st.cat === 'génisse' ? 'genisse' : st.cat, source: 'signale', extra: null}});
+      if (v6Ouverte(ctx)) return ctx.aller('sante', {diag6: {numero: n, cat: st.cat === 'génisse' ? 'genisse' : st.cat, source: 'signale', extra: null, phrase: rq}});
       if (st.cat === 'veau') return ctx.aller('sante', {nouveau: 1, numero: n});
       const cand = ARB ? ARB.candidatsDe(st.motifs, st.cat, null) : [];
       return ctx.aller('sante', {diag: {numero: n, cat: st.cat, dim: null, source: 'signale', candidats: cand, titre: cand.length ? 'À vérifier : ' + cand.map(c => c.nom).join(', ') : '', stat: '', raisons: [], pourquoi: [motifsTxt, rq].filter(Boolean), signes: {}}});
@@ -753,7 +944,8 @@ const DEMO_JOUR = {
 /* ---------- v0.6.1 (lot b) : démo des cartes d'attention (blocs « attention » comme les calcule SanteAttention.gs ; tout INVENTÉ) ---------- */
 const hIlYa = h => new Date(Date.now() - h * 3600e3).toISOString();
 const ATT = (ligne, o) => Object.assign({v: 1, ligne, maladie: null, quartier: null, quartier_txt: '', gravite: null, grave_si: [], cause: null, fraiche: null, retard_h: null,
-  etat: 'liste', aggrave: null, temperatures_obligatoires: false, diagnostic_obligatoire: false, note_possible: true, derniere_note: null, temperatures: null, notes: []}, o || {});
+  etat: 'liste', aggrave: null, temperatures_obligatoires: false, diagnostic_obligatoire: false, note_possible: true, derniere_note: null, temperatures: null, notes: [],
+  chiffres: [], donnes: [], aimants: [], fait: null, reforme: null}, o || {});
 const MAM = (q, qt, grav, o) => ATT('Suspicion mammite · ' + qt + ' · ' + (grav === 'grave' ? 'grave' : 'légère'), Object.assign({maladie: 'mammite', quartier: q, quartier_txt: qt, gravite: grav, diagnostic_obligatoire: grav === 'grave'}, o || {}));
 const V6D = (o) => Object.assign({poids_kg: 650, poids_date: null, gestante: false, gestation_j: null, tarie: false, lot: 'VL', au_robot: true, propylene_robot: null, cellules: null, quartiers: {}, activite: null, alertes_robot: [], mammites_lactation: 0, derniere_mammite: null}, o || {});
 const NOTE_7002 = {quand: hIlYa(26), fait_le: hIlYa(26), prenom: 'Elise', motif: 'note', source: 'vocal', statut: 'compris', categorie: 'a_surveiller', texte: 'un peu de grumeaux à l\'avant droit, je la surveille',
@@ -775,7 +967,8 @@ const DEMO_VACHES_V061 = [
     attention: ATT('Fraîche vêlée (6 j) · ingestion à 64 % des fraîches saines · BHB à faire (J4 à J8)', {fraiche: {jours: 6, ingestion_pct: 64, bhb: 'BHB à faire (J4 à J8)', retard_h: null}, cause: {type: 'fraiche', jours: 6}})},
   {numero: '7001', categorie: 'vache en lactation', lactation: 3, jours: 60, robot: '103', niveau: 60, criteres: ['Conductivité ArD', 'Chute de lait'], pourquoi: ['Conductivité arrière droit en alerte', 'Lait −55 % en 24 h'],
     v6: V6D({quartiers: {ARD: {conductivite: 6.9, temperature: null, alerte: true}}, alertes_robot: ['Conductivité ArD']}),
-    attention: MAM('ARD', 'arrière droit', 'grave', {grave_si: ['lait des 24 h à 45 % de sa normale']})},
+    attention: MAM('ARD', 'arrière droit', 'grave', {grave_si: ['lait des 24 h à 45 % de sa normale'], prediag: {texte: 'Mammite possible, arrière droit', source: 'regles', autres: []},
+      chiffres: [{nom: 'Lait', texte: 'Lait : 45 % de sa normale'}]})},
   {numero: '7002', categorie: 'vache en lactation', lactation: 2, jours: 180, robot: '101', niveau: 35, criteres: ['Conductivité AvD', 'Chute de lait'], pourquoi: ['Conductivité avant droit en hausse', 'Lait −30 % en 24 h'],
     v6: V6D({quartiers: {AVD: {conductivite: 6.1, temperature: null, alerte: true}}, alertes_robot: ['Conductivité AvD', 'Chute de lait']}),
     attention: MAM('AVD', 'avant droit', 'legere', {etat: 'aggrave', aggrave: {raisons: ['lait à 62 % de sa normale', 'nouvelle alerte du robot (chute de lait)'], depuis: {quand: NOTE_7002.quand, prenom: 'Elise'}},
@@ -874,7 +1067,7 @@ function brancherDemoNote() {
   if (m && m.demo && typeof m.demo === 'object' && typeof m.demo.note !== 'function') { m.demo.note = demoNote; m.demo['assistant.note'] = demoNote; }
 }
 /* santé 2 : outils donnés à modules/sante_alertes.js */
-const OUTILS_BV = {diag6, dossierDiag, dejaTraitee, formNote, etatAttention, traceNotes, quandTxt, jj};
+const OUTILS_BV = {diag6, dossierDiag, dejaTraitee, formNote, etatAttention, traceNotes, quandTxt, jj, prediag: prediagTel};
 A.demoLegacy = {
   jour: (d, u) => demoAttentionPour(copie(u), u),
   tache: (d, u) => { const t = dj().taches.find(x => x.id === d.id); if (t) t.fait = {par: u.prenom, a: heure()}; return copie(u); }

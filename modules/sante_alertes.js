@@ -257,13 +257,13 @@ function blocRetours(z, B, ctx, outils, apres) {
   });
 }
 
-/* ---------- les cartes des autres groupes ---------- */
+/* ---------- à pousser : ce qu'on sait de plus (les cartes et les titres sont dans integres.js) ---------- */
 function expliques(a) {
   const t = [...new Set(liste(a.explique).map(x => x && x.texte).filter(Boolean))];
   return t.map(x => `<div class="sa-expl">Expliqué : ${escH(x)}</div>`).join('');
 }
 function lignePousser(it, vieux) {
-  const a = it.att || {}, p = a.a_pousser || {}, v6 = (it.ligne6 || {}).v6 || {};
+  const a = it.att || {}, p = a.a_pousser || {}, v6 = (it.ligne6 || it.brute || {}).v6 || {};
   const refus = liste(v6.traites_3j).reduce((n, j) => n + (Number(j.refus_hors_pousse) || 0), 0);
   const autres = liste(a.signes).filter(s => s && !s.neutralise && s.code !== 'retard_robot').map(s => s.txt);
   return `<div class="sa-ligne">${escH(p.texte || 'À pousser au robot')}${!vieux && p.heures !== null && p.heures !== undefined ? ' · pas traite depuis ' + escH(Math.round(p.heures)) + ' h' : ''}</div>
@@ -271,25 +271,6 @@ function lignePousser(it, vieux) {
     ${!vieux && refus ? `<div class="mut">Refus (3 jours) : ${refus}</div>` : ''}
     ${autres.length ? `<div class="sa-aussi">Aussi : ${escH(autres.join(', '))}</div>` : ''}`;
 }
-function carte(it, groupe, i, ctx, outils, vieux) {
-  const a = it.att || {};
-  const info = [it.cat, it.nom, it.lactation ? it.lactation + 'e lactation' : '', it.dim !== undefined && it.dim !== null ? 'vêlée il y a ' + it.dim + ' j' : ''].filter(Boolean).join(' · ');
-  const ligne = groupe === 'pousser' ? lignePousser(it, vieux) : `<div class="sa-ligne">${escH(a.ligne || liste(it.pourquoi)[0] || '')}</div>`;
-  /* santé fermée pour cette personne (un chauffeur) : pas de bouton qui répondrait « pas accès », comme dans integres.js ; la note marche */
-  const peutSante = !ctx.voit || ctx.voit('sante');
-  const note = `<button type="button" class="btn" data-sa="note" data-g="${groupe}" data-i="${i}">Note ou vocal</button>`;
-  const boutons = peutSante ? `<div class="btns deux">${note}<button type="button" class="btn" data-sa="diag" data-g="${groupe}" data-i="${i}">Diagnostic à la main</button></div>`
-    : `<p class="bv-appel">Elle va moins bien ? Appelle Xavier ou Kevin.</p><div class="btns">${note}</div>`;
-  const corps = `${outils.dejaTraitee(it.traitement)}${groupe === 'surveiller' ? '' : ligne}
-    <div class="mut sa-info">${escH(info)}</div>${expliques(a)}${outils.etatAttention(a, ctx.esc)}
-    ${boutons}
-    <div class="bv-zone" id="sa-z-${groupe}-${i}"></div>${outils.traceNotes(a.notes, ctx.esc, a.etat && a.derniere_note ? a.derniere_note : '')}`;
-  return groupe === 'surveiller'
-    ? `<details class="vache bv sa-c" data-n="${escH(it.numero)}"><summary><b>${escH(it.numero)}</b> · <span class="sa-ligne">${escH(a.ligne || '')}</span></summary>${corps}</details>`
-    : `<div class="vache bv sa-c" data-n="${escH(it.numero)}"><div class="h"><span class="n">${escH(it.numero)}</span></div>${corps}</div>`;
-}
-const GROUPES = [['pousser', 'À pousser', false], ['traitement', 'En traitement', false], ['surveiller', 'À surveiller', true]];
-const titre = (t, n, cle) => `<h3 class="bloc sa-titre" data-bloc="${cle}">${t} (${n})</h3>`;
 
 /* ---------- après l'affichage de la liste ---------- */
 let MINUTERIE = null;
@@ -300,30 +281,25 @@ function habiller(el, B, ctx, outils) {
   const S = B.S || {}, dir = direction(ctx), relire = () => { if (ctx.lecturesFraiches) ctx.lecturesFraiches(); return A.integres.vaches_voir.rendre(el, ctx, true); };
   const P = perimee(S, Date.now(), ctx.reglage('sante.liste.perimee_h', PERIMEE_H));
   el.classList.remove('bv-grise');                       // l'écran se redessine dans la même section
-  B.consulter.forEach(it => { if (P.oui && it.type === 'horizon') it.manuel = true; else delete it.manuel; });
-  const cartes = [...el.querySelectorAll(':scope > .vache.bv')];
-  const groupes = {pousser: liste(B.pousser), traitement: liste(B.traitement), surveiller: liste(B.surveiller)};
-  const nAutres = GROUPES.reduce((n, g) => n + groupes[g[0]].length, 0);
-  const ancre = el.querySelector(':scope > .bv-vues, :scope > details.bv-plie, :scope > .card:not(.vache)') || el.lastElementChild;
-  const bloc = html => { const d = document.createElement('div'); d.innerHTML = html; const x = d.firstElementChild; el.insertBefore(x, ancre); return x; };
-
-  /* 1. cartes de la liste principale : étiquettes, prélèvement ; puis titres « À examiner » et « À prélever » */
-  const prelev = A.prelevements, aPrelever = [], aExaminer = [];
-  cartes.forEach((c, i) => {
-    const it = B.consulter[i]; if (!it) return;
+  /* 1. sur chaque carte : à pousser, ce qui est expliqué, prélèvement */
+  const tous = liste(B.tous), cartes = [...el.querySelectorAll('.vache.bv')];
+  tous.forEach(it => { if (P.oui && it.type === 'horizon') it.manuel = true; else delete it.manuel; });
+  const prelev = A.prelevements;
+  cartes.forEach(c => {
+    const it = tous[+c.dataset.i]; if (!it) return;
     const a = it.att || {}, info = c.querySelector(':scope > .mut');
     const ajoute = h => { if (info) info.insertAdjacentHTML('afterend', h); else c.insertAdjacentHTML('beforeend', h); };
-    if (a.bloc === 'a_prelever' && !a.temperatures_obligatoires) aPrelever.push(c); else aExaminer.push(c);
     if (!B.neuf) return;
     const attente = prelev ? prelev.etiquette(S, it.numero) : {texte: '', attente: false};
     const peut = prelev && ctx.voit && ctx.voit('prelevements') && ctx.voit('sante');
-    const veut = a.bloc === 'a_prelever' || a.tache === 'prelever';
+    const veut = (a.bloc === 'a_prelever' || a.tache === 'prelever') && a.rang !== 'suivie';   // pause des échantillons : rang « suivie »
     let h = '';
-    if (a.a_pousser && a.bloc !== 'a_pousser') h += '<div class="sa-etiq">À pousser au robot aussi</div>';
+    if (c.dataset.g === 'pousser') h += lignePousser(it, P.oui);
+    else if (a.a_pousser) h += '<div class="sa-etiq">À pousser au robot aussi</div>';
     h += expliques(a);
     if (veut) h += '<div class="sa-tache">Prélever et attendre le résultat</div>';
     if (attente.texte) h += `<div class="sa-labo">🧪 ${escH(attente.texte)}</div>`;
-    if (peut && !attente.attente && it.cat === 'vache' && (veut || a.maladie === 'mammite')) {
+    if (peut && !attente.attente && it.cat === 'vache' && (veut || a.maladie === 'mammite') && a.rang !== 'suivie') {
       const bt = `<div class="btns"><button type="button" class="btn ${veut ? 'pri' : ''}" data-sa="prelever" data-num="${escH(it.numero)}" data-q="${escH(a.quartier || '')}" data-m="${veut ? 'cellules_1m' : 'clinique'}">Prélever</button></div>`;
       /* « à prélever » : le geste principal, en haut ; sur une mammite : après les boutons habituels */
       const trois = c.querySelector(':scope > .bv3');
@@ -333,29 +309,6 @@ function habiller(el, B, ctx, outils) {
     /* « à prélever » : pas de questionnaire */
     if (a.bloc === 'a_prelever' && !a.temperatures_obligatoires) c.querySelectorAll('[data-act=diag]').forEach(x => x.remove());
   });
-  const parle = B.neuf && (nAutres || aPrelever.length || aExaminer.length);
-  if (parle && cartes.length) {
-    const premier = cartes[0];
-    if (aExaminer.length) premier.insertAdjacentHTML('beforebegin', titre('À examiner', aExaminer.length, 'a_examiner'));
-    let apres = aExaminer[aExaminer.length - 1] || cartes[0].previousElementSibling;
-    aExaminer.forEach((c, k) => { if (k) aExaminer[k - 1].after(c); });
-    if (aPrelever.length) {
-      const d = document.createElement('div'); d.innerHTML = titre('À prélever', aPrelever.length, 'a_prelever'); const h = d.firstElementChild;
-      apres.after(h); let x = h; aPrelever.forEach(c => { x.after(c); x = c; });
-    }
-  }
-  /* 2. les autres groupes, jamais vides */
-  GROUPES.forEach(([cle, nom, plie]) => {
-    const l = groupes[cle]; if (!l.length) return;
-    const h = l.map((it, i) => carte(it, cle, i, ctx, outils, P.oui)).join('');
-    bloc(plie ? `<details class="sa-groupe" data-bloc="${cle}"><summary class="sa-titre"><b>${nom} (${l.length})</b></summary>${h}</details>` : `<section class="sa-groupe" data-bloc="${cle}">${titre(nom, l.length, cle)}${h}</section>`);
-  });
-  /* 3. la ligne du compte ne dit pas « rien à voir » quand il reste des vaches à pousser ou à surveiller */
-  const rep = el.querySelector(':scope > #bv-rep'), compte = rep && rep.nextElementSibling;
-  if (compte && compte.matches('p.mut') && (nAutres || aPrelever.length)) {
-    compte.textContent = [aExaminer.length + ' à examiner', aPrelever.length ? aPrelever.length + ' à prélever' : '', groupes.pousser.length ? groupes.pousser.length + ' à pousser' : '',
-      groupes.traitement.length ? groupes.traitement.length + ' en traitement' : '', groupes.surveiller.length ? groupes.surveiller.length + ' à surveiller' : ''].filter(Boolean).join(', ') + '.';
-  }
   /* 4. en haut : liste grisée, relance, règle de groupe, retours J+3 */
   const zoneDate = el.querySelector(':scope > #bv-date');
   if (zoneDate) {
@@ -366,12 +319,12 @@ function habiller(el, B, ctx, outils) {
     const griser = texte => {
       el.classList.add('bv-grise');
       gris.innerHTML = `<div class="alert sa-bandeau"><b>${escH(texte)}</b><br>Liste grisée. Diagnostic à la main seulement.</div>`;
-      el.querySelectorAll(':scope .vache.bv').forEach(c => {
-        const it = B.consulter.find(x => String(x.numero) === c.dataset.n);
+      el.querySelectorAll('.vache.bv').forEach(c => {
+        const it = tous[+c.dataset.i];
         if (it && (it.att || {}).etat === 'grave_note') { c.classList.add('sa-note-grave'); return; }
         if (it && it.signale) return;
         c.querySelectorAll('[data-act=diag]').forEach(x => { if (!/Reprendre/.test(x.textContent)) x.textContent = 'Diagnostic à la main'; });
-        c.querySelectorAll('.bv-att, ul li, .bv-robot, .bv-tags span, .sa-ligne').forEach(x => { x.textContent = sansHeures(x.textContent); });
+        c.querySelectorAll('.bv-att, .bv-aussi, .bv-chif, ul li, .bv-robot, .bv-tags span, .sa-ligne').forEach(x => { x.textContent = sansHeures(x.textContent); });
       });
     };
     if (P.oui) griser(P.texte);
@@ -386,15 +339,12 @@ function habiller(el, B, ctx, outils) {
       if (R.proposees.length || R.actives.length) { z.innerHTML = R.proposees.map(carteRegle).join('') + R.actives.map(ligneRegle).join(''); brancherRegles(z, ctx, relire); }
     }
     blocRetours(haut.querySelector('#sa-retours'), B, ctx, outils, relire);
+    /* les urgences restent au-dessus des questions « guérie ? » */
+    const apres = el.querySelector(':scope > .sa-groupe:not([data-bloc=urgences])');
+    if (el.querySelector(':scope > .sa-groupe[data-bloc=urgences]')) { const z = haut.querySelector('#sa-retours'); if (apres) el.insertBefore(z, apres); else el.querySelector(':scope > .sa-groupe[data-bloc=urgences]').after(z); }
   }
   /* 5. les gestes des cartes ajoutées (data-sa) */
   el.querySelectorAll('[data-sa=prelever]').forEach(b => b.addEventListener('click', () => ctx.aller('prelevements', {animal: b.dataset.num, quartier: b.dataset.q, motif: b.dataset.m})));
-  el.querySelectorAll('.sa-c [data-sa=note], .sa-c [data-sa=diag]').forEach(b => b.addEventListener('click', () => {
-    const g = b.dataset.g, i = +b.dataset.i, it = groupes[g][i]; if (!it) return;
-    if (b.dataset.sa === 'note') return outils.formNote(el.querySelector('#sa-z-' + g + '-' + i), b.closest('.bv'), it, ctx, 'note', B);
-    if (P.oui) it.manuel = true; else delete it.manuel;
-    return ctx.aller('sante', B.v6 ? outils.diag6(it, S.genere) : {diag: outils.dossierDiag(it)});
-  }));
 }
 
 /* ---------- réglages (mêmes clés et défauts que SIGNES_REGLAGES au serveur) ---------- */
@@ -428,6 +378,7 @@ const REGLAGES = {
   'sante.signes.apprentissage_signaler_j': R(30, 'Apprend le robot depuis plus de ce nombre de jours : le dire', 1),
   'sante.regles.duree_j': R(21, 'Règle de groupe : durée en jours', 1),
   'sante.liste.perimee_h': R(26, 'Liste grisée après ce nombre d\'heures', 1),
+  'sante.lot.genisses_n': R(2, 'Génisses d\'un même lot qui mangent moins : à partir de ce nombre, chercher d\'abord la cause du lot', 1),
   'sante.liste.exports_obligatoires': R('attentions_sante ; qualite_traite ; activite', 'Exports sans lesquels la liste est grisée', 1),
   'sante.maj.par_heure': R(2, 'Relance de la mise à jour : demandes par heure au plus', 1),
   'sante.maj.sans_reponse_min': R(15, 'Relance : « le PC n\'a pas répondu » après ce nombre de minutes', 1)

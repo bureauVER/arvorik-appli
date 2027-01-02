@@ -79,11 +79,11 @@ def main():
         ctx, pg = nouvelle('Elise', 'tous')
         cap(pg, 'liste_v6', plein=True)
         t = carte(pg, '3987').inner_text()
-        note(carte(pg, '3987').locator('.bv-att').inner_text() == 'Suspicion mammite · avant gauche · légère', f'3987 : une ligne « Suspicion mammite · avant gauche · légère »')
+        note(carte(pg, '3987').locator('.bv-att').inner_text() == 'On pense à : Mammite possible, avant gauche' and carte(pg, '3987').locator('.bv-ligne').count() == 0, f'3987 : « On pense à : Mammite possible, avant gauche », sans ligne en double')
         note('attention 18' not in t and 'Le robot dit' not in t and 'Piste' not in t, '3987 : plus de niveau d\'attention, plus d\'alerte du robot en double')
         note('Premier diagnostic de Claude' not in pg.inner_text('main'), 'plus de « Premier diagnostic de Claude »')
-        note(carte(pg, '6592').locator('.bv-att').inner_text() == 'Chute de lait due au retard au robot (19 h). La ramener.', '6592 : « Chute de lait due au retard au robot (19 h). La ramener. »')
-        note(carte(pg, '6465').locator('.bv-att').inner_text().startswith('Fraîche vêlée (6 j) · ingestion à 64 % des fraîches saines'), '6465 : fraîche vêlée, comparée aux fraîches saines, BHB à date fixe')
+        note(carte(pg, '6592').locator('.bv-att').inner_text().startswith('On pense à : ') and carte(pg, '6592').locator('.bv-ligne').inner_text() == 'Chute de lait due au retard au robot (19 h). La ramener.', '6592 : « Chute de lait due au retard au robot (19 h). La ramener. »')
+        note(carte(pg, '6465').locator('.bv-ligne').inner_text().startswith('Fraîche vêlée (6 j) · ingestion à 64 % des fraîches saines'), '6465 : fraîche vêlée, comparée aux fraîches saines, BHB à date fixe')
         trois = pg.evaluate("""[...document.querySelectorAll('.vache.bv')].filter(c => !/veau|contrôle J/i.test(c.querySelector('.mut') ? c.querySelector('.mut').textContent : '') && c.querySelector('.bv3'))
             .map(c => [c.dataset.n, ['diag', 'note', 'autre'].filter(a => c.querySelector('.bv3 [data-act=' + a + ']')).length, !!c.querySelector('[data-act=court]')])""")
         sans_aggr = [x for x in trois if x[0] not in ('7002', '6611')]
@@ -98,8 +98,8 @@ def main():
 
         # ---------------- E. vache grave (7001) ----------------
         c7001 = carte(pg, '7001')
-        note(c7001.locator('.bv-att.grave').inner_text() == 'Suspicion mammite · arrière droit · grave' and 'bv-grave' in (c7001.get_attribute('class') or ''), '7001 : « … · grave » en rouge')
-        note(c7001.locator('[data-act=diag]').inner_text() == 'Diagnostic obligatoire' and c7001.locator('[data-act=note]').count() == 1, '7001 grave : « Diagnostic obligatoire », la note reste possible')
+        note(c7001.locator('.bv-att.grave').inner_text() == 'On pense à : Mammite possible, arrière droit' and c7001.locator('.bv-ligne').inner_text() == 'Suspicion mammite · arrière droit · grave' and 'bv-grave' in (c7001.get_attribute('class') or ''), '7001 : « … · grave » en rouge')
+        note(c7001.locator('[data-act=diag]').inner_text() == 'Commencer' and c7001.get_attribute('data-g') == 'urgences' and c7001.locator('[data-act=note]').count() == 1, '7001 grave : en « Urgences », « Commencer », la note reste possible')
         t = ecrire_note(pg, '7001', 'note', 'quartier dur, je préviens')
         note('Note prise' in t and c7001.locator('[data-act=diag]').count() == 1, '7001 grave + note : la note est prise, le diagnostic reste obligatoire')
         relire(pg)
@@ -203,8 +203,8 @@ def main():
         ctx, pg = nouvelle('Elise', None)
         c = carte(pg, '3602')
         t = c.inner_text()
-        note('Premier diagnostic de Claude' in t and c.locator('[data-act=diag]').inner_text() == 'Faire le diagnostic' and c.locator('[data-act=note]').count() == 1 and c.locator('[data-act=autre]').count() == 1,
-             'v6 fermée : l\'écran v0.5 garde son contenu et son bouton, + Note ou vocal et Autre')
+        note('Premier diagnostic de Claude' in t and c.locator('[data-act=diag]').inner_text() == 'Commencer' and c.locator('[data-act=note]').count() == 1 and c.locator('[data-act=autre]').count() == 1,
+             'v6 fermée : l\'écran v0.5 garde son contenu, « Commencer », + Note ou vocal et Autre')
         t = ecrire_note(pg, '3602', 'note', 'elle va mieux, debout')
         note('Note prise' in t, 'v6 fermée : la note marche aussi')
         cap(pg, 'v05_note')

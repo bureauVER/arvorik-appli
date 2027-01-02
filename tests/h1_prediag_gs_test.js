@@ -81,6 +81,13 @@ bloc('échantillons en pause', () => {
   a = g.a('9830');
   ok(() => a.rang === 'voir' && a.tache === 'prelever', 'le 16/01, on redemande : ' + JSON.stringify([a.rang, a.tache]));
 });
+bloc('une vache nommée dans le mot du PC n\'est ni repliée ni en pause', () => {
+  const g = SG();
+  g.liste([vache('9830', {v6: {cellules_max_48h: 2155}}), vache('9831')], {genere_le: '2027-01-03T05:12:00', probleme: 'Demain matin : 9830 (échantillon), 9831 (température).'});
+  g.heure('2027-01-03T07:00:00');
+  ok(() => g.a('9830').rang === 'voir' && g.a('9830').tache === 'prelever', 'échantillon demandé : ' + JSON.stringify([g.a('9830').rang, g.a('9830').tache]));
+  ok(() => g.a('9831').rang === 'voir', 'pas repliée : ' + g.a('9831').rang);
+});
 bloc('cause de lot', () => {
   const g = SG();
   const gen = (n, lot, ing) => { const v = vache(n, {jours: 200, d: {ingestion: ing}, v6: {lot}}); v.categorie = 'génisse'; return v; };

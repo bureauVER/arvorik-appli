@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 
 RACINE = pathlib.Path(__file__).resolve().parent.parent
 API = 'https://api-test.invalid/exec'
-PAS_RECUE = 'Liste pas reçue. On ne sait pas. Préviens Kevin.'
+PAS_RECUE = "La liste d'Horizon n'est pas arrivée. On ne sait pas s'il y a des vaches à voir. Préviens Kevin."
 GRAVE = 'Signe grave. Appelle Xavier ou Kevin maintenant.'
 
 

@@ -18,19 +18,19 @@ def main():
         T.propre(p, quoi)
         return c, p, t
 
-    c, p, t = cas('liste du matin', f'{jour()}T05:32:00', 'Liste de ce matin, 5 h 32', False)
+    c, p, t = cas('liste du matin', f'{jour()}T05:32:00', 'Horizon lu à 5 h 32', False)
     T.note('mot du PC' not in t, 'sans mot du PC : rien d\'écrit')
     # l'écran reste ouvert et passe minuit
     T.horloge(p, '06:00', 1); p.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); p.wait_for_timeout(900)
-    T.note("Liste d'HIER 5 h 32" in T.texte(p), 'écran resté ouvert jusqu\'au lendemain : la date passe à « HIER » toute seule')
+    T.note('Horizon lu hier à 5 h 32' in T.texte(p), 'écran resté ouvert jusqu\'au lendemain : la date passe à « HIER » toute seule')
     c.close()
-    cas('liste de 13 h', f'{jour()}T13:05:00', "Liste d'aujourd'hui, 13 h 05", False, heure='15:00')[0].close()
+    cas('liste de 13 h', f'{jour()}T13:05:00', 'Horizon lu à 13 h 05', False, heure='15:00')[0].close()
     # hier 5 h 30, lu à 10 h : 28 h 30, l'ancien seuil de 30 h ne disait rien
-    cas('liste d\'hier', f'{jour(-1)}T05:30:00', "Liste d'HIER 5 h 30", True)[0].close()
-    cas('liste d\'hier soir', f'{jour(-1)}T23:50:00', "Liste d'HIER 23 h 50", True, heure='00:20')[0].close()
-    cas('liste vieille', f'{jour(-3)}T05:30:00', f'Liste du {jour(-3):%d/%m}, 5 h 30 (il y a 3 jours)', True)[0].close()
+    cas('liste d\'hier', f'{jour(-1)}T05:30:00', 'Horizon lu hier à 5 h 30', True)[0].close()
+    cas('liste d\'hier soir', f'{jour(-1)}T23:50:00', 'Horizon lu hier à 23 h 50', True, heure='00:20')[0].close()
+    cas('liste vieille', f'{jour(-3)}T05:30:00', f'Horizon lu le {jour(-3):%d/%m} à 5 h 30 (il y a 3 jours)', True)[0].close()
     cas('date abîmée', 'pas une date', 'Liste sans date', True)[0].close()
-    c, p, t = cas('mot du PC', f'{jour()}T05:32:00', 'Liste de ce matin, 5 h 32', False, probleme='Robot 9 <b>pas lu</b> ce matin.')
+    c, p, t = cas('mot du PC', f'{jour()}T05:32:00', 'Horizon lu à 5 h 32', False, probleme='Robot 9 <b>pas lu</b> ce matin.')
     T.note('Le mot du PC : Robot 9 <b>pas lu</b> ce matin.' in t, 'le mot du PC est affiché tel quel'); c.close()
     T.fin()
 

@@ -21,3 +21,15 @@ details.sa-c>summary{cursor:pointer;min-height:44px;line-height:1.5}
 .bv-grise .vache.bv:not(.sa-note-grave) .btn.bad,.bv-grise .vache.bv:not(.sa-note-grave) .btn.pri{background:#5f6368!important;border-color:#5f6368!important;color:#fff!important}
 .bv-dicte{margin:4px 0;font-size:13px}
 .bv-dicte summary{cursor:pointer;min-height:36px;line-height:36px}
+/* APPLI-18 : la carte « Bovins à consulter » et ses groupes */
+.bv-rob{font-size:16px;font-weight:700;color:var(--mut)}
+.bv .bv-att,.bv-aussi,.bv-chif,.bv-donne,.bv-fairea,.bv-lot,.bv-ligne{font-size:18px;line-height:1.35;overflow-wrap:anywhere}
+.bv-aussi,.bv-chif,.bv-donne{margin:4px 0}
+.bv-donne{font-weight:700}
+.bv-ligne{margin:4px 0;color:var(--mut)}
+.bv-fairea,.bv-lot{margin:6px 0;font-weight:800}
+.bv-etat{font-size:26px;font-weight:900;margin:6px 0 0}
+.bv-par{font-size:18px;margin-bottom:4px}
+.bv-pourquoi summary{cursor:pointer;min-height:44px;line-height:44px}
+.bv-lotc{font-size:18px;font-weight:700}
+.bv-grise .vache.bv:not(.sa-note-grave) .bv-aussi,.bv-grise .vache.bv:not(.sa-note-grave) .bv-chif{color:#2b2d30}
