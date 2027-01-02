@@ -454,7 +454,8 @@ function rationEtat() {
 const rationGarder = () => { if (!DEMO && U.prenom) store.set('arvorik_ration', JSON.stringify({qui: U.prenom, t: RATION.t, lu: RATION.lu, vu: RATION.vu})); };
 const droitRation = () => !!(U.prenom && MODS.melangeuse && voit('melangeuse'));
 const planGarde = () => cacheLire(CLE_PLAN, 'melangeuse.plan');
-const surMelangeuse = () => vueCourante === 'module' && (moduleCourant === 'melangeuse' || rangeDans(moduleCourant) === 'melangeuse');
+const ECRANS_MEL = ['melangeuse', 'preparer', 'prepa'];   // la ration y est redemandée toutes les 12 s (Préparer compris, même seul dans le menu)
+const surMelangeuse = () => vueCourante === 'module' && ECRANS_MEL.includes(moduleCourant);
 const poulsAbsent = () => RATION.coupe || ACTIONS_ABSENTES.has('melangeuse.pouls');
 const nuit = () => { const h = new Date().getHours(); return h >= 22 || h < 5; };
 const confirmeLe = () => droitRation() ? rationEtat().t : 0;
@@ -734,8 +735,10 @@ const roleDans = (roles, role) => roles.includes(role) || (role === 'responsable
 function roleVoit(mod) { return roleDans(Array.isArray(mod.roles) && mod.roles.length ? mod.roles : ROLES_DEFAUT, U.role); }
 /* Groupe « kevin » (chiffres de la Partie Kevin) : Kevin toujours ; JAMAIS un salarié ni un chauffeur, même coché ;
    un nutritionniste seulement si le module l'autorise (roles) ET que Kevin l'a coché pour lui. */
+const DROIT_DE = {bouses: 'melangeuse', matiere: 'melangeuse'};   // 0.7.4 : écrans qui se servent des actions de la mélangeuse
 function voit(nom, u = U, droits = DROITS) {
   const mod = MODS[nom]; if (!mod) return false;
+  if (DROIT_DE[nom] && !voit(DROIT_DE[nom], u, droits)) return false;   // sans la Mélangeuse : ni Bouses ni Matière sèche
   if (typeof mod.ouvertPour === 'function' && !ouvertPour(mod, nom, u)) return false;   // v0.6.0 : fermé pour cette personne, Kevin compris
   if (u.role === 'kevin') return true;
   const roles = Array.isArray(mod.roles) && mod.roles.length ? mod.roles : ROLES_DEFAUT;
@@ -747,10 +750,12 @@ function voit(nom, u = U, droits = DROITS) {
 }
 const visibles = () => ORDRE.filter(n => voit(n));
 /* Écrans rangés : montrés DANS un autre écran (leur hôte), plus à part dans le menu. Droits, alertes et préchargement : inchangés.
-   Hôte fermé à la personne, absent (ou page Refus pas chargée) : l'écran reste seul, personne ne perd un accès. */
+   Hôte fermé à la personne, absent (ou page Refus pas chargée) : l'écran reste seul, personne ne perd un accès.
+   « Préparer » : rangé pour Kevin seul (il y entre par « Contrôle » de la Mélangeuse) ; les responsables le gardent dans leur menu. */
 const RANGES = {auge: 'refus', auge_jete: 'refus', auge_lundi: 'refus', preparer: 'melangeuse', prepa: 'melangeuse', semaine: 'ration', historique: 'ration', bilan: 'ration'};
 function rangeDans(nom) {
   const h = RANGES[nom];
+  if (nom === 'preparer' && U.role !== 'kevin') return '';
   return h && MODS[h] && voit(h) && (h !== 'refus' || A.refusPage) ? h : '';
 }
 const montres = () => visibles().filter(n => !rangeDans(n));
@@ -946,6 +951,8 @@ async function saisiesPossibles() {
     if (!Array.isArray(l)) l = SAISIES_DEFAUT[n] || [];
     l.forEach(x => { if (x && (!Array.isArray(x.roles) || x.roles.includes(U.role))) out.push({module: n, titre: String(x.titre || m.titre || n), sous: String(x.sous || ''), params: x.params || {}, icone: x.icone || m.icone || ''}); });
   }
+  /* 0.7.4 : « Prépa vêlage » est rangé (pas de ligne de menu) : proposé ici, à la fin, seul chemin d'un salarié pour ce nombre */
+  if (MODS.prepa && voit('prepa') && !out.some(x => x.module === 'prepa')) out.push({module: 'prepa', titre: 'Prépa vêlage (box 2 et 3)', sous: 'vaches, paille, ZeoBooster', params: {}, icone: MODS.prepa.icone || ''});
   return out;
 }
 
@@ -1390,8 +1397,14 @@ function naviguer(h, params) {
   if (params) PARAMS[h.replace(/^m\//, '')] = params;
   if (location.hash.slice(1) !== h) location.hash = h; else afficher(h);
 }
+/* anciens noms v0.2 (#pesee, liens de vieux messages) : l'écran qui les a remplacés */
+function ancienNom(nom) {
+  if (MODS[nom]) return nom;
+  return Object.keys(MODS).find(n => (MODS[n].remplace || []).includes(nom)) || nom;
+}
 function aller(nom, params) {
   nom = String(nom || 'accueil');
+  nom = ancienNom(nom);
   if (MODS[nom]) {
     if (!voit(nom)) { bandeau('Tu n\'as pas accès à cet écran. Demande à Kevin.', 'w'); return; }
     const v = versHote(nom, params || {}); return naviguer('m/' + v.nom, v.params);
@@ -1422,14 +1435,14 @@ function entreePreparer(vue) {
 function sousNav(g, actif, titre) {
   const sn = $('#sousNav'), hote = actif ? rangeDans(actif) || actif : '';
   let l = [];
-  sn.classList.toggle('ranges', hote === 'melangeuse' || hote === 'ration');   // boutons de 44 px, à la ligne : pas de défilement de côté
+  sn.classList.toggle('ranges', ['melangeuse', 'ration'].includes(hote) || ['veaux', 'sante'].includes(g));   // boutons de 44 px, à la ligne : pas de défilement de côté
   if (hote === 'melangeuse') {
     const c = U.role === 'kevin';                                     // « Contrôle » est la page de Kevin seul
     sn.classList.toggle('hide', actif === hote);
     sn.innerHTML = actif === hote ? '' : `<button type="button" data-retour="${c ? 'controle' : 'melangeuse'}">‹ ${c ? 'Contrôle' : 'Mélangeuse'}</button>`;
     return;
   }
-  if (hote === 'ration') l = [hote, ...visibles().filter(n => rangeDans(n) === hote && !MODS[n].horsMenu)];
+  if (hote === 'ration') l = [hote, ...Object.keys(RANGES).filter(n => voit(n) && rangeDans(n) === hote && !MODS[n].horsMenu)];   // dans l'ordre de RANGES : La semaine, Distribué, Bilan
   else if (g === 'plus' && (actif || titre) && actif !== 'kpi') {
     sn.innerHTML = `<button type="button" data-h="plus">‹ Plus</button><button type="button" aria-current="true" data-h="${actif ? 'm/' + esc(actif) : esc(location.hash.slice(1))}">${esc(actif ? (MODS[actif].titre || actif) : titre)}</button>`;
     sn.classList.remove('hide'); return;
@@ -1447,6 +1460,9 @@ $('#bMarque') && $('#bMarque').addEventListener('click', () => { if (!U.prenom) 
 function afficher(h) {
   if (!U.prenom) return;
   h = h || 'accueil';
+  if (h !== 'm/vaches_voir' && PARAMS.vaches_voir) delete PARAMS.vaches_voir.signaler;   // parti avant que le formulaire s'ouvre : il ne revient pas
+  const remplacant = ancienNom(h.replace(/^m\//, ''));
+  if (remplacant !== h.replace(/^m\//, '')) { h = 'm/' + remplacant; history.replaceState(null, '', '#' + h); }
   /* d'abord les groupes du bas (« veaux », « sante » sont aussi des noms de modules : le groupe passe avant) */
   if (['alim', 'veaux', 'sante'].includes(h)) {
     const l = modulesDuGroupe(h);
@@ -1597,9 +1613,7 @@ function rendreMenu() {
   });
   const k = reste('kevin');
   if (k.length) h += `<div class="mn-groupe">Partie Kevin</div>` + k.map(mod).join('');
-  /* 0.7.4 : la ligne Messages est cachée sur téléphone seulement quand « Messages » est déjà dans la barre du bas */
-  const msg = item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '');
-  h += `<div class="mn-groupe">Appli</div>` + (voit('vaches_voir') ? msg : msg.replace('class="mn sous"', 'class="mn sous mn-pc"'))
+  h += `<div class="mn-groupe">Appli</div>` + item('messages', 'Messages', ICONES.messages, true, MSG.nonLus || '')
     + (U.role === 'kevin' ? item('admin', 'Administration', ICONES.admin, true) : '') + item('appli', 'Cette appli', ICONES.appli, true, (nAttente + nRefus + nAutres()) || '');
   L.innerHTML = h;
 }
