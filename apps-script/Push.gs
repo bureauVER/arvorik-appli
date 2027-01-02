@@ -7,11 +7,14 @@
      (PUSH_VAPID) : jamais rendue, jamais au journal, jamais dans la base.
    - Abonnements : propriétés du script (PUSH_ABOS = la liste, PUSH_ABO_<empreinte> = un téléphone), 30 au plus. Rien dans la base.
    - push_verifier_ : envoie si la « décision » de coderation_ a changé le même jour. Jamais bloquant, jamais d'erreur rendue.
+   - push_sante_ (APPLI-18) : même signal vide, « Topic: sante », seulement aux téléphones abonnés avec s: 1 (ils savent l'afficher).
+     Titre et lien attendent 15 min dans le cache ; le téléphone les redemande par alertes.code. Aucun produit ni dose dedans.
    ===================================================================== */
 var PUSH_MAX = 30, PUSH_REPRISES = 3;                // un envoi raté est repris 3 fois au plus, aux relevés suivants
 var PUSH_HEURE_DEBUT = 5, PUSH_HEURE_FIN = 22;      // envois de 5 h à 21 h 59
 var PUSH_FENETRE_MS = 120000, PUSH_PAR_FENETRE = 2; // 2 envois au plus par 2 minutes
 var PUSH_SUJET = "https://bureauver.github.io/arvorik-appli/";   // « sub » du jeton : le site de l'appli
+var PUSH_SANTE_S = 900;                              // santé : titre et lien gardés 15 min
 var PUSH_TTL = 14400;                               // le service d'envoi garde le signal 4 h si le téléphone est éteint
 
 function mod_alertes_roles_() { return ["chauffeur", "salarie", "kevin"]; }
@@ -156,34 +159,34 @@ function push_retirer_(ids) {
   ids.forEach(function (id) { props.deleteProperty("PUSH_ABO_" + id); });
 }
 /* a-t-on encore le droit de prévenir ce téléphone ? "oui" / "non" (personne coupée ou écran retiré) / "retirer" (téléphone retiré) */
-function push_permis_(abo, actifs) {
+function push_permis_(abo, actifs, droit) {
   if (abo.a && actifs && !actifs[abo.a]) return "retirer";
   var pers = personneApi_(abo.p);
   if (!pers || !pers.actif) return "non";
   var u = { prenom: pers.prenom, role: pers.role };
   if (typeof accesSemaineTestApi_ === "function" && !accesSemaineTestApi_(u.prenom, u.role)) return "non";
-  return droitModuleApi_(u, "melangeuse") ? "oui" : "non";
+  return droitModuleApi_(u, droit || "melangeuse") ? "oui" : "non";
 }
 function push_appareils_actifs_() {
   var t = {}; appareilsListeApi_().forEach(function (a) { if (a.actif) t[a.id] = true; }); return t;
 }
 
 /* ---------- envoi ---------- */
-function push_requete_(abo) {
+function push_requete_(abo, sujet) {
   var k = push_cles_();
   /* pas d'en-tête Content-Length : UrlFetchApp le refuse et le pose lui-même (corps vide) */
   return { url: abo.e, method: "post", payload: "", muteHttpExceptions: true, followRedirects: false,
-    headers: { TTL: String(PUSH_TTL), Urgency: "high", Topic: "ration", Authorization: "vapid t=" + push_jwt_(push_origine_(abo.e)) + ", k=" + k.pub } };
+    headers: { TTL: String(PUSH_TTL), Urgency: "high", Topic: sujet || "ration", Authorization: "vapid t=" + push_jwt_(push_origine_(abo.e)) + ", k=" + k.pub } };
 }
 /* ids → codes HTTP (0 = pas parti) ; 404 et 410 : l'abonnement n'existe plus, on le retire. Un fetchAll par service d'envoi (un
    service injoignable ne bloque pas les autres), jamais un par un : la personne qui enregistre attend. rates (facultatif) reçoit les
    ids à reprendre (pas parti, 429, panne du service). */
-function push_envoyer_(ids, rates) {
+function push_envoyer_(ids, rates, sujet) {
   var groupes = {}, vus = [], codes = [], morts = [];
   ids.forEach(function (id) {
     var abo = push_abo_(id), o = abo ? push_origine_(abo.e) : "";
     if (!o) { morts.push(id); return; }
-    try { var q = push_requete_(abo); (groupes[o] = groupes[o] || []).push({ id: id, q: q }); }
+    try { var q = push_requete_(abo, sujet); (groupes[o] = groupes[o] || []).push({ id: id, q: q }); }
     catch (e) { console.warn("push : demande impossible : " + String(e && e.message).slice(0, 100)); }
   });
   Object.keys(groupes).forEach(function (o) {
@@ -200,6 +203,35 @@ function push_envoyer_(ids, rates) {
   });
   push_retirer_(morts);
   return codes;
+}
+
+/* ---------- santé : « 9801 : Élise a besoin de toi » ---------- */
+/* prenoms = les personnes à prévenir. De 5 h à 22 h, sauf urgent. Rend le nombre de téléphones prévenus ; jamais d'erreur. */
+function push_sante_(prenoms, titre, lien, urgent) {
+  try {
+    var voulus = {}; (prenoms || []).forEach(function (x) { voulus[clePersApi_(x)] = true; });
+    var h = Number(Utilities.formatDate(new Date(), tzApi_(), "H"));
+    if (!urgent && (h < PUSH_HEURE_DEBUT || h >= PUSH_HEURE_FIN)) return 0;
+    var cache = CacheService.getScriptCache(), actifs = null, cibles = [], morts = [];
+    push_ids_().forEach(function (id) {
+      var abo = push_abo_(id);
+      if (!abo || !abo.s) return;                                   // vieux téléphone : il afficherait « Ration changée »
+      var pers = personneApi_(abo.p);
+      if (!voulus[clePersApi_(abo.p)] && !(voulus[clePersApi_("kevin")] && pers && pers.role === "kevin")) return;
+      if (!actifs) actifs = push_appareils_actifs_();
+      var ok = push_permis_(abo, actifs, "sante");
+      if (ok === "retirer") { morts.push(id); return; }
+      if (ok !== "oui") return;
+      cache.put("push_sante_" + id, JSON.stringify({ titre: String(titre || "").slice(0, 80), lien: String(lien || "").slice(0, 120) }), PUSH_SANTE_S);
+      cibles.push(id);
+    });
+    push_retirer_(morts);
+    if (!cibles.length) return 0;
+    return push_envoyer_(cibles, null, "sante").filter(function (c) { return c >= 200 && c < 300; }).length;
+  } catch (err) {
+    console.warn("push santé : " + String((err && err.message) || err).slice(0, 150));
+    return 0;
+  }
 }
 
 /* ---------- a-t-on changé la ration ? ---------- */
@@ -284,6 +316,8 @@ function mod_alertes_code_(u, p) {
   if (ep && push_origine_(ep)) {
     var cache = CacheService.getScriptCache(), nom = "push_essai_" + push_id_(ep);
     if (cache.get(nom)) { r.essai = true; cache.remove(nom); }
+    var ns = "push_sante_" + push_id_(ep), s = cache.get(ns);
+    if (s) { try { r.sante = JSON.parse(s); } catch (e) { /* illisible : rien */ } cache.remove(ns); }
   }
   return r;
 }
@@ -303,7 +337,8 @@ function mod_alertes_abonner_(u, p) {
     if (ids.length >= PUSH_MAX) throw new Error("Déjà " + PUSH_MAX + " téléphones abonnés aux alertes. Demande à Kevin.");
     ids.push(id);
   }
-  props.setProperty("PUSH_ABO_" + id, JSON.stringify({ e: ep, p: u.prenom, a: app, l: texteCourtApi_(p.appareil, 60), t: new Date().toISOString() }));
+  props.setProperty("PUSH_ABO_" + id, JSON.stringify({ e: ep, p: u.prenom, a: app, l: texteCourtApi_(p.appareil, 60), t: new Date().toISOString(),
+    s: p.sante === true || p.sante === "true" ? 1 : undefined }));
   props.setProperty("PUSH_ABOS", JSON.stringify(ids));
   /* point de départ du jour : sans lui, le premier changement serait seulement noté */
   var tz = tzApi_(), auj = Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
