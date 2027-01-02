@@ -9,7 +9,8 @@
    Une partie illisible compte comme « absente » : elle ne casse jamais le code.
    Les lectures sont celles des modules (mel_, cmd_, lots_, rationref_, prepa_, effectifs_, aliments_).
    ===================================================================== */
-var CODERATION_CACHE = "coderation_v1", CODERATION_SECONDES = 8;
+var CODERATION_CACHE = "coderation_v1", CODERATION_TOUR = "coderation_tour_v1";
+var CODERATION_SECONDES = 60, CODERATION_SECONDES_ILLISIBLE = 8;
 var CODERATION_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // 32 signes : ni O, ni 0, ni I, ni 1
 var CODERATION_MOTS = ["CUL", "PUT", "MERD", "FUC", "FUK", "SEX", "NAZ", "PED", "CACA", "KKK", "SUCE", "PENE", "ANUS", "ASS", "SALE", "TEUB", "ZEUB"];
 /* les réglages qui changent des kilos ou des heures (pas ceux de la lecture des photos ni des temps de référence) */
@@ -140,7 +141,9 @@ function coderation_calculer_(tz, auj) {
   };
   try { d.commandes.forEach(function (c) { (c.lignes || []).forEach(function (x) { if (/^(A\d{3}|P\d{2})$/.test(x.a)) codes[x.a] = true; }); }); } catch (e) {}
   d.ms = coderation_partie_(function () { return coderation_ms_(tz, auj, f, codes); });
-  var decision = hacherApi_(JSON.stringify(d)).slice(0, 16);
+  /* une partie illisible : pas de « decision » (aucune notification ; push_verifier_ attend le relevé suivant) */
+  var illisible = Object.keys(d).some(function (k) { return d[k] === "absente"; });
+  var decision = illisible ? "" : hacherApi_(JSON.stringify(d)).slice(0, 16);
   var tout = {
     date: auj, decision: d,
     effectifs: coderation_partie_(function () {
@@ -151,7 +154,7 @@ function coderation_calculer_(tz, auj) {
     modes: coderation_partie_(function () { var L = prepa_modes_(); return { box2: prepa_mode_("box2", auj, L).mode, box3: prepa_mode_("box3", auj, L).mode }; }),
     reglages: coderation_partie_(function () { var o = {}; CODERATION_REGLAGES.forEach(function (c) { o[c] = mel_reglage_(c, ""); }); return o; })
   };
-  return { code: coderation_signes_(JSON.stringify(tout)), decision: decision };
+  return { code: coderation_signes_(JSON.stringify(tout)), decision: decision, illisible: illisible };
 }
 /* 4 signes tirés de l'empreinte SHA-256 ; ni 4 fois le même, ni gros mot : on retire alors, toujours de la même façon */
 function coderation_signes_(texte) {
@@ -165,21 +168,25 @@ function coderation_refuse_(c) {
   return /^(.)\1{3}$/.test(c) || CODERATION_MOTS.some(function (m) { return c.indexOf(m) >= 0; });
 }
 
-/* Gardé 8 s pour tout le monde. Pendant une écriture (le plan rendu par « commander », par exemple) : toujours recalculé, pas gardé.
+/* Gardé 60 s pour tout le monde (8 s si une partie est illisible), effacé après chaque écriture réussie (une retouche à la main dans
+   la feuille se voit donc en 1 min au plus). Un calcul commencé avant une écriture n'est pas resservi (« tour »). Pendant une écriture (le plan rendu par « commander », par exemple) : toujours recalculé, pas gardé.
    frais = true : recalculé. */
 function coderation_(tz, auj, frais) {
   tz = tz || mel_tz_();
   auj = auj || Utilities.formatDate(new Date(), tz, "yyyy-MM-dd");
   var ecriture = typeof REQ_API !== "undefined" && !!(REQ_API && REQ_API.ecriture);
-  var cache = CacheService.getScriptCache();
+  var cache = CacheService.getScriptCache(), tour = "";
+  try { tour = cache.get(CODERATION_TOUR) || ""; } catch (e) {}
   if (!frais && !ecriture) {
-    try { var g = JSON.parse(cache.get(CODERATION_CACHE) || "null"); if (g && g.auj === auj) return { code: g.code, decision: g.decision }; } catch (e) {}
+    try { var g = JSON.parse(cache.get(CODERATION_CACHE) || "null"); if (g && g.auj === auj && g.tour === tour) return { code: g.code, decision: g.decision }; } catch (e) {}
   }
-  var r = coderation_calculer_(tz, auj);
-  if (!ecriture) { try { cache.put(CODERATION_CACHE, JSON.stringify({ auj: auj, code: r.code, decision: r.decision }), CODERATION_SECONDES); } catch (e) {} }
+  var r = propUneFoisApi_(function () { return coderation_calculer_(tz, auj); });   // REGLAGES lu une fois, même sans appel (relevé)
+  if (!ecriture) { try { cache.put(CODERATION_CACHE, JSON.stringify({ auj: auj, tour: tour, code: r.code, decision: r.decision }), r.illisible ? CODERATION_SECONDES_ILLISIBLE : CODERATION_SECONDES); } catch (e) {} }
   return r;
 }
-function coderation_effacer_() { try { CacheService.getScriptCache().remove(CODERATION_CACHE); } catch (e) {} }
+function coderation_effacer_() {
+  try { var c = CacheService.getScriptCache(); c.put(CODERATION_TOUR, Utilities.getUuid(), 21600); c.remove(CODERATION_CACHE); } catch (e) {}
+}
 
 /* melangeuse.pouls {code} : lecture seule. Le code est calculé AVANT le plan : un changement entre les deux se voit au pouls suivant. */
 function mod_melangeuse_pouls_(u, p) {

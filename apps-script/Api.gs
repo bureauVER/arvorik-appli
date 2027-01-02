@@ -205,6 +205,7 @@ function marquerFaitApi_(id) { CacheService.getScriptCache().put("fait_" + Strin
 function verrouApi_(fn) {
   var l = LockService.getScriptLock();
   if (!l.tryLock(15000)) throw new Error("Une opération est en cours, réessaie dans un instant.");
+  propOublierApi_();   // sous le verrou : on relit (un autre appel a pu écrire)
   try { return fn(); } finally { l.releaseLock(); }
 }
 
@@ -596,8 +597,31 @@ function textesRendusApi_(json) { return json.indexOf(TEXTE_MARQUE_API) < 0 ? js
 function texteCourtApi_(v, n) { return String(v === null || v === undefined ? "" : v).slice(0, n || 500); }
 
 /* ---------- personnes (clés dans les propriétés du script) ---------- */
-function clesApi_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty("API_CLES") || "{}"); } catch (x) { return {}; } }
-function ecrireClesApi_(m) { PropertiesService.getScriptProperties().setProperty("API_CLES", JSON.stringify(m)); }
+/* v0.7.3 : lecture d'une propriété du script. Une lecture qui LÈVE (quota Google, panne) : « Serveur occupé », jamais « reconnecter »
+   (le téléphone effacerait ses chiffres), et jamais une liste vide qui serait ensuite réécrite. */
+function propLireApi_(nom) {
+  try { return PropertiesService.getScriptProperties().getProperty(nom); }
+  catch (e) { if (typeof console !== "undefined") console.warn("propriété " + nom + " : " + String(e && e.message).slice(0, 150)); throw new Error("Serveur occupé, réessaie."); }
+}
+/* lue une seule fois par appel (gardée avec l'appel ; oubliée à la prise du verrou et à toute écriture de clé ou de réglage) */
+var PROPS_HORS_APPEL = null;   // même mémoire pour un calcul lancé par un déclencheur (pas d'appel en cours)
+function propAppelApi_(nom) {
+  var porte = REQ_API || PROPS_HORS_APPEL;
+  if (!porte) return propLireApi_(nom);
+  var m = porte.props || (porte.props = {});
+  if (!Object.prototype.hasOwnProperty.call(m, nom)) m[nom] = propLireApi_(nom);
+  return m[nom];
+}
+function propOublierApi_() { if (REQ_API) REQ_API.props = null; if (PROPS_HORS_APPEL) PROPS_HORS_APPEL.props = null; }
+function propUneFoisApi_(f) {
+  if (REQ_API || PROPS_HORS_APPEL) return f();
+  PROPS_HORS_APPEL = {};
+  try { return f(); } finally { PROPS_HORS_APPEL = null; }
+}
+/* la propriété de script REGLAGES (JSON), pour mel_reglage_ : {} si vide ou abîmée */
+function reglagesProprietesApi_() { try { return JSON.parse(propAppelApi_("REGLAGES") || "{}") || {}; } catch (e) { return {}; } }
+function clesApi_() { var s = propAppelApi_("API_CLES"); try { return JSON.parse(s || "{}"); } catch (x) { return {}; } }
+function ecrireClesApi_(m) { PropertiesService.getScriptProperties().setProperty("API_CLES", JSON.stringify(m)); propOublierApi_(); }
 /* v0.4 : onglet « Personnes » (Prénom | Rôle | Adresse mail | Actif | Remarque) : c'est lui qui dit QUI peut se connecter
    par code mail (seules les adresses écrites ici sont acceptées). Les anciens liens (API_CLES) y sont recopiés par
    personnesInstallerApi_(). Une case Rôle ou Actif remplie dans l'onglet passe avant API_CLES. Adresses : jamais dans le dépôt. */
@@ -750,6 +774,7 @@ function ecrireReglageApi_(u, cle, valeur, description, module, maxLong) {
   var ligne = [cle, texteCourtApi_(valeur, maxLong || 1000), texteCourtApi_(description, 300), texteCourtApi_(module || cle.split(".")[0], 40), u.prenom, new Date()];
   if (lig < 2) sh.appendRow(ligne.map(caseApi_)); else sh.getRange(lig, 1, 1, 6).setValues(casesApi_([ligne]));
   CacheService.getScriptCache().remove("reglages_v03");
+  propOublierApi_();
 }
 /* Pour les fichiers des modules (ex. Stocks.gs) : écrire un réglage depuis le serveur. Objet → JSON (jusqu'à 45 000 caractères).
    « Modifié par » = la personne de l'appel en cours (Kevin), sinon « Appli ». */
@@ -995,7 +1020,7 @@ function hacherApi_(t) {
   return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(t), Utilities.Charset.UTF_8)
     .map(function (b) { var h = (b < 0 ? b + 256 : b).toString(16); return h.length < 2 ? "0" + h : h; }).join("");
 }
-function lireJsonPropApi_(nom) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(nom) || "{}") || {}; } catch (x) { return {}; } }
+function lireJsonPropApi_(nom) { var s = propLireApi_(nom); try { return JSON.parse(s || "{}") || {}; } catch (x) { return {}; } }
 function ecrireJsonPropApi_(nom, o) { PropertiesService.getScriptProperties().setProperty(nom, JSON.stringify(o)); }
 function appareilsApi_() { return lireJsonPropApi_("API_APPAREILS"); }
 /* v0.6.5 : seule écriture de API_APPAREILS. Toujours sous verrou (verrouApi_), après une lecture faite sous le même verrou. */
