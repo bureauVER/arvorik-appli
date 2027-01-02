@@ -72,7 +72,7 @@ function santeSignesV6_(o) {
   if (!o || typeof o !== "object") return out;
   var t = function (v, m) { return v === null || v === undefined || v === "" || typeof v === "object" ? null : String(v).slice(0, m); };
   var has = function (k) { return Object.prototype.hasOwnProperty.call(o, k); };
-  [["derniere_traite", 25], ["origine", 20], ["date_arrivee", 10], ["groupe_robot", 40], ["apprentissage_debut", 10], ["apprentissage_fini_le", 10]].forEach(function (c) { if (has(c[0])) out[c[0]] = t(o[c[0]], c[1]); });
+  [["derniere_traite", 25], ["origine", 20], ["date_arrivee", 10], ["groupe_robot", 40], ["apprentissage_debut", 10], ["apprentissage_fini_le", 10], ["aimant_le", 10]].forEach(function (c) { if (has(c[0])) out[c[0]] = t(o[c[0]], c[1]); });
   ["heures_sans_robot", "cellules_max_48h", "ingestion_pct_fraiches"].forEach(function (k) { if (has(k)) out[k] = santeAttentionNb_(o[k]); });
   if (has("apprend_robot")) out.apprend_robot = o.apprend_robot === true ? true : o.apprend_robot === false ? false : null;
   if (Object.prototype.toString.call(o.traites_3j) === "[object Array]") out.traites_3j = o.traites_3j.slice(-3).map(function (x) {
@@ -97,6 +97,22 @@ function santeSignesRecopier_(out, L) {
     ["cellules", "cellules_max_48h"].forEach(function (c) { if (v.v6 && santeAttentionNb_(v.v6[c]) !== null) v.v6[c] = santeSignesMilliersLus_(santeAttentionNb_(v.v6[c])); });
   };
   (out.vaches || []).forEach(function (v) { ajouter(v, brut[santeAttentionCle_(v.numero)]); });
+  /* APPLI-18 : le suivi par Horizon a besoin de ces champs du PC (Api.gs ne passe que les mesures) */
+  try {
+    var bs = {}; (L.suivi || []).forEach(function (x) { if (x) bs[santeAttentionCle_(x.numero)] = x; });
+    (out.suivi || []).forEach(function (s) {
+      var x = bs[santeAttentionCle_(s.numero)]; if (!x) return;
+      s.categorie = String(x.categorie || "").slice(0, 40);
+      s.nom = typeof santePrediagNom_ === "function" ? santePrediagNom_(x.nom).nom : String(x.nom || "");
+      s.jours = x.jours_lactation === undefined ? null : x.jours_lactation;
+      s.criteres = (Array.isArray(x.criteres) ? x.criteres : []).slice(0, 8);
+      var t = x.traitement || {};
+      s.traitement = t.maladie || t.debut ? { maladie: String(t.maladie || "").slice(0, 80), debut: String(t.debut || "").slice(0, 16), fin: String(t.fin || "").slice(0, 16) } : null;
+      var v6 = typeof santeV6Api_ === "function" ? santeV6Api_(x.v6) : null, n = santeSignesV6_(x.v6);
+      if (Object.keys(n).length) { v6 = v6 || {}; for (var k in n) v6[k] = n[k]; }
+      s.v6 = v6;
+    });
+  } catch (e) { /* suivi servi comme avant */ }
   if (Array.isArray(L.a_pousser)) {
     var deja = {}, R = santeAttentionReglages_(); (out.vaches || []).forEach(function (v) { deja[santeAttentionCle_(v.numero)] = 1; });
     out.a_pousser = L.a_pousser.slice(0, 60).filter(function (x) { return x && x.numero && !deja[santeAttentionCle_(x.numero)]; }).map(function (x) {
@@ -110,7 +126,7 @@ function santeSignesRecopier_(out, L) {
         courbes: "", vueMatin: false, revoir: null, v6: typeof santeV6Api_ === "function" ? santeV6Api_(x.v6) : null };
       ajouter(v, x);
       santeAttentionLaitPrudent_(v, x);
-      try { v.attention = santeAttentionCalcul_(v, x, R, out.genere); } catch (e) { v.attention = null; }
+      try { v.attention = santeAttentionCalcul_(v, x, R, out.genere); } catch (e) { v.attention = santeAttentionSecours_(); }
       return v;
     });
   }
@@ -371,6 +387,7 @@ function santeSignesQuartiersAlerte_(v) {
 function santeSignesVaMieux_(v, a, o) {
   var tr = o.expl.traitement, R = o.R;
   if (!tr || !tr.mammite || !tr.quartiers.length || o.signale) return false;
+  if (typeof santeRevenue_ === "function" && !santeRevenue_(v, a)) return false;   // jamais « va mieux » sous 90 % (ou inconnu)
   var graves = santeSignesGraves_(o.expl);
   if (graves.length !== 1 || graves[0].code !== "mammite_conductivite") return false;
   if (o.expl.signes.some(function (s) { return /^temp_lait/.test(s.code) && !s.neutralise; })) return false;
@@ -482,6 +499,12 @@ function santeSignesAppliquer_(v, a, o) {
   if (expl.soin_sans_fin) ligne += " · soin du " + santeSignesJjMm_(expl.soin_sans_fin) + ", fin non notée (rechute possible)";
   if (/ne (pas|plus) inseminer/.test(santeAttentionBas_(v.reproduction))) ligne += " · réforme déjà décidée";
   a.ligne = ligne;
+  /* APPLI-18 : le pré-diagnostic et les chiffres, refaits avec les signes (avant d'effacer les heures) */
+  try {
+    var comptent = expl.signes.filter(function (s) { return !s.neutralise; });
+    a.prediag = santePrediag_(v, a, comptent);
+    a.chiffres = santeAttentionChiffres_(v, a, cache);
+  } catch (e) { /* ceux du premier calcul restent */ }
   if (cache) a.retard_h = null;
 }
 /* ordre à l'écran : aggravées et notes graves, puis par bloc ; graves, nombre de signes, niveau Horizon ; « à pousser » et

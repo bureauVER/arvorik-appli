@@ -14,6 +14,8 @@
         pas de gravité ni de température pour l'instant (chez une fraîche vêlée, le retard est écrit dans sa ligne de fraîche) ;
       - fraîche vêlée jusqu'à 14 jours : pas comparée à sa normale (médiane J-14 à J-7 = tarissement), règles des fraîches
         (ingestion comparée aux fraîches saines, BHB à date fixe).
+      APPLI-18 (H-1) : chaque carte porte un PRÉ-DIAGNOSTIC (attention.prediag, jamais vide), 2 chiffres au plus, « réformée »,
+      et (à chaque « jour ») son rang : urgence, à voir, contrôle, suivie ou faite aujourd'hui. Ce qui a été donné : SanteFaits.gs.
       Tous les seuils sont des RÉGLAGES déclarés ci-dessous (Administration › Réglages), jamais des chiffres perdus dans le code.
    2. PAR PERSONNE (à chaque « jour ») : jourApi_ (Api.gs) appelle santeAttentionPour_(liste, u) :
       - une vache « vue avec une note » (note comprise par Claude, pas grave) SORT de la liste, jusqu'à ce qu'elle s'aggrave ;
@@ -37,7 +39,7 @@
       dicté et l'instantané. Un 2e appel pour la même réponse (même note_id) ne change rien.
    4. ALERTE : le relevé de 10 min (Rapports.gs) appelle santeAttentionPrevenir_(etat) : une vache vue avec une note qui
       s'aggrave → un message « URGENT : vache qui se dégrade… » aux salariés (Xavier compris), une fois par liste.
-   Aucun prix, aucun produit, aucune dose. Le vétérinaire n'est jamais nommé.
+   Aucun prix ni dose écrits ici (ce qui a été donné est relu par SanteFaits.gs). Le vétérinaire n'est jamais nommé.
    ===================================================================== */
 var ATTENTION_ONGLET = "Sante_attention";
 var ATTENTION_ENTETES = ["Horodatage", "Fait le (téléphone)", "Animal", "Prénom", "Motif", "Source", "Texte dicté", "Texte propre",
@@ -135,9 +137,9 @@ function santeAttentionMaladie_(v, txt) {
   var susp = function (code, motif) { return s.some(function (x) { var p = String((x && x.pathologie) || "").toUpperCase(); return code.test(p) || motif.test(santeAttentionBas_(x && x.motif)); }); };
   var quartierEnAlerte = Object.keys(ATTENTION_QUARTIERS).some(function (k) { return q[k] && q[k].alerte === true; });
   if (/conductivit|mammite|grumeau|couleur du lait|cellule/.test(txt) || quartierEnAlerte || susp(/^P0(0[1-9]|1[0-9])$/, /mammite/)) return "mammite";
-  if (/boit|locomotion/.test(txt) || susp(/^P07[0-9]$/, /boit/)) return "boiterie";
+  if (/boit|locomotion/.test(txt) || susp(/^P07(?!1)[0-9]$/, /boit/)) return "boiterie";
   if (/bhb|acetone|cetose/.test(txt) || susp(/^P02[0-9]$/, /cetose|bhb/)) return "cétose";
-  if (/metrite|delivrance/.test(txt) || susp(/^$/, /metrite|delivrance/)) return "métrite";
+  if (/metrite|delivrance/.test(txt) || susp(/(?!)/, /metrite|delivrance/)) return "métrite";
   return null;
 }
 /* quartier « dont la conductivité monte le plus dans Horizon » : hausse sur sa normale si le PC l'écrit (conductivite_normale),
@@ -199,6 +201,103 @@ function santeAttentionLigne_(a) {
   if (!p.length) p.push("À examiner" + (a.raison ? " · " + a.raison : ""));
   return p.join(" · ");
 }
+/* ---------- APPLI-18 : le pré-diagnostic écrit sur chaque carte (pur) ---------- */
+var PREDIAG_RE = /pr[eé][\s-]?diagnostic(?:\s+(?:de\s+)?claude)?\s*[:\-–—]?\s*/i;
+var PREDIAG_GUERIE = /gueri|guerison|retabli|va mieux/;
+var PREDIAG_REVOIR = "Soignée, mais pas revenue à la normale : la revoir.";
+function santePrediagCoupe_(t) { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > 120 ? t.slice(0, 119).trim() + "…" : t; }
+/* le PC des robots colle parfois « Pré-diagnostic : … » derrière le nom : {nom: propre, texte: le pré-diagnostic ou ""} */
+function santePrediagNom_(nom) {
+  var s = String(nom === null || nom === undefined ? "" : nom).normalize("NFC"), m = PREDIAG_RE.exec(s);
+  if (!m) return { nom: nom || "", texte: "" };
+  return { nom: s.slice(0, m.index).replace(/[\s\-–—(\[{:·,;\/|]+$/, ""), texte: s.slice(m.index + m[0].length).replace(/^[\s(\[]+|[\s)\]}\-–—]+$/g, "") };
+}
+/* le pré-diagnostic écrit par le PC : d'abord une ligne de « pourquoi » (toute la liste du PC, pas les 6 premières seulement), sinon le nom */
+function santePrediagPC_(v, brut) {
+  var l = [].concat((brut && brut.pourquoi) || [], v.pourquoi || []);
+  for (var i = 0; i < l.length; i++) {
+    var s = String(l[i] === null || l[i] === undefined ? "" : l[i]).normalize("NFC").trim(), m = PREDIAG_RE.exec(s);
+    if (m && m.index === 0) { var t = s.slice(m[0].length).trim(); if (t) return t; }
+  }
+  return santePrediagNom_(v.nom).texte || santePrediagNom_(brut && brut.nom).texte;
+}
+function santeRetourPct_() {
+  var x = null;
+  try { if (typeof reglageApi_ === "function") x = santeAttentionNb_(reglageApi_("sante.suivi.retour_pct", 90)); } catch (e) { x = null; }
+  return x > 0 ? x : 90;
+}
+/* lait ET ingestion des 24 h revenus à leur normale ? Inconnu = non. */
+function santeRevenue_(v, a) {
+  var d = ((v.mesures || {}).dernieres_24h) || {}, no = v.normale || {}, pct = santeRetourPct_(), h = a ? a.retard_h : null;
+  if (h !== null && h !== undefined && h > 24) return false;
+  return ["lait", "ingestion"].every(function (k) {
+    var x = santeAttentionNb_(d[k]), n = santeAttentionNb_(no[k]);
+    return x !== null && n > 0 && santeAttentionArrondi_(x / n * 100) >= pct;
+  });
+}
+var PREDIAG_NOMS = { mammite: "Mammite possible", boiterie: "Boiterie possible", "cétose": "Cétose possible", "métrite": "Métrite possible" };
+/* → {texte (jamais vide, 120 caractères au plus), source: pc|regles|horizon|signes, autres: [2 au plus]}.
+   signes : codes et textes des signes qui comptent ; null = pas encore calculés (les raisons d'Horizon servent) */
+function santePrediag_(v, a, signes) {
+  v = v || {}; a = a || {};
+  var susp = (v.suspicions || []).map(function (x) { return String((x && x.motif) || "").trim(); }).filter(String);
+  var txt = function (s) { return typeof s === "string" ? s : String((s && s.txt) || ""); };
+  var texte = "", source = "", autres = [];
+  if (a.prediag_pc) { texte = a.prediag_pc; source = "pc"; autres = susp.slice(); }
+  else if (a.maladie) {
+    texte = PREDIAG_NOMS[a.maladie] || a.maladie + " possible";
+    if (a.quartier_txt) texte += ", " + a.quartier_txt;
+    if (a.cause && a.cause.type === "retard_robot") texte += " · retard au robot" + (/\(\d+ h\)/.test(a.cause.texte) ? " (" + a.cause.heures + " h)" : "");
+    source = "regles";
+    autres = susp.filter(function (m) { return santeAttentionBas_(m).indexOf(santeAttentionBas_(a.maladie)) < 0; });
+  } else if (susp.length) { texte = susp[0]; source = "horizon"; autres = susp.slice(1); }
+  else {
+    var l = (signes === null || signes === undefined ? (v.pourquoi || []).filter(function (x) { return !PREDIAG_RE.test(String(x)); }) : signes.map(txt))
+      .map(function (x) { return String(x).replace(/[\s.]+$/, ""); }).filter(String).slice(0, 2);
+    var milieu = l.length ? l.join(", ") : "";
+    if (milieu) milieu = milieu.charAt(0).toUpperCase() + milieu.slice(1) + ". ";
+    if (("Pas de maladie reconnue. " + milieu + "À examiner.").length > 120) milieu = milieu.slice(0, 82).trim() + "… ";
+    texte = "Pas de maladie reconnue. " + milieu + "À examiner."; source = "signes";
+  }
+  /* piste boiterie : T° du lait et ingestion, rumination normale, rien à la mamelle */
+  var codes = (signes || []).map(function (s) { return String((s && s.code) || ""); });
+  var il = function (re) { return codes.some(function (c) { return re.test(c); }); };
+  if (il(/^temp_lait/) && il(/^ingestion/) && !il(/^rumination/) && !il(/^(quartier|cellules|mammite)/) && a.maladie !== "mammite" && a.maladie !== "boiterie") autres.unshift("boiterie : la faire marcher");
+  /* jamais « guérie » ou « va mieux » si le lait ou l'ingestion n'est pas revenu (ou inconnu) */
+  var dit = function (t) { return PREDIAG_GUERIE.test(santeAttentionBas_(t)); };
+  if (!santeRevenue_(v, a)) {
+    if (dit(texte)) texte = PREDIAG_REVOIR;
+    autres = autres.filter(function (t) { return !dit(t); });
+  }
+  var vu = {}; vu[santeAttentionBas_(texte)] = 1;
+  return { texte: santePrediagCoupe_(texte), source: source, autres: autres.map(santePrediagCoupe_).filter(function (t) { var k = santeAttentionBas_(t); if (!t || vu[k]) return false; vu[k] = 1; return true; }).slice(0, 2) };
+}
+/* les 2 écarts les plus forts : [{nom, texte}] ; une donnée absente ne donne rien. cacheHeures : les heures ne sont plus vraies */
+function santeAttentionChiffres_(v, a, cacheHeures) {
+  var d = ((v.mesures || {}).dernieres_24h) || {}, no = v.normale || {}, nb = santeAttentionNb_, l = [];
+  var aj = function (force, nom, texte) { if (force >= 0.5) l.push({ f: force, nom: nom, texte: nom + " : " + texte }); };
+  var h = a.retard_h === undefined ? null : a.retard_h;
+  [["lait", "Lait", 15], ["ingestion", "Ingestion", 20], ["rumination", "Rumination", 30]].forEach(function (c) {
+    var x = nb(d[c[0]]), n = nb(no[c[0]]);
+    if (x === null || !(n > 0) || (c[0] === "lait" && (a.fraiche || (h !== null && h > 24)))) return;
+    var p = Math.round(santeAttentionArrondi_(x / n * 100));
+    aj((100 - p) / c[2], c[1], p + " % de sa normale");
+  });
+  var t = nb(d.temp_lait_max), nt = nb(no.temp_lait_max);
+  if (t !== null && nt !== null) { var dt = santeAttentionArrondi_(t - nt, 2); aj(dt, "T° du lait", "+ " + santeAttentionFr_(dt) + " °C"); }
+  var q = (v.v6 && v.v6.quartiers) || {}, K = Object.keys(ATTENTION_QUARTIERS).filter(function (k) { return nb(q[k] && q[k].conductivite) !== null; });
+  if (K.length >= 3) {
+    var tri = K.slice().sort(function (x, y) { return nb(q[x].conductivite) - nb(q[y].conductivite); }), haut = tri[tri.length - 1], med = nb(q[tri[Math.floor((tri.length - 1) / 2)]].conductivite);
+    var plus = med > 0 ? Math.round((nb(q[haut].conductivite) - med) / med * 100) : 0;
+    aj(plus / 15, "Conductivité " + ATTENTION_QUARTIERS[haut], "+ " + plus + " % sur les autres quartiers");
+  }
+  var cel = typeof santeSignesCellules_ === "function" ? santeSignesCellules_(v) : nb(v.v6 && v.v6.cellules);
+  if (cel !== null && cel >= 200) aj(cel / 400, "Cellules", Math.round(cel) + " 000");
+  if (!cacheHeures && h !== null && h >= 12) aj(h / 12, "Sans traite", Math.round(h) + " h");
+  return l.sort(function (x, y) { return y.f - x.f; }).slice(0, 2).map(function (x) { return { nom: x.nom, texte: x.texte }; });
+}
+/* « réformée » : true, sinon null (jamais false : on ne sait pas qu'elle est gardée) */
+function santeAttentionReforme_(v) { return /ne (pas|plus) inseminer/.test(santeAttentionBas_(v.reproduction)) ? true : null; }
 /* bloc « attention » d'une vache de la liste : v = vache passée au téléphone (santeApi_), brut = la même vache dans le fichier
    du PC (champs en plus : v6.heures_sans_robot, v6.derniere_traite, v6.quartiers.XX.conductivite_normale,
    v6.ingestion_pct_fraiches), R = santeAttentionReglages_(), genere = heure de la liste */
@@ -231,7 +330,20 @@ function santeAttentionCalcul_(v, brut, R, genere) {
     a.gravite = a.grave_si.length ? "grave" : ev && !a.cause ? "legere" : null;
   }
   a.ligne = santeAttentionLigne_(a);
+  /* APPLI-18 : jamais de carte sans pré-diagnostic ; une panne ici ne fait pas perdre la carte */
+  try {
+    a.prediag_pc = santePrediagPC_(v, brut);
+    if (v.nom) v.nom = santePrediagNom_(v.nom).nom;
+    a.reforme = santeAttentionReforme_(v);
+    a.chiffres = santeAttentionChiffres_(v, a, false);
+    a.prediag = santePrediag_(v, a, null);
+  } catch (e) { a.chiffres = a.chiffres || []; a.prediag = { texte: "Pas de maladie reconnue. À examiner.", source: "signes", autres: [] }; }
   return a;
+}
+/* une vache dont le calcul tombe en panne reste dans la liste, « à examiner » */
+function santeAttentionSecours_() {
+  return { v: 1, calcule_le: "", maladie: null, quartier: null, quartier_txt: "", gravite: null, grave_si: [], cause: null, fraiche: null, retard_h: null, raison: "",
+    ligne: "À examiner", prediag: { texte: "Pas de maladie reconnue. À examiner.", source: "signes", autres: [] }, chiffres: [], reforme: null };
 }
 /* appelé par santeApi_ (Api.gs) avant de garder la liste en cache : un bloc « attention » par vache */
 /* la liste donne deux laits : « dernieres_24h » (peut additionner 2 traites couvrant plus de 24 h) et S057 (lait 24 h d'Horizon).
@@ -243,11 +355,13 @@ function santeAttentionLaitPrudent_(v, brut) {
 }
 function santeAttentionCalculer_(out, L) {
   if (!out || !out.vaches) return out;
+  /* un fichier du PC sans tableau « vaches » ne veut pas dire « aucun bovin » : la liste est illisible, on le dit */
+  if (L && Object.prototype.toString.call(L.vaches) !== "[object Array]") { out.erreur = "Liste santé illisible : pas de tableau des vaches."; return out; }
   var R = santeAttentionReglages_(), brut = {};
   ((L && L.vaches) || []).forEach(function (x) { if (x) brut[santeAttentionCle_(x.numero)] = x; });
   out.vaches.forEach(function (v) {
     try { santeAttentionLaitPrudent_(v, brut[santeAttentionCle_(v.numero)]); v.attention = santeAttentionCalcul_(v, brut[santeAttentionCle_(v.numero)] || null, R, out.genere); }
-    catch (e) { v.attention = null; }
+    catch (e) { v.attention = santeAttentionSecours_(); }
   });
   if (typeof santeSignesRecopier_ === "function") santeSignesRecopier_(out, L);   // santé 2 : champs neufs du PC
   return out;
@@ -537,8 +651,10 @@ function santeAttentionPour_(L, u) {
   var ev = {}; try { ev = santeAttentionEvenements_(); } catch (e) { ev = {}; }
   var sig = santeAttentionSignales_(), garde = [], vues = [], dans = Object.create(null);
   out.vaches.forEach(function (v) {
-    var k = santeAttentionCle_(v.numero), a = v.attention || santeAttentionCalcul_(v, null, R, out.genere);
+    var k = santeAttentionCle_(v.numero), a;
     dans[k] = true;
+    try {
+    a = v.attention || santeAttentionCalcul_(v, null, R, out.genere);
     if (sig[k]) { a.grave_si = (a.grave_si || []).concat(["signalée " + sig[k].motif + (sig[k].prenom ? " par " + sig[k].prenom : "")]); a.gravite = "grave"; }
     var as = v.assistant && typeof v.assistant === "object" ? v.assistant : null, evk = ev[k] || [];
     /* une note en attente que le lot e a relue depuis (même note_id, « compris ») : sa relecture compte */
@@ -562,6 +678,7 @@ function santeAttentionPour_(L, u) {
     a.notes = dir ? evk.slice(-10).map(function (e) { return santeAttentionTrace_(e, true); }) : [];
     if (!sg) a.ligne = santeAttentionLigne_(a);
     else santeSignesAppliquer_(v, a, { st: st, expl: expl, R: S, perime: perime, preleve: preleves[k], direction: dir, genere: out.genere, signale: !!sig[k] });
+    if ((as && (as.reformee || as.alertes_coupees)) || evk.some(function (e) { return e.categorie === "reforme_depart" || (e.actions || []).indexOf("couper_alertes") >= 0; })) a.reforme = true;
     v.attention = a;
     /* santé 2 : la note n'enlève pas « à pousser » : la vache qui apprend le robot reste sur la liste des vaches à ramener */
     /* … ni une vache qui a un signe grave ou plus de 24 h sans traite : elle ne sort jamais sans message */
@@ -570,6 +687,12 @@ function santeAttentionPour_(L, u) {
       vues.push({ numero: String(v.numero), etat: st.etat, derniere: der, notes: a.notes });
     }
     else garde.push(v);
+    } catch (e) {   // panne sur une vache : elle reste affichée, à examiner
+      v.attention = a = a && a.prediag ? a : santeAttentionSecours_();
+      if (!a.bloc) a.bloc = "a_examiner";
+      if (a.nb_graves === undefined) { a.nb_graves = 0; a.nb_signes = 0; a.signes = []; a.explique = []; }
+      garde.push(v);
+    }
   });
   /* Kevin et la direction : la trace des notes des 3 derniers jours, aussi pour les vaches qui ne sont plus dans la liste */
   if (dir) {
@@ -590,15 +713,112 @@ function santeAttentionPour_(L, u) {
     out.regles = toutes.filter(function (r) { return r.statut === "active"; });
     out.regles_proposees = toutes.filter(function (r) { return r.statut === "proposee"; });
   }
-  return santeAttentionAnnexes_(out, u);
+  santeAttentionAnnexes_(out, u);
+  try { santeAttentionCompleter_(out, u, sig); } catch (e) { /* la liste est servie quand même */ }
+  return out;
 }
 
-/* santé 2 : prélèvements et retours à J+3, pour ceux qui ont l'écran Santé (même si la liste est illisible) */
+/* ---------- APPLI-18 : fait aujourd'hui, déjà donné, rang, échantillons en pause, cause de lot (K8) ---------- */
+var ATTENTION_PAUSE_DEBUT = "2027-01-01";   // la pause des gestes a été décidée début janvier 2027 : rien avant
+function santeReglageLu_(cle, defaut) { try { if (typeof reglageApi_ === "function") return reglageApi_(cle, defaut); } catch (e) { /* défaut */ } return defaut; }
+function santeAttentionJourLocal_(d) {
+  var x = santeAttentionDate_(d); if (!x) return "";
+  var p = function (n) { return (n < 10 ? "0" : "") + n; };
+  return x.getFullYear() + "-" + p(x.getMonth() + 1) + "-" + p(x.getDate());
+}
+function santeAttentionAujourdhui_() { return santeAttentionJourLocal_(typeof santeSignesMaintenant_ === "function" ? santeSignesMaintenant_() : new Date()); }
+function santeEchantillonEnPause_(numero) {
+  var j = santeAttentionAujourdhui_(), fin = santeReglageLu_("sante.gestes.pause_fin", "2027-01-16");
+  fin = fin instanceof Date ? santeAttentionJourLocal_(fin) : String(fin || "").slice(0, 10);
+  if (!(j >= ATTENTION_PAUSE_DEBUT && j < fin)) return false;
+  if (!/echantillon/.test(santeAttentionBas_(santeReglageLu_("sante.gestes.pause", "echantillon ; flancs ; respirations")))) return false;
+  var k = santeAttentionCle_(numero);
+  return !String(santeReglageLu_("sante.echantillon.pour", "") || "").split(/\s*;\s*/).some(function (x) { var m = /^\s*(\d+)/.exec(x); return !!m && santeAttentionCle_(m[1]) === k; });
+}
+/* génisses d'un même lot (ou robot) qui mangent moins : la cause est d'abord à chercher dans le lot */
+function santeAttentionLots_(out) {
+  var n = santeAttentionNb_(santeReglageLu_("sante.lot.genisses_n", 2)), g = Object.create(null), lots = [];
+  if (!(n >= 2)) n = 2;
+  (out.vaches || []).forEach(function (v) {
+    var a = v.attention;
+    if (!a || !/genisse/.test(santeAttentionBas_(v.categorie))) return;
+    if (!(a.signes || []).some(function (s) { return !s.neutralise && /^ingestion/.test(s.code); })) return;
+    var lot = (v.v6 && v.v6.lot) || v.robot; if (!lot) return;
+    (g[lot] = g[lot] || []).push(v);
+  });
+  Object.keys(g).forEach(function (lot) {
+    if (g[lot].length < n) return;
+    g[lot].forEach(function (v) { v.attention.lot_cause = String(lot); });
+    var nom = (g[lot][0].v6 && g[lot][0].v6.lot) ? "du lot " + lot : "du robot " + lot;
+    lots.push({ lot: String(lot), animaux: g[lot].map(function (v) { return String(v.numero); }),
+      texte: "Génisses " + nom + " : " + g[lot].length + " mangent moins. Regarde d'abord la ration, l'eau et l'auge. Après, chaque génisse." });
+  });
+  return lots;
+}
+/* où va la carte. x = {fait, attente, suivi: ""|degradee|a_revoir, appelUrgent, signale, retour} */
+function santeAttentionRang_(v, a, x, genere) {
+  var grave = a.gravite === "grave", couchee = !!x.signale, monte = a.etat === "aggrave" || a.etat === "grave_note" || x.suivi === "degradee";
+  var f = x.fait;
+  if (f && !couchee && !(x.appelUrgent && f.reponse === "APPELE")) {
+    var quand = santeAttentionDate_(f.quand), g = santeAttentionDate_(genere), n = a.derniere_note && santeAttentionDate_(a.derniere_note.quand);
+    var revenue = monte && quand && ((g && g.getTime() > quand.getTime()) || (n && n.getTime() > quand.getTime()));
+    if (!revenue) return "faite";
+  }
+  if (monte || grave || couchee || x.appelUrgent) return "urgence";
+  if (a.bloc === "a_prelever" && x.pause) return x.attente || x.suivi === "a_revoir" || x.signale ? "voir" : "suivie";
+  if (!a.bloc || a.bloc === "a_examiner" || a.bloc === "a_prelever" || x.attente || x.suivi === "a_revoir" || a.sans_traite_long || v.revoir) return "voir";
+  if (x.retour) return "controle";
+  return "suivie";
+}
+function santeAttentionCompleter_(out, u, sig) {
+  var droit = true; try { if (typeof droitModuleApi_ === "function") droit = !!droitModuleApi_(u, "sante"); } catch (e) { droit = true; }
+  var src = null, donnes = {}, faits = {};
+  try { if (typeof santeFaitsSources_ === "function") src = santeFaitsSources_(); } catch (e) { src = null; }
+  try { if (droit && typeof santeDonnes_ === "function") donnes = santeDonnes_(undefined, src) || {}; } catch (e) { donnes = {}; }
+  try { if (typeof santeFaitsJour_ === "function") faits = santeFaitsJour_(src) || {}; } catch (e) { faits = {}; }
+  var cles = function (l, champ) { var o = {}; (l || []).forEach(function (x) { if (x) o[santeAttentionCle_(x[champ || "animal"])] = x; }); return o; };
+  var SH = out.suivi_horizon || {}, attentes = cles(out.attentes), degr = cles(SH.degradees), revoir = cles(SH.a_revoir), retours = cles(out.retours && out.retours.dus);
+  var urgents = cles((out.appels || []).filter(function (p) { return p && p.urgent && p.etat !== "clos"; }));
+  sig = sig || {};
+  (out.vaches || []).forEach(function (v) {
+    var a = v.attention; if (!a) return;
+    var k = santeAttentionCle_(v.numero);
+    try {
+      var d = donnes[k] || {};
+      a.donnes = d.donnes || [];
+      a.aimants = (d.aimants || []).slice();
+      var le = v.v6 && v.v6.aimant_le ? santeSignesJour_(v.v6.aimant_le) : "";
+      if (droit && le && a.aimants.indexOf(le) < 0) a.aimants.push(le);
+      a.fait = faits[k] || null;
+      var pause = a.bloc === "a_prelever" && santeEchantillonEnPause_(v.numero);
+      if (pause) { a.tache = null; a.ligne = santeSignesMilliers_(santeSignesCellules_(v)) + " cellules, sans autre signe. Suivie par Horizon."; }
+      a.rang = santeAttentionRang_(v, a, { fait: a.fait, attente: attentes[k], suivi: degr[k] ? "degradee" : revoir[k] ? "a_revoir" : "",
+        appelUrgent: !!urgents[k], signale: !!sig[k], retour: retours[k], pause: pause }, out.genere);
+    } catch (e) { a.donnes = a.donnes || []; a.aimants = a.aimants || []; a.fait = null; a.rang = a.gravite === "grave" ? "urgence" : "voir"; }
+  });
+  try { out.lots = santeAttentionLots_(out); } catch (e) { out.lots = []; }
+}
+
+/* santé 2 : prélèvements et retours à J+3, pour ceux qui ont l'écran Santé (même si la liste est illisible).
+   APPLI-18 (K8) : attentes, suivi, appels, injections et lait à séparer, quand leurs fichiers sont là ; heure de lecture d'Horizon. */
 function santeAttentionAnnexes_(out, u) {
   if (!out) return out;
   try { if (typeof droitModuleApi_ === "function" && !droitModuleApi_(u, "sante")) return out; } catch (e) { return out; }
   try { if (typeof santePrelevementsJour_ === "function") out.prelevements = santePrelevementsJour_(u); } catch (e) { /* liste servie sans */ }
   try { if (typeof santeRetoursDus_ === "function") out.retours = { dus: santeRetoursDus_() }; } catch (e) { /* liste servie sans */ }
+  try { if (typeof santeAttentesDues_ === "function") out.attentes = santeAttentesDues_() || []; } catch (e) { /* liste servie sans */ }
+  try { if (typeof santeSuiviPour_ === "function") out.suivi_horizon = santeSuiviPour_(out) || {}; } catch (e) { /* liste servie sans */ }
+  try { if (typeof santeAppelsOuverts_ === "function") out.appels = santeAppelsOuverts_() || []; } catch (e) { /* liste servie sans */ }
+  try { if (typeof santeAppelsDus_ === "function") out.injections_avis = santeAppelsDus_() || []; } catch (e) { /* liste servie sans */ }
+  try { if (typeof santeAppelsLait_ === "function") out.lait_separe_avis = santeAppelsLait_() || []; } catch (e) { /* liste servie sans */ }
+  try {
+    var g = santeAttentionDate_(out.genere);
+    if (g) {
+      var j = santeAttentionJourLocal_(g), auj = santeAttentionAujourdhui_(), hier = santeAttentionJourLocal_(new Date(santeAttentionDate_(auj + "T12:00:00").getTime() - 86400000));
+      out.horizon_lu = { texte: "Horizon lu " + (j === auj ? "" : j === hier ? "hier " : "le " + j.slice(8, 10) + "/" + j.slice(5, 7) + " ") + "à " + g.getHours() + " h " + (g.getMinutes() < 10 ? "0" : "") + g.getMinutes(),
+        le: String(out.genere), vieille: !!(out.perime && out.perime.oui) };
+    }
+  } catch (e) { /* liste servie sans */ }
   return out;
 }
 
