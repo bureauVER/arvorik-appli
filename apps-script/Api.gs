@@ -128,6 +128,7 @@ function api_(e, body) {
         out = { doublon: true };
         journalAppelApi_(u, a, p, "renvoi déjà reçu (pas refait)");
       } else {
+        REQ_API.ecriture = ecritureApi_(a, p);
         out = routerApi_(u, a, p);
         if (typeof out === "string") throw new Error(out);   // verrou occupé : message de avecVerrou_
         if (out === null || out === undefined) out = {};
@@ -141,6 +142,7 @@ function api_(e, body) {
           catch (xv) { if (REQ_API) REQ_API.details.push("à valider : " + texteCourtApi_(xv.message, 100)); }
         }
         if (p._ecriture && p._id) marquerFaitApi_(p._id);
+        if (REQ_API.ecriture) apresEcritureApi_(u, a);   // le verrou est déjà rendu
         journalAppelApi_(u, a, p, "");
       }
     }
@@ -165,7 +167,24 @@ function api_(e, body) {
 var ACTIONS_PARTICULIERES_API = { "assistant.note": { droit: "sante", sansVerrou: true }, "assistant.relire": { sansVerrou: true },
   "melangeuse.lire": { sansVerrou: true },        // v0.6.7 (Lecteur.gs) : Claude lit une photo de balance
   "melangeuse.controler": { sansVerrou: true },
-  "melangeuse.banc": { sansVerrou: true } };
+  "melangeuse.banc": { sansVerrou: true },
+  /* v0.7.3 (Push.gs) : notifications de changement de ration, avec le droit de l'écran Mélangeuse */
+  "alertes.cle": { droit: "melangeuse" }, "alertes.abonner": { droit: "melangeuse" }, "alertes.couper": { droit: "melangeuse" },
+  "alertes.essai": { droit: "melangeuse", sansVerrou: true },   // envoi réseau : les autres écritures n'attendent pas
+  "alertes.code": { droit: "melangeuse" } };
+/* v0.7.3 : ces actions passent toutes les quelques secondes (ou à chaque notification) : pas de ligne au journal */
+var ACTIONS_SANS_JOURNAL_API = { "melangeuse.pouls": true, "alertes.code": true };
+/* peut-être une écriture : au pire un code de ration recalculé pour rien */
+function ecritureApi_(a, p) { return !!(p._ecriture || p._id) || LEGACY_ECRITURES.indexOf(a) >= 0 || /(ecrire|regler|commander)/.test(a); }
+/* après une écriture réussie : le code de la ration est recalculé au prochain appel ; les téléphones sont prévenus si Push.gs est là.
+   Jamais d'erreur rendue à celui qui enregistre. */
+function apresEcritureApi_(u, a) {
+  if (typeof coderation_effacer_ === "function") coderation_effacer_();
+  if (REQ_API) REQ_API.ecriture = false;
+  if (typeof push_apresEcriture_ === "function") {
+    try { push_apresEcriture_(u, a); } catch (e) { if (REQ_API) REQ_API.details.push("notification : " + texteCourtApi_(e && e.message, 100)); }
+  }
+}
 /* « module.action » → socle ou mod_<module>_<action>_ ; une action sans point = action v0.2 */
 function routerApi_(u, a, p) {
   if (propreApi_(LEGACY_API, a)) return LEGACY_API[a](u, p);
@@ -1200,7 +1219,7 @@ function moduleDeApi_(a) { if (propreApi_(LEGACY_API, a)) return "v0.2"; var m =
 function journalAppelApi_(u, a, p, detailFin, type) {
   p = p || {}; a = actionJournalApi_(a);
   var lignes = journalVusLignesApi_(u);
-  if (!(p._auto && a === "socle.messages")) {
+  if (!(p._auto && a === "socle.messages") && !propreApi_(ACTIONS_SANS_JOURNAL_API, a)) {
     var det = (REQ_API && REQ_API.details.length ? REQ_API.details.join(" | ") : "");
     if (detailFin) det = det ? det + " | " + detailFin : detailFin;
     var t = type || ((p._ecriture || LEGACY_ECRITURES.indexOf(a) >= 0) ? "écriture" : "lecture");
