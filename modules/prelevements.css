@@ -1,0 +1,9 @@
+/* santé 2, lot T : prélèvements de lait */
+.pl-choix{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 12px}
+.pl-choix .btn{min-height:48px;flex:1 1 40%;width:auto}
+.pl-choix .btn[aria-pressed=true]{background:#1f2124;color:#fff;border-color:#1f2124}
+.pl-ecrire{font-size:16px;border:2px dashed currentColor;border-radius:10px;padding:8px}
+.pl-rappel,.pl-plus,.pl-complet{margin:10px 0}
+.pl-rappel summary,.pl-plus summary,.pl-complet summary{cursor:pointer;min-height:44px;line-height:44px}
+.pl-rappel ol{padding-left:20px;margin:4px 0}
+.pl-t{font-size:16px}

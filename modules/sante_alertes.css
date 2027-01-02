@@ -1,0 +1,23 @@
+/* santé 2, lot T : groupes d'alertes, liste grisée, règle de groupe, retours, relance */
+.sa-titre{margin:18px 2px 8px}
+details.sa-groupe>summary{cursor:pointer;padding:14px 4px;font-size:18px;min-height:48px}
+details.sa-c>summary{cursor:pointer;min-height:44px;line-height:1.5}
+.sa-ligne{font-size:17px;font-weight:700;margin:4px 0}
+.sa-tache,.sa-etiq,.sa-labo{margin:6px 0;padding:8px 10px;border-radius:10px;border:2px solid currentColor;font-weight:800}
+.sa-tache{font-size:17px}
+.sa-expl,.sa-aussi{font-size:14px;margin:3px 0}
+.sa-puces{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.sa-puces label{display:flex;align-items:center;gap:6px;padding:8px 10px;border:1px solid #9aa0a6;border-radius:10px;min-height:44px;margin:0}
+.sa-puces input{width:22px;height:22px;margin:0}
+.sa-etat,.sa-q{font-size:16px;font-weight:700}
+.sa-conf{border:2px solid currentColor;border-radius:12px;padding:10px;margin:8px 0}
+.sa-trois{display:flex;gap:8px}
+.sa-trois .btn{flex:1;min-width:0;min-height:56px}
+.sa-bandeau{background:#d5d7da;color:#1f2124;font-size:17px}
+/* liste grisée : plus aucune couleur rouge, sauf une carte avec note grave */
+.bv-grise .vache.bv:not(.sa-note-grave) .bv-susp{display:none}
+.bv-grise .vache.bv:not(.sa-note-grave){background:#e4e5e7!important;border-color:#9aa0a6!important;color:#2b2d30}
+.bv-grise .vache.bv:not(.sa-note-grave) .bv-att,.bv-grise .vache.bv:not(.sa-note-grave) .badge{background:#d5d7da!important;color:#2b2d30!important;border-color:#9aa0a6!important}
+.bv-grise .vache.bv:not(.sa-note-grave) .btn.bad,.bv-grise .vache.bv:not(.sa-note-grave) .btn.pri{background:#5f6368!important;border-color:#5f6368!important;color:#fff!important}
+.bv-dicte{margin:4px 0;font-size:13px}
+.bv-dicte summary{cursor:pointer;min-height:36px;line-height:36px}

@@ -15,7 +15,7 @@
 self.ARVORIK_CONFIG = {
   apiUrl: "https://script.google.com/macros/s/AKfycbwcGqu-NXALIEXoYdJeH5pTJIUE61h7eWxQOiZTm03KcSsUcgS7yisf5xCc_CCcnt9Rcw/exec",
   version: "0.7.3",
-  modules: ["journee+css", "kpi+css", "consignes+css", "equipe+css", "assistant+css", "refus+css", "melangeuse+css", "alertes+css", "auge+css", "auge_jete+css", "auge_lundi+css", "refus_envoi", "refus_page+css", "prepa+css", "commande+css", "partager", "recalcul+css", "reglages_chargement+css", "ration+css", "preparer+css", "preparer_lots+css", "historique+css", "bilan+css", "semaine+css", "sante+css", "sante6+css", "troupeau+css", "sante_direction+css", "pharmacie+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "rapports+css", "kevin+css"],
+  modules: ["journee+css", "kpi+css", "consignes+css", "equipe+css", "assistant+css", "refus+css", "melangeuse+css", "alertes+css", "auge+css", "auge_jete+css", "auge_lundi+css", "refus_envoi", "refus_page+css", "prepa+css", "commande+css", "partager", "recalcul+css", "reglages_chargement+css", "ration+css", "preparer+css", "preparer_lots+css", "historique+css", "bilan+css", "semaine+css", "sante+css", "sante6+css", "troupeau+css", "sante_direction+css", "prelevements+css", "sante_alertes+css", "pharmacie+css", "veaux+css", "stocks+css", "repro+css", "gnr+css", "rapports+css", "kevin+css"],
   tesseract: "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js",
   /* kevinApiUrl : adresse /exec de l'API « Partie Kevin » (compte arvorik.bzh, voir docs/deploiement_partie_kevin.md).
      Vide = démo (chiffres inventés « exemple »). L'adresse seule ne donne rien : il faut un jeton personnel. */

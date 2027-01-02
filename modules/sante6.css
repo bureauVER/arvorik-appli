@@ -157,3 +157,14 @@ div.bv6-l{cursor:default}
 .s6-avert.col .btn.petit{width:100%}
 .s6-texte-libre{grid-template-columns:1fr}
 .s6-texte-libre textarea{width:100%;min-height:96px;font-size:18px;border:2px solid var(--line);border-radius:10px;padding:8px;background:var(--card);color:var(--ink)}
+
+/* 25/12 : « Elle est couchée », hypothèses, sources, prélèvement */
+.s6-couchee{display:block;width:100%;margin:0 0 8px;padding:10px;border-radius:10px;border:2px solid var(--line);background:#fff;font-weight:700;font-size:15px}
+.s6-hypos{padding-left:20px}
+.s6-hypos>li{margin-bottom:8px}
+.s6-hypo-urg,.s6-hypo-appel{border:2px solid #b00020;border-radius:10px;padding:8px 12px;margin:8px 0}
+.s6-hypo-exam,.s6-hypo-res{border:2px solid var(--line);border-radius:10px;padding:8px 12px;margin:8px 0;background:#fff}
+.s6-srcs{margin-top:12px;font-size:14px}
+.s6-srcs summary{cursor:pointer;padding:8px 0}
+.s6-srcs ul{margin:2px 0 8px;padding-left:18px}
+.s6-srcs small{display:block;color:#555}

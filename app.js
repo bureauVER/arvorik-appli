@@ -246,9 +246,11 @@ async function api(action, donnees = {}, nomModule) {
   donnees = donnees || {};
   if (!donnees._ecriture) return lire(action, donnees, nomModule);
   apresEcriture();
+  if (nomModule !== 'vaches_voir') nEcritures++;   // santé 2 : « Bovins à consulter » ne doit plus montrer sa liste gardée
   const id = donnees._id || uid();
   const d = {...donnees, _id: id, _ecriture: true, _qui: U.prenom, _cree: donnees._cree || Date.now()}; delete d._file;   // v0.6.0 : _cree = heure du geste
   const it = {_id: id, action, donnees: d, cree: Date.now(), qui: U.prenom, module: nomModule || ''};
+  if (donnees._direct) { delete d._direct; return transport(action, d); }   // santé 2 : jamais mis en file (relance de la mise à jour)
   if (donnees._file || !navigator.onLine || nAttente > 0) {
     try { await fileAttente.ajouter(it); }
     catch (e) {
@@ -333,6 +335,7 @@ function cacheNettoyer(tout) {
     l.sort((a, b) => a[1] - b[1]).slice(0, tout ? l.length : Math.ceil(l.length / 2)).forEach(x => localStorage.removeItem(x[0]));
   } catch (e) {}
 }
+let nEcritures = 0;   // saisies faites depuis les autres écrans (lu par l'écran intégré)
 /* une saisie vient d'être faite : les chiffres gardés sont « à revoir » et les lectures des 20 s suivantes attendent le serveur */
 function apresEcriture() {
   frais = Date.now() + FRAIS_MS;
@@ -830,6 +833,8 @@ function ctxPour(nom, params) {
     utilisateur: {prenom: U.prenom, role: U.role, responsable: !!U.responsable, droits: visibles()},
     params: params || {},
     api: (action, donnees) => api(action, donnees, nom),
+    ecritures: () => nEcritures,
+    lecturesFraiches: () => apresEcriture(),   // santé 2 : les prochaines lectures attendent le serveur (pas la réponse gardée)
     esc, fr, num, heure, aujourdhui: aujourdhui(),
     bandeau: (msg, niveau) => bandeau(msg, niveau),
     aller: (n, p) => aller(n, p),

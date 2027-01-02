@@ -98,7 +98,10 @@ function blocDate(S, esc) {
 }
 /* peut-on dire « aucun bovin à consulter » ? seulement si la liste est là, du jour, sans mot du PC, et que tout a chargé */
 const toutVu = B => dateListe(B.S).etat === 'jour' && !B.S.probleme && !B.pasCharges.length;
+/* santé 2 : les vaches rangées dans les autres groupes (à pousser, en traitement, à surveiller) ne sont pas « rien » */
+const autresGroupes = B => [['pousser', 'à pousser'], ['traitement', 'en traitement'], ['surveiller', 'à surveiller']].filter(g => (B[g[0]] || []).length).map(g => B[g[0]].length + ' ' + g[1]).join(', ');
 function phraseVide(B) {
+  if (autresGroupes(B)) return '';                                        // les groupes et la ligne du compte le disent
   const e = dateListe(B.S).etat;
   if (toutVu(B)) return '<div class="alert o">Aucun bovin à consulter.</div>';
   if (e === 'absente') return '';                                          // « Liste pas reçue » est déjà en haut
@@ -117,7 +120,12 @@ setInterval(veillerDate, 60000);
 /* v0.6.0 : la santé v6 est-elle ouverte pour cette personne, avec l'encyclopédie reçue ? (sinon : écran v0.5, inchangé) */
 const S6E = () => (A.sante6 && A.sante6.ecran) || null;
 const v6Ouverte = ctx => { try { const e = S6E(); return !!(e && e.ouvert(ctx)); } catch (x) { return false; } };
+let vuEcritures = 0;
 async function bovins(ctx, force) {
+  /* santé 2 : une saisie faite sur un autre écran (prélèvement, diagnostic) change la liste : ni l'ancienne liste de cet écran,
+     ni l'ancienne réponse gardée par le téléphone ne sont réaffichées */
+  const n = ctx.ecritures ? ctx.ecritures() : 0;
+  if (n !== vuEcritures) { vuEcritures = n; J = null; BV = null; if (ctx.lecturesFraiches) ctx.lecturesFraiches(); }
   const V6 = v6Ouverte(ctx);
   if (!force && BV && Date.now() - BVt < 60000 && !!BV.v6 === V6) return BV;
   const P6 = V6 ? await S6E().paquet(ctx, 1500).catch(() => null) : null;
@@ -190,17 +198,18 @@ async function bovins(ctx, force) {
   consulter.sort((a, b) => a.rang - b.rang || (b.niveau || 0) - (a.niveau || 0));
   BV = {consulter, retablies, enCours, S, pasCharges: ['Signalés', 'Contrôles', 'Veaux'].filter(x => pasCharges.includes(x)), vues: (S.attention_vues || []).concat(vuesAss, vuesLoc.filter(x => !(S.attention_vues || []).some(y => String(y.numero) === x.numero)))}; BVt = perdu || pasCharges.length ? 0 : Date.now();   // pas tout reçu : redemandé à la prochaine ouverture
   if (P6) BV.v6 = true;
+  if (A.santeAlertes) A.santeAlertes.ranger(BV);
   return BV;
 }
 /* v0.6.0 : ouvrir le diagnostic v6 de ce bovin (D.13) ; la ligne Horizon part avec (pré-remplissage, poids, gestation…)
    v0.6.1 : temps = {temperature_rectale, temperature_vaginale} déjà prises (vache qui s'aggrave) : pré-remplies dans l'arbre */
 function diag6(b, genere, temps) {
-  return {diag6: {numero: b.numero, cat: b.cat === 'génisse' ? 'genisse' : b.cat, source: b.type, signaleId: b.signale ? b.signale.id : '', extra: b.ligne || null, genere: genere || null, ...(temps ? {temperatures: temps} : {})}};
+  return {diag6: {numero: b.numero, cat: b.cat === 'génisse' ? 'genisse' : b.cat, source: b.type, signaleId: b.signale ? b.signale.id : '', extra: b.manuel ? null : b.ligne || null, genere: b.manuel ? null : genere || null, ...(temps ? {temperatures: temps} : {})}};
 }
 function dossierDiag(b) {
-  const p = b.prediag || {};
+  const p = b.manuel ? {} : b.prediag || {};                              // santé 2 (A7) : liste périmée, rien de prérempli
   return {numero: b.numero, nom: b.nom || '', cat: b.cat, dim: b.dim === undefined ? null : b.dim, source: b.type, signaleId: b.signale ? b.signale.id : '',
-    candidats: p.candidats || [], titre: p.titre || '', stat: p.stat || '', raisons: p.raisons || [], pourquoi: (b.pourquoi || []).slice(0, 6),
+    candidats: p.candidats || [], titre: p.titre || '', stat: p.stat || '', raisons: p.raisons || [], pourquoi: b.manuel ? [] : (b.pourquoi || []).slice(0, 6),
     signes: {cellules: !!(p.signes && p.signes.cellules)}};
 }
 A.integres.vaches_voir = {
@@ -210,7 +219,8 @@ A.integres.vaches_voir = {
     const B = await bovins(ctx), n = B.consulter.length, D = dateListe(B.S);
     /* santé 1 (SD-9) : ce qu'on ne sait pas est écrit sur la tuile ; « rien à voir » seulement si tout a été vu */
     const doute = D.etat === 'absente' ? (n ? 'liste pas reçue' : D.texte) : D.etat !== 'jour' ? (n ? D.texte : D.texte + ' : on ne sait pas') : B.pasCharges.length ? B.pasCharges.join(', ') + ' : pas chargés' : n || toutVu(B) ? '' : 'lis le mot du PC';
-    return {titre: 'Bovins à consulter', sous: [n ? n + ' bovin' + (n > 1 ? 's' : '') + ' à voir' : '', doute].filter(Boolean).join(' · ') || 'rien à voir', etat: n ? 'alerte' : doute ? 'a_faire' : '', badge: n || (doute ? '?' : '')};
+    const autres = autresGroupes(B);
+    return {titre: 'Bovins à consulter', sous: [n ? n + ' bovin' + (n > 1 ? 's' : '') + ' à voir' : autres, doute].filter(Boolean).join(' · ') || 'rien à voir', etat: n ? 'alerte' : doute ? 'a_faire' : '', badge: n || (doute ? '?' : '')};
   },
   /* « Ma journée » : la même ligne orange que la tuile, aussi quand on ne sait pas (le socle ne reprend seul que les tuiles « alerte ») */
   async alertes(ctx) {
@@ -257,7 +267,7 @@ A.integres.vaches_voir = {
         ${!court && p && p.stat ? `<div class="bv-stat">${esc(p.stat)}</div>` : ''}
         ${boutons}
         <div class="${b.revoir ? 'bv-court' : 'bv-zone'}" id="bv-court-${liste}-${i}"></div>
-        ${traceNotes(a.notes, esc)}</div>`;
+        ${traceNotes(a.notes, esc, a.etat && a.derniere_note ? a.derniere_note : '')}</div>`;
     };
     el.innerHTML = `<h2>Bovins à consulter</h2>
       <div id="bv-date">${blocDate(S, esc)}</div>
@@ -281,6 +291,7 @@ A.integres.vaches_voir = {
         : '<p class="mut">Premier diagnostic : ce que montre Horizon comparé à l\'historique 2023–2026 de la ferme. Ce n\'est pas une ordonnance : le diagnostic se confirme sur la vache.</p>'}`;
     AFF = {el, ctx, S, texte: dateListe(S).texte};
     if (B.v6) hautV6(el.querySelector('#bv6-haut'), ctx);
+    if (A.santeAlertes) A.santeAlertes.apresRendu(el, B, ctx, OUTILS_BV);
     const liste = l => l === 'r' ? B.retablies : l === 'e' ? B.enCours : B.consulter;
     el.querySelectorAll('[data-act]').forEach(btn => btn.addEventListener('click', () => {
       const a = btn.dataset.act;
@@ -342,25 +353,40 @@ function ligneAttention(a, esc) {
   const cl = a.gravite === 'grave' ? ' grave' : a.cause && a.cause.type === 'retard_robot' ? ' cause' : '';
   return `<div class="bv-att${cl}">${esc(a.ligne)}</div>`;
 }
+/* santé 2 (B) : une note ne s'affiche qu'UNE fois. etatAttention montre la dernière (réécrite) ; la trace ne la répète pas :
+   elle garde le texte d'origine de cette note, à ouvrir, et les AUTRES notes, une ligne chacune. */
+/* la ligne de trace qui est la même note que celle-ci (même heure, sinon même réécriture) */
+function memeNote(notes, n) {
+  if (!n || !Array.isArray(notes)) return null;
+  return notes.filter(x => x && x.motif !== 'temperatures').reverse().find(x => (n.quand && x.quand === n.quand) || (n.texte_propre && x.texte_propre === n.texte_propre)) || null;
+}
+const texteNote = n => (n.statut === 'en_attente' ? n.texte || n.texte_propre : n.texte_propre || n.texte) || '';
 /* ce qui a changé depuis une note : s'aggrave, note grave, note en attente, températures prises, dernière note */
 function etatAttention(a, esc) {
   if (!a || !a.etat) return '';
   const de = d => d ? (d.prenom ? d.prenom + ', ' : '') + (d.quand ? quandTxt(d.quand) : d.quand_txt || '') : '';
-  if (a.etat === 'aggrave' && a.aggrave) return `<div class="bv-aggr">S'aggrave depuis la note (${esc(de(a.aggrave.depuis))}) : ${esc((a.aggrave.raisons || []).join(', '))}. Pas de note rapide : températures rectale et vaginale, puis diagnostic complet.</div>`;
-  if (a.etat === 'grave_note') return `<div class="bv-aggr">Note grave (${esc(de(a.derniere_note))})${a.derniere_note && a.derniere_note.texte_propre ? ' : « ' + esc(a.derniere_note.texte_propre) + ' »' : ''}. Températures rectale et vaginale, puis diagnostic complet.</div>`;
-  if (a.etat === 'en_attente') return `<div class="bv-note-tag">📝 Note gardée (${esc(de(a.derniere_note))}). Claude la relira.</div>`;
-  if (a.temperatures) return `<div class="bv-note-tag">🌡 ${esc(a.temperatures.texte || '')} (${esc(de(a.temperatures))})</div>`;
-  if (a.derniere_note && a.derniere_note.statut === 'compris') return `<div class="bv-note-tag">📝 Note (${esc(de(a.derniere_note))})${a.derniere_note.texte_propre ? ' : « ' + esc(a.derniere_note.texte_propre) + ' »' : ''}</div>`;
-  return '';
+  /* le texte dicté d'une note en attente vient de la trace (direction seulement) */
+  const dn = a.derniere_note, src = dn ? memeNote(a.notes, dn) : null, txt = dn ? dn.texte_propre || (src && texteNote(src)) || '' : '';
+  const cite = txt ? ' : « ' + esc(txt) + ' »' : '';
+  const attente = dn && dn.statut && dn.statut !== 'compris';
+  const tag = !dn ? '' : `<div class="bv-note-tag">📝 ${attente && !txt ? 'Note gardée' : dn.motif === 'autre' ? 'Autre' : 'Note'} (${esc(de(dn))})${cite}${attente ? '. Claude la relira.' : ''}</div>`;
+  if (a.etat === 'aggrave' && a.aggrave) return `<div class="bv-aggr">S'aggrave depuis la note (${esc(de(a.aggrave.depuis))}) : ${esc((a.aggrave.raisons || []).join(', '))}. Pas de note rapide : températures rectale et vaginale, puis diagnostic complet.</div>${tag}`;
+  if (a.etat === 'grave_note') return `<div class="bv-aggr">Note grave (${esc(de(dn))})${cite}. Températures rectale et vaginale, puis diagnostic complet.</div>`;
+  if (a.etat === 'en_attente') return tag || '<div class="bv-note-tag">📝 Note gardée. Claude la relira.</div>';
+  if (a.temperatures) return `<div class="bv-note-tag">🌡 ${esc(a.temperatures.texte || '')} (${esc(de(a.temperatures))})</div>${tag}`;
+  return tag;
 }
-/* trace des notes, pour Kevin et la direction (le serveur ne l'envoie qu'à eux) : texte dicté, réécriture, salarié, heure */
-function traceNotes(notes, esc) {
+/* trace des notes, pour Kevin et la direction (le serveur ne l'envoie qu'à eux). montree = la note déjà affichée au-dessus */
+function traceNotes(notes, esc, montree) {
   if (!Array.isArray(notes) || !notes.length) return '';
+  const vue = montree ? memeNote(notes, montree) : null;
+  const origine = n => n.texte && n.statut === 'compris' && n.texte !== n.texte_propre
+    ? `<details class="bv-dicte"><summary>${n.source === 'vocal' ? 'Texte dicté' : 'Texte écrit'}</summary>« ${esc(n.texte)} »</details>` : '';
   const li = n => n.motif === 'temperatures'
     ? `<li><b>${esc(quandTxt(n.quand))} · ${esc(n.prenom || '?')}</b> · ${esc(n.texte_propre || '')}</li>`
-    : `<li><b>${esc(quandTxt(n.quand))} · ${esc(n.prenom || '?')}</b> · ${n.motif === 'autre' ? 'Autre' : 'Note'}${n.source === 'vocal' ? ' dictée' : ' écrite'} : « ${esc(n.texte || '')} »
-      ${n.statut === 'compris' ? `<br>→ Claude : « ${esc(n.texte_propre || n.message || '')} »${n.categorie ? ' (' + esc(CATEGORIES_NOTE[n.categorie] || n.categorie) + ')' : ''}${n.date_depart ? ' · départ ' + esc(jourTxt(n.date_depart)) : ''}` : '<br>→ pas encore relue par Claude'}</li>`;
-  return `<details class="bv-trace"><summary>Notes de l'équipe (${notes.length})</summary><ul>${notes.slice().reverse().map(li).join('')}</ul></details>`;
+    : `<li><b>${esc(quandTxt(n.quand))} · ${esc(n.prenom || '?')}</b> · ${n.motif === 'autre' ? 'Autre' : 'Note'} : « ${esc(texteNote(n))} »${n.categorie ? ' (' + esc(CATEGORIES_NOTE[n.categorie] || n.categorie) + ')' : ''}${n.date_depart ? ' · départ ' + esc(jourTxt(n.date_depart)) : ''}${n.statut !== 'compris' ? ' · pas encore relue par Claude' : ''}${origine(n)}</li>`;
+  const autres = notes.filter(n => n !== vue);
+  return (vue ? origine(vue) : '') + (autres.length ? `<details class="bv-trace"><summary>${vue ? 'Notes d\'avant' : 'Notes de l\'équipe'} (${autres.length})</summary><ul>${autres.slice().reverse().map(li).join('')}</ul></details>` : '');
 }
 /* vaches sorties de la liste : vues avec une note, réformées ; pour Kevin et la direction, aussi celles qui ne sont plus dans la liste */
 function blocVues(vues, ctx) {
@@ -368,7 +394,7 @@ function blocVues(vues, ctx) {
   const {esc} = ctx;
   const ligne = v => { const d = v.derniere || {};
     const quoi = v.etat === 'sortie' ? 'réformée' + (d.date_depart ? ', part ' + jourTxt(d.date_depart) : '') + ' · alertes coupées' : v.etat === 'hors_liste' ? 'plus dans la liste Horizon' : 'vue avec une note';
-    return `<div class="bv-l bv-vue" data-n="${esc(v.numero)}"><span><b>${esc(v.numero)}</b> · ${esc(quoi)}<small>${esc((d.motif === 'temperatures' ? 'températures' : d.motif === 'autre' ? 'Autre' : 'note') + (d.prenom ? ' de ' + d.prenom : '') + (d.quand ? ' (' + quandTxt(d.quand) + ')' : d.quand_txt ? ' (' + d.quand_txt + ')' : '') + (d.texte_propre ? ' : « ' + d.texte_propre + ' »' : d.message ? ' : ' + d.message : ''))}</small>${traceNotes(v.notes, esc)}</span></div>`; };
+    return `<div class="bv-l bv-vue" data-n="${esc(v.numero)}"><span><b>${esc(v.numero)}</b> · ${esc(quoi)}<small>${esc((d.motif === 'temperatures' ? 'températures' : d.motif === 'autre' ? 'Autre' : 'note') + (d.prenom ? ' de ' + d.prenom : '') + (d.quand ? ' (' + quandTxt(d.quand) + ')' : d.quand_txt ? ' (' + d.quand_txt + ')' : '') + (d.texte_propre ? ' : « ' + d.texte_propre + ' »' : d.message ? ' : ' + d.message : ''))}</small>${traceNotes(v.notes, esc, d.texte_propre ? d : '')}</span></div>`; };
   return `<details class="card bv-plie bv-vues"><summary><b>Vues avec une note (${vues.length})</b></summary>${vues.map(ligne).join('')}
     <p class="mut">Une vache vue avec une note revient dans la liste si elle s'aggrave au passage suivant.</p></details>`;
 }
@@ -385,7 +411,7 @@ function appliquerNotesLocales(consulter, S) {
     if (!x || it.cat === 'veau') continue;
     const a = it.att || {}, srv = a.temperatures || a.derniere_note;
     if (srv && new Date(srv.quand).getTime() >= x.t - 120000) continue;          // le serveur la connaît déjà
-    if ((x.etat === 'vue' && a.gravite !== 'grave') || x.etat === 'sortie') {
+    if ((x.etat === 'vue' && a.gravite !== 'grave' && !(a.nb_graves && a.bloc !== 'a_prelever') && !a.sans_traite_long) || x.etat === 'sortie') {
       consulter.splice(i, 1);
       vues.push({numero: it.numero, etat: x.etat, derniere: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', motif: x.motif, texte_propre: x.texte_propre || '', message: x.message || '', date_depart: x.date_depart || ''}, notes: []});
     } else if (x.etat === 'grave' || x.grave) { it.signeGrave = !!x.grave; it.att = Object.assign({}, a, {etat: 'grave_note', gravite: 'grave', temperatures_obligatoires: true, diagnostic_obligatoire: true, note_possible: false, derniere_note: {quand: new Date(x.t).toISOString(), prenom: x.prenom || '', texte_propre: x.texte_propre || '', statut: 'compris'}}); it.rang = 0; }
@@ -538,6 +564,7 @@ function reponseNote(z, carteEl, b, ctx, motif, B, r, signeGrave) {
     }
   }
   z.innerHTML = `<div class="card bv-sig bv-reponse">${h.join('')}</div>`;
+  if (r.regle_proposee && A.santeAlertes) A.santeAlertes.proposer(z, r.regle_proposee, ctx);
   const bt = z.querySelector('[data-temps]');
   if (bt) bt.addEventListener('click', () => formTemperatures(z, b, ctx, B, 'grave'));
 }
@@ -846,6 +873,8 @@ function brancherDemoNote() {
   const m = A.modules && A.modules.assistant;
   if (m && m.demo && typeof m.demo === 'object' && typeof m.demo.note !== 'function') { m.demo.note = demoNote; m.demo['assistant.note'] = demoNote; }
 }
+/* santé 2 : outils donnés à modules/sante_alertes.js */
+const OUTILS_BV = {diag6, dossierDiag, dejaTraitee, formNote, etatAttention, traceNotes, quandTxt, jj};
 A.demoLegacy = {
   jour: (d, u) => demoAttentionPour(copie(u), u),
   tache: (d, u) => { const t = dj().taches.find(x => x.id === d.id); if (t) t.fait = {par: u.prenom, a: heure()}; return copie(u); }
