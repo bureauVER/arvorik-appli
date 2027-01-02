@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Essai – écrans TRAITER et ATTENDRE (tout est inventé)</title>
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../modules/sante6.css">
+<link rel="stylesheet" href="../modules/sante_reponse.css">
+<style>.app{max-width:560px;padding:12px}</style>
+</head>
+<body>
+<div class="app"><section id="vue"></section></div>
+<script src="../sante6/contrat.js"></script>
+<script>
+  window.ARVORIK = window.ARVORIK || {}; ARVORIK.modules = {sante: {reglages: {'sante.gestes.pause': {defaut: 'deja'}}}};
+</script>
+<script src="../modules/sante_reponse.js"></script>
+<script>
+/* Faux contexte : le journal garde ce que l'écran a demandé. Vaches et produits inventés. */
+window.J = [];
+window.REGLAGES = {};
+window.MODE = {api: 'ok', faire: 'ok'};           // ok | reseau | erreur | lent
+window.LIBERER = [];
+function repondre(mode, ok) {
+  if (mode === 'erreur') return Promise.reject(new Error('Le serveur a refusé (essai).'));
+  if (mode === 'reseau') return Promise.resolve({ok: true, enAttente: true});
+  if (mode === 'lent') return new Promise(res => LIBERER.push(() => res(ok)));
+  return Promise.resolve(ok);
+}
+window.CTX = {
+  utilisateur: {prenom: 'Essai', role: 'salarie'},
+  reglage: (c, d) => c in REGLAGES ? REGLAGES[c] : d,
+  api: (a, d) => { J.push(['api', a, d]); return repondre(MODE.api, {ok: true}); },
+  bandeau: t => J.push(['bandeau', t])
+};
+const dans = (j, h) => { const d = new Date(); d.setDate(d.getDate() + j); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+window.T_ = (plus, ligne) => Object.assign({
+  An: {numero: '9801', cat: 'vache', session: '', donnes: [], aimants: []},
+  carte: 'M-01A', carte_nom: 'Mammite grade 1 ou 2', au_robot: true,
+  lignes: [Object.assign({ligne: 'L1', produit: 'P1', produit_nom: 'Produit X', dose_texte: '35 mL', voie_texte: 'dans le muscle',
+    points_texte: '2 piqûres : 18 mL + 17 mL', rythme_texte: '1 fois par jour, 3 jours', jours: [dans(0, new Date().getHours()), dans(1, 8), dans(2, 8)],
+    unite: 'mL', noter_quantite: false, pourquoi: '', alertes: [], ecartes: [], bloque: null}, ligne || {})],
+  fin: {lait: {texte: '', iso: dans(6, 8), inconnu: false}, viande: {texte: '', iso: dans(11, 8), inconnu: false}},
+  a_demander_a_kevin: [], avertissements: [], consignes: [], mention: []
+}, plus || {});
+const vue = () => document.getElementById('vue');
+window.voirTraiter = (T, sansPas) => {
+  window.T = T;
+  ARVORIK.santeReponse.traiter(vue(), T, Object.assign({ctx: CTX, retour: () => J.push(['retour']), appeler: () => J.push(['appeler']),
+    faire: x => { J.push(['faire', x]); return repondre(MODE.faire, {ok: true}); }, fini: () => J.push(['fini'])},
+    sansPas ? {} : {pasTrouve: l => J.push(['pasTrouve', l])}));
+};
+window.voirAttendre = (args) => { window.ARGS = args; ARVORIK.santeReponse.attendre(vue(), args, {ctx: CTX, retour: () => J.push(['retour']), fini: () => J.push(['fini'])}); };
+window.voirGardes = () => ARVORIK.santeReponse.gardes(vue(), {numero: '9801'}, {ctx: CTX, retour: () => J.push(['retour']),
+  choix: c => { J.push(['choix', c]); if (c === 'aucune') voirTraiter(T_()); }});
+window.voirTest = (attente) => ARVORIK.santeReponse.test(vue(), {attente, An: {numero: '9802', cat: 'vache'}},
+  {ctx: CTX, retour: () => J.push(['retour']), suite: x => J.push(['suite', x]), fini: () => J.push(['fini'])});
+</script>
+</body>
+</html>
