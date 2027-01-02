@@ -12,14 +12,31 @@ photos et images santé jamais sur GitHub (servies par l'API, Drive).
 
 ### Style A (proche de Lely Horizon)
 - Fond gris clair, cartes blanches, rouge `#C8102E` (marque, boutons principaux `.btn.p`, onglet courant).
-- **Barre rouge du bas** (téléphone) : Menu · Ma journée · gros **« + »** rond au centre (nouvelle saisie) · Messages · Assistant (micro).
+- **Barre rouge du bas** (téléphone, 0.7.4) : Menu (`#bMenu`, pastille `#ptMenu`) · Refus (`#bBas2`) · gros **« + »** rond (`#bPlus`) ·
+  Bovins (`#bBas4`, « Bovins à consulter ») · Assistant (micro). Sans le droit : « Ma journée » à la place de Refus, « Messages (N) » à la
+  place de Bovins.
+- **Messages non lus** : pastille sur « Menu » et sur la ligne « Messages » du menu (ou « Messages (N) » en bas quand ce bouton y est).
 - **Menu à gauche** (`#menu`, tiroir) : **Mélangeuse, Refus, Ration** en gros tout en haut (ceux que la personne voit), puis
   « Accueil » (les KPI), Ma journée, Consignes, Équipe, les écrans par groupe (Alimentation, Veaux, Santé, Autres écrans, Partie Kevin),
-  Messages, Administration, Cette appli. Aucun écran deux fois.
+  Messages, Administration, Cette appli. Ma journée et Messages y sont aussi sur téléphone. Aucun écran deux fois.
+  Santé : « Bovins à consulter » puis « Bouses » ; « Matière sèche » dans Alimentation.
 - **Écrans rangés** (`RANGES` dans app.js) : Auge 6 h, Refus jetés, Nettoyage → dans Refus (l'ancien lien ouvre `m/refus` avec
-  `params.bloc` et `params.t`) ; Préparer, Prépa, La semaine → boutons en haut de Mélangeuse ; Distribué, Bilan → en haut de Ration.
+  `params.bloc` et `params.t`) ; La semaine, Distribué, Bilan → boutons en haut de Ration ; Préparer (pour Kevin seul) et Prépa →
+  dans Mélangeuse. Les responsables gardent « Préparer » dans leur menu. « Prépa vêlage » n'a pas de ligne de menu : « + » › Autres.
   Hôte fermé à la personne (ou page Refus absente) : l'écran reste seul dans le menu. Droits et alertes : inchangés.
-- **Boutons en haut** : Mélangeuse et Ration (leurs écrans rangés), Veaux et Santé (leur groupe). Rien ailleurs sur Alimentation.
+- **Boutons en haut** (44 px, à la ligne) : Ration (Ration, La semaine, Distribué, Bilan), Veaux et Santé (leur groupe). Mélangeuse :
+  rien. Préparer et Prépa : un seul bouton « ‹ Contrôle » (Kevin ; revient à la page « Contrôle » de la Mélangeuse) ou
+  « ‹ Mélangeuse » (les autres, sur Prépa).
+- **Droits liés** (`DROIT_DE` dans app.js) : « Bouses » et « Matière sèche » se servent des actions de la mélangeuse : sans le droit
+  « Mélangeuse », on ne les voit pas. Une case « Bouses » ou « Matière sèche » décochée cache cet écran seul.
+
+  | Écran | Vu si |
+  |---|---|
+  | Bouses, Matière sèche | droit sur Mélangeuse ET case de l'écran non décochée |
+  | « + » › Vache à signaler | « Bovins à consulter » ET Santé |
+  | Barre : Refus / Bovins | Refus / « Bovins à consulter » (sinon Ma journée / Messages) |
+
+- **Anciens liens** : `#pesee` (et les autres noms remplacés par un module, liste `remplace`) ouvrent l'écran qui les a remplacés.
 - **Accueil = les KPI seuls** : pas de tuiles d'écrans pour qui voit `kpi` (le nutritionniste, sans KPI, garde les siennes).
   La carte « Préparer » est en haut de l'écran Préparer. « Ta mélangeuse est prête » : réglage `accueil.carte_prete` (non).
 - **Ordinateur (≥ 1024 px)** : menu fixe à gauche, pas de barre du bas, « Nouvelle saisie » et « Assistant » en haut ; tuiles en grille.
@@ -29,6 +46,10 @@ photos et images santé jamais sur GitHub (servies par l'API, Drive).
 - Les écrans v0.2 restent accessibles par leur adresse (`#alim`, `#veaux`, `#sante`, `#plus`, `#m/<module>`).
 
 ### « + » : nouvelle saisie (selon le rôle)
+- 0.7.4 : **cinq gros boutons**, dans cet ordre (`PRINCIPALES` dans app.js), seulement ceux que la personne peut ouvrir : Bouses,
+  Matière sèche, Vache à signaler (ouvre « Bovins à consulter » avec le formulaire de signalement, `params.signaler`), Inventaire
+  (`stocks`, `{onglet: 'inventaire'}`), Consigne avec photo (`{nouveau: 1}`). Le reste derrière **« Autres »** (sans doublon avec les
+  gros), puis « Prépa vêlage (box 2 et 3) ». Aucun des cinq : la liste entière tout de suite.
 - Le socle liste les saisies des modules **visibles** par la personne : propriété de module `saisies` = tableau ou fonction `(ctx) →`
   `[{titre, sous, params, icone, roles}]` ; toucher une saisie = `ctx.aller(module, {...params, saisie: 1})`.
 - Module sans `saisies` : une entrée par défaut pour `refus`, `melangeuse`, `sante` (`{nouveau: 1}`), `veaux`, `stocks`, `gnr` (`{onglet: 'plein'}`),
