@@ -1,0 +1,26 @@
+/* APPLI-18 (H-9) : « Cas santé ». 390 px sans défilement de côté ; boutons de 44 px au moins, réponses de 64 px. */
+.sc { font-size: 18px; overflow-wrap: anywhere; }
+.sc .btn { min-height: 44px; }
+.sc .sc-semaine { font-weight: 700; margin: 4px 0; }
+.sc .sc-gros { font-size: 24px; font-weight: 700; margin: 0 0 6px; }
+.sc .sc-trois { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-top: 8px; }
+.sc .sc-trois .btn, .sc .sc-choix .btn { min-height: 64px; min-width: 0; padding: 6px; font-size: 18px; }
+.sc .sc-choix { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sc .sc-choix .btn[aria-pressed="true"] { outline: 3px solid currentColor; font-weight: 700; }
+.sc .sc-accord { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.sc .sc-accord input { width: 28px; height: 28px; flex: none; }
+.sc .sc-cas { display: block; width: 100%; text-align: left; margin: 6px 0 0; padding: 8px 10px; height: auto; white-space: normal; }
+.sc .sc-cas span { display: block; font-weight: 400; }
+.sc .sc-mal { margin-bottom: 10px; }
+.sc .sc-mal p { margin: 4px 2px; }
+.sc details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; }
+.sc .sc-temps { list-style: none; padding: 0; margin: 0; }
+.sc .sc-temps li { border-left: 4px solid #8a8a8a; padding: 2px 0 8px 10px; margin-bottom: 8px; }
+.sc .sc-src { font-weight: 700; }
+.sc .sc-col { font-size: 16px; opacity: .75; }
+.sc .sc-temps ul { padding-left: 18px; margin: 4px 0; }
+.sc .sc-q { margin-bottom: 14px; }
+.sc .sc-q h4 { margin: 8px 0 6px; }
+.sc .champ { width: 100%; box-sizing: border-box; min-height: 44px; font-size: 18px; }
+.sc .sc-photos { display: flex; flex-wrap: wrap; gap: 6px; }
+.sc .sc-photos img { max-width: 100%; width: 110px; }
