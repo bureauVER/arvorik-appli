@@ -89,11 +89,12 @@ function parcourir(P, opt) {
       if (res) { juger(res, id, chemin.concat(id), nom); continue; }
       let k, fin;
       try { k = M.courant(P, s, ctx); fin = k.fin; } catch (e) { faute('erreur à ' + id + ' : ' + e.message, chemin, nom); continue; }
+      const mobiles = k.options.filter(o => o.action !== 'ouvrir');
       if (fin) {
-        juger(R.conclure(P, s, fin, ctx), id, chemin.concat(id), nom);
+        /* une « fin » avec une suite proposée n'est qu'un passage (renvoi à lire) : le diagnostic continue */
+        if (!(fin.suite && mobiles.length)) juger(R.conclure(P, s, fin, ctx), id, chemin.concat(id), nom);
         (fin.cartes || []).forEach(c => { out.cartes[c] = out.cartes[c] || {}; out.cartes[c][cat] = chemin.concat(id); });
       }
-      const mobiles = k.options.filter(o => o.action !== 'ouvrir');
       if (!fin && !mobiles.length && !attend) juger(R.conclure(P, s, null, ctx), id, chemin.concat(id), nom);
       const suivre = (etiquette, fait) => {
         const n = copie(s);
