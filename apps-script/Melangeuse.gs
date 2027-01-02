@@ -15,7 +15,7 @@
    v0.6.4 : une pesée se corrige ou s'annule (action corriger) : une ligne EN PLUS (type « correction » / « annulation »), la pesée
    d'origine reste telle quelle ; à la lecture, la plus grande version de chaque aliment compte seule (mel_vlFaitsJour_).
    ===================================================================== */
-var MEL_VERSION = "0.7.2";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
+var MEL_VERSION = "0.7.3";   // rendue par l'API dans versions.melangeuse : vérifie que ce fichier-ci est bien celui en ligne
 /* Identifiant du Sheet en service (lecture seule) : propriété de script MEL_SHEET_ID (jamais dans le code : dépôt public). */
 var MEL_CHARG = "Chargements";
 var MEL_CONSO = "Consommations_jour";
@@ -1312,7 +1312,7 @@ function mel_nombre_(v, min, max, quoi) {
 /* Réglages de Kevin : ceux du socle s'il les fournit (reglageApi_), sinon la propriété de script REGLAGES (JSON), sinon le défaut. */
 function mel_reglage_(cle, defaut) {
   if (typeof reglageApi_ === "function") { try { var r = reglageApi_(cle, defaut); if (r !== undefined && r !== null && r !== "") return r; } catch (e) {} }
-  try { var m = JSON.parse(PropertiesService.getScriptProperties().getProperty("REGLAGES") || "{}"); if (m[cle] !== undefined) return m[cle]; } catch (e) {}
+  try { var m = typeof reglagesProprietesApi_ === "function" ? reglagesProprietesApi_() : JSON.parse(PropertiesService.getScriptProperties().getProperty("REGLAGES") || "{}"); if (m[cle] !== undefined) return m[cle]; } catch (e) {}
   return defaut;
 }
 function mel_lignes_(nom, n) {
