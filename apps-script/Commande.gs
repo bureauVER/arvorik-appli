@@ -157,6 +157,40 @@ function cmd_rangSuivant_(tz, date) {
   if (date === auj) n = Math.max(n, cmd_chargements_(tz, auj).length);
   return n + 1;
 }
+/* Les numéros d'aujourd'hui déjà chargés ou en cours de chargement (connus du serveur), et ce qu'ils portent de la prépa.
+   → {pris: {n: "cours"|"faite"}, libres: [numéros des commandes pas commencées], prepa: kg, K} */
+function cmd_pris_(tz, auj) {
+  var K = cmd_jour_(tz, auj), R = { K: K, pris: {}, libres: [], prepa: 0 };
+  if (K && (K.listes[auj] || K.faites[auj])) {
+    for (var n in K.pris) R.pris[n] = K.pris[n];
+    for (var m in K.prise) if (R.pris[m]) R.prepa += K.prise[m];
+    (K.listes[auj] || []).forEach(function (c) { if (!R.pris[c.numero]) R.libres.push(c.numero); });
+  } else cmd_chargements_(tz, auj).forEach(function (x) {   // aucune commande aujourd'hui : les chargements sans commande
+    var arretee = !x.fini && x.dernier !== null && mel_min_(Utilities.formatDate(new Date(), tz, "HH:mm")) - x.dernier >= CMD_OUBLI_MIN;
+    if (x.debut === null || (x.fini && !(x.kg >= 1)) || (arretee && x.sur && x.n < x.sur)) return;
+    var t = /^VL(\d+)$/.exec(x.tournee); R.pris[t ? Number(t[1]) : 1] = x.fini || arretee ? "faite" : "cours";
+  });
+  R.libres.sort(function (a, b) { return a - b; });
+  return R;
+}
+function cmd_etatDit_(x) { return x === "cours" ? " est en cours de chargement" : " est déjà faite"; }
+/* La part de la prépa déjà sur une mélangeuse chargée n'est pas reprise sur la suivante (nord / sud : ils ne tombent plus juste, ôtés). */
+function cmd_prepaDeja_(o, E, auj) {
+  var pk = Number(o.prepa_kg) || 0;
+  if (!(pk > 0) || !(E.prepa > 0)) return "";
+  var besoin = 0; try { besoin = Number(prepa_pourPlan_(auj).kg) || 0; } catch (e) {}
+  if (E.prepa + pk <= besoin + 1) return "";
+  o.prepa_kg = Math.max(0, Math.min(pk, Math.round(besoin - E.prepa))); o.nord_kg = ""; o.sud_kg = "";
+  return " La prépa (box 2 et 3) est déjà prise en partie ou en entier : la VL " + o.numero + " en garde " + o.prepa_kg + " kg.";
+}
+/* UN NUMÉRO = UNE MÉLANGEUSE : refaire une mélangeuse en cours ou faite vaut pour la prochaine pas commencée, sinon la suivante. */
+function cmd_deplacer_(o, E, auj) {
+  var n = o.numero, cible = E.libres[0];
+  if (!cible) { cible = 1; Object.keys(E.pris).forEach(function (k) { cible = Math.max(cible, Number(k) + 1); }); }
+  if (cible > CMD_PAR_JOUR_MAX) { o.numero = 0; return "La VL " + n + cmd_etatDit_(E.pris[n]) + ", et il y a déjà " + CMD_PAR_JOUR_MAX + " mélangeuses : rien n'est changé."; }
+  o.numero = cible;
+  return "La VL " + n + cmd_etatDit_(E.pris[n]) + " : elle garde ses kilos. Tes nouveaux kilos " + (E.libres.length ? "remplacent la VL " + cible : "deviennent la VL " + cible) + "." + cmd_prepaDeja_(o, E, auj);
+}
 function mod_melangeuse_commander_(u, p) {
   if (!mel_estKevin_(u)) throw new Error("Seul Kevin prépare une mélangeuse.");
   cmd_modeOk_();
@@ -170,8 +204,15 @@ function mod_melangeuse_commander_(u, p) {
   }
   var date = cmd_dateVoulue_(p, jourG), P = cmd_preparer_(u, p, tz, quand, id, date);
   P.o.numero = cmd_vide_(p.numero) ? cmd_rangSuivant_(tz, date) : cmd_numero_(p.numero);
-  mel_ajouter_(CMD_ONGLET, CMD_ENT, P.o);
-  mel_journal_(u, "mélangeuse préparée", Math.round(P.total) + " kg" + (date === jourG ? "" : " pour le " + date) + (P.dit ? ", au-dessus de " + mel_vlCaps_().cap + " kg" : "") + " (" + id + ")");
+  var auj = Utilities.formatDate(m, tz, "yyyy-MM-dd"), dit = "";
+  if (date === auj) {
+    var E = cmd_pris_(tz, auj);
+    if (!cmd_vide_(p.numero) && E.pris[P.o.numero]) dit = cmd_deplacer_(P.o, E, auj);
+    else if (cmd_vide_(p.numero) && Object.keys(E.pris).some(function (k) { return E.pris[k] === "cours"; })) dit = cmd_prepaDeja_(P.o, E, auj).trim();
+  }
+  if (dit) P.dit = (P.dit ? P.dit + " " : "") + dit;
+  if (P.o.numero) mel_ajouter_(CMD_ONGLET, CMD_ENT, P.o);
+  mel_journal_(u, P.o.numero ? "mélangeuse préparée" : "mélangeuse pas posée", Math.round(P.total) + " kg" + (date === jourG ? "" : " pour le " + date) + (P.dit ? ", au-dessus de " + mel_vlCaps_().cap + " kg" : "") + " (" + id + ")");
   var r = cmd_reponse_(u, p, false);
   if (P.dit) r.dit = P.dit;
   return r;
@@ -204,16 +245,19 @@ function mod_melangeuse_commander_jour_(u, p) {
     if (P.dit) dits.push("Mélangeuse " + y.numero + " : " + P.dit);
     return P.o;
   });
-  /* un numéro déjà chargé (ou en cours) : la nouvelle s'ajoute après, on le dit */
-  var auj = Utilities.formatDate(m, tz, "yyyy-MM-dd"), K = cmd_jour_(tz, auj);
-  neuves.forEach(function (y) {
-    if (!K) return;
-    var enCours = date === auj && (K.listes[date] || []).some(function (c) { return c.numero === y.numero && K.charge[c.id]; });
-    if (enCours) dits.push("La mélangeuse " + y.numero + " est en cours de chargement : la nouvelle vaut pour la suivante.");
-    else if (K.faites[date] && K.faites[date][y.numero]) dits.push("La mélangeuse " + y.numero + " est déjà faite : la nouvelle vient en plus.");
-  });
+  /* un numéro en cours ou déjà fait : envoyé avec d'autres, il est laissé tel quel ; seul, il vaut pour la suivante */
+  var auj = Utilities.formatDate(m, tz, "yyyy-MM-dd");
+  if (date === auj) {
+    var E = cmd_pris_(tz, auj);
+    lignes = lignes.filter(function (o) {
+      if (!E.pris[o.numero]) return true;
+      if (mels.length === 1) { dits.push(cmd_deplacer_(o, E, auj)); return o.numero > 0; }
+      dits.push("La VL " + o.numero + cmd_etatDit_(E.pris[o.numero]) + " : elle garde ses kilos. Tes nouveaux kilos pour elle ne sont pas pris.");
+      return false;
+    });
+  }
   cmd_ajouterBloc_(CMD_ONGLET, CMD_ENT, lignes);
-  mel_journal_(u, "mélangeuses préparées", lignes.map(function (o) { return "n° " + o.numero + " : " + Math.round(o.total_kg) + " kg"; }).join(", ") + (date === jourG ? "" : " pour le " + date));
+  if (lignes.length) mel_journal_(u, "mélangeuses préparées", lignes.map(function (o) { return "n° " + o.numero + " : " + Math.round(o.total_kg) + " kg"; }).join(", ") + (date === jourG ? "" : " pour le " + date));
   var r = cmd_reponse_(u, p, false);
   if (dits.length) r.dit = dits.join(" ");
   return r;
@@ -272,24 +316,45 @@ function cmd_jour_(tz, auj) {
     if (der && faites[String(der.id)] && String(der.id) !== String(o.id)) (avantFaites[d] = avantFaites[d] || {})[String(der.id)] = true;
     avant[d] = o;
   });
-  var rangs = {};
+  var rangs = {}, numDe = Object.create(null);   // numDe : le numéro de CHAQUE version (id) d'une commande
   commandes.forEach(function (o) {
     var d = mel_dateStr_(o.date, tz), n = Number(o.numero);
-    if (cmd_vide_(o.numero)) { if (avant[d] !== o) return; n = 1 + Object.keys(avantFaites[d] || {}).filter(function (id) { return id !== String(o.id); }).length; }
-    if (n >= 1) (rangs[d] = rangs[d] || {})[n] = o;
+    if (cmd_vide_(o.numero)) {
+      var faitesAvant = Object.keys(avantFaites[d] || {}).filter(function (id) { return id !== String(avant[d].id); }), k = faitesAvant.indexOf(String(o.id));
+      n = 1 + (k >= 0 ? k : faitesAvant.length); numDe[String(o.id)] = n;
+      if (avant[d] !== o) return;
+    }
+    if (n >= 1) { (rangs[d] = rangs[d] || {})[n] = o; numDe[String(o.id)] = n; }
   });
+  /* UN NUMÉRO = UNE MÉLANGEUSE : une mélangeuse chargée reliée à n'importe quelle version du n° N fait le n° N */
+  var rangFait = {}, prise = {}, anciens = {}, pris = {};
+  l.forEach(function (o) {
+    var id = String(o.id), c = connues[id];
+    if (String(o.type) === "faite" && c && numDe[id]) { var d = mel_dateStr_(c.date, tz); (rangFait[d] = rangFait[d] || {})[numDe[id]] = id; }
+  });
+  var partDe = function (n, id) { if (connues[id]) prise[n] = Number(connues[id].prepa_kg) || 0; };
+  Object.keys(rangFait[auj] || {}).forEach(function (n) { partDe(n, rangFait[auj][n]); });
+  var commandeDe = function (o, d, n) {
+    var lg = cmd_lire_(o.lignes_json, []), h = mel_heureStr_(o.heure, tz);
+    if (!Array.isArray(lg) || !lg.length) return null;
+    var c = { id: String(o.id), numero: n, numerote: !cmd_vide_(o.numero), date: d, heure: h, par: String(o.prenom || ""), depart: cmd_lire_(o.depart, null), lignes: lg, total: Number(o.total_kg) || 0,
+      prepaKg: cmd_vide_(o.prepa_kg) ? null : Number(o.prepa_kg), equilibre: cmd_lire_(o.equilibre, null),
+      des: o.horodatage instanceof Date && Utilities.formatDate(o.horodatage, tz, "yyyy-MM-dd") < d ? 0 : mel_min_(h) || 0 };
+    if (!cmd_vide_(o.nord_kg) && !cmd_vide_(o.sud_kg)) { c.nordKg = Number(o.nord_kg); c.sudKg = Number(o.sud_kg); }
+    if (!cmd_vide_(o.demande_json)) c.demande = cmd_lire_(o.demande_json, null);
+    return c;
+  };
   var listes = {}, fait = {};
   Object.keys(rangs).forEach(function (d) {
     Object.keys(rangs[d]).map(Number).sort(function (a, b) { return a - b; }).forEach(function (n) {
-      var o = rangs[d][n], id = String(o.id), lg = cmd_lire_(o.lignes_json, []), h = mel_heureStr_(o.heure, tz);
+      var o = rangs[d][n], id = String(o.id), lie = (rangFait[d] || {})[n];
+      if (lie && lie !== id && !cmd_vide_(o.numero)) {   // chargée avec une version d'avant : le n° est fait
+        (fait[d] = fait[d] || {})[n] = true; if (d === auj && !annulees[id]) anciens[n] = "faite"; return;
+      }
       if (annulees[id]) return;
       if (faites[id]) { (fait[d] = fait[d] || {})[n] = true; return; }
-      if (!Array.isArray(lg) || !lg.length) return;
-      var c = { id: id, numero: n, date: d, heure: h, par: String(o.prenom || ""), depart: cmd_lire_(o.depart, null), lignes: lg, total: Number(o.total_kg) || 0,
-        prepaKg: cmd_vide_(o.prepa_kg) ? null : Number(o.prepa_kg), equilibre: cmd_lire_(o.equilibre, null),
-        des: o.horodatage instanceof Date && Utilities.formatDate(o.horodatage, tz, "yyyy-MM-dd") < d ? 0 : mel_min_(h) || 0 };
-      if (!cmd_vide_(o.nord_kg) && !cmd_vide_(o.sud_kg)) { c.nordKg = Number(o.nord_kg); c.sudKg = Number(o.sud_kg); }
-      if (!cmd_vide_(o.demande_json)) c.demande = cmd_lire_(o.demande_json, null);
+      var c = commandeDe(o, d, n);
+      if (!c) return;
       (listes[d] = listes[d] || []).push(c);
     });
   });
@@ -298,16 +363,23 @@ function cmd_jour_(tz, auj) {
     var arretee = !x.fini && x.dernier !== null && now - x.dernier >= CMD_OUBLI_MIN, finie = x.fini || arretee;
     if (arretee && x.sur && x.n < x.sur) return;   // arrêtée avec des aliments qui manquent : pas faite
     var lien = liees[x.id] || x.cmd; if (lien && (!connues[lien] || mel_dateStr_(connues[lien].date, tz) !== auj)) lien = "";   // numéro qui n'existe pas, ou d'un autre jour : comme pas reliée
-    var i = -1;
+    var i = -1, rang = lien ? numDe[lien] : 0, nomme = /^VL(\d+)$/.exec(x.tournee), nT = rang || (nomme ? Number(nomme[1]) : 1);
     duJour.some(function (c, k) {
-      var ok = lien ? c.id === lien : x.debut >= c.des && (finie ? cmd_assez_(x.kg, c.total) : !charge[c.id]);
+      var ok = lien ? c.id === lien || (c.numerote && c.numero === rang) : x.debut >= c.des && (finie ? cmd_assez_(x.kg, c.total) : !charge[c.id]);
       if (ok) i = k; return ok;
     });
+    var avantChangement = i >= 0 && !!lien && duJour[i].id !== lien;   // refaite depuis : la mélangeuse chargée est l'ancienne
     if (finie) {
-      if (i < 0 || !cmd_assez_(x.kg, duJour[i].total)) return;   // fin vide ou presque : la commande reste à charger
-      (fait[auj] = fait[auj] || {})[duJour[i].numero] = true; duJour.splice(i, 1);
-    } else if (i >= 0) charge[duJour[i].id] = true;
+      if (i < 0) { if (!lien && x.kg >= 1) pris[nT] = "faite"; return; }
+      if (!cmd_assez_(x.kg, avantChangement ? connues[lien].total_kg : duJour[i].total)) return;   // fin vide ou presque : la commande reste à charger
+      var num = duJour[i].numero;
+      (fait[auj] = fait[auj] || {})[num] = true; partDe(num, lien || duJour[i].id); if (avantChangement) anciens[num] = "faite"; duJour.splice(i, 1);
+    } else if (i >= 0) {
+      if (avantChangement) { var v = commandeDe(connues[lien], auj, duJour[i].numero); if (v) { anciens[v.numero] = "cours"; duJour[i] = v; } }
+      charge[duJour[i].id] = true; partDe(duJour[i].numero, duJour[i].id);
+    }
     else if (!faites[lien]) {
+      pris[nT] = "cours"; if (lien) partDe(nT, lien);
       horsListe = { tournee: x.tournee };
       /* commande refaite pendant qu'on la charge : la mélangeuse en cours garde les kilos de la sienne */
       if (lien && !annulees[lien]) {
@@ -324,7 +396,9 @@ function cmd_jour_(tz, auj) {
   });
   if (!Object.keys(listes).length && !fait[auj]) return null;
   var p = parDate[auj], enCours = !!p && !charge[p.id] && (!!horsListe || Object.keys(charge).length > 0);
-  return { parDate: parDate, listes: listes, faites: fait, charge: charge, avant: horsListe, enCours: enCours };
+  Object.keys(fait[auj] || {}).forEach(function (n) { pris[n] = "faite"; });
+  (listes[auj] || []).forEach(function (c) { if (charge[c.id]) pris[c.numero] = "cours"; });
+  return { parDate: parDate, listes: listes, faites: fait, charge: charge, avant: horsListe, enCours: enCours, pris: pris, prise: prise, anciens: anciens };
 }
 /* Met les commandes dans les jours du planning (kgFixes) avant de le calculer.
    → {cmd, rang (place parmi les mélangeuses qui restent aujourd'hui), prepa: [kg par place]} */
@@ -397,6 +471,9 @@ function cmd_poser_(K, jours, planifier, prepa, base, avert, cle, choisi) {
   var jr = (out.cmd || fini) && out.plan && out.plan.jours[0], manque = jr ? Math.round(out.besoin - jr.kg) : 0, caps = mel_vlCaps_();
   out.cmds.forEach(function (c) { if (c.total > caps.cap) avert.push(cmd_auDessus_(c.total, caps)); });
   if (manque > (fini ? 99 : 1)) avert.push("Il manque " + manque + " kg aujourd'hui : prépares-en une autre, ou une plus grosse.");
+  Object.keys(K.anciens || {}).sort().forEach(function (n) {
+    avert.push(K.anciens[n] === "faite" ? "VL " + n + " a été chargée avec les kilos d'avant ton changement." : "VL " + n + " est en cours avec les kilos d'avant ton changement.");
+  });
   if (dites.sans) avert.push("Prépa vêlage : à donner aujourd'hui (" + dites.sans + " kg), mais la mélangeuse préparée par Kevin n'a pas de part pour elle.");
   if (dites.autre) avert.push("Prépa vêlage : la mélangeuse préparée par Kevin garde " + dites.autre[0] + " kg pour les box 2 et 3, il en faut maintenant " + dites.autre[1] + " kg. Kevin doit la refaire.");
   if (dites.deux) avert.push("Prépa vêlage : une part est déjà prévue ou donnée aujourd'hui, et la mélangeuse préparée par Kevin en a une aussi. Vérifie.");
